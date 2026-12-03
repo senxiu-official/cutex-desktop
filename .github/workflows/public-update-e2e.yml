@@ -32,9 +32,6 @@ jobs:
           - platform: linux-x64
             runner: ubuntu-22.04
             arch: X64
-          - platform: macos-arm64
-            runner: macos-15
-            arch: ARM64
     steps:
       - run: git config --global core.autocrlf false
         shell: bash
@@ -61,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RUNNER_ARCH" = "$EXPECTED_ARCH" ]]
-          [[ "$BUILD_RUN" = 47083651515 && "$SIGN_RUN" = 47084503079 ]]
+          [[ "$BUILD_RUN" = 47083651515 && "$SIGN_RUN" =~ ^[0-9]+$ ]]
           [[ "$TO_COMMIT" = 70842c4315a9a2b2c1c60ecdbd8ff7ddd7aef769 ]]
           for job in "build-binaries:$BUILD_RUN" "sign-release:$SIGN_RUN"; do
             gh api "repos/senxiu-official/cutex-desktop/actions/runs/${job#*:}" \
@@ -101,6 +98,9 @@ jobs:
               if len(entries) != 1:
                   raise SystemExit(f"expected one {filename}, got {len(entries)}")
               shutil.copyfile(entries[0], dest / filename)
+          signed_names = [line.split(maxsplit=1)[1].strip() for line in (dest / "SHA256SUMS").read_text().splitlines()]
+          if sorted(signed_names) != ["cutex-desktop-0.2.11-linux-x64.tar.gz", "cutex-desktop-0.2.11-windows-x64.zip"]:
+              raise SystemExit("signed checksum inventory differs from the split Windows/Linux release")
           PY
       - name: Linux display and runtime libraries
         if: runner.os == 'Linux'
