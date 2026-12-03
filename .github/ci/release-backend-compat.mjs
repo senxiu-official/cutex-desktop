@@ -117,11 +117,11 @@ try {
     const probeLines=[
       "  const expected = JSON.parse(process.env.COMPAT_FIXTURE);",
       "  const probe = async (expected) => {",
-      "    const caps = await cutex.capabilities();",
+      "    const caps = await cutex.api.capabilities();",
       "    if (!caps?.featureList?.includes('artifacts') || caps.cutexBuild?.commit !== expected.commit) return null;",
       "    const audience = caps.featureList.includes('artifact-audience');",
       "    if (audience !== expected.audience) throw new Error('artifact audience capability differs');",
-      "    const list = await cutex.artifactStoreList({project: expected.project, ...(audience ? {view: 'forOwner'} : {})});",
+      "    const list = await cutex.api.artifactStoreList({project: expected.project, ...(audience ? {view: 'forOwner'} : {})});",
       "    if (!list?.items?.some(item => item.name === expected.name)) return null;",
       "    return {version: caps.cutexBuild.version, commit: caps.cutexBuild.commit, audience, artifactRead: true};",
       "  };",
