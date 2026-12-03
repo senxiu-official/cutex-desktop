@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applicableIssues, inRange, KNOWN_ISSUES_MAX_BYTES, localizedText, parseKnownIssues, parseRange, type KnownIssuesDoc } from "../src/shared/knownIssues";
+import { applicableIssues, cutexRangeVersion, inRange, KNOWN_ISSUES_MAX_BYTES, localizedText, parseKnownIssues, parseRange, type KnownIssuesDoc } from "../src/shared/knownIssues";
 import { handleKnownIssuesRequest, KNOWN_ISSUES_MAX_AGE_MS, KNOWN_ISSUES_MIN_INTERVAL_MS, KNOWN_ISSUES_URL, KnownIssuesSource } from "../src/main/knownIssues";
 import type { Transport, TransportResponse } from "../src/main/updateTransport";
 
@@ -92,6 +92,22 @@ describe("version ranges", () => {
     expect(ids({})).toEqual(["always", "oldDesktop", "oldCutex"]);
     expect(ids({ desktop: "0.1.3", cutex: "0.1.1" })).toEqual(["always", "oldCutex"]);
     expect(ids({ desktop: "0.1.2", cutex: "0.1.2" })).toEqual(["always", "oldDesktop"]);
+  });
+
+  // Owner 2026-12-01: 关于 → 已知问题 still listed the cutex 0.1.1 Windows entries with r306 connected:
+  // the range was matched against `cutexBuild.release` ("r306", no version), so it counted as unknown.
+  it("matches a host's range against its real build info: own r306 builds, public 0.2.x, unknown", () => {
+    const parsed = parseKnownIssues(doc([issue("always"), issue("oldCutex", { appliesTo: { cutex: "<0.1.3" } })]))!;
+    const shown = (build: Parameters<typeof cutexRangeVersion>[0]) => applicableIssues(parsed, { cutex: cutexRangeVersion(build) }).map((i) => i.id);
+    const own = { version: "0.1.5", release: "r306", commit: "58f85d8e", builtAt: null, profile: "release", channel: "main" } as const;
+    const pub = { version: "0.1.5", release: "0.2.6", commit: "ca0bfb3f", builtAt: "2026-11-28T00:00:00Z", profile: "release", channel: "release" } as const;
+    expect(cutexRangeVersion(own)).toBe("0.1.5");
+    expect(shown(own)).toEqual(["always"]);
+    expect(cutexRangeVersion(pub)).toBe("0.2.6");
+    expect(shown(pub)).toEqual(["always"]);
+    expect(shown({ ...pub, release: "0.1.1", version: "0.1.1" })).toEqual(["always", "oldCutex"]);
+    // Unknown: no build info (cutex before r224 / not connected), a dev build, a non-version: shown.
+    for (const build of [null, undefined, { version: "?", release: null }, { version: "?", release: "r306" }]) expect(shown(build)).toEqual(["always", "oldCutex"]);
   });
 });
 

@@ -61,7 +61,7 @@ describe("new owner tab identity", () => {
 });
 
 const view = (id: string, name: string, color: BrowserIdentityView["color"]): BrowserIdentityView =>
-  ({ id, name, color, initial: name[0]!, isDefault: id === "default", createdAt: 0, updatedAt: 0, revision: 1, hosts: [], openTabs: 0 });
+  ({ id, name, color, initial: name[0]!, isDefault: id === "default", createdAt: 0, updatedAt: 0, revision: 1, hosts: [], openTabs: 0, access: { assistants: "none", chosen: [], directors: false, confirmSends: true } });
 
 describe("identity menus", () => {
   beforeEach(() => {

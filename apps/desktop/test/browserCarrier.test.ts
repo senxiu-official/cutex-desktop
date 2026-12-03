@@ -54,6 +54,7 @@ describe("background carrier preferences", () => {
   });
   it("cannot be built for an owner partition or an unregistered host id", () => {
     expect(browserCarrierPreferences("ssh-box").partition).toBe("persist:browser-agent-ssh-box");
+    expect(browserCarrierPreferences("ssh-box", 1, "ag-0123456789abcdef0123456789abcdef").partition).toBe("persist:browser-ag-0123456789abcdef0123456789abcdef-ssh-box");
     for (const host of ["", "../x", "persist:browser-local", "local\n"]) expect(() => browserCarrierPreferences(host)).toThrow();
   });
 });

@@ -2,6 +2,13 @@ import type { SideChat, SideEvent } from "../../../../shared/sideChat";
 import type { ModuleMock } from "../../dev/mockTypes";
 import { sideMessage, sideMessageId, sideModel, sideReplyErrorMessage } from "../../../../shared/sideChatInput";
 
+/**
+ * `?sidestuck=open`: the open never answers (a Claude agent's fork that does not return). `?sidestuck=run`: the side
+ * chat opens already running a turn nobody sent, and stopping it changes nothing (the host had nothing to stop).
+ * Owner 2026-11-28: a side chat with no message of the owner's kept going with no stop control.
+ */
+const STUCK = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("sidestuck");
+
 /** Entirely separate from MockCore.nativeEvent: even preview Side must never change main history. */
 export const mock: ModuleMock = {
   features: { new: ["side-chat"] },
@@ -64,6 +71,7 @@ export const mock: ModuleMock = {
       async sideOpen(sessionId, input = {}) {
         const model = sideModel(input.model);
         core.unsupportedFor(sessionId, "sideChat");
+        if (STUCK === "open") return new Promise<never>(() => {});
         const old = [...chats.values()].find(c => c.sessionId === sessionId && c.status !== "closed");
         if (old) {
           return { error: { code: "side_chat_already_open", message: "side_chat_already_open", details: { chatId: old.id, anchorTurnId: old.anchorTurnId } } };
@@ -72,6 +80,10 @@ export const mock: ModuleMock = {
         const chat: SideChat = { id, sessionId, threadId: `side-${id}`, anchorTurnId: input.anchorTurnId ?? null, runtimeGeneration: 1,
           lastTurnId: input.lastTurnId ?? null, forkedThroughTurnId: input.lastTurnId ?? "turn-2",
           status: "ready", createdAt: now, updatedAt: now, activeTurnId: null, revision: 1, events: [], pendingRequests: [], truncated: false, model: model ?? "GPT · preview", effort: "medium" };
+        if (STUCK === "run") {
+          chat.status = "running"; chat.activeTurnId = "turn-auto";
+          chat.events.push({ seq: 1, method: "turn/started", params: { threadId: chat.threadId, turn: { id: "turn-auto", status: "inProgress", startedAt: Date.now() / 1000 } } });
+        }
         chats.set(id, chat); return copy(chat);
       },
       async sideList(sessionId) { return { chats: structuredClone([...chats.values()].filter(c => c.sessionId === sessionId && c.status !== "closed")) }; },
@@ -108,6 +120,7 @@ export const mock: ModuleMock = {
       },
       async sideInterrupt(sessionId, chatId) {
         const chat = get(sessionId, chatId), turnId = chat.activeTurnId;
+        if (STUCK === "run" && turnId === "turn-auto") return copy(chat);
         chat.status = "ready"; chat.activeTurnId = null; chat.pendingRequests = [];
         if (turnId) event(chat, "turn/completed", { threadId: chat.threadId, turn: { id: turnId, status: "interrupted" } });
         else changed(chat);

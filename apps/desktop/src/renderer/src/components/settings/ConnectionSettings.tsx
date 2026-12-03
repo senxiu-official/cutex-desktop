@@ -38,6 +38,7 @@ import { isTokenImportHost } from "../../lib/hostTokenImport";
 import { useSettingsCard } from "../../lib/settingsDrafts";
 import { Tag } from "../../components/Tag";
 import { useOwnerWindow } from "../../lib/ownerContext";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 function useCapabilities(): CapabilitiesView | null | undefined {
   const api = useTargetApi();
@@ -296,6 +297,7 @@ function TestResult({ result }: { result: HostTestResult }) {
   if (result.ok)
     return (
       <div className="mt-1 text-xs text-ok-text">
+        <Icon name="checked" size="xs" inline className="mr-1" />
         {t("host.test.ok", { version: cutexBuildText(result.cutexBuild, { dev: t("cutexBuild.dev"), legacy: t("cutexBuild.legacy") }), host: result.hostId ?? "?" })}
         {result.missing && result.missing.length > 0 && <span className="ml-2 text-warn">{t("host.test.missing", { features: result.missing.join(", ") })}</span>}
       </div>
@@ -435,8 +437,8 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
       </div>
       {host.kind === "ssh" && <RouteList host={host} disabled={busy !== null || editing} onMove={(targets) => void moveRoute(targets)} />}
       <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 pl-6 text-xs text-muted">
-        <span className="flex items-center gap-2">
-          {t("host.color")}
+        <span className="flex basis-full items-start gap-2">
+          <span className="shrink-0 pt-0.5">{t("host.color")}</span>
           <HostColorPicker hostId={host.id} value={look.color} />
         </span>
         <span className="flex items-center gap-2" title={t("host.autoConnectHint")}>
@@ -476,7 +478,7 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
               {form.targets.map((target, index) => (
                 <div className="flex items-center gap-1" key={index}>
                   <span className="w-5 shrink-0 text-center font-mono text-caption/[inherit] text-subtle">{index + 1}</span>
-                  <TextInput width="w-full" mono label={`${t("host.targets")} ${index + 1}`} value={target} placeholder="hostc-lan / me@host:22" onChange={(value) => setForm((current) => ({ ...current, targets: current.targets.map((item, itemIndex) => itemIndex === index ? value : item) }))} />
+                  <TextInput width="w-full" mono label={`${t("host.targets")} ${index + 1}`} value={target} placeholder="secondary-lan / me@host:22" onChange={(value) => setForm((current) => ({ ...current, targets: current.targets.map((item, itemIndex) => itemIndex === index ? value : item) }))} />
                   <IconButton label={t("host.removeAddress")} danger disabled={form.targets.length === 1} onClick={() => {
                     editCard.changed();
                     setForm((current) => ({ ...current, targets: current.targets.filter((_, itemIndex) => itemIndex !== index) }));

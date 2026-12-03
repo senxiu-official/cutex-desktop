@@ -147,3 +147,37 @@ describe("ContinuationInbox", () => {
     expect(btn("deny")).not.toBeNull();
   });
 });
+
+// delegation-continuation-stall-v1 (owner 2026-11-28): the cards are paused continuations and read 继续 / 停止.
+describe("ContinuationInbox on a stall host", () => {
+  const stallHost = () => host(["delegation-continuation-approval-v1", "delegation-continuation-stall-v1"]);
+  it("titles the section 自动继续已暂停 and each card with its pause reason; 继续 / 停止 decide with the card's CAS", async () => {
+    fx.list.mockImplementation(async (projectId: string | null) => projectId === "proj" ? [approval({ reason: "stall" })] : [approval({ id: "cap-9", delegationId: "ask-9", projectId: null, reason: "quota" })]);
+    await render([stallHost()]);
+    expect(el.querySelector("h2")!.textContent).toBe(en["delegation.cont.inboxPaused"]);
+    expect(el.textContent).toContain(en["delegation.cont.inboxPausedHint"]);
+    const cards = el.querySelectorAll("[data-continuation-approval]");
+    expect(cards[0]!.querySelector("[data-continuation-reason]")!.textContent).toBe(`${en["delegation.status.continuationPaused"]} · ${en["delegation.cont.pausedStall"].replace("{n}", "8")}`);
+    expect(cards[1]!.querySelector("[data-continuation-reason]")!.textContent).toBe(`${en["delegation.status.continuationPaused"]} · ${en["delegation.cont.pausedQuota"]}`);
+    expect(btn("approve")!.textContent).toBe(en["delegation.cont.resume"]);
+    expect(btn("deny")!.textContent).toBe(en["delegation.cont.stop"]);
+    await click(btn("approve")!);
+    expect(fx.decide.mock.calls[0]![1]).toMatchObject({ approvalId: "cap-1", decision: "approve", expectedRevision: 2, expectedDigest: "c".repeat(64), expectedEpoch: 5 });
+  });
+  it("停止 asks for a reason in place before anything is sent", async () => {
+    fx.list.mockImplementation(async (projectId: string | null) => projectId === "proj" ? [approval({ reason: "stall" })] : []);
+    await render([stallHost()]);
+    await click(btn("deny")!);
+    expect(fx.decide).not.toHaveBeenCalled();
+    expect(el.textContent).toContain(en["delegation.cont.stopReason"]);
+    expect(btn("denyConfirm")!.textContent).toBe(en["delegation.cont.stopConfirm"]);
+    await type("不再需要");
+    await click(btn("denyConfirm")!);
+    expect(fx.decide.mock.calls[0]![1]).toMatchObject({ decision: "deny", decisionNote: "不再需要" });
+  });
+  it("an older host keeps the r296 title and words", async () => {
+    await render([host()]);
+    expect(el.querySelector("h2")!.textContent).toBe(en["delegation.cont.inbox"]);
+    expect(btn("approve")!.textContent).toBe(en["delegation.cont.allow"]);
+  });
+});

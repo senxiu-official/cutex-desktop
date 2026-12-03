@@ -23,6 +23,7 @@ import { Tag } from "../../components/Tag";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 export type PickerMode = "add" | "director";
 
@@ -343,7 +344,7 @@ export function MemberPicker({
             <div className="px-4 py-10 text-center text-sm text-subtle">
               <p>{t("projects.picker.noMembers")}</p>
               <button onClick={onAddFirst} className="mt-2 text-accent hover:underline">
-                {t("projects.picker.addFirst")} →
+                {t("projects.picker.addFirst")}<Icon name="go" size="sm" inline className="ml-1" />
               </button>
             </div>
           ) : rows.length === 0 && !hiddenChats ? (

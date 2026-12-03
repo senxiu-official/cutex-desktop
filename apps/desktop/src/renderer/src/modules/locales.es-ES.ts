@@ -19,7 +19,6 @@ const projectView = {
   "project-view.stream.includeOwnerTurns": "Incluir los turnos que inicié",
   "project-view.stream.emptyAutonomous": "Aún no hay otra actividad. Elige «Turnos» para incluir los turnos que iniciaste.",
   "project-view.title": "Vista de proyecto",
-  "project-view.description": "Un panel con lo que hace cada {{agent}} de un proyecto, quién delegó en quién, el trabajo en segundo plano y la actividad reciente. Se abre en un {{shelf}}; también desde ⌘K y el menú del proyecto",
   "project-view.tabTitle": "Proyecto · {name}",
   "project-view.pick": "Elegir proyecto",
   "project-view.follow": "Seguir la conversación actual",

@@ -3,14 +3,16 @@
 // word the card. Nothing here grants, opens or reads a page.
 import type { ApprovalRecord, BrowserClaimApprovalDetails } from "./ipc";
 
-/** Per-profile 「浏览器控制」: ask every time / local pages without asking (default) / always allow. */
+/** How main treats a claim of a host without browser-identities-v1 (r308: fixed; the per-profile setting was removed):
+ *  local pages without asking, everything else on the owner's card. */
 export type BrowserClaimMode = "ask" | "local" | "always";
-export const BROWSER_CLAIM_MODES: readonly BrowserClaimMode[] = ["ask", "local", "always"];
 export const DEFAULT_BROWSER_CLAIM_MODE: BrowserClaimMode = "local";
-export const isBrowserClaimMode = (value: unknown): value is BrowserClaimMode => value === "ask" || value === "local" || value === "always";
 
-/** Why main granted a claim without the owner's click (shown on the tab's control banner and in the log). */
+/** Why main granted a claim without the owner's click (shown on the tab's control banner and in the log). "session" /
+ *  "profile" came from r307's removed settings and no longer occur. */
 export type BrowserClaimAutoReason = "local" | "session" | "profile";
+/** A claim audit entry's reason; "direct": a browser-identities-v1 claim of a tab in an identity open to that agent. */
+export type BrowserClaimAuditReason = BrowserClaimAutoReason | "direct";
 
 /** A tab main may hand over for a claim: attached, not loading, not leased or controlled. */
 export interface BrowserClaimTab { guestId: string; tabKey: string; url: string; title: string; pageGeneration: number; pool: "owner" | "agent" }

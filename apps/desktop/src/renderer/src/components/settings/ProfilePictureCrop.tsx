@@ -7,6 +7,10 @@ import { useProfileLooksSynced } from "../../lib/profileLooks";
 import { useTargetHostId } from "../../lib/targetHost";
 import { Button, SettingsGroup } from "./Form";
 import { useOverlayRoot } from "../../lib/ownerContext";
+import { blobToDataUrl, fitImage } from "../../lib/imageFit";
+
+const CROP_SOURCE_EDGE = 2048;
+const CROP_SOURCE_BYTES = 8 * 1024 * 1024;
 
 /** Both picture upload entry points share this cropper; confirmation only updates the draft. */
 export function ProfilePictureCrop({ file, onCancel, onConfirm }: { file: File; onCancel(): void; onConfirm(picture: string): void }) {
@@ -25,16 +29,15 @@ export function ProfilePictureCrop({ file, onCancel, onConfirm }: { file: File; 
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     active.current = true;
-    // Renderer CSP permits data images. Keep the original resolution for crop preview.
-    const reader = new FileReader();
-    reader.onload = () => { if (active.current && typeof reader.result === "string") setUrl(reader.result); };
-    reader.onerror = () => { if (active.current) setError(true); };
-    reader.readAsDataURL(file);
+    // Renderer CSP permits data images. A large photo is first shrunk to a working copy (2048 px is far more than the
+    // 128 px result needs, and the crop dialog stays responsive); a small one is shown as it is.
+    void fitImage(file, { maxEdge: CROP_SOURCE_EDGE, maxBytes: CROP_SOURCE_BYTES })
+      .then((fitted) => blobToDataUrl(fitted.blob))
+      .then((next) => { if (active.current) setUrl(next); }, () => { if (active.current) setError(true); });
     const modal = dialog.current!;
     modal.showModal();
     return () => {
       active.current = false;
-      reader.abort();
       modal.close();
     };
   }, [file]);

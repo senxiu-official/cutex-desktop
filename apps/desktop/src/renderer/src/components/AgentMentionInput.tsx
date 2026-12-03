@@ -1,12 +1,14 @@
 import { isImeComposing } from "../lib/ime";
 import { EDITOR_PLACEHOLDER_CLASS } from "../lib/composerPlaceholder";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState,
-  type ClipboardEvent, type HTMLAttributes, type KeyboardEvent } from "react";
+  type ClipboardEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { composerMentionTokens, type ComposerMentionToken } from "../lib/composerMentionTokens";
+import { composerMentionTokens, type ComposerMentionToken } from "@cutex-desktop/cutex-client/mentions";
 import { ProfileMentionChip } from "./ProfileMentionChip";
-import { agentMentionEditorValue, atomicMentionSelection, readMentionSelection, writeMentionSelection,
+import { ProjectMentionChip } from "./ProjectMentionChip";
+import { agentMentionEditorValue, ARTIFACT_CHIPS, atomicMentionSelection as atomicSelection, readMentionSelection, writeMentionSelection,
   type MentionSelection } from "../lib/agentMentionEditor";
+import { ArtifactMentionChip } from "./ArtifactMentionChip";
 import { AgentMentionChip } from "./AgentMentionChip";
 
 export interface AgentMentionInputHandle {
@@ -29,6 +31,10 @@ export interface AgentMentionInputProps extends Omit<HTMLAttributes<HTMLDivEleme
   placeholder?: string;
   /** The conversation's host: profile chips name their profile from this host's list. */
   hostId?: string | null;
+  /** mention-grants-v1: artifact links are chips too (cutex-client mentions/mentionTokens). */
+  artifactChips?: boolean;
+  /** Something after a chip inside its atom (the composer's sharing badge); null = nothing. */
+  chipExtra?(token: ComposerMentionToken): ReactNode;
 }
 interface Snapshot extends MentionSelection { value: string }
 
@@ -41,8 +47,13 @@ interface ChipPortal { host: HTMLElement; token: ComposerMentionToken }
 
 /** Used for drafts containing canonical agent links or explicit profile/model references. The parent keeps ordinary drafts in a textarea. */
 export const AgentMentionInput = forwardRef<AgentMentionInputHandle, AgentMentionInputProps>(function AgentMentionInput(
-  { value, onChange, onSelect, onKeyDown, onPaste, onHistory, placeholder, hostId, className, style, ...attributes }, ref,
+  { value, onChange, onSelect, onKeyDown, onPaste, onHistory, placeholder, hostId, artifactChips = false, chipExtra, className, style, ...attributes }, ref,
 ) {
+  // Read at each use: the editor's atoms follow the host's feature without re-creating its callbacks.
+  const artifacts = useRef(artifactChips);
+  artifacts.current = artifactChips;
+  const tokensOf = (text: string) => composerMentionTokens(text, artifacts.current);
+  const atomicMentionSelection = (text: string, start: number, end?: number) => atomicSelection(text, start, end, artifacts.current);
   const element = useRef<HTMLDivElement>(null);
   const current = useRef(value);
   const caret = useRef<MentionSelection>({ start: value.length, end: value.length });
@@ -60,12 +71,14 @@ export const AgentMentionInput = forwardRef<AgentMentionInputHandle, AgentMentio
     const doc = root.ownerDocument, fragment = doc.createDocumentFragment();
     const chips: ChipPortal[] = [];
     let cursor = 0;
-    for (const token of composerMentionTokens(text)) {
+    for (const token of tokensOf(text)) {
       fragment.append(doc.createTextNode(text.slice(cursor, token.start)));
       const host = doc.createElement("span");
       host.setAttribute("contenteditable", "false");
       host.setAttribute("data-agent-mention-raw", token.raw);
       if (token.kind === "agent") host.setAttribute("data-agent-mention-id", token.id);
+      else if (token.kind === "project") host.setAttribute("data-project-mention-raw", token.raw);
+      else if (token.kind === "artifact") host.setAttribute("data-artifact-mention", token.artifactId);
       else host.setAttribute("data-profile-mention-raw", token.raw);
       host.style.display = "inline-flex";
       host.style.height = "1em";
@@ -174,7 +187,7 @@ export const AgentMentionInput = forwardRef<AgentMentionInputHandle, AgentMentio
       } else if (event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward") {
         const range = selection();
         const backward = event.inputType === "deleteContentBackward";
-        const token = composerMentionTokens(current.current).find(item => backward ? item.end === range.start : item.start === range.end);
+        const token = tokensOf(current.current).find(item => backward ? item.end === range.start : item.start === range.end);
         if (range.start !== range.end || token) {
           event.preventDefault(); remember();
           const start = range.start === range.end && backward ? token!.start : range.start;
@@ -211,7 +224,7 @@ export const AgentMentionInput = forwardRef<AgentMentionInputHandle, AgentMentio
     }
     if (event.key === "Enter") { event.preventDefault(); replaceSelection("\n"); return; }
     const range = selection();
-    const tokens = composerMentionTokens(current.current);
+    const tokens = tokensOf(current.current);
     // Chromium replaces a deleted final separator after a noneditable atom with a filler BR.
     // Commit this one-character deletion ourselves so it cannot become an unintended newline.
     if (event.key === "Backspace" && range.start === range.end && current.current[range.start - 1] === " " &&
@@ -245,7 +258,7 @@ export const AgentMentionInput = forwardRef<AgentMentionInputHandle, AgentMentio
     if (cut) replaceSelection("");
   }
   return <div {...attributes} ref={element} role={attributes.role ?? "textbox"} aria-multiline="true"
-    contentEditable suppressContentEditableWarning data-agent-mention-editor="" data-placeholder={placeholder}
+    contentEditable suppressContentEditableWarning data-agent-mention-editor="" data-placeholder={placeholder} {...{ [ARTIFACT_CHIPS]: artifactChips ? "" : undefined }}
     className={`outline-none ${EDITOR_PLACEHOLDER_CLASS} ${className ?? ""}`}
     style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...style }}
     onKeyDown={handleKeyDown}
@@ -281,6 +294,12 @@ export const AgentMentionInput = forwardRef<AgentMentionInputHandle, AgentMentio
     onCopy={event => { attributes.onCopy?.(event); if (!event.defaultPrevented) copy(event, false); }}
     onCut={event => { attributes.onCut?.(event); if (!event.defaultPrevented) copy(event, true); }}
     onDrop={event => { attributes.onDrop?.(event); event.preventDefault(); }}>
-    {portals.map(({ host, token }) => createPortal(token.kind === "agent" ? <AgentMentionChip id={token.id} name={token.name} interactive={false} /> : <ProfileMentionChip token={token} hostId={hostId} />, host, `${token.start}:${token.raw}`))}
+    {portals.map(({ host, token }) => createPortal(<>
+      {token.kind === "agent" ? <AgentMentionChip id={token.id} name={token.name} interactive={false} />
+        : token.kind === "project" ? <ProjectMentionChip token={token} hostId={hostId} />
+        : token.kind === "artifact" ? <ArtifactMentionChip token={token} />
+        : <ProfileMentionChip token={token} hostId={hostId} />}
+      {chipExtra?.(token)}
+    </>, host, `${token.start}:${token.raw}`))}
   </div>;
 });

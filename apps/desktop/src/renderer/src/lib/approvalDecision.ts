@@ -4,6 +4,7 @@
 // never a second decision path. Store bindings; the pure parts are in lib/approvals.
 import { useEffect, useMemo } from "react";
 import type { ApprovalDecision, ApprovalDecisionOrigin, ApprovalDecisionResult, ApprovalRecord } from "../../../shared/ipc";
+import type { PaProjectCreationSelection } from "../../../shared/personalAssistants";
 import { LOCAL_HOST_ID } from "../../../shared/hosts";
 import { bridge } from "../bridge";
 import { featuresOf, useApp } from "../store";
@@ -20,16 +21,16 @@ export async function decideRoutingReviewOn(host: string, record: import("../../
  * once), another host's straight to that host (its list follows `cutex/approvals/changed`). `where`:
  * cutex approval-decided-by facts, only for a cutex that has it (an older one refuses `client`).
  */
-export function sendApprovalDecision(hostId: string, approvalId: string, decision: ApprovalDecision, note?: string, where?: ApprovalDecisionOrigin): Promise<ApprovalDecisionResult> {
+export function sendApprovalDecision(hostId: string, approvalId: string, decision: ApprovalDecision, note?: string, where?: ApprovalDecisionOrigin, projectCreation?: PaProjectCreationSelection): Promise<ApprovalDecisionResult> {
   const s = useApp.getState();
-  return hostId === (s.hosts?.active ?? LOCAL_HOST_ID) ? s.decideApproval(approvalId, decision, note, where) : hostApi(hostId).decideApproval(approvalId, decision, note, where);
+  return hostId === (s.hosts?.active ?? LOCAL_HOST_ID) ? s.decideApproval(approvalId, decision, note, where, projectCreation) : hostApi(hostId).decideApproval(approvalId, decision, note, where, projectCreation);
 }
 
 /** A decision made on this desktop: the one local trace line (errors.jsonl `reported`), then the call. */
-export function decideApprovalOn(hostId: string, record: ApprovalRecord, decision: ApprovalDecision, how: ApprovalDecisionOrigin, note?: string): Promise<ApprovalDecisionResult> {
+export function decideApprovalOn(hostId: string, record: ApprovalRecord, decision: ApprovalDecision, how: ApprovalDecisionOrigin, note?: string, projectCreation?: PaProjectCreationSelection): Promise<ApprovalDecisionResult> {
   bridge.shell?.logError({ kind: "reported", message: approvalDecisionTrace(record, decision, how, hostId) }).catch(() => {});
   const where = featuresOf(useApp.getState(), hostId).has(APPROVAL_DECIDED_BY_FEATURE) ? how : undefined;
-  return sendApprovalDecision(hostId, record.approvalId, decision, note, where);
+  return sendApprovalDecision(hostId, record.approvalId, decision, note, where, projectCreation);
 }
 
 export interface AskReview {

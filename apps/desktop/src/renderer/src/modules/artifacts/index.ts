@@ -122,7 +122,7 @@ export default defineModule({
         run: (ref) => {
           const key = ref.kind === VIEW ? (ref.params.ref ?? ref.key) : ref.key;
           if (!parseArtifactRef(key)) return;
-          copyArtifactLink(key, (ref.params.name ?? ref.title).replace(/\s+v\d+$/, ""));
+          copyArtifactLink(key, (ref.params.name ?? ref.title).replace(/\s+v\d+$/, ""), ref.hostId);
         },
       },
       {

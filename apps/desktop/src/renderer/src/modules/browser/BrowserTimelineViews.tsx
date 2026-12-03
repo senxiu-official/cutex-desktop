@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, Globe, LoaderCircle, ShieldAlert, ShieldX, X } from "lucide-react";
+import { Camera, Eye, Globe, LoaderCircle, ShieldAlert, ShieldX, X } from "lucide-react";
 import type { BrowserTurnShot } from "../../../../shared/browser";
 import type { MessageImage } from "../../../../shared/input";
 import { ImageThumb } from "../../components/ImageThumbs";
@@ -13,6 +13,21 @@ import { useTimelineContext } from "../timelineItemsView";
 import { afterBrowserHostsDelivered, browserHostCurrent, useBrowserHostEpoch } from "./hosts";
 import { browserLoadedToolItem, browserTimelineImage, browserTimelineRefusalKey, browserToolView, browserTurnShots, isBrowserTool } from "./browserTimeline";
 import { useUserLayoutToggle } from "../../lib/userLayoutToggle";
+import { useAgentHeldTabs } from "./heldTabs";
+import { showBrowserTab } from "./showTab";
+
+/**
+ * 「显示这个标签」 under a write main refused on an owner-pool tab that is not on screen (owner 2026-12-02): shown while
+ * that agent's tab still asks for it (the request is gone once a write went through or the owner showed it).
+ */
+function ShowTabButton({ hostId, sessionId }: { hostId: string; sessionId: string }) {
+  const { t } = useI18n();
+  const asking = useAgentHeldTabs(hostId, sessionId).find(view => view.ownerNotices?.some(notice => notice.kind === "show"));
+  if (!asking) return null;
+  return <button type="button" data-browser-show-tab={asking.tabKey} title={asking.title || asking.url}
+    className="mt-1 ml-5 flex items-center gap-1 text-accent hover:underline" onClick={() => showBrowserTab(hostId, asking.tabKey)}>
+    <Eye size={12} aria-hidden />{t("browser.timeline.show")}</button>;
+}
 
 function Screenshot({ src }: { src: string }) {
   const { t } = useI18n();
@@ -73,7 +88,9 @@ function ToolRow({ item, sessionId, hostId, epoch }: { item: RawItem; sessionId:
       {model.title && <span className="shrink-0 text-subtle">{t(model.summary)}</span>}
       {approval && <span className="shrink-0">· {t(approval === "required" ? "tool.approvalRequired" : "tool.declined")}</span>}
     </div>
-    {model.errorCode && <p className={`ml-5 text-caption/[inherit] ${approval ? "text-subtle" : "text-danger"}`}>{t(browserTimelineRefusalKey(model.errorCode) ?? browserErrorKey(model.errorCode))}</p>}
+    {model.errorCode && <p className={`ml-5 text-caption/[inherit] ${approval || model.askedToShow || model.movingToBackground ? "text-subtle" : "text-danger"}`} data-browser-asked-to-show={model.askedToShow || undefined}>
+      {t(model.askedToShow ? "browser.timeline.askedToShow" : model.movingToBackground ? "browser.timeline.movingToBackground" : browserTimelineRefusalKey(model.errorCode) ?? browserErrorKey(model.errorCode))}</p>}
+    {model.askedToShow && <ShowTabButton hostId={hostId} sessionId={sessionId} />}
     {model.steps.length > 0 && <ol className="ml-5 mt-0.5 space-y-0.5" data-browser-script-steps>
       {model.steps.map((step, index) => <li key={index} className={`flex min-w-0 items-center gap-1.5 ${step.ok ? "text-subtle" : "text-danger"}`}>
         {step.ok ? <Globe size={11} className="shrink-0" /> : <X size={11} className="shrink-0" />}

@@ -182,8 +182,8 @@ describe("wiring (source)", () => {
     expect(sidebar).not.toMatch(/<TopNav /);
     expect(sidebar.indexOf("data-sidebar-search")).toBeLessThan(sidebar.indexOf("<RestoreBanner compact />"));
   });
-  it("新建智能体 is 「person +」 and, like 快速启动, opens 快速启动's menu on right-click", () => {
-    expect(src("modules/agent-config/index.ts")).toMatch(/icon: UserPlus[^\n]*menu: \{ open: openQuickStartMenu/);
+  it("新建智能体 is 「person +」 (the bow + with maid icons, test/agentIcons) and, like 快速启动, opens 快速启动's menu on right-click", () => {
+    expect(src("modules/agent-config/index.ts")).toMatch(/icon: NewAgentIcon[^\n]*menu: \{ open: openQuickStartMenu/);
     expect(src("modules/quick-chats/index.ts")).toMatch(/menu: \{ open: openQuickStartMenu/);
   });
 });

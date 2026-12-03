@@ -1,6 +1,6 @@
 // One icon for anything named in a row (owner 2026-11-24: projects, agents and Profiles always show their icon where
 // they are named — pickers, pair lists, chips, settings lists). It draws the existing faces, so every surface shows the
-// same thing: an agent's Avatar (by its session id: lib/agentLook resolves the rest from the snapshots), a project's
+// same thing: an agent's Avatar (by its session id: its own avatar from lib/agentAvatar, the rest from lib/agentLook), a project's
 // ProjectBadge (prefs `projectIcons` over the cutex presentation), a Profile's ProfileAvatar.
 //
 // Alignment: the icon sits in a fixed slot (`slot`, default the icon box) centred on the text line, so names after
@@ -47,14 +47,15 @@ function ProfileEntityAvatar({ entity, size }: { entity: Extract<EntityRef, { ki
 /**
  * A name in running text with its icon before it (owner 2026-11-25: summaries, banners, system cards). The icon box is
  * 0.9em tall, vertically centred on the text (the 16 px icon overflows it), so the line height never changes; icon and
- * name do not wrap apart. `entity` null = just the name.
+ * name do not wrap apart. `entity` null = just the name. The name is semibold (owner 2026-12-03: an entity in running
+ * text stands out at 600, not full bold).
  */
 export function EntityMention({ entity, children, className = "" }: { entity: EntityRef | null | undefined; children: ReactNode; className?: string }) {
   if (!entity) return <>{children}</>;
   return (
     <span data-entity-mention={entity.kind} className={`whitespace-nowrap ${className}`}>
       <span className="mr-1 inline-flex h-[0.9em] items-center align-middle"><EntityIcon entity={entity} /></span>
-      {children}
+      <span className="font-semibold">{children}</span>
     </span>
   );
 }

@@ -299,3 +299,34 @@ export function stripFrontMatter(text: string): string {
   const m = /^﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/.exec(text);
   return m ? text.slice(m[0].length).replace(/^\s*\n/, "") : text;
 }
+
+/**
+ * 外部 MCP 登记: the draft as one whole MCP server table (cutex keeps the definition the owner confirmed; nothing is
+ * merged into an earlier one, and the catalog never returns secrets, so a change is entered in full). Empty fields and
+ * keys are left out; tool lists are not part of a registration.
+ */
+export function mcpDraftConfig(draft: McpDraft): Record<string, unknown> {
+  const config: Record<string, unknown> = {};
+  const map = (entries: readonly MapEntry[]) => {
+    const out: Record<string, string> = {};
+    for (const e of entries) if (e.key.trim()) out[e.key.trim()] = e.value;
+    return Object.keys(out).length ? out : undefined;
+  };
+  const put = (key: string, value: unknown) => {
+    if (value !== undefined && value !== null && value !== "" && !(Array.isArray(value) && !value.length)) config[key] = value;
+  };
+  if (draft.transport === "stdio") {
+    put("command", draft.command.trim());
+    put("args", parseArgLines(draft.args));
+    put("cwd", draft.cwd.trim());
+    put("env", map(draft.env));
+  } else {
+    put("url", draft.url.trim());
+    put("bearer_token_env_var", draft.bearerTokenEnvVar.trim());
+    put("http_headers", map(draft.httpHeaders));
+    put("env_http_headers", map(draft.envHttpHeaders));
+  }
+  put("startup_timeout_sec", draft.startupTimeoutSec);
+  put("tool_timeout_sec", draft.toolTimeoutSec);
+  return config;
+}

@@ -9,7 +9,7 @@
 // the form tests what is typed there (a draft with the typed key; nothing is saved). The result shows inline, in plain
 // words per error class.
 import { useEffect, useRef, useState } from "react";
-import { Check, KeyRound, Loader2, TriangleAlert, X } from "lucide-react";
+import { Check, KeyRound, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import {
   FEATURE_PROFILE_LIMIT, FEATURE_PROFILE_MODEL_MAX, FEATURE_PROFILE_NAME_MAX, FEATURE_PROFILE_PROTOCOLS, FEATURE_PROFILE_QUOTA_TYPES,
   FEATURE_PROFILE_TEST_FEATURE,
@@ -26,6 +26,7 @@ import { useSettingsCard } from "../../lib/settingsDrafts";
 import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
 import { useApp } from "../../store";
 import { Pencil } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 /** Rows on the page; all of them are on the sub-page (R6). */
 export const FEATURE_PROFILES_ON_PAGE = 5;
@@ -86,7 +87,7 @@ function TestOutcome({ state }: { state: TestState }) {
   const { t } = useI18n();
   if (!state) return null;
   if (state.kind === "running") {
-    return <span className="inline-flex items-center gap-1 text-subtle" role="status" data-feature-profile-test="running"><Loader2 size={12} className="animate-spin" aria-hidden />{t("feature-profiles.test.running")}</span>;
+    return <span className="inline-flex items-center gap-1 text-subtle" role="status" data-feature-profile-test="running"><LoaderCircle size={12} className="animate-spin" aria-hidden />{t("feature-profiles.test.running")}</span>;
   }
   if (state.kind === "error") {
     return <span className="inline-flex items-center gap-1 text-danger" role="status" data-feature-profile-test="error"><X size={12} className="shrink-0" aria-hidden />{state.text}</span>;
@@ -203,7 +204,7 @@ function Row({ hostId, profile: p, canTest, editing, onEdit, effect }: { hostId:
         <>
           <span data-feature-profile={p.id}>{p.name}</span>
           {/* As a Profile card's problems beside its name (⚠ 未设置 API key). */}
-          {!p.keyPresent && <span className="ml-2 text-xs text-warn" data-feature-profile-key-missing="">⚠ {t("feature-profiles.key.missing")}</span>}
+          {!p.keyPresent && <span className="ml-2 text-xs text-warn" data-feature-profile-key-missing=""><Icon name="warning" size="xs" inline className="mr-0.5" />{t("feature-profiles.key.missing")}</span>}
         </>
       }
       detail={

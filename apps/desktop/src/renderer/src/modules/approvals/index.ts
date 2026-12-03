@@ -15,6 +15,7 @@ import { APPROVAL_AUTO_RULES_FEATURE } from "../../lib/approvals";
 const ApprovalRulesSettings = lazyPage(() => import("./ApprovalRules").then((m) => m.ApprovalRulesSettings));
 const ApprovalRuleAuditAll = lazyPage(() => import("./ApprovalRules").then((m) => m.ApprovalRuleAuditAll));
 const ApprovalRulesAll = lazyPage(() => import("./ApprovalRules").then((m) => m.ApprovalRulesAll));
+const ProjectApprovalRules = lazyPage(() => import("./ApprovalRules").then((m) => m.ProjectApprovalRules));
 
 export default defineModule({
   id: "approvals",
@@ -31,6 +32,8 @@ export default defineModule({
     "conversation.overlay": [{ id: "approvals.browserClaim", order: 200, Overlay: BrowserClaimOverlay }],
     // A cutex tool call that answered approval_required / approval_denied: a line under its row.
     "timeline.tool": [{ id: "approvals.tool", order: 350, match: (item) => approvalOfTool(item) !== null, Row: ApprovalToolRow }],
+    // The 项目 page's 协作 segment: this project's rules and their audit (v1.34 `segment`).
+    "project.tab": [{ id: "approvals.projectRules", tab: "approval-rules", order: 600, titleKey: "approvals.rules.settings", segment: "collab", requires: { capabilities: [APPROVAL_AUTO_RULES_FEATURE] }, Body: ProjectApprovalRules }],
     "settings.section": [{
       id: "approvals.rules.settings",
       page: "collab",

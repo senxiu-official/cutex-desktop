@@ -24,6 +24,13 @@ describe("cutex build info", () => {
     expect(cutexBuildLabel(null)).toBeNull();
   });
 
+  it("uses the product version when it identifies the build", () => {
+    expect(cutexBuildLabel(build({ version: "0.2.7-r308", release: "r308", commit: SHA }))).toBe("0.2.7-r308 · 5f30a7c");
+    expect(cutexBuildLabel(build({ version: "0.2.7", release: "0.2.7", channel: "release" }))).toBe("0.2.7");
+    expect(cutexBuildLabel(build({ version: "0.2.7-r308" }))).toBe("0.2.7-r308");
+    expect(cutexBuildLabel(build({ version: "?", release: "r308" }))).toBe("r308");
+  });
+
   it("tags only the release channel", () => {
     expect(cutexBuildChannelTag(build())).toBeNull();
     expect(cutexBuildChannelTag(build({ channel: "release" }))).toBe("release");

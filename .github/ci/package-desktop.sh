@@ -61,6 +61,18 @@ work="$root/../desktop-package"
 rm -rf "${work:?}"
 mkdir -p "$work"
 MSYS2_ARG_CONV_EXCL='*' node scripts/package-portable.mjs "$(native "$work/$name")" --no-source --channel release --release-page "$release_page" --version "$version"
+commit="$(git rev-parse HEAD)"
+app_manifest="$work/$name/resources/app/package.json"
+if [[ "$platform" == macos-* ]]; then
+  app_manifest="$work/$name/Cutex.app/Contents/Resources/app/package.json"
+fi
+node - "$(native "$app_manifest")" "$version" "$commit" <<'NODE'
+const [path, version, commit] = process.argv.slice(2);
+const manifest = JSON.parse(require("node:fs").readFileSync(path, "utf8"));
+if (manifest.version !== version || manifest.commit !== commit || manifest.channel !== "release") {
+  throw new Error("packaged desktop does not match the planned version, commit and channel");
+}
+NODE
 
 case "$platform" in
   linux-x64)
@@ -79,7 +91,6 @@ case "$platform" in
     archive="$name.zip"
     ;;
 esac
-commit="$(git rev-parse HEAD)"
 cat > "$out/BUILD-INFO-$platform.json" <<EOF
 {
   "version": "$version",

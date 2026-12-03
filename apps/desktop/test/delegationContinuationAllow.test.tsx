@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// delegation-18f5c3 / 1a4b39 (owner 2026-11-25, Hostb #47c47e): a delegation whose auto-continue expired offers 允许继续
+// delegation-18f5c3 / 1a4b39 (owner 2026-11-25, Remote #47c47e): a delegation whose auto-continue expired offers 允许继续
 // on the card / side detail, gated by cutex's resumeContinuation. Reasons name only what the desktop sees, 上线 promises
 // nothing, an unknown outcome keeps its original action id until its receipt settles it.
 import { act, createElement as h } from "react";
@@ -14,7 +14,7 @@ import { en } from "../src/renderer/src/i18n/en";
 type Runtime = { status: string; activeTurnId: string | null; runtimeGeneration: number };
 const fx = vi.hoisted(() => ({
   owner: true, runtime: null as Runtime | null, start: null as { phase: string; since: number } | null, archived: false,
-  read: vi.fn(), action: vi.fn(), decision: vi.fn(), operation: vi.fn(), bringOnline: vi.fn(), refresh: vi.fn(), gate: null as null | (() => void),
+  read: vi.fn(), action: vi.fn(), decision: vi.fn(), operation: vi.fn(), bringOnline: vi.fn(), refresh: vi.fn(), gate: null as null | (() => void), features: new Set<string>(),
 }));
 vi.mock("../src/renderer/src/store", () => {
   const state = () => ({ sidebar: {
@@ -24,6 +24,7 @@ vi.mock("../src/renderer/src/store", () => {
   return {
     useApp: Object.assign((select: (s: unknown) => unknown) => select(state()), { getState: state }),
     sidebarOf: (s: { sidebar: unknown }) => s.sidebar,
+    featuresOf: () => fx.features,
   };
 });
 vi.mock("../src/renderer/src/lib/menus", () => ({ runtimeItem: () => ({ label: "Start", onSelect: fx.bringOnline }) }));
@@ -76,7 +77,7 @@ const click = async (b: HTMLButtonElement) => { await act(async () => b.click())
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear(); unresolved.restore();
-  fx.owner = true; fx.runtime = online(); fx.start = null; fx.gate = null; fx.archived = false;
+  fx.owner = true; fx.runtime = online(); fx.start = null; fx.gate = null; fx.archived = false; fx.features = new Set();
   fx.read.mockReset().mockResolvedValue(ok);
   fx.action.mockReset().mockImplementation(result("committed"));
   fx.operation.mockReset();
@@ -427,5 +428,91 @@ describe("wording (owner 2026-11-25)", () => {
       "modules/delegations/upgradeTreeMessages.ts", "modules/delegations/upgradeRunMessages.ts", "modules/delegations/i18n.locales.ts",
     ];
     for (const f of files) expect(readFileSync(resolve(root, f), "utf8"), f).not.toMatch(/续接|续跑|續接|續跑/);
+  });
+});
+
+// delegation-continuation-stall-v1 (owner 2026-11-28): no fixed cap; a paused delegation (stall / quota) reads 继续 / 停止
+// on the same approval card; a leftover `limited` row on such a host has no 允许继续 the host would refuse.
+describe("DelegationContinuationAllow on a stall host", () => {
+  const STALL = "delegation-continuation-stall-v1";
+  const paused = (pauseReason: string) => ask({ continuationWait: { state: "paused", kind: "after", since: "2026-11-28T00:00:00Z", nextWakeAt: null, pauseReason } });
+  const typeStop = async (text: string) => {
+    const area = el.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, text);
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+  };
+
+  it("stall: 自动继续已暂停 with the host's threshold, 继续 resumes with the approval's CAS and says 已继续", async () => {
+    fx.features = new Set([STALL]);
+    fx.read.mockResolvedValue({ ...ok, approval, stall: { emptyWakes: 8, threshold: 8 } });
+    await render(paused("stall"));
+    expect(el.querySelector("[data-continuation-allow]")!.getAttribute("data-continuation-paused")).toBe("stall");
+    expect(el.textContent).toContain(en["delegation.status.continuationPaused"]);
+    expect(el.querySelector("[data-continuation-reason]")!.textContent).toBe(en["delegation.cont.pausedStall"].replace("{n}", "8"));
+    expect(el.querySelector("[data-continuation-limit]")).toBeNull();
+    expect(allowButton()!.textContent).toBe(en["delegation.cont.resume"]);
+    expect(allowButton()!.title).toBe(en["delegation.cont.resumeHint"]);
+    expect(q("deny")!.textContent).toBe(en["delegation.cont.stop"]);
+    await click(allowButton()!);
+    expect(fx.decision.mock.calls[0]![1]).toMatchObject({ decision: "approve", approvalId: "cap-1", expectedRevision: 2, expectedDigest: "b".repeat(64), expectedEpoch: 5 });
+    expect(el.textContent).toContain(en["delegation.cont.resumed"]);
+    expect(el.textContent).not.toContain(en["delegation.cont.allowed"]);
+  });
+
+  it("quota: its own reason; 停止 is an in-place confirm that needs a reason and says 已停止", async () => {
+    fx.features = new Set([STALL]);
+    fx.read.mockResolvedValue({ ...ok, approval });
+    await render(paused("quota"));
+    expect(el.querySelector("[data-continuation-reason]")!.textContent).toBe(en["delegation.cont.pausedQuota"]);
+    await click(q("deny")!);
+    expect(fx.decision).not.toHaveBeenCalled();
+    expect(el.textContent).toContain(en["delegation.cont.stopReason"]);
+    expect(q("denyConfirm")!.textContent).toBe(en["delegation.cont.stopConfirm"]);
+    expect(q("denyConfirm")!.disabled).toBe(true);
+    await typeStop(" 不用再等了 ");
+    await click(q("denyConfirm")!);
+    expect(fx.decision.mock.calls[0]![1]).toMatchObject({ decision: "deny", decisionNote: "不用再等了" });
+    expect(el.textContent).toContain(en["delegation.cont.stopped"]);
+  });
+
+  it("approved while the handler is busy: 已继续，等 Kai 空闲后运行, also after the row leaves the paused state", async () => {
+    fx.features = new Set([STALL]);
+    fx.runtime = online({ activeTurnId: "turn-1" });
+    fx.read.mockResolvedValue({ ...ok, allowed: false, blockedReason: "handlerBusy", approval });
+    await render(paused("stall"));
+    expect(allowButton()!.title).toBe(en["delegation.cont.resumeWhenReady"].replace("{name}", "Kai"));
+    await click(allowButton()!);
+    expect(el.textContent).toContain(en["delegation.cont.resumedWaiting"].replace("{name}", "Kai"));
+    await render(ask({ revision: 9, continuationWait: { state: "ready", kind: "after", since: "2026-11-28T00:00:00Z", nextWakeAt: null } }));
+    expect(el.querySelector("[data-continuation-approved]")!.textContent).toBe(en["delegation.cont.resumedWaiting"].replace("{name}", "Kai"));
+  });
+
+  it("an unknown pause reason still reads 自动继续已暂停 with the generic explanation", async () => {
+    fx.features = new Set([STALL]);
+    fx.read.mockResolvedValue({ ...ok, approval });
+    await render(paused("somethingNew"));
+    expect(el.querySelector("[data-continuation-reason]")!.textContent).toContain("Auto-continue is paused; you or the project");
+  });
+
+  it("a leftover limited row on a stall host: what it is, no 允许继续 / 拒绝并停止 and no read", async () => {
+    fx.features = new Set([STALL]);
+    fx.read.mockResolvedValue({ ...ok, approval });
+    await render();
+    expect(el.querySelector("[data-continuation-legacy-limited]")!.textContent).toContain(en["delegation.cont.legacyLimited"]);
+    expect(allowButton()).toBeNull();
+    expect(q("deny")).toBeNull();
+    expect(fx.read).not.toHaveBeenCalled();
+  });
+
+  it("an older host keeps the r296 limited card unchanged", async () => {
+    fx.read.mockResolvedValue({ ...ok, approval, limit: { reason: "rounds", maxRounds: 32, maxElapsedSeconds: 86_400 } });
+    await render();
+    expect(el.querySelector("[data-continuation-legacy-limited]")).toBeNull();
+    expect(allowButton()!.textContent).toBe(en["delegation.cont.allow"]);
+    expect(q("deny")!.textContent).toBe(en["delegation.cont.deny"]);
+    expect(el.querySelector("[data-continuation-limit]")).not.toBeNull();
   });
 });

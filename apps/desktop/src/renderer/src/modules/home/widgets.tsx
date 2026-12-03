@@ -9,7 +9,7 @@
 // cover: 名片 opens the home module's own 个人页 pane (openProfile) and a tile opens its pin, which may be an
 // artifact, a link or a page pin (openPin). A widget of another module has neither: it uses `actions` only.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Activity, Bell, Clock3, ConciergeBell, LayoutGrid, UserRound } from "lucide-react";
+import { Activity, Bell, Clock3, LayoutGrid, UserRound } from "lucide-react";
 import type { HomePin, HomeTileSize } from "../../../../shared/home";
 import { useI18n, type MessageKey } from "../../i18n";
 import { formatDate } from "../../lib/dateText";
@@ -29,6 +29,7 @@ import { compactTokens, dayKey, homeStats } from "./stats";
 import { homeStore } from "./store";
 import { PinTileBody } from "./Tiles";
 import { Tag, CountBadge } from "../../components/Tag";
+import { AssistantFace } from "../../components/AssistantFace";
 
 export const PROFILE_WIDGET = "home.profile";
 export const CLOCK_WIDGET = "home.clock";
@@ -87,7 +88,7 @@ function ClockWidget({ now, height, width }: DesktopWidgetProps) {
   const big = Math.round(Math.min(height * 0.56, width * 0.3));
   return (
     <div className="home-clock flex h-full flex-col items-end justify-center text-right" data-home-block="clock">
-      <b className="block leading-[1.05] font-light tracking-wide tabular-nums" style={{ fontSize: big }}>
+      <b className="home-ink-big block leading-[1.05] font-light tracking-wide tabular-nums" style={{ fontSize: big }}>
         {time}
       </b>
       {height >= 72 && <span className="text-ui/[inherit] opacity-90">{date}</span>}
@@ -109,6 +110,7 @@ function NeedsWidget({ height, arranging, actions }: DesktopWidgetProps) {
   const byKey = useMemo(() => new Map(items.map((i) => [i.key, i.row])), [items]);
   // 个人助理 requests waiting for the owner (lib/assistantNeeds): open the assistant's 请求 tab.
   const assistants = useMemo(() => new Map(items.flatMap((i) => (i.assistant ? [[i.chip.key, i.assistant.assistantId] as const] : []))), [items]);
+  const assistantSessions = useMemo(() => new Map(items.flatMap((i) => (i.assistant ? [[i.chip.key, i.assistant.sessionId ?? null] as const] : []))), [items]);
   const open = (c: AttentionChip) => {
     if (arranging) return;
     const host = c.hostId ?? focus;
@@ -140,7 +142,7 @@ function NeedsWidget({ height, arranging, actions }: DesktopWidgetProps) {
         const row = byKey.get(hostKey(c.hostId ?? focus, c.id));
         return (
           <button key={c.key} ref={i === 0 ? first : undefined} onClick={() => open(c)} className="flex w-full items-start gap-2.5 rounded-ctl px-1 py-2 text-left text-ui/[inherit] hover:bg-[rgba(127,127,140,0.12)]" data-home-need={c.signal}>
-            {row ? <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={20} signal="idle" /> : assistants.has(c.key) ? <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-attention-soft text-warn-text"><ConciergeBell size={12} /></span> : <span className="size-[22px]" />}
+            {row ? <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={20} signal="idle" /> : assistants.has(c.key) ? <AssistantFace name={c.name} sessionId={assistantSessions.get(c.key)} size={22} /> : <span className="size-[22px]" />}
             <span className="min-w-0">
               <span className="block truncate">{c.name}</span>
               <span className={`block truncate text-caption/[inherit] font-semibold ${c.signal === "error" ? "text-danger" : "text-warn-text"}`}>{assistants.has(c.key) ? t("personal-assistants.needs.reason", { n: c.count }) : signalLabel(t, c.signal, needs.get(c.key))}</span>

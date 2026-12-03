@@ -4,11 +4,12 @@
 // to be), so the 标题行 rail can align with its centre whatever the icon kind. Inside a fold toggle (`toggle`),
 // pointing at the icon itself (its 18 x 20 px slot, group `group/icon`) or keyboard focus on the
 // toggle (`group/fold` :focus-visible) swaps the icon for the chevron.
-import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
+import type { ComponentType } from "react";
+import { ChevronDown, ChevronRight, type LucideProps } from "lucide-react";
 import type { ProjectIconChoice } from "../lib/projectIcons";
 import { ProjectBadge } from "./ProjectBadge";
 
-export type GroupIconSource = { badge: string; color: string; icon?: ProjectIconChoice | null } | { glyph: LucideIcon };
+export type GroupIconSource = { badge: string; color: string; icon?: ProjectIconChoice | null } | { glyph: ComponentType<LucideProps> };
 
 export function ProjectIcon({ source, toggle }: { source: GroupIconSource; toggle?: "open" | "closed" }) {
   const Chevron = toggle === "open" ? ChevronDown : ChevronRight;

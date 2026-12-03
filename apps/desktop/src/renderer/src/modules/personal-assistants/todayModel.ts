@@ -1,6 +1,6 @@
 // 「今日」 helpers (no components here, so the component files keep Fast Refresh): the pane kind's id / state / title,
 // which assistant a 今日 shows and the narrow-window test of the top band. Opening is ./todayOpen (loaded on use);
-// the view itself is ./TodayView.
+// the view itself is the 今日 Shelf (./TodayShelf).
 import { useMemo, useSyncExternalStore } from "react";
 import { useI18n } from "../../i18n";
 import { requestGroup } from "../../lib/personalAssistants";
@@ -11,9 +11,27 @@ import type { PaneTitle, SideTabProps } from "../slots";
 import { defaultRow, useDefaultAssistantRef, type DefaultAssistantRef } from "./defaultAssistant";
 
 export const TODAY_KIND = "personal-assistants.today";
-export type TodayState = Record<string, never>;
-export const todayState = (): TodayState => ({});
-export const parseTodayParams = (raw: Json): TodayState | null => (raw === null || typeof raw === "object" ? {} : null);
+/** The tabs an open may ask for (./shelfModel ShelfTarget; spelled here so the shell's opens need no import). */
+const TODAY_TABS = ["today", "projects", "requests", "templates", "notes", "settings", "grants", "contacts", "history", "manage"] as const;
+export type TodayTab = (typeof TODAY_TABS)[number];
+/** The ask's keys besides `tab` (./alauneScope askFromParams: the former 个人助理 page's params). */
+const ASK_KEYS = ["host", "id", "view", "scope", "template", "review", "reviewRevision", "request"] as const;
+/**
+ * An entry's ask (./alauneScope): a scope (`host` + `id`, `scope=all`, `view=requests`), a tab, a 定期任务 or request to
+ * show first; `at` tells a new ask from the same one asked again.
+ */
+export type TodayState = { tab?: TodayTab; at?: number } & Partial<Record<(typeof ASK_KEYS)[number], string>>;
+const asked = (s: TodayState) => !!s.tab || ASK_KEYS.some((k) => !!s[k]);
+export const todayState = (params?: TodayState | null): TodayState => (params && asked(params) ? { ...params, at: Date.now() } : {});
+export function parseTodayParams(raw: Json): TodayState | null {
+  if (raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const out: TodayState = {};
+  if (typeof r.tab === "string" && (TODAY_TABS as readonly string[]).includes(r.tab)) out.tab = r.tab as TodayTab;
+  for (const k of ASK_KEYS) if (typeof r[k] === "string" && r[k]) out[k] = r[k] as string;
+  return out;
+}
 
 export interface TodayTarget {
   hostId: string;
@@ -55,8 +73,9 @@ export function useTodayTitle({ hostId, sessionId }: SideTabProps<TodayState>): 
   const target = useTodayTarget(hostId, sessionId);
   const n = usePa((s) => (target ? decideCount(s.byHost, target.hostId, target.assistant.id) : 0));
   return {
-    title: t("personal-assistants.todayView.title"),
-    tooltip: target ? `${t("personal-assistants.todayView.title")} · ${target.assistant.config.name}` : undefined,
+    // The surface is the 个人助理 term (owner 2026-11-29); À LA UNE is its first tab.
+    title: t("personal-assistants.nav"),
+    tooltip: target ? `${t("personal-assistants.nav")} · ${target.assistant.config.name}` : undefined,
     attention: n > 0 ? n : undefined,
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentAlias, agentMatches, realAgentName, realNameTip } from "../src/renderer/src/lib/agentAlias";
+import { agentAlias, agentMatches, realNameTip } from "../src/renderer/src/lib/agentAlias";import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 
 const agent = { cutexSessionId: "cutex.1", displayName: "小侦探", formalAgentName: "demo-analysis-public-r1", displayNameOverride: "小侦探", threadName: null };
 const plain = { cutexSessionId: "cutex.2", displayName: "demo-director-r2", formalAgentName: "demo-director-r2", displayNameOverride: null, threadName: null };

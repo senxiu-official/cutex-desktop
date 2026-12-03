@@ -19,7 +19,6 @@ const projectView = {
   "project-view.stream.includeOwnerTurns": "내가 시작한 턴 포함",
   "project-view.stream.emptyAutonomous": "아직 다른 활동이 없습니다. 내가 시작한 턴을 포함하려면 «턴»을 선택하세요.",
   "project-view.title": "프로젝트 보기",
-  "project-view.description": "프로젝트의 각 {{agent}}가 무엇을 하는지, 누가 누구에게 위임했는지, 백그라운드 작업과 최근 활동을 보여 주는 창. {{shelf}}에서 열리며 ⌘K와 프로젝트 메뉴에서도 열 수 있습니다",
   "project-view.tabTitle": "프로젝트 · {name}",
   "project-view.pick": "프로젝트 선택",
   "project-view.follow": "현재 대화 따라가기",

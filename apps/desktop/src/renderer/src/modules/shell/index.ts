@@ -8,7 +8,7 @@ import { openSideColumn } from "../../lib/sideActions";
 import { useOutdatedAgentCount } from "../../lib/runtimePackagesView";
 import { defineModule } from "../slots";
 import { getUiPrefs, setUiPref } from "../../lib/prefs";
-import { AVATAR_SUB, AVATAR_SUB_ANCHORS } from "../../lib/portraitSettingsNav";
+import { AVATAR_SUB, AVATAR_SUB_ANCHORS, HEADWEAR_SUB, HEADWEAR_SUB_ANCHORS } from "../../lib/portraitSettingsNav";
 import { ABOUT_SEARCH, APPEARANCE_SEARCH, GENERAL_SEARCH, SHORTCUTS_SEARCH, SIDEBAR_SEARCH, SIDES_SEARCH, COMPOSER_SEARCH, ME_SEARCH, ACCESS_SEARCH } from "./settingsSearch";
 import { toggleSettingsFromNav, useSettingsBadge, useSettingsShelfOpen, useSettingsTitle } from "./settingsNav";
 import { lazyPage } from "../../lib/lazyPage";
@@ -24,6 +24,7 @@ const ShelfOnlySection = lazyPage(() => import("../../components/settings/PanelP
 const GeneralPage = lazyPage(() => import("../../components/settings/AppSettings").then((m) => m.GeneralPage));
 const AppearancePage = lazyPage(() => import("../../components/settings/AppearanceSettings").then((m) => m.AppearancePage));
 const AvatarSubPage = lazyPage(() => import("../../components/settings/AvatarSubPage").then((m) => m.AvatarSubPage));
+const HeadwearSubPage = lazyPage(() => import("../../components/settings/AvatarSubPage").then((m) => m.HeadwearSubPage));
 const SidebarPage = lazyPage(() => import("../../components/settings/AppSettings").then((m) => m.SidebarPage));
 const SidesPage = lazyPage(() => import("../../components/settings/SidesSettings").then((m) => m.SidesPage));
 const TrayPage = lazyPage(() => import("../../components/settings/PanelPages").then((m) => m.TrayPage));
@@ -78,8 +79,11 @@ export default defineModule({
       // 应用（本机）
       { id: "shell.general", page: "general", group: "app", order: 100, icon: SlidersHorizontal, titleKey: "shell.general", source: "local",  hintKey: "settings.pageHint.general", Page: GeneralPage, ...GENERAL_SEARCH },
       { id: "shell.appearance", page: "appearance", group: "app", order: 200, icon: Palette, titleKey: "shell.appearance", source: null, hintKey: "settings.pageHint.appearance", Page: AppearancePage, ...APPEARANCE_SEARCH,
-        // 头像 (owner 2026-11-27): every avatar setting on one sub-page (lib/portraitSettingsNav); old anchors land there.
-        subPages: { [AVATAR_SUB]: { titleKey: "avatarPage.title", hintKey: "avatarPage.hint", Page: AvatarSubPage, anchors: AVATAR_SUB_ANCHORS } } },
+        // 头像 and 头饰 (owner 2026-11-28): the avatar galleries on two sub-pages (lib/portraitSettingsNav); old anchors land there.
+        subPages: {
+          [AVATAR_SUB]: { titleKey: "avatarPage.title", hintKey: "avatarPage.hint", Page: AvatarSubPage, anchors: AVATAR_SUB_ANCHORS },
+          [HEADWEAR_SUB]: { titleKey: "appearance.headwear", hintKey: "avatarPage.headwearHint", Page: HeadwearSubPage, anchors: HEADWEAR_SUB_ANCHORS },
+        } },
       // By screen region, left to right (owner 2026-10-18): 左侧栏 · 对话 (conversation module, 300) · 输入区 · 状态 · 右侧栏与留白.
       { id: "shell.sidebar", page: "sidebar", group: "app", order: 250, icon: PanelLeft, titleKey: "settings.panel.sidebar", source: "local",  hintKey: "settings.pageHint.sidebar", Page: SidebarPage, ...SIDEBAR_SEARCH },
       { id: "shell.sides", page: "sides", group: "app", order: 450, icon: PanelRight, titleKey: "settings.panel.shelf", source: "local", hintKey: "settings.pageHint.sides", Page: SidesPage, ...SIDES_SEARCH,

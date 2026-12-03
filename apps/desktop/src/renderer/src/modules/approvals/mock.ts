@@ -23,7 +23,41 @@ const figApprovalId = "apr-5e7a0c3f9b2d4e61a8c07f1d2b3e4a59";
 const figSummary = "Keep service ifm-figs-preview persistently; run its command unrestricted as the owner";
 const HOLD_ID = "apr-7f3a91c2";
 const HOLD_MS = 95_000;
+// r307 `?pacreate`: 生活助理 (Kai) asks to create projects (personal_assistant_project_creation). The ledger card is
+// approved or edited; the photo card answers project_workspace_changed (its folder moved since the proposal).
+const PACREATE = typeof location !== "undefined" && new URLSearchParams(location.search).has("pacreate");
+const LIFE_PA = "pa-5c1f0e7a9b2d4c8e8f61a3b0d2c4e6f8";
+const creationCard = (approvalId: string, projectId: string, name: string, workspacePath: string, workspace: Record<string, unknown>, createsDirectory: boolean, director: Record<string, unknown>, firstTask: string | null, secondsAgo: number): MockApproval => ({
+  approvalId, kind: "personal_assistant_project_creation", reason: "personal_assistant_project_creation", requesterCutexSessionId: "kai", requesterName: "Kai", projectId: "pa-life",
+  summary: `Create project ${name}`, requestSha256: (approvalId === "apr-pac-ledger" ? "3f" : "8a").repeat(32), state: "pending", createdAt: iso(secondsAgo),
+  details: { assistantId: LIFE_PA, actionId: `pa-create-${projectId}`, projectRef: { instanceId: "inst-local", projectId }, workspacePath, createsDirectory,
+    proposal: { presentation: { display_name: name, badge_label: name.slice(0, 2), color: "#2f9e44", icon: null }, workspace, director, firstTask } },
+});
+const creationCards: MockApproval[] = PACREATE ? [
+  creationCard("apr-pac-ledger", "family-ledger", "家庭账本", "D:\\Applications\\cutex-home\\project-workspaces\\family-ledger",
+    { kind: "managedRootNew", hostHome: { path: "D:\\Applications\\cutex-home", identity: "h-1" }, existingRoot: { path: "D:\\Applications\\cutex-home\\project-workspaces", identity: "r-1" }, directoryName: "family-ledger" }, true,
+    { name: "ledger-lead", profile: "claude", model: "claude-sonnet-5-5", reasoning: "medium", cwd: "D:\\Applications\\cutex-home\\project-workspaces\\family-ledger", runtime_backend: "claude_subscription" },
+    "把去年（2025 年）的银行和信用卡账单按月整理成一张表：日期、金额、类别、备注。\n类别先用：住房、饮食、交通、医疗、教育、其他。\n拿不准的条目单独列出来，不要猜。\n整理好后告诉我总支出和每类的占比。", 120),
+  creationCard("apr-pac-photos", "photo-archive", "照片整理", "D:\\Research\\photos-2025", { kind: "existing", directory: { path: "D:\\Research\\photos-2025", identity: "d-9" } }, false,
+    { name: "photos-lead", profile: "gamma", model: "gpt-5.5", reasoning: "high", cwd: "D:\\Research\\photos-2025", runtime_backend: "host" }, null, 900),
+] : [];
+// r318 `?paroles`: Kai asks to change cutex-desktop's roles (personal_assistant_project_roles): replace its Director
+// Eva with a named successor, make Alden a 副主管, revoke Helper's; the last one lacks its session (the generic card).
+const PAROLES = typeof location !== "undefined" && new URLSearchParams(location.search).has("paroles");
+const rolesCard = (approvalId: string, operation: Record<string, unknown>, summary: string, secondsAgo: number): MockApproval => ({
+  approvalId, kind: "personal_assistant_project_roles", reason: "personal_assistant_project_roles", requesterCutexSessionId: "kai", requesterName: "Kai", projectId: "desktop",
+  summary, requestSha256: approvalId.slice(-2).repeat(32), state: "pending", createdAt: iso(secondsAgo),
+  details: { operation, projectRef: { instanceId: "inst-local", projectId: "desktop" },
+    intent: { plan: { assistantId: LIFE_PA, homeInstanceId: "inst-local", callerSessionId: "kai", request: { actionId: `roles-${approvalId}`, projectRef: { instanceId: "inst-local", projectId: "desktop" }, expectedAssistantRevision: 4, expectedProjectRevision: 12, expectedAuthorityEpoch: 3, operation } }, autoConfirm: false, proposedAt: iso(secondsAgo), remote: null } },
+});
+const rolesCards: MockApproval[] = PAROLES ? [
+  rolesCard("apr-roles-a1", { kind: "replaceDirector", directorSessionId: "eva", predecessor: "member", successorName: "Nova" }, "Replace project Director · desktop", 60),
+  rolesCard("apr-roles-b2", { kind: "grantOperator", operatorSessionId: "alden", expectedGrantRevision: 2 }, "Grant Agent Operator · desktop", 240),
+  rolesCard("apr-roles-c3", { kind: "revokeOperator", expectedGrantRevision: 2 }, "Revoke Agent Operator · desktop", 600),
+] : [];
 const mockApprovals: MockApproval[] = [
+  ...rolesCards,
+  ...creationCards,
   {
     approvalId: figApprovalId, kind: "service_lifetime", reason: "persistent_service", requesterCutexSessionId: FIG_AGENT, requesterName: "ifm-ema-figures", projectId: "ifm-ema",
     summary: figSummary,
@@ -319,9 +353,19 @@ export const mock: ModuleMock = {
       const approvals = rows.slice(offset, offset + limit);
       return { approvals, nextCursor: offset + approvals.length < rows.length ? `${prefix}${offset + approvals.length}` : null };
     },
-    async decideApproval(approvalId, decision, note) {
+    async decideApproval(approvalId, decision, note, _origin, projectCreation) {
       const a = mockApprovals.find((x) => x.approvalId === approvalId);
       if (!a) return { ok: false, error: { code: "approval_not_found", message: "no approval has this id" } };
+      if (a.kind === "personal_assistant_project_creation" && decision === "approve") {
+        // cutex: the selection is bound to the card's digest; an identical replay of a decided card answers the record.
+        if (!projectCreation || projectCreation.expectedProposalDigest !== a.requestSha256) return { ok: false, error: { code: "project_creation_approval_changed", message: "the project proposal changed" } };
+        if (a.approvalId === "apr-pac-photos") return { ok: false, error: { code: "project_workspace_changed", message: "the workspace directory changed after the proposal" } };
+        if (a.state !== "pending") return JSON.stringify(a.details?.ownerSelection ?? { expectedProposalDigest: a.requestSha256 }) === JSON.stringify(projectCreation) ? { ok: true, approval: structuredClone(a) } : { ok: false, error: { code: "project_creation_approval_changed", message: "already decided differently" } };
+        a.details = { ...a.details, ownerSelection: projectCreation };
+        const ref = a.details?.projectRef as { projectId?: string } | undefined;
+        (globalThis as { __cutexMockPaCreationApproved?: (actionId: string, projectId: string) => void }).__cutexMockPaCreationApproved?.(String(a.details?.actionId), ref?.projectId ?? "");
+        console.info("[mock] project creation approved with", projectCreation);
+      }
       if (a.state !== "pending") return { ok: false, error: { code: "approval_not_pending", message: "the approval was already decided or expired" } };
       Object.assign(a, { state: decision === "approve" ? "approved" : "denied", decidedAt: new Date().toISOString(), note: note?.trim() || null });
       emitApprovalChange(core, decision === "approve" ? "approved" : "denied", a);

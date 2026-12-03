@@ -1,5 +1,5 @@
 // Turn / message time labels: relative while recent, clock time after (DESIGN §4.15).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AppLocale } from "../../../shared/locales";
 import { subscribeTick } from "./ticker";
 
@@ -76,6 +76,30 @@ setInterval(() => {
   clockNow = Date.now();
   for (const s of subscribers) s(clockNow);
 }, 30_000);
+
+/**
+ * `formatWhen(unixSeconds, clock, locale)` on the shared clock, re-rendering only when that text changes. A long
+ * history shows one per turn: with `useClock` every turn re-rendered on each tick even when its "11-07 06:11"
+ * stayed the same (perf 2026-12-01: 400 turns, a ~40 ms task every 30 s).
+ */
+export function useWhen(unixSeconds: number, locale: Locale): string {
+  const [now, setNow] = useState(clockNow);
+  const latest = useRef({ unixSeconds, locale, text: "" });
+  const text = formatWhen(unixSeconds, now, locale);
+  latest.current = { unixSeconds, locale, text };
+  useEffect(() => {
+    const tick = (n: number) => {
+      const { unixSeconds: at, locale: l, text: shown } = latest.current;
+      if (formatWhen(at, n, l) !== shown) setNow(n);
+    };
+    tick(clockNow);
+    subscribers.add(tick);
+    return () => {
+      subscribers.delete(tick);
+    };
+  }, []);
+  return text;
+}
 
 export function useClock(active = true): number {
   const [now, setNow] = useState(clockNow);

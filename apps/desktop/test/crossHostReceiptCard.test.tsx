@@ -92,16 +92,16 @@ describe("cross-host receipt on a delegation", () => {
   });
 
   it("the peer connected here (same instance id): its current name and 打开对端记录 on that host", async () => {
-    fx.hosts = [host("local", "This PC", null), host("hostb", "Hostb", LAB)];
+    fx.hosts = [host("local", "This PC", null), host("remote", "Remote", LAB)];
     await render(mirror(receipt("failed", "destinationRoutingRefused")), "en", true);
     expect($("[data-cross-host-word]")?.textContent).toBe("Failed");
     expect($("[data-cross-host-reason]")?.textContent).toContain("Destination project declined the route");
-    expect($("[data-cross-host-peer]")?.textContent).toBe("Hostb");
+    expect($("[data-cross-host-peer]")?.textContent).toBe("Remote");
     expect($("[data-cross-host-offline]")).toBeNull();
     // The detail is open from the start and names the snapshot the record has.
     expect($("[data-cross-host-detail]")?.textContent).toContain("Name when recorded: workstation-lab");
     await act(async () => $("[data-cross-host-open]")!.click());
-    expect(fx.opened).toEqual([["hostb", "ask-px-srcref"]]);
+    expect(fx.opened).toEqual([["remote", "ask-px-srcref"]]);
   });
 
   it("a host of the same name but another identity is not opened; the hover gives the instance id", async () => {
@@ -126,14 +126,14 @@ describe("cross-host receipt on a delegation", () => {
   });
 
   it("PeerParty (cards, lists, Next Up): the host part becomes the connected host's current name, by instance id only", async () => {
-    fx.hosts = [host("local", "This PC", null), host("hostb", "Hostb", LAB)];
+    fx.hosts = [host("local", "This PC", null), host("remote", "Remote", LAB)];
     localStorage.setItem("cutex-desktop.locale", "en");
     await act(async () => root.render(h(I18nProvider, null,
       h(PeerParty, { text: "proj-worker @ workstation-lab", label: "workstation-lab", instanceId: LAB, hostId: "local" }),
       h(PeerParty, { text: "helper@workstation-lab", label: "workstation-lab", instanceId: LAB, hostId: "local" }),
       h(PeerParty, { text: "proj-worker @ workstation-lab", label: "workstation-lab" }),
     )));
-    expect([...container.querySelectorAll("[data-testid=peer-party]")].map((e) => e.textContent)).toEqual(["proj-worker @ Hostb", "helper@Hostb", "proj-worker @ workstation-lab"]);
+    expect([...container.querySelectorAll("[data-testid=peer-party]")].map((e) => e.textContent)).toEqual(["proj-worker @ Remote", "helper@Remote", "proj-worker @ workstation-lab"]);
     fx.features = new Set();
     await act(async () => root.render(h(I18nProvider, null, h(PeerParty, { text: "proj-worker @ workstation-lab", label: "workstation-lab", instanceId: LAB, hostId: "local" }))));
     expect($("[data-testid=peer-party]")?.textContent).toBe("proj-worker @ workstation-lab");

@@ -30,7 +30,7 @@ import { Overlays } from "../src/renderer/src/components/Overlays";
 
 const svc = (extra: Partial<ServiceView> = {}) => ({ slug: "notes", displayName: "数学讲义", runtime: "managed", health: "reachable", lifetime: "persistent", archived: false, createdAt: "2026-11-23T04:00:00Z", ownerCutexSessionId: "cutex.a1", ...extra }) as ServiceView;
 const t = (k: string, v?: Record<string, string | number>) => (v ? `${k}(${Object.values(v).join(",")})` : k);
-type Row = { label: string; armed?: string; armedTone?: string; info?: string; onSelect(): void };
+type Row = { label: string; checked?: boolean; armed?: string; armedTone?: string; info?: string; onSelect(): void };
 const row = (s: ServiceView, onError = vi.fn()) =>
   (serviceMenu(s, t as never, onError).filter((e) => !!e && typeof e === "object" && "label" in e) as Row[]).find((e) => e.label.endsWith("services.remoteAccess"));
 const settle = async () => {
@@ -71,7 +71,8 @@ describe("the menu row", () => {
 
   it("on → off: low risk, no confirm, at once", async () => {
     const r = row(svc({ remoteAccess: true }))!;
-    expect(r.label).toBe("✓ services.remoteAccess");
+    expect(r.label).toBe("services.remoteAccess");
+    expect(r.checked).toBe(true);
     expect(r.armed).toBeUndefined();
     r.onSelect();
     await settle();

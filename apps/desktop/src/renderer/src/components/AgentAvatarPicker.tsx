@@ -5,7 +5,8 @@ import type { SessionAvatar } from "@cutex-desktop/protocol";
 import { useRef, useState } from "react";
 import { ChevronDown, Upload } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
-import { AVATAR_PALETTE, AVATAR_VALUE_MAX, cleanAvatar, hashColor } from "../lib/avatar";
+import { AVATAR_VALUE_MAX, avatarWithColor, cleanAvatar, hashColor } from "../lib/avatar";
+import { ColorChoices } from "./ColorChoices";
 import { Avatar } from "./Avatar";
 import type { AgentHint } from "../lib/agentHint";
 import { EmojiGrid } from "./EmojiGrid";
@@ -18,7 +19,12 @@ import { avatarSourceProblem, newPictureAvatar } from "../lib/agentPicture";
 import { Popover } from "./Menu";
 import { ProfilePictureCrop } from "./settings/ProfilePictureCrop";
 
-export function AgentAvatarPicker({ name, color, value, picture, director = false, family = null, hint = null, onChange, onOpen }: {
+export function AgentAvatarPicker({ name, color, value, picture, director = false, family = null, hint = null, combine = false, follow = null, onChange, onOpen }: {
+  /** `human-agent-avatar-mode` (r318): 跟随 Profile, the agent created with avatarMode inherit. Picking a face turns it off
+   *  (the page's onChange). */
+  follow?: { on: boolean; onChange(on: boolean): void } | null;
+  /** The host has `agent-avatar-color`: a colour joins the emoji / picture (as 编辑信息), else it replaces it. */
+  combine?: boolean;
   name: string;
   /** The new agent's host / project / model: without an avatar it shows the letter tile the sidebar will draw (components/Avatar `agent`). */
   hint?: AgentHint | null;
@@ -44,7 +50,9 @@ export function AgentAvatarPicker({ name, color, value, picture, director = fals
       <PortraitPackGrid value={value} family={family} columns={7} size={28} onPick={(next) => onChange(next)} className="max-h-56 overflow-y-auto pr-1" />
     </div>
   );
-  const customColor = value?.kind === "color" && !AVATAR_PALETTE.includes(value.value);
+  // With `agent-avatar-color` (combine) a colour joins an emoji / picture face; otherwise it is the face.
+  const joins = combine && (value?.kind === "emoji" || value?.kind === "icon");
+  const tint = value?.kind === "color" ? value.value : joins ? (value?.color ?? null) : null;
   const label = `${t("info.avatar")} / ${t("info.avatar.color")}`;
   return (
     <>
@@ -65,7 +73,12 @@ export function AgentAvatarPicker({ name, color, value, picture, director = fals
         <div className="space-y-3 p-2">
           <div className="flex items-center justify-between">
             <span className="text-xs text-subtle">{label}</span>
-            <button type="button" aria-pressed={!value} onClick={() => onChange(null)} className="rounded-md px-2 py-1 text-xs hover:bg-surface-2">{t("avatarStyle.reset" as MessageKey)}</button>
+            <div className="flex items-center gap-1">
+              {follow && <button type="button" aria-pressed={follow.on} data-avatar-follow="" data-tip={t("avatarStyle.followProfileHint" as MessageKey)}
+                onClick={() => { onChange(null); follow.onChange(true); }}
+                className={`rounded-md px-2 py-1 text-xs hover:bg-surface-2 ${follow.on ? "bg-surface-2 text-foreground ring-1 ring-accent" : ""}`}>{t("avatarStyle.followProfile" as MessageKey)}</button>}
+              <button type="button" aria-pressed={!value && !follow?.on} onClick={() => onChange(null)} className="rounded-md px-2 py-1 text-xs hover:bg-surface-2">{t("avatarStyle.reset" as MessageKey)}</button>
+            </div>
           </div>
           <div className="flex items-center gap-3">
             <Avatar name={name} color={color} avatar={value} picture={picture} agent={hint ?? {}} size={40} />
@@ -89,16 +102,13 @@ export function AgentAvatarPicker({ name, color, value, picture, director = fals
           <input aria-label={t("info.avatar.emoji")} placeholder={t("info.emojiPlaceholder")} maxLength={AVATAR_VALUE_MAX}
             value={value?.kind === "emoji" ? value.value : ""} onChange={(e) => onChange(cleanAvatar({ kind: "emoji", value: e.target.value }))}
             className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent" />
-          <div className="flex flex-wrap items-center gap-2">
-            {AVATAR_PALETTE.map((c) => <button type="button" key={c} title={c} aria-label={c}
-              aria-pressed={value?.kind === "color" && value.value === c} onClick={() => onChange({ kind: "color", value: c })}
-              className="h-5 w-5 rounded-full aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-surface" style={{ background: c }} />)}
-            <label title={t("info.customColor")} className={`relative h-5 w-5 shrink-0 cursor-pointer rounded-full focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-surface ${customColor ? "ring-2 ring-accent ring-offset-2 ring-offset-surface" : ""}`}
-              style={{ background: "conic-gradient(#ff5555, #ffdb55, #50cd77, #4cbbff, #9864ff, #ff55af, #ff5555)" }}>
-              <input type="color" aria-label={t("info.customColor")} value={value?.kind === "color" ? value.value : color ?? hashColor(name)}
-                onChange={(e) => onChange({ kind: "color", value: e.target.value })} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-            </label>
-          </div>
+          <ColorChoices value={tint} fallback={color ?? hashColor(name)} onChange={(c) => onChange(avatarWithColor(value, c, combine))}
+            leading={joins && value?.color ? (
+              <button type="button" onClick={() => { const { color: _c, ...face } = value; onChange(face as SessionAvatar); }} title={t("info.avatar.profileColor")} aria-label={t("info.avatar.profileColor")}
+                className="press h-6 rounded-full border border-dashed border-border px-2 text-caption/[inherit] text-muted hover:text-foreground">
+                {t("info.avatar.profileColor")}
+              </button>
+            ) : undefined} />
         </div>
       )}
     </Popover>

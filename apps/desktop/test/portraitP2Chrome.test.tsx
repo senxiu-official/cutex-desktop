@@ -23,7 +23,7 @@ vi.mock("../src/renderer/src/components/HostSwitcher", () => ({ HostSwitcher: ()
 vi.mock("../src/renderer/src/components/side/TitleBarLaunchers", () => ({ TitleBarLaunchers: () => h("span", { "data-stub": "launchers" }) }));
 vi.mock("../src/renderer/src/components/ShowDesktopButton", () => ({ ShowDesktopButton: () => h("button", { "data-show-desktop": "" }), useShowDesktopRow: () => ({ label: "pane.desktop", onSelect: () => {} }) }));
 vi.mock("../src/renderer/src/components/RestoreBanner", () => ({ RestoreChip: () => null }));
-vi.mock("../src/renderer/src/components/WindowControls", () => ({ LinuxControls: () => h("span", { "data-stub": "window-controls" }), CaptionSpace: () => null }));
+vi.mock("../src/renderer/src/components/WindowControls", () => ({ WindowButtons: () => h("span", { "data-stub": "window-controls" }) }));
 vi.mock("../src/renderer/src/modules/react", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useOpenPage: () => null,
@@ -71,7 +71,7 @@ function sidebar(sessions: SessionResource[], rows: Record<string, { projectId?:
 }
 
 const LOCAL = sidebar(
-  [session("lead", "Hostc"), session("quick", "Quick chat", { formalAgentName: null, registrationClass: "local_only" }), session("solo", "Solo")],
+  [session("lead", "Secondary"), session("quick", "Quick chat", { formalAgentName: null, registrationClass: "local_only" }), session("solo", "Solo")],
   { lead: { projectId: "p1" }, quick: {}, solo: {} },
   [{ id: "p1", name: "cutex-dev", director: "lead" }],
 );
@@ -141,5 +141,30 @@ describe("portrait: the header's ⤢ and the title bar's logo", () => {
     expect(btn().getAttribute("aria-expanded")).toBe("true");
     act(() => setUiPref("sidebarRail", true));
     expect(btn().getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("the window bar's search in a narrow bar (audit 2026-12-01: portrait at 150 % covered it)", () => {
+  const middle = { width: 300, height: 28 };
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-titlebar-title") ? middle.width : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-titlebar-title") ? middle.height : 0;
+    });
+  });
+  const search = () => container.querySelector<HTMLButtonElement>('[data-window-bar="search"]')!;
+  it("a roomy middle keeps the field; a squeezed one (even 0 wide) shows a search button beside the launchers that opens it", async () => {
+    await render(h(TitleBar));
+    expect(search().closest("[data-titlebar-title]")).not.toBeNull();
+    middle.width = 0;
+    await render(h(TitleBar, { key: "narrow" }));
+    expect(search().closest("[data-titlebar-title]")).toBeNull();
+    expect(search().closest('[data-window-bar="actions"]')).not.toBeNull();
+    expect(search().getAttribute("aria-label")).toMatch(/^Search/);
+    const before = fx.opened;
+    act(() => search().click());
+    expect(fx.opened).toBe(before + 1);
   });
 });

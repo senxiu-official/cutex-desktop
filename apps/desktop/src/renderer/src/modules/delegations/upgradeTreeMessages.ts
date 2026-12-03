@@ -6,6 +6,7 @@ export const zhCN = {
   "delegations.upgrade.tree.unloaded": "关联委托尚未加载",
   "delegations.upgrade.tree.ancestorRestricted": "此祖先的内容不可见",
   "delegations.upgrade.tree.title": "委托树",
+  "delegations.upgrade.tree.stopTree": "停止它和下级委托…",
   "delegations.upgrade.tree.open": "打开委托树",
   "delegations.upgrade.tree.project": "项目",
   "delegations.upgrade.tree.choose": "选择项目查看委托树",

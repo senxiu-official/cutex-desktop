@@ -9,7 +9,7 @@ import type { AdmissionNextStep } from "@cutex-desktop/protocol";
 import type { AdmissionRow } from "./legacyDelivery/admissionOrder";
 import { useOwnerWindow } from "./ownerContext";
 
-export type QueueChipKind = "queued" | "inserting" | "paused" | "messages" | "delegations" | "alarms" | "asksPaused" | "agentPaused" | "quota";
+export type QueueChipKind = "queued" | "inserting" | "paused" | "messages" | "delegations" | "alarms" | "asksPaused" | "agentPaused" | "projectPaused" | "quota";
 
 export interface QueueChip {
   kind: QueueChipKind;

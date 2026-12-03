@@ -9,7 +9,7 @@
 import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { SidebarSnapshot } from "../../../shared/ipc";
-import { isQuickChat } from "./sidebar";
+import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
 import { sharedResizeObserver } from "./resizeHub";
 
 /** Header items that fold into the ⋯ menu when the column is narrow, in the order they fold. */

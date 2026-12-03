@@ -3,7 +3,7 @@
 // (DelegationDetailBody: brief, progress, questions, result, actions, ⋯ with 跳到委托卡片). The record
 // comes from the host-keyed store (live); one the store has not loaded comes from the detail.
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowLeftRight, ArrowRight, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, LoaderCircle } from "lucide-react";
 import type { AskAttemptView, AskDetail, AskSummary } from "../../../../shared/ipc";
 import { DelegationDetailBody } from "../../components/DelegationCard";
 import { DelegationHops, DelegationStatusMark, DelegationTag } from "../../components/DelegationParts";
@@ -65,11 +65,12 @@ export function DetailBody({ instance, hostId, close }: SideBodyProps<DetailStat
         close();
       }}><ArrowLeft size={13} aria-hidden />{t("settings.back")}</button>
     </div>
-    <div className="min-h-0 flex-1">{hostId ? <Detail hostId={hostId} askId={instance.state.askId} /> : <Note tone="danger">{t("gutter.reason.bad-ref")}</Note>}</div>
+    <div className="min-h-0 flex-1">{hostId ? <DelegationDetail hostId={hostId} askId={instance.state.askId} /> : <Note tone="danger">{t("gutter.reason.bad-ref")}</Note>}</div>
   </div>;
 }
 
-function Detail({ hostId, askId }: { hostId: string; askId: string }) {
+/** One delegation's detail (header + body): the side detail's content, also the project page's 委托 tab (modules/projects/pages). */
+export function DelegationDetail({ hostId, askId }: { hostId: string; askId: string }) {
   const { t, locale } = useI18n();
   const record = useDelegation(hostId, askId);
   const detail = useAskDetail(hostId, askId, record?.revision ?? null);
@@ -103,7 +104,7 @@ function Detail({ hostId, askId }: { hostId: string; askId: string }) {
     if (detail === undefined)
       return (
         <Note>
-          <Loader2 size={12} className="animate-spin" />
+          <LoaderCircle size={12} className="animate-spin" />
           {t("delegations.loading")}
         </Note>
       );
@@ -121,9 +122,9 @@ function Detail({ hostId, askId }: { hostId: string; askId: string }) {
     ) : isOwnerRequest(d.requester) ? (
       <span className="shrink-0 font-medium text-foreground">{t("delegation.you")}</span>
     ) : (
-      <Who id={requester} name={requesterName(d.requester) ?? (requester ? nameOf(requester) : null)} size={16} />
+      <Who id={requester} name={requesterName(d.requester) ?? (requester ? nameOf(requester) : null)} size={16} strong />
     );
-  const to = peer?.side === "target" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} hostId={hostId} /> : <Who id={d.target || null} name={targetName} size={16} />;
+  const to = peer?.side === "target" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} hostId={hostId} /> : <Who id={d.target || null} name={targetName} size={16} strong />;
   return (
     <div className="message-body flex h-full min-h-0 min-w-0 max-w-full flex-col" data-testid="delegation-detail" data-ask-id={askId}>
       <div className="shrink-0 border-b border-border/60 px-3 py-2" onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host: hostId, views }))}>
@@ -153,7 +154,7 @@ function Detail({ hostId, askId }: { hostId: string; askId: string }) {
       <div ref={bodyRef} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-2">
         {focus && <FocusNote focus={focus} hostId={hostId} answerId={d.answerId ?? null} hasResult={!!(d.answerId || d.answerPreview)} reviewOpen={focus.approval ? approvalCardInDetail(d, focus.approval) : reviewCardInDetail(d)} />}
         <DelegationDetailBody d={d} brief={detail?.body?.text ?? null} here={null} host={hostId} layout="side" />
-        <AttemptTable attempts={detail?.attempts ?? []} closed={!!d.closed} limited={openContinuationWait(d)?.state === "limited"} />
+        <AttemptTable attempts={detail?.attempts ?? []} closed={!!d.closed} limited={(() => { const s = openContinuationWait(d)?.state; return s === "limited" ? "limited" : s === "paused" ? "paused" : false; })()} />
       </div>
     </div>
   );
@@ -184,7 +185,7 @@ function FocusNote({ focus, hostId, answerId, hasResult, reviewOpen }: { focus: 
 }
 
 /** 每次运行 (state surfaces 4.2): one row per attempt, its own word; the buttons stay the delegation's. */
-function AttemptTable({ attempts, closed, limited }: { attempts: readonly AskAttemptView[]; closed: boolean; limited: boolean }) {
+function AttemptTable({ attempts, closed, limited }: { attempts: readonly AskAttemptView[]; closed: boolean; limited: false | "limited" | "paused" }) {
   const { t, locale } = useI18n();
   if (attempts.length < 1) return null;
   const when = (iso: string | null | undefined) => {

@@ -4,15 +4,18 @@
 // other service's. This module owns:
 // - Settings → 通知 → WhatsApp: status, 打开 WhatsApp, reading / preview switches, 解除绑定 (WhatsAppCard).
 // - A clicked WhatsApp notification opens the owner tab (lib/serviceOpeners), while the module is on.
+// - The empty Shelf's launch page has a WhatsApp tile beside 百度网盘 (lib/shelfActions, owner 2026-12-02): it opens /
+//   focuses the bound owner tab, or runs 打开 WhatsApp's binding when there is none. No page of its own: the browser tab is it.
 // - main's own copy of this switch (whatsappSync.ts, from modules/app.ts): off = main injects nothing and stops
 //   polling at once, and the tab is no longer held as owner-only; the binding and credential stay.
 // - Phase 2 (read, reply, English rewrite) has its place in ./assist.ts, behind its own switch.
-import { MessageCircle } from "lucide-react";
+import { PhoneCall } from "lucide-react";
 import { registerServiceOpener } from "../../lib/serviceOpeners";
+import { registerShelfAction } from "../../lib/shelfActions";
 import { defineModule } from "../slots";
 import { lazyPage } from "../../lib/lazyPage";
 import { WHATSAPP_SLUG } from "./model";
-import { openWhatsApp } from "./whatsapp";
+import { openWhatsApp, whatsAppBridge } from "./whatsapp";
 
 const WhatsAppPage = lazyPage(() => import("./WhatsAppPage").then((m) => m.WhatsAppPage));
 
@@ -34,7 +37,7 @@ export default defineModule({
         group: "app",
         order: 615,
         navParent: "notifications",
-        icon: MessageCircle,
+        icon: PhoneCall,
         titleKey: "whatsapp.title",
         hintKey: "whatsapp.pageHint",
         source: "local",
@@ -47,5 +50,8 @@ export default defineModule({
   activate: (ctx) => {
     const off = registerServiceOpener(WHATSAPP_SLUG, (side) => openWhatsApp(side));
     ctx.signal.addEventListener("abort", off);
+    // After 百度网盘 (launcher order 460) in the 内容 section; only where this desktop has the watcher (main's bridge).
+    const offTile = registerShelfAction({ id: "whatsapp.open", titleKey: "whatsapp.title", Icon: PhoneCall, category: "content", order: 470, available: () => whatsAppBridge() !== null, run: (side) => openWhatsApp(side) });
+    ctx.signal.addEventListener("abort", offTile);
   },
 });

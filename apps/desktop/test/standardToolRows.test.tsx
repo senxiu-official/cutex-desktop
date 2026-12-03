@@ -71,10 +71,48 @@ describe("dedicated tool row interactions", () => {
   const pending = { total: 3, counts: { answer: 2, question: 0, state: 1 }, more: true, entries: [{ delivery_id: "d1", delegation: "ask-1", kind: "answer", title: "Fix the sidebar" }, { delivery_id: "d2", delegation: "ask-2", kind: "newKind", title: "" }, { title: "no delegation" }] };
   expect(standardToolRow(list({ agents: [], pending_notices: pending }))?.pendingNotices).toEqual({ total: 3, counts: { answer: 2, question: 0, state: 1 }, more: true, entries: [{ id: "d1", delegation: "ask-1", kind: "answer", title: "Fix the sidebar" }, { id: "d2", delegation: "ask-2", kind: null, title: "ask-2" }] });
   expect(standardToolRow(list({ agents: [] }))?.pendingNotices).toBeNull();
-  expect(standardToolRow(list({ agents: [], pending_notices: { total: 0, counts: {}, entries: [] } }))?.pendingNotices).toBeNull();
+  // total 0 = checked, none waiting (kept apart from a missing field); it adds nothing to the row either.
+  expect(standardToolRow(list({ agents: [], pending_notices: { total: 0, counts: {}, entries: [] } }))?.pendingNotices).toEqual({ total: 0, counts: { answer: 0, question: 0, state: 0 }, entries: [], more: false });
   mount(list({ agents: [{ id: "agent-1", name: "Kai", status: "busy" }], pending_notices: pending }));
   expect(box.textContent).toContain("conversation.tools.pendingNotices:3 · conversation.tools.pendingNotices.answer 2 · conversation.tools.pendingNotices.state 1");
   toggle(); expect(box.textContent).toContain("Fix the sidebar"); expect(box.textContent).toContain("conversation.tools.pendingNotices.more:2");
+ });
+ // cutex agent_list sections (2026-12-03): a by-name lookup answers agents + resolution notes only; other calls pick
+ // sections. A missing `agents` / `pending_notices` means "not asked" — the row draws no count, list or verdict for it.
+ it("agent_list by name (new shape): agents and resolution notes, nothing about notices", () => {
+  const item = list({ ok: true, agents: [{ id: "agent-1", name: "Kai", status: "idle" }], resolutionNotes: ["Kai: exact name"] }, { arguments: { name: "Kai" } });
+  const m = standardToolRow(item)!;
+  expect(m.agentCount).toBe(1); expect(m.pendingNotices).toBeNull();
+  mount(item);
+  expect(box.textContent).toContain("conversation.tools.agentCount:1"); expect(box.textContent).not.toContain("pendingNotices");
+  toggle(); expect(box.querySelectorAll("ul")).toHaveLength(1); expect(box.querySelector("pre")?.textContent).toContain("resolutionNotes");
+ });
+ it("agent_list with sections: an absent agents / pending_notices says nothing; total 0 adds nothing", () => {
+  // Only notices requested: no agent count, no empty list; the waiting notices show as before.
+  const notices = list({ ok: true, pending_notices: { total: 1, counts: { answer: 1 }, entries: [{ delivery_id: "d1", delegation: "ask-1", kind: "answer", title: "Fix the sidebar" }], more: false } }, { arguments: { sections: ["notices"] } });
+  const m = standardToolRow(notices)!;
+  expect(m.agentCount).toBeNull(); expect(m.agents).toEqual([]); expect(m.pendingNotices?.total).toBe(1);
+  mount(notices);
+  expect(box.textContent).not.toContain("agentCount"); expect(box.textContent).toContain("conversation.tools.pendingNotices:1 · conversation.tools.pendingNotices.answer 1");
+  toggle(); expect(box.querySelectorAll("ul")).toHaveLength(1); expect(box.textContent).toContain("Fix the sidebar");
+  act(() => root!.unmount()); root = undefined; box.remove();
+  // Delegations only: neither agents nor notices were asked for, so neither is concluded.
+  const delegations = list({ ok: true, delegations: { open: [] } }, { arguments: { sections: ["delegations"] } });
+  expect(standardToolRow(delegations)).toMatchObject({ agentCount: null, agents: [], pendingNotices: null });
+  mount(delegations);
+  expect(box.textContent).not.toContain("agentCount"); expect(box.textContent).not.toContain("pendingNotices"); expect(box.querySelector("ul")).toBeNull();
+  act(() => root!.unmount()); root = undefined; box.remove();
+  // Notices checked, none waiting: known, but the row adds no verdict.
+  const none = list({ ok: true, pending_notices: { total: 0, counts: {}, entries: [] } }, { arguments: { sections: ["notices"] } });
+  expect(standardToolRow(none)?.pendingNotices?.total).toBe(0);
+  mount(none);
+  expect(box.textContent).not.toContain("pendingNotices"); expect(box.textContent).not.toContain("agentCount"); expect(box.querySelector("ul")).toBeNull();
+ });
+ it("agent_list old shape (every field) is read as before", () => {
+  const old = list({ agents: [{ id: "agent-1", name: "Kai", status: "busy" }], pending_notices: { total: 0, counts: { answer: 0, question: 0, state: 0 }, entries: [], more: false }, next_cursor: null });
+  expect(standardToolRow(old)).toMatchObject({ agentCount: 1, pendingNotices: { total: 0 } });
+  mount(old);
+  expect(box.textContent).toContain("conversation.tools.agentCount:1"); expect(box.textContent).not.toContain("pendingNotices");
  });
  it("failed native calls retain visible error and stay collapsed", () => {
   mount(native("Read", { file_path: "missing" }, { status: "failed", success: false, contentItems: [{ type: "inputText", text: "file not found" }] })); expect(box.textContent).toContain("taskrow.outcome.failed"); expect(box.textContent).toContain("file not found"); expect(box.querySelector('button[aria-expanded="false"]')).not.toBeNull();

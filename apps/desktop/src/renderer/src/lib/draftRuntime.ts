@@ -5,9 +5,8 @@
 // permission / model overrides for a DSH chat. Older hosts (no variants): the Profile kind, as before. Pure.
 import type { ProfileItem } from "../../../shared/ipc";
 import type { ProfileRuntimeVariant, VariantRuntime } from "../../../shared/profileVariants";
-import { defaultVariantOf, variantsOn } from "./profileVariants";
+import { defaultVariantOf, variantsOn, dshModelIds } from "@cutex-desktop/cutex-client/models";
 import { isClaudeProfile } from "./newAgentClaude";
-import { dshModelIds } from "./dshModels";
 import { isAcpRuntime } from "./acpRuntimes";
 import { runtimeEfforts } from "./runtimeChoices";
 

@@ -1,5 +1,5 @@
 // ?effort=resolved | ?effort=legacy: explicit reasoning effort and Claude alias names (owner 2026-11-20; lib/effortDisplay,
-// shared/modelResolution). The claude Profile's agents run the `opus` alias with Claude's "none" (Claude Code's own
+// cutex-client models/modelResolution). The claude Profile's agents run the `opus` alias with Claude's "none" (Claude Code's own
 // default) — the case where the composer used to say 「Opus 5.5 · 默认」.
 // - resolved: the host reports cutex resolved-reasoning-effort — the session's resolution (中 from claudeCodeDefault; the
 //   alias resolved by the SDK handshake to claude-opus-5-5, display version "5.5"), the alias rows of model/list and the

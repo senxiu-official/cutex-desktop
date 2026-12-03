@@ -86,13 +86,13 @@ export function ApprovalsPage() {
 
   if (supported.length === 0 && hosts.missing.length === 0) {
     return (
-      <PageBody>
+      <PageBody width="wide">
         <p className="py-8 text-center text-sm text-subtle">{t("approvals.unsupported")}</p>
       </PageBody>
     );
   }
   return (
-    <PageBody>
+    <PageBody width="wide">
       <PageToolbar>
         <span className="mr-auto text-xs text-subtle">{t("approvals.hint")}</span>
         <Segmented<Scope>

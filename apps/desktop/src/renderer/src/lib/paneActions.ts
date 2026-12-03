@@ -514,6 +514,8 @@ export function newTabInFocused(): boolean {
       label: i.label,
       icon: i.icon,
       onSelect: () => {
+        // A Shelf action (WhatsApp) runs; it opens its own tab where that belongs.
+        if (i.run) return i.run();
         const page = into ? findCard(useSide.getState().layout, into)?.page.id : undefined;
         const opened = openSide(i.kind, i.params, { ...(page ? { page } : {}), focus: true, reveal: true });
         if (into && opened.status === "opened" && "instanceId" in opened && opened.instanceId) {

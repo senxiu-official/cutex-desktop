@@ -1,4 +1,6 @@
-import { aliasFieldsOf } from "../shared/modelResolution";
+import { aliasFieldsOf } from "@cutex-desktop/cutex-client/models";
+import { attachmentUuid } from "@cutex-desktop/cutex-client/attachmentRefs";
+import { asMentionGrantsSubmit, mentionGrantErrorOf, mentionGrantsApi, MENTION_GRANT_FAILURE, MENTION_GRANTS_FEATURE, type GrantAgent, type GrantIntent, type GrantResource, type GrantState } from "@cutex-desktop/cutex-client/mentions";
 import { jobListExtras } from "../shared/jobList";
 import { INTERACTION_HISTORY_FEATURE, INTERACTION_PAGE_LIMIT, INTERACTION_TURN_CHUNK, hasInteractionHistory, type InteractionHistoryRequest } from "../shared/interactionHistory";
 import type { InteractionHistoryPage } from "@cutex-desktop/protocol";
@@ -15,7 +17,7 @@ import { readDelegationUpgrade, executeDelegationUpgrade, projectDelegationAppro
 import { checkLifecycleRequest, controlOutcome, runControlRequest, writeErrorOutcome, type RunControlWrite, type WriteOutcome } from "../shared/projectBatchOutcome";
 import { SidebarReadCache, SidebarRefresh } from "./sidebarReadCache";
 import { SessionDeltaCatalog } from "./sessionDeltaCatalog";
-import { retryableHostBusy, retryableSteerPreflight, withHostBusyRetry, withSteerPreflightRetry } from "../shared/queueSteerRetry";
+import { hostBusyRetryDelay, retryableHostBusy, retryableSteerPreflight, withHostBusyRetry, withSteerPreflightRetry } from "../shared/queueSteerRetry";
 import { hostBusyActionWire } from "../shared/hostBusyAction";
 import { ownerJoinIntent } from "../shared/ownerJoin";
 import { interruptSendSelection } from "../shared/interruptSendSelection";
@@ -27,6 +29,9 @@ import type { EventEnvelope, SessionResource } from "@cutex-desktop/protocol";
 import { readProjectOperators } from "./projectOperators";
 import { forkPreview, forkRequestParams, forkResult } from "./sessionFork";
 import { agentMcpView, type AgentMcpResult, type AgentMcpView } from "../shared/sessionMcp";
+import { definitionProblems, parseAuditPage, parseGrant, parseRegisteredState, parseService, type RegisteredMcpAuditPage, type RegisteredMcpDefinition, type RegisteredMcpGrant, type RegisteredMcpResult, type RegisteredMcpService, type RegisteredMcpState } from "../shared/registeredMcp";
+import type { ConfirmRegister } from "./registeredMcpPrompt";
+import { MEMBER_SETTINGS_REVERT, type MemberSettingsRevertResult } from "../shared/memberSettings";
 import { FILES_REVERT_METHOD, filesRevertFailure, filesRevertPlan, type FilesRevertRequest, type FilesRevertResult } from "../shared/filesRevert";
 import { localFileAction } from "./localFiles";
 import { remoteCopyTransport } from "./remoteCopyTransport";
@@ -37,6 +42,8 @@ import { storageCleanupApi } from "./storageCleanup";
 import type { StorageCleanupPreviewRequest, StorageCleanupExecuteRequest } from "../shared/storageCleanup";
 import type { StorageItemQuery } from "../shared/storage";
 import type { ApprovalRuleAuditPage, ApprovalRuleDraft, ApprovalRuleMutation, ApprovalRulesView, ProjectPresentationUpdate } from "../shared/ipc";
+import { readAgentPicture, withPictureAvatar, withPictureAvatars } from "./agentAvatarPictures";
+import { NOT_MODIFIED, PICTURE_VERSION, type SessionAvatarUpload, type SessionAvatarUploadResult } from "@cutex-desktop/cutex-client";
 import { directorScopeCandidates, directorReviewContent, projectDirector, directorHandovers, directorStartReviews, decideDirectorItem, approveDirectorScope, type DirectorFence, type DirectorScope } from "@cutex-desktop/cutex-client";
 import { appWindows } from "./appWindows";
 import { downloadFilename, downloadFilters } from "../shared/downloadFilename";
@@ -48,7 +55,7 @@ import { creatorPathsWire, reapproveFailureWire, validReapproveTarget, withoutCr
 import { FORMAL_RENAME_FEATURE, FORMAL_RENAME_FLAG, holderIds, restoreNameWire, nameHistoryPath, validRenameRequest, validRenameTarget, type FormalRenameRequest, type FormalRenameResult, type NameHistoryEvent, type NameHistoryPage } from "../shared/agentRename";
 import type { HostProxyPatch } from "../shared/proxy";
 import { traceSendStage } from "../shared/sendTrace";
-import { fastTierOf } from "../shared/fastMode";
+import { fastTierOf, speedTiersOf } from "../shared/fastMode";
 import { logError } from "./errorLog";
 import { imageActionBytes, mediaReadRequest, withoutLiveImages } from "./eventMedia";
 import { EVENT_MEDIA_BLOBS_FEATURE, MAX_EVENT_MEDIA_BYTES, mediaRecord, parseCutexBlobRef, parseCutexMediaRef } from "../shared/mediaBlobs";
@@ -59,7 +66,8 @@ import { sessionSearchApi } from "./sessionSearchApi";
 import { personalAssistantsApi } from "./personalAssistantsApi";
 import { AttentionFeed } from "./attentionFeed";
 import { ATTENTION_BATCH, isAttentionAgentId, isItemKey, isThrough, readAttentionSnapshot, type AttentionResult, type AttentionSnapshot } from "../shared/attention";
-import type { PaAgendaQuery, PaCalendarClear, PaCalendarImport, PaCancelInput, PaConfirmInput, PaCreateInput, PaNotesQuery, PaOwnerRequestsQuery, PaRequestsQuery, PaTemplateConfirmInput, PaTemplateStopInput, PaUpdateInput } from "../shared/personalAssistants";
+import type { PaAgendaQuery, PaCalendarClear, PaCalendarImport, PaCalendarSubscriptionSet, PaCalendarSubscriptionRemove, PaCancelInput, PaConfirmInput, PaCreateInput, PaNotesQuery, PaOwnerRequestsQuery, PaRequestsQuery, PaTemplateConfirmInput, PaTemplateStopInput, PaUpdateInput, PaOwnScheduleUpdate, PaOwnScheduleDelete } from "../shared/personalAssistants";
+import { paProjectCreationSelection, type PaProjectCreationSelection } from "../shared/personalAssistants";
 import type { SessionSearchQuery } from "../shared/sessionSearch";
 import type { ExportReply, ImportReply } from "./profileTransfer";
 import { remoteJobsApi } from "./remoteJobsApi";
@@ -76,6 +84,7 @@ import type { InboundMailInput, MarkExternalInput, NciVerificationInput } from "
 import type { NoteCreate, NotesQuery, NoteUpdate } from "../shared/notes";
 import type { SideMessageInput, SideOpenInput, SideReply } from "../shared/sideChat";
 import { readFile, stat, writeFile } from "node:fs/promises";
+import { IMAGE_SOURCE_MAX_BYTES, shrinkImage } from "./imageShrink";
 import { basename, extname, isAbsolute } from "node:path";
 import { app, BrowserWindow, ClipboardItem, clipboard, dialog, nativeImage, shell } from "electron";
 import { hostname } from "node:os";
@@ -135,16 +144,18 @@ import type { JobListPage, JobOutputPage, JobResult, JobRow, JobServiceCapabilit
 import { dataUrlImage, sanitizeExtraInput, uploadKind } from "../shared/input";
 import { shownSessions } from "../shared/hiddenSessions";
 import { queueMoveErrorKind, queueMoveErrorMessage } from "../shared/queueMove";
-import { queueSteerErrorDetail, queueSteerErrorKind, queueSteerErrorMessage, queueSteerRawDetail, type QueueSteerErrorKind } from "../shared/queueSteer";
+import { queueSteerBusyDetail, queueSteerErrorDetail, queueSteerErrorKind, queueSteerErrorMessage, queueSteerRawDetail, type QueueSteerErrorKind } from "../shared/queueSteer";
 import { imageDeliveryOf } from "../shared/imageDelivery";
 import { mergeableOwnerItem, mergeQueueInputs, planQueueMerge, queueMergeErrorMessage, type QueueMergeResult } from "../shared/queueMerge";
 import { RUNTIME_PRUNE_PLAN_TIMEOUT, type RuntimesWire } from "../shared/runtimes";
 import type { HostServiceInfo, UpgradeApplyRequest, UpgradeResult, UpgradeRollbackRequest, UpgradeRollbackResult, UpgradeRun, UpgradeSettings, UpgradeSettingsPatch, UpgradeStaging, UpgradeStatus } from "../shared/backendUpgrade";
 import { COMPONENT_INDEX_CHECK_PATH, COMPONENT_NAME, componentConfigureBody, readComponentOperation, readComponentsList, sourceOnlyOffer, type ComponentAction, type ComponentRefusal, type ComponentConfigureRequest, type ComponentResult, type ComponentsList } from "../shared/components";
 import { consumeResultOf, resetCreditsViewOf, validIdempotencyKey, type ResetConsumeResult, type ResetCreditsView } from "../shared/resetCredits";
+import { resetScheduleBody, resetScheduleViewOf, type ResetSchedulePolicy, type ResetScheduleView } from "../shared/resetCreditSchedule";
 import { effortFallbackOf, validActionId, type CreateAbandonResult } from "../shared/createAbandon";
 import { autoPickPreviewOf, autoPickQuery, profilePickOf } from "../shared/profileAutoPick";
 import { credentialSourceBody, profileApiKey, variantBaseUrl, variantAddBody, variantIdOf, variantPatchBody, type ProfileRuntimeVariant, type VariantResult } from "../shared/profileVariants";
+import { antigravityStatusOf, type AntigravityRefreshResult, type AntigravityStatus } from "../shared/antigravity";
 import { kimiAccountCreateBody, kimiAccountId, kimiAccountRenameBody, kimiLoginId, type KimiAccount, type KimiAccountList, type KimiAccountRemoved, type KimiAccountRemoveResult, type KimiAccountResult, type KimiLogin, type KimiLoginResult } from "../shared/kimiAccounts";
 import { claudeAccountCreateBody, claudeAccountId, claudeAccountKeyBody, claudeAccountRenameBody, DEFAULT_CLAUDE_ACCOUNT, writeOnlyApiKey, type ClaudeAccount, type ClaudeAccountCreate, type ClaudeAccountList, type ClaudeAccountRemoved, type ClaudeAccountRemoveResult, type ClaudeAccountResult, type ProfileQuotaDetail } from "../shared/claudeAccounts";
 import { directorRotationBody, ROTATION_ID } from "../shared/directorRotation";
@@ -168,8 +179,10 @@ import { asStuckDiscarded, asStuckView, cleanMinAge, stuckDiscardRequest } from 
 import { sanitizeLaunch, type NewThreadDefaultsPatch } from "../shared/launch";
 import type { ClientState, OnlineClientView, RemoteCloseResult } from "../shared/remoteClose";
 import { CLIENT_INSTANCE } from "./clientPresence";
-import type { ClientTokenView, CreatedPairingInviteView, RelayPairingStatusView, PairingApproveResult, PairingApproveTexts, PairingCodeView, PairingInviteView, WindowsSandboxReadiness } from "../shared/ipc";
+import type { ClientTokenView, CreatedPairingInviteView, RelayPairingStatusView, PairingApproveResult, PairingApproveTexts, PairingCodeView, PairingInviteView, RelayApproveResult, RelayApproveTexts, RelayCertificateView, RelayEnrollmentPick, RelayEnrollmentView, RelayRevokeResult, RelayRevokeTexts, WindowsSandboxReadiness } from "../shared/ipc";
 import { approvePairing, type PairingConfirm } from "./pairingInvites";
+import { paCommId, paCommPatchBody, paCommQuery } from "../shared/paContacts";
+import { approveRelayEnrollment, revokeRelayCertificate } from "./relayEnrollments";
 import { windowsSandboxReadinessOf } from "../shared/windowsSandbox";
 import { localDaemonSetup, readHostOwner, type HostOwner } from "../shared/hosts";
 import { isValidTokenId } from "../shared/hosts";
@@ -178,6 +191,10 @@ import { historyQuery, SERVICE_SLUG, settingsBody, type ServiceNotificationHisto
 import type { ServiceNotificationConfiguration, ServiceNotificationPage, ServiceNotificationSettings } from "../shared/serviceNotifications";
 import type { ClaudeRepinDone, ClaudeRepinResult, ClaudeRuntimeView } from "../shared/claudeRepin";
 import type { AgentSecurityPatch, ApprovalDecision, ApprovalDecisionOrigin, ApprovalDecisionResult, ApprovalRecord, CutexRefusal, RuntimePackageRun, RuntimePackageRunResult, RuntimePackagesView, MutationResult, ProfileCreateBody, ProfilePreset, NotificationLevel, ProfileAccountView, ServiceView, ServicesList, ServicesSettings, ServicesSettingsPatch, ProfileLogin, TerminalSummary, ProjectMemoryMutation, ProjectMemoryView, ProjectMutationOperation, BackgroundTerminal, CapabilitiesView, CatalogModelPatch, GlobalSettings, ProfileDetail, ProfileItem, ProfileModelsView, ProfilePatch, UserInstructions, AgentHarnessPreview, ClaudeCodeSources, ClaudePermissionRules, ClaudeSkillsImportList, ClaudeSkillsImportResult, SessionSandboxExtras, SessionSandboxExtrasPatch, FsDir, FsFile, GitStatus, UsageDimension, UsagePrices, UsageReport, UsageSourceFilter, WorkspaceScope, DaemonState, DesktopApi, DaemonEvents, ModelOption, QuotaConfigView, QuotaGauge, ServerRequestReply, SidebarSnapshot, DirectorRotation, DirectorRotationResult, DirectorRotationStart, StuckBusDiscardRequest, StuckBusDiscardResult, StuckBusView } from "../shared/ipc";
+// cutex-client SESSION_AVATAR_PICTURES_FEATURE / PEER_AGENT_AVATAR_PICTURES_FEATURE, spelled here like main's other
+// capability names (the capability path also runs under tests that mock the client).
+const SESSION_AVATAR_PICTURES_FEATURE = "session-avatar-pictures";
+const PEER_AGENT_AVATAR_PICTURES_FEATURE = "peer-agent-avatar-pictures";
 
 /** What a queue-steer refusal carries after its kind: the native refusal, or an unknown outcome's raw answer (详情). */
 function steerErrorDetail(kind: QueueSteerErrorKind, error: CutexApiError): string {
@@ -217,7 +234,7 @@ export function memoryRefusal(error: unknown): ProjectMemoryMutation {
     const current = (error.details as { currentRevision?: unknown } | null | undefined)?.currentRevision;
     return { ok: false, code: "revision_conflict", currentRevision: typeof current === "string" ? current : null, message: error.message };
   }
-  const code = error.code === "invalid_memory_file" || error.code === "invalid_memory_content" || error.code === "memory_not_found" ? error.code : "other";
+  const code = error.code === "invalid_memory_file" || error.code === "invalid_memory_content" || error.code === "memory_not_found" || error.code === "memory_index_read_only" ? error.code : "other";
   return { ok: false, code, message: error.message };
 }
 
@@ -323,6 +340,10 @@ function checkAgentIds(agentIds: unknown): asserts agentIds is string[] | undefi
 /** How long main waits for `GET /v2/runtimes/prune`; the message is what the renderer sees (shared/runtimes.ts). */
 const RUNTIME_PRUNE_PLAN_TIMEOUT_MS = 20_000;
 
+/** `model/list` paging: rows per page and a stop after this many pages (a broken cursor cannot loop). */
+const MODEL_LIST_PAGE = 200;
+const MODEL_LIST_PAGES = 20;
+
 export class DaemonService implements DaemonApi {
   private readonly operatorRestartNotices = new OperatorRestartNotices();
   storage() { return storageApi(this.requireClient()).storage(); }
@@ -348,6 +369,36 @@ export class DaemonService implements DaemonApi {
   sessionSearchTurn(sessionId: string, turnId: string) { return sessionSearchApi(this.requireClient()).sessionSearchTurn(sessionId, turnId); }
   paScopeRules(id: string) { return personalAssistantsApi(this.requireClient()).paScopeRules(id); }
   paScopeRulesSave(id: string, body: import("../shared/personalAssistantsPhase1").PaScopeSaveInput) { return personalAssistantsApi(this.requireClient()).paScopeRulesSave(id, body); }
+  paProjectScope(id: string) { return personalAssistantsApi(this.requireClient()).paProjectScope(id); }
+  projectAssistingAssistants(projectId: string) { return personalAssistantsApi(this.requireClient()).projectAssistingAssistants(projectId); }
+  paProjectScopeSave(id: string, body: import("../shared/personalAssistantsPhase1").PaProjectScopeSaveInput) { return personalAssistantsApi(this.requireClient()).paProjectScopeSave(id, body); }
+  paProjectFolders() { return personalAssistantsApi(this.requireClient()).paProjectFolders(); }
+  paProjectActions(id: string, cursor: string | null) { return personalAssistantsApi(this.requireClient()).paProjectActions(id, cursor); }
+  paOwnerSettings() { return personalAssistantsApi(this.requireClient()).paOwnerSettings(); }
+  paOwnerSettingsSave(body: import("../shared/personalAssistantsPhase1").PaOwnerSettingsSaveInput) { return personalAssistantsApi(this.requireClient()).paOwnerSettingsSave(body); }
+  paProjectRules(id: string) { return personalAssistantsApi(this.requireClient()).paProjectRules(id); }
+  paProjectRulesSave(id: string, body: import("../shared/personalAssistantsPhase1").PaProjectRulesWrite) { return personalAssistantsApi(this.requireClient()).paProjectRulesSave(id, body); }
+  paProjectRulesPreview(id: string, rules: import("../shared/personalAssistantsPhase1").PaProjectRule[] | null) { return personalAssistantsApi(this.requireClient()).paProjectRulesPreview(id, rules); }
+  paProjectRulesConfirmMigration(id: string, body: import("../shared/personalAssistantsPhase1").PaProjectRulesWrite) { return personalAssistantsApi(this.requireClient()).paProjectRulesConfirmMigration(id, body); }
+  paProjectRulesResolution(id: string, query: import("../shared/personalAssistantsPhase1").PaResolutionQuery) { return personalAssistantsApi(this.requireClient()).paProjectRulesResolution(id, query); }
+  paRemoteOverview(query: import("../shared/personalAssistantsPhase1").PaRemoteOverviewQuery) { return personalAssistantsApi(this.requireClient()).paRemoteOverview(query); }
+  paRemoteProjects(id: string, query: import("../shared/personalAssistantsPhase1").PaRemoteProjectsQuery) { return personalAssistantsApi(this.requireClient()).paRemoteProjects(id, query); }
+  paRemoteRequestDecision(body: import("../shared/personalAssistantsPhase1").PaRemoteRequestDecision) { return personalAssistantsApi(this.requireClient()).paRemoteRequestDecision(body); }
+  paRemoteExpiredDecision(body: import("../shared/personalAssistantsPhase1").PaRemoteExpiredDecision) { return personalAssistantsApi(this.requireClient()).paRemoteExpiredDecision(body); }
+  // 联络 (contract .claude/reports/pa-communications-contract-20261202.md; owner-only routes on the assistant's home host).
+  paCommunications(id: string, query?: { cursor?: string; limit?: number }): Promise<import("../shared/paContacts").PaCommPage> {
+    return this.requireClient().request("GET", `/v2/personal-assistants/${encodeURIComponent(paCommId(id))}/communications`, { query: paCommQuery(query, 200) });
+  }
+  paCommunicationsPatch(id: string, patch: import("../shared/paContacts").PaCommPatch): Promise<import("../shared/paContacts").PaCommPatchResult> {
+    return this.requireClient().request("PATCH", `/v2/personal-assistants/${encodeURIComponent(paCommId(id))}/communications`, { body: paCommPatchBody(patch) });
+  }
+  paCommunicationsRecent(id: string, query?: { limit?: number }): Promise<{ items: import("../shared/paContacts").PaCommRecent[] }> {
+    return this.requireClient().request("GET", `/v2/personal-assistants/${encodeURIComponent(paCommId(id))}/communications/recent`, { query: paCommQuery(query, 30) });
+  }
+  paProjectRulesRestorePreview(id: string) { return personalAssistantsApi(this.requireClient()).paProjectRulesRestorePreview(id); }
+  paProjectRulesRestore(id: string, body: import("../shared/personalAssistantsPhase1").PaProjectRulesRestore) { return personalAssistantsApi(this.requireClient()).paProjectRulesRestore(id, body); }
+  paProjectScopeEffective(id: string, cursor: string) { return personalAssistantsApi(this.requireClient()).paProjectScopeEffective(id, cursor); }
+  paProjectFoldersSave(body: import("../shared/personalAssistantsPhase1").PaProjectFoldersSaveInput) { return personalAssistantsApi(this.requireClient()).paProjectFoldersSave(body); }
   paBrief(id: string) { return personalAssistantsApi(this.requireClient()).paBrief(id); }
   paBriefSchedule(id: string, body: import("../shared/personalAssistantsPhase1").PaBriefScheduleInput) { return personalAssistantsApi(this.requireClient()).paBriefSchedule(id, body); }
   paReminderCreate(id: string, body: import("../shared/personalAssistantsPhase1").PaReminderCreateInput) { return personalAssistantsApi(this.requireClient()).paReminderCreate(id, body); }
@@ -357,6 +408,8 @@ export class DaemonService implements DaemonApi {
   paGet(id: string) { return personalAssistantsApi(this.requireClient()).paGet(id); }
   paCreate(input: PaCreateInput) { return personalAssistantsApi(this.requireClient()).paCreate(input); }
   paUpdate(id: string, input: PaUpdateInput) { return personalAssistantsApi(this.requireClient()).paUpdate(id, input); }
+  paArchive(id: string, input: import("../shared/personalAssistants").PaLifecycleInput) { return personalAssistantsApi(this.requireClient()).paArchive(id, input); }
+  paRestore(id: string, input: import("../shared/personalAssistants").PaLifecycleInput) { return personalAssistantsApi(this.requireClient()).paRestore(id, input); }
   paAgenda(id: string, query?: PaAgendaQuery) { return personalAssistantsApi(this.requireClient()).paAgenda(id, query); }
   paAudit(id: string, query?: { cursor?: number | null; limit?: number }) { return personalAssistantsApi(this.requireClient()).paAudit(id, query); }
   paRequests(id: string, query?: PaRequestsQuery) { return personalAssistantsApi(this.requireClient()).paRequests(id, query); }
@@ -369,9 +422,18 @@ export class DaemonService implements DaemonApi {
   paTemplateConfirm(id: string, key: string | null, input: PaTemplateConfirmInput) { return personalAssistantsApi(this.requireClient()).paTemplateConfirm(id, key, input); }
   paTemplateStop(id: string, key: string, how: "pause" | "cancel", input: PaTemplateStopInput) { return personalAssistantsApi(this.requireClient()).paTemplateStop(id, key, how, input); }
   paTemplateRuns(id: string, key: string, query?: { cursor?: string | null; limit?: number }) { return personalAssistantsApi(this.requireClient()).paTemplateRuns(id, key, query); }
+  paOwnSchedules(sessionId: string, query?: { cursor?: string | null; limit?: number }) { return personalAssistantsApi(this.requireClient()).paOwnSchedules(sessionId, query); }
+  paOwnScheduleUpdate(scheduleId: string, input: PaOwnScheduleUpdate) { return personalAssistantsApi(this.requireClient()).paOwnScheduleUpdate(scheduleId, input); }
+  paOwnScheduleDelete(scheduleId: string, input: PaOwnScheduleDelete) { return personalAssistantsApi(this.requireClient()).paOwnScheduleDelete(scheduleId, input); }
+  paOwnScheduleRuns(scheduleId: string, query?: { cursor?: string | null; limit?: number }) { return personalAssistantsApi(this.requireClient()).paOwnScheduleRuns(scheduleId, query); }
   paCalendar(id: string) { return personalAssistantsApi(this.requireClient()).paCalendar(id); }
   paCalendarImport(id: string, input: PaCalendarImport) { return personalAssistantsApi(this.requireClient()).paCalendarImport(id, input); }
   paCalendarClear(id: string, input: PaCalendarClear) { return personalAssistantsApi(this.requireClient()).paCalendarClear(id, input); }
+  // Calendar subscription: the ICS link passes here once (checked in paCalendarSubscriptionBody) and is never read back.
+  paCalendarSubscription(id: string) { return personalAssistantsApi(this.requireClient()).paCalendarSubscription(id); }
+  paCalendarSubscriptionSet(id: string, input: PaCalendarSubscriptionSet) { return personalAssistantsApi(this.requireClient()).paCalendarSubscriptionSet(id, input); }
+  paCalendarSubscriptionSync(id: string) { return personalAssistantsApi(this.requireClient()).paCalendarSubscriptionSync(id); }
+  paCalendarSubscriptionRemove(id: string, input: PaCalendarSubscriptionRemove) { return personalAssistantsApi(this.requireClient()).paCalendarSubscriptionRemove(id, input); }
   private backgroundWork = new BackgroundWorkProjection();
   /** Authority events seen during a list read, released as soon as that read settles. */
   private approvalReads = new Set<{ client: CutexClient; changes: Map<string, ApprovalRecord> }>();
@@ -409,6 +471,8 @@ export class DaemonService implements DaemonApi {
   private fullTextKeys = new Set<string>();
   private sessionFeedAttempt = 0;
   private sessionFeedAttempts = new Map<string, number>();
+  /** The client whose host proxies peer agents' pictures (peer-agent-avatar-pictures). */
+  private peerAvatarClient: CutexClient | null = null;
   private liveDeltasClient: CutexClient | null = null;
   private liveDeltasSupported = false;
   private mediaResyncSeen = new Set<string>();
@@ -941,7 +1005,7 @@ export class DaemonService implements DaemonApi {
       // A feed (re)connect meanwhile: the renderer reads again, and that read joins the catalog read in
       // flight, which re-reads only the rows read before the gap (invalidateActive).
       if (backgroundWork !== this.backgroundWork) throw new Error("sidebar event scope changed");
-      return backgroundWork.project(snapshot);
+      return backgroundWork.project(withPictureAvatars(snapshot));
     }, () => setTimeout(() => { if (this.client === client) this.emit("sidebarChanged", { reason: "changed_during_read" }); }, 0));
   }
 
@@ -986,7 +1050,7 @@ export class DaemonService implements DaemonApi {
       ...(peek.claudeRuntime ? { claudeRuntime: peek.claudeRuntime } : {}),
       partial: true, archivedPending: { count: peek.archivedPending ?? 0 }, loading: peek.loading!,
     };
-    return this.backgroundWork.project(snapshot);
+    return this.backgroundWork.project(withPictureAvatars(snapshot));
   }
 
   /** Reads the archived agents from now on (one list read); the renderer is told to read the sidebar again. */
@@ -1284,6 +1348,15 @@ export class DaemonService implements DaemonApi {
     return payload && "bytes" in payload && payload.bytes.length <= MAX_EVENT_MEDIA_BYTES ? payload : null;
   }
 
+  /** owner-attachment-history-read-v1: an owner image forwarded to this recipient session; null on 404 / no image. */
+  async receivedImage(sessionId: string, ref: string): Promise<HistoryMediaPayload | null> {
+    if (typeof sessionId !== "string" || !sessionId || sessionId.length > 200) throw new Error("bad session id");
+    const uuid = attachmentUuid(ref);
+    if (!uuid) throw new Error("bad attachment ref");
+    const client = this.requireClient(), generation = this.gen;
+    return this.cachedMedia(client, generation, "received", sessionId, uuid, undefined, () => client.receivedImage(sessionId, `cutex:attachment/${uuid}`));
+  }
+
   private async cachedMedia(client: CutexClient, generation: number, kind: string, sessionId: string, sha: string, expected: HistoryMediaExpected | undefined, read: () => Promise<unknown>): Promise<HistoryMediaPayload | null> {
     const cache = currentImageCache();
     if (!cache) { const payload = await read(); this.assertInputScope(client, generation); return this.mediaPayload(payload, expected); }
@@ -1455,14 +1528,22 @@ export class DaemonService implements DaemonApi {
     const caps = this.capabilitiesCache.peek();
     const allowHeld = caps?.featureList?.some(feature => feature === "owner-admission-held-v1" || feature === "ownerAdmissionHeldV1") === true
       || caps?.features?.ownerAdmissionHeldV1 === true;
+    // mention-grants-v1: only to a host that says it has it; an older host never sees the field.
+    const mentionGrants = options.mentionGrants === undefined ? undefined : asMentionGrantsSubmit(options.mentionGrants);
+    if (options.mentionGrants !== undefined && !mentionGrants) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify({ code: "invalidIntent", retryable: false }));
+    if (mentionGrants && caps?.featureList?.includes(MENTION_GRANTS_FEATURE) !== true) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify({ code: "featureUnsupported", retryable: false }));
+    if (mentionGrants && clientUserMessageId === undefined) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify({ code: "invalidIntent", retryable: false }));
     const hostTraffic = this.hostTraffic, sessionTraffic = this.sessionTraffic;
     const result = await traceSendStage({ ...trace, stage: "daemon-submit" }, (record) => logError({
       ...record, httpStages: httpTrace.snapshot(),
       hostSse: hostTraffic.snapshot(), sessionSse: sessionTraffic.snapshot(),
     }), async () => {
       try {
-        return await client.submitInput(sessionId, input, strategy, { startIfOffline: joinDelegation ? false : startIfOffline, clientUserMessageId, joinDelegation, ...(allowHeld ? { allowHeld: true } : {}), ...(interruptSend ? { interruptSend } : {}), onHttpTrace: httpTrace.observe });
+        return await client.submitInput(sessionId, input, strategy, { startIfOffline: joinDelegation ? false : startIfOffline, clientUserMessageId, joinDelegation, ...(allowHeld ? { allowHeld: true } : {}), ...(interruptSend ? { interruptSend } : {}), ...(mentionGrants ? { mentionGrants } : {}), onHttpTrace: httpTrace.observe });
       } catch (error) {
+        // A grant refusal (per chip): said as such, so the composer keeps the draft and marks the chip.
+        const grantError = mentionGrants ? mentionGrantErrorOf(error) : null;
+        if (grantError) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify(grantError));
         // Only a definite pre-execution refusal authorizes repeating an offline send.
         const wire = startIfOffline && !joinDelegation ? hostBusyActionWire(error) : null;
         if (wire) {
@@ -1480,7 +1561,7 @@ export class DaemonService implements DaemonApi {
   // on send (remoteInput), so the chosen paths are remembered.
   async pickImages(maxBytes?: number): Promise<PickedImage[]> {
     const picked = await this.chooseImages(maxBytes);
-    for (const p of picked) if (!p.error) this.pickedImages.add(p.path);
+    for (const p of picked) if (!p.error && !p.shrunk) this.pickedImages.add(p.path);
     return picked;
   }
 
@@ -1495,7 +1576,13 @@ export class DaemonService implements DaemonApi {
         const name = basename(path);
         try {
           const size = (await stat(path)).size;
-          if (size > limit) return { path, name, size, preview: null, error: "tooLarge" };
+          if (size > IMAGE_SOURCE_MAX_BYTES) return { path, name, size, preview: null, error: "tooLarge" };
+          if (size > limit) {
+            // Over the agent's limit: shrunk here and sent inline instead of refused (owner 2026-12-02).
+            const shrunk = shrinkImage((b) => nativeImage.createFromBuffer(b), await readFile(path), { maxEdge: 2048, maxBytes: limit });
+            if (!shrunk) return { path, name, size, preview: null, error: "unreadable" };
+            return { path, name, size: shrunk.bytes.length, preview: `data:${shrunk.type};base64,${shrunk.bytes.toString("base64")}`, shrunk: true };
+          }
           const ext = extname(path).slice(1).toLowerCase();
           const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
           // Thumbnail from the file itself (≤ 8 MB); the renderer downsizes it for display.
@@ -1513,22 +1600,32 @@ export class DaemonService implements DaemonApi {
   }
 
   async listModels(sessionId: string): Promise<ModelOption[]> {
-    const result = await this.requireClient().native<ModelListResponse>(sessionId, "model/list", { limit: 100 });
-    return result.data
-      .filter((m) => !m.hidden)
-      .map((m) => ({
-        id: m.id,
-        model: m.model,
-        displayName: m.displayName,
-        description: m.description,
-        efforts: m.supportedReasoningEfforts.map((e) => e.reasoningEffort),
-        defaultEffort: m.defaultReasoningEffort,
-        isDefault: m.isDefault,
-        inputModalities: m.inputModalities ?? [],
-        fastTier: fastTierOf(m),
-        // cutex resolved-reasoning-effort (Claude): the SDK alias resolution, not in the generated protocol types.
-        ...aliasFieldsOf(m),
-      }));
+    // Every page (a relay Profile lists 79+ models; the old `limit: 100` cut longer lists silently), hidden rows
+    // included and marked: the picker leaves them out, but a hidden current model is still listed (not 「不支持」).
+    const rows: ModelListResponse["data"] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < MODEL_LIST_PAGES; page++) {
+      const result: ModelListResponse = await this.requireClient().native<ModelListResponse>(sessionId, "model/list", { limit: MODEL_LIST_PAGE, includeHidden: true, ...(cursor ? { cursor } : {}) });
+      rows.push(...result.data);
+      cursor = result.nextCursor ?? null;
+      if (!cursor || !result.data.length) break;
+    }
+    return rows.map((m) => ({
+      id: m.id,
+      model: m.model,
+      displayName: m.displayName,
+      description: m.description,
+      efforts: m.supportedReasoningEfforts.map((e) => e.reasoningEffort),
+      defaultEffort: m.defaultReasoningEffort,
+      isDefault: m.isDefault,
+      inputModalities: m.inputModalities ?? [],
+      fastTier: fastTierOf(m),
+      speedTiers: speedTiersOf(m),
+      ...(m.hidden ? { hidden: true } : {}),
+      ...(m.modelSpecialty ? { specialty: m.modelSpecialty } : {}),
+      // cutex resolved-reasoning-effort (Claude): the SDK alias resolution, not in the generated protocol types.
+      ...aliasFieldsOf(m),
+    }));
   }
 
   async updateThreadSettings(sessionId: string, threadId: string, patch: Record<string, unknown>): Promise<void> {
@@ -1584,6 +1681,33 @@ export class DaemonService implements DaemonApi {
     });
     return consumeResultOf(raw);
   }
+
+  /** `GET /v2/profiles/{p}/reset-credits/schedule` (cutex `profile-reset-credit-schedule`, Root only); null when the route is missing. */
+  async profileResetSchedule(profile: string): Promise<ResetScheduleView | null> {
+    if (typeof profile !== "string" || !profile || profile.length > 200) throw new Error("bad profile");
+    try {
+      return resetScheduleViewOf(await this.requireClient().request<unknown>("GET", `/v2/profiles/${encodeURIComponent(profile)}/reset-credits/schedule`, { background: true }));
+    } catch (error) {
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
+  /** `PUT /v2/profiles/{p}/reset-credits/schedule {expectedRevision, policy}`: the body is rebuilt from known fields. */
+  async saveProfileResetSchedule(profile: string, body: { expectedRevision: number; policy: ResetSchedulePolicy }): Promise<ResetScheduleView | null> {
+    if (typeof profile !== "string" || !profile || profile.length > 200) throw new Error("bad profile");
+    const raw = await this.requireClient().request<unknown>("PUT", `/v2/profiles/${encodeURIComponent(profile)}/reset-credits/schedule`, { body: resetScheduleBody(body) });
+    return resetScheduleViewOf(raw);
+  }
+
+  // ---------- mention grants v1 (cutex-client mentions/grantsApi) ----------
+  private readonly grantsApi = mentionGrantsApi(() => this.requireClient());
+  mentionGrantResolve(body: { recipient: GrantAgent; resource: GrantResource; actionId?: string }) { return this.grantsApi.mentionGrantResolve(body); }
+  mentionGrantPrepare(body: { clientMessageId: string; actionId: string; intent: GrantIntent }) { return this.grantsApi.mentionGrantPrepare(body); }
+  mentionGrantList(query: { parentId?: string; state?: GrantState; cursor?: string }) { return this.grantsApi.mentionGrantList(query); }
+  mentionGrantGet(grantId: string) { return this.grantsApi.mentionGrantGet(grantId); }
+  mentionGrantRevoke(grantId: string, body: { actionId: string; expectedRevision: number }) { return this.grantsApi.mentionGrantRevoke(grantId, body); }
+  mentionGrantSubmission(messageId: string) { return this.grantsApi.mentionGrantSubmission(messageId); }
 
   async readRateLimits(sessionId: string): Promise<Record<string, unknown> | null> {
     try {
@@ -1652,6 +1776,9 @@ export class DaemonService implements DaemonApi {
       caps = { ...caps, featureList: [...(caps.featureList ?? []), "runtime-prune-v1"] };
     if (caps?.features?.profileAvatarStyleTheme32 === true && !caps.featureList?.includes(PROFILE_PORTRAIT_THEME_32_FEATURE))
       caps = { ...caps, featureList: [...(caps.featureList ?? []), PROFILE_PORTRAIT_THEME_32_FEATURE] };
+    // cutex r300-kit profile-model visibility (renderer lib/modelVisibility MODEL_VISIBILITY_FEATURE).
+    if (caps?.features?.profileModelVisibility === true && !caps.featureList?.includes("profile-model-visibility"))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), "profile-model-visibility"] };
     if (caps?.features?.liveTextDeltas === true && !caps.featureList?.includes(LIVE_DELTAS_FEATURE))
       caps = { ...caps, featureList: [...(caps.featureList ?? []), LIVE_DELTAS_FEATURE] };
     if (caps?.features?.ownerAdmissionHeldV1 === true && !caps.featureList?.includes("owner-admission-held-v1"))
@@ -1672,8 +1799,16 @@ export class DaemonService implements DaemonApi {
     // `stopAnswerAdmissionV1`, …) also read as their kebab names.
     const dispositions = ownerDispositionFeatureList(caps).filter(feature => !caps?.featureList?.includes(feature));
     if (caps && dispositions.length) caps = { ...caps, featureList: [...(caps.featureList ?? []), ...dispositions] };
+    // session-avatar-pictures (also `features.sessionAvatarPictures`): direct session reads opt in to picture avatars.
+    if (caps?.features?.sessionAvatarPictures === true && !caps.featureList?.includes(SESSION_AVATAR_PICTURES_FEATURE))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), SESSION_AVATAR_PICTURES_FEATURE] };
+    if (caps?.features?.peerAgentAvatarPictures === true && !caps.featureList?.includes(PEER_AGENT_AVATAR_PICTURES_FEATURE))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), PEER_AGENT_AVATAR_PICTURES_FEATURE] };
     if (this.client === client && access === this.accessRevision) {
+      // Optional call: test doubles and other client builds may not have it.
+      (client as { setSessionAvatarPictures?: (on: boolean) => void }).setSessionAvatarPictures?.(caps?.featureList?.includes(SESSION_AVATAR_PICTURES_FEATURE) === true);
       this.liveDeltasClient = caps === null ? null : client;
+      this.peerAvatarClient = caps?.featureList?.includes(PEER_AGENT_AVATAR_PICTURES_FEATURE) ? client : null;
       this.liveDeltasSupported = caps?.featureList?.includes(LIVE_DELTAS_FEATURE) === true;
       this.restricted = !userAccessOf(caps).isOwner;
       if (this.sessionDeltas && !this.supportsSessionDeltas(caps)) this.resetSessionDeltas();
@@ -2055,7 +2190,7 @@ export class DaemonService implements DaemonApi {
     const client = this.requireClient();
     try {
       const r = await client.request<{ event: NameHistoryEvent; replayed?: boolean; session?: SessionResource | null }>("POST", `/v2/human/agents/${encodeURIComponent(id)}/rename`, { body });
-      return { ok: true, event: r.event, replayed: r.replayed === true, session: r.session ?? null };
+      return { ok: true, event: r.event, replayed: r.replayed === true, session: withPictureAvatar(r.session ?? null) };
     } catch (error) {
       if (error instanceof CutexApiError) {
         const message = error.message.startsWith(`${error.code}: `) ? error.message.slice(error.code.length + 2) : error.message;
@@ -2227,6 +2362,8 @@ export class DaemonService implements DaemonApi {
       if (request.baseUrl !== undefined) body.baseUrl = variantBaseUrl(request.baseUrl);
       if (request.kimiAccount !== undefined) body.kimiAccount = kimiAccountId(request.kimiAccount);
     }
+    // antigravity-runtime-profiles: `{name, kind}` only; the host's own Google sign-in is the credential.
+    if (request.kind === "antigravity") for (const k of Object.keys(body)) if (k !== "name" && k !== "kind") delete body[k];
     return profileOf(await this.requireClient().request<{ profile: ProfileDetail }>("POST", "/v2/profiles", { body }));
   }
 
@@ -2367,12 +2504,13 @@ export class DaemonService implements DaemonApi {
     return page;
   }
 
-  async decideApproval(approvalId: string, decision: ApprovalDecision, note?: string, origin?: ApprovalDecisionOrigin): Promise<ApprovalDecisionResult> {
+  async decideApproval(approvalId: string, decision: ApprovalDecision, note?: string, origin?: ApprovalDecisionOrigin, projectCreation?: PaProjectCreationSelection): Promise<ApprovalDecisionResult> {
     const client = this.requireClient();
     // approval-decided-by: the renderer passes an origin only to a cutex that has it (older ones refuse `client`).
     const facts = approvalClientFacts(origin, app.getVersion(), hostname());
     try {
-      const approval = await client.decideApproval<ApprovalRecord>(approvalId, decision, note, facts);
+      // The selection is checked against the schema's shape in the client (paProjectCreationSelection), never trusted as sent.
+      const approval = await client.decideApproval<ApprovalRecord>(approvalId, decision, note, facts, projectCreation === undefined ? undefined : paProjectCreationSelection(projectCreation));
       this.noteApprovalDuringRead(approval, client);
       return { ok: true, approval };
     } catch (error) {
@@ -2746,6 +2884,28 @@ export class DaemonService implements DaemonApi {
     return this.kimiCall((login) => ({ ok: true, login }), () => this.requireClient().request<KimiLogin>("DELETE", path));
   }
 
+  // r308 Antigravity (Gemini): the host's Google sign-in as cutex last observed it. Refresh runs the official CLI probe on
+  // the host (never a login prompt); no URL / code / token passes through the desktop. null = the daemon predates it.
+  async antigravityStatus(): Promise<AntigravityStatus | null> {
+    try {
+      return antigravityStatusOf(await this.requireClient().request<unknown>("GET", "/v2/antigravity/status"));
+    } catch (error) {
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
+  async refreshAntigravityStatus(): Promise<AntigravityRefreshResult> {
+    try {
+      const status = antigravityStatusOf(await this.requireClient().request<unknown>("POST", "/v2/antigravity/status/refresh", { body: {} }));
+      return status ? { ok: true, status } : { ok: false, error: { code: "invalid_response", message: "cutex sent no Antigravity status" } };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
+  }
+
   private kimiAccountPath(id: string): string {
     return `/v2/kimi/accounts/${encodeURIComponent(kimiAccountId(id))}`;
   }
@@ -2805,14 +2965,32 @@ export class DaemonService implements DaemonApi {
     return this.usersCall(() => this.requireClient().pairingInvites());
   }
 
-  createPairingInvite(options: { userId?: string; scope?: DeviceScope; label?: string }): Promise<UsersResult<CreatedPairingInviteView>> {
+  createPairingInvite(options: { userId?: string; scope?: DeviceScope; label?: string; deviceId?: string }): Promise<UsersResult<CreatedPairingInviteView>> {
     const o = options && typeof options === "object" ? options : {};
     // The reply carries the invite secret (in `qr`): returned to the renderer only, never logged here.
     return this.usersCall(() => this.requireClient().createPairingInvite({
       ...(typeof o.userId === "string" ? { userId: o.userId } : {}),
       ...(typeof o.scope === "string" ? { scope: o.scope } : {}),
       ...(typeof o.label === "string" ? { label: o.label } : {}),
+      // 补开中继: existing-device mode (the host takes that device's user and scope).
+      ...(typeof o.deviceId === "string" ? { deviceId: o.deviceId } : {}),
     }));
+  }
+
+  relayEnrollments(): Promise<UsersResult<RelayEnrollmentView[]>> {
+    return this.usersCall(() => this.requireClient().relayEnrollments());
+  }
+
+  approveRelayEnrollment(shown: RelayEnrollmentPick, texts: RelayApproveTexts): Promise<RelayApproveResult> {
+    return approveRelayEnrollment(this.requireClient(), (run) => this.usersCall(run), this.pairingConfirm, this.pairingHostLabel(), shown, texts);
+  }
+
+  relayCertificates(): Promise<UsersResult<RelayCertificateView[]>> {
+    return this.usersCall(() => this.requireClient().relayCertificates());
+  }
+
+  revokeRelayCertificate(certificateId: string, texts: RelayRevokeTexts): Promise<RelayRevokeResult> {
+    return revokeRelayCertificate(this.requireClient(), (run) => this.usersCall(run), this.pairingConfirm, this.pairingHostLabel(), certificateId, texts);
   }
 
   relayPairing(): Promise<UsersResult<RelayPairingStatusView>> {
@@ -3195,6 +3373,8 @@ export class DaemonService implements DaemonApi {
     if (request.variantId !== undefined) body.variantId = variantIdOf(request.variantId);
     // agent-memory-injection: only the non-default value is sent (older cutex refuses the field).
     if (request.memoryInjection === false) body.memoryInjection = false;
+    // human-agent-avatar-mode (r318): sent only to hosts that report it (the renderer checks); older cutex refuses the field.
+    if (request.avatarMode === "inherit" || request.avatarMode === "fixed") body.avatarMode = request.avatarMode;
     const launch = sanitizeLaunch(request.launch);
     if (launch) body.launch = launch;
     const client = this.requireClient();
@@ -3297,6 +3477,25 @@ export class DaemonService implements DaemonApi {
     const client = this.requireClient();
     try { return await client.cutex<unknown>(sessionId, "cutex/session/history/revert", params); }
     finally { if (this.client === client) this.noteSidebarWrite(sessionId); }
+  }
+
+  /**
+   * The owner undoes a Director's member-settings change (cutex `project-member-settings-v1`): cutex puts back each
+   * setting's previous value if it still has the value that change set, and records the undo as its own event.
+   */
+  async revertMemberSettings(sessionId: string, eventId: string): Promise<MemberSettingsRevertResult> {
+    if (typeof sessionId !== "string" || !sessionId || typeof eventId !== "string" || !eventId) throw new Error("Invalid member settings revert");
+    try {
+      await this.requireClient().cutex<unknown>(sessionId, MEMBER_SETTINGS_REVERT, { eventId });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof CutexApiError) {
+        const message = error.message.startsWith(`${error.code}: `) ? error.message.slice(error.code.length + 2) : error.message;
+        return { ok: false, code: error.status === 404 && error.code !== "member_settings_event_not_found" ? "unsupported" : error.code, message };
+      }
+      if (error instanceof CutexUnreachableError) return { ok: false, code: "unreachable", message: error.message };
+      throw error;
+    }
   }
 
   /** `cutex/session/files/revert` (Codex agents, feature session-files-revert): preview, or execute a previewed plan. */
@@ -3556,6 +3755,95 @@ export class DaemonService implements DaemonApi {
       const path = `/v2/sessions/${encodeURIComponent(sessionId)}/mcp`;
       const scope = await client.request<{ servers?: Record<string, unknown> }>("GET", path);
       await client.request<unknown>("PUT", path, { body: { servers: scope.servers ?? {}, disabled: [...new Set(disabled)], expectedRevision } });
+      return this.readAgentMcp(client, sessionId);
+    });
+  }
+
+  // ---------- 外部 MCP (cutex `registered-mcp`, shared/registeredMcp.ts) ----------
+
+  /** cutex's refusals as one code: `registered_mcp_refused` carries the reason in details.refusalCode. */
+  private async registeredCall<T>(run: (client: CutexClient) => Promise<T | null>): Promise<RegisteredMcpResult<T>> {
+    try {
+      const value = await run(this.requireClient());
+      return value === null ? { ok: false, code: "invalid_response", message: "cutex returned no registered MCP data" } : { ok: true, value };
+    } catch (error) {
+      if (error instanceof CutexApiError) {
+        const refusal = (error.details as { refusalCode?: unknown } | null | undefined)?.refusalCode;
+        const missing = (error.status === 404 || error.status === 405) && !["session_not_found", "scoped_mcp_store_unavailable"].includes(error.code);
+        const message = error.message.startsWith(`${error.code}: `) ? error.message.slice(error.code.length + 2) : error.message;
+        const targets = (error.details as { targetSessionIds?: unknown } | null | undefined)?.targetSessionIds;
+        const targetSessionIds = Array.isArray(targets) ? targets.filter((t): t is string => typeof t === "string") : undefined;
+        return { ok: false, code: missing ? "unsupported" : typeof refusal === "string" && refusal ? refusal : error.code, message, ...(targetSessionIds ? { targetSessionIds } : {}) };
+      }
+      if (error instanceof CutexUnreachableError) return { ok: false, code: "unreachable", message: error.message };
+      throw error;
+    }
+  }
+
+  /** The host's registered services and the owner's grants (one catalog revision). */
+  registeredMcp(): Promise<RegisteredMcpResult<RegisteredMcpState>> {
+    return this.registeredCall(async (client) => {
+      const [catalog, grants] = await Promise.all([client.request<unknown>("GET", "/v2/codex/registered-mcp"), client.request<unknown>("GET", "/v2/codex/registered-mcp/grants")]);
+      return parseRegisteredState(catalog, grants);
+    });
+  }
+
+  /**
+   * Register service `id` or change it (`editing`). cutex wants the owner to have reviewed exactly what is sent, so main
+   * shows its own dialog built from this definition (main/registeredMcpPrompt.ts) and sends nothing unless the owner
+   * confirms; the renderer cannot skip it. Secret values pass through here once and are never returned.
+   */
+  async registerMcpService(id: string, definition: RegisteredMcpDefinition, expectedRevision: number, editing: boolean, confirm?: ConfirmRegister): Promise<RegisteredMcpResult<RegisteredMcpService>> {
+    const d = definition && typeof definition === "object" ? definition : null;
+    if (typeof id !== "string" || !d || !Number.isInteger(expectedRevision)) throw new Error("Invalid MCP registration");
+    const clean: RegisteredMcpDefinition = { name: d.name, description: d.description, dataScope: d.dataScope, version: d.version, config: d.config };
+    const problems = definitionProblems(id, clean);
+    if (problems.length) return { ok: false, code: "invalid_service_metadata", message: problems.join(", ") };
+    if (!confirm || !(await confirm(id, clean, editing === true))) return { ok: false, code: "canceled", message: "" };
+    return this.registeredCall(async (client) => parseService(await client.request<unknown>("PUT", "/v2/codex/registered-mcp", { body: { id, definition: clean, expectedRevision } })));
+  }
+
+  /** Delete a registered service (and its grants). cutex refuses while any agent still has it attached. */
+  deleteMcpService(id: string, expectedRevision: number): Promise<RegisteredMcpResult<{ revision: number }>> {
+    if (typeof id !== "string" || !id || !Number.isInteger(expectedRevision)) throw new Error("Invalid MCP deletion");
+    return this.registeredCall(async (client) => {
+      const r = await client.request<{ revision?: unknown }>("DELETE", `/v2/codex/registered-mcp/${encodeURIComponent(id)}`, { body: { expectedRevision } });
+      return typeof r?.revision === "number" ? { revision: r.revision } : null;
+    });
+  }
+
+  /** One page of the registered-MCP audit, newest first (`cursor`: the previous page's nextCursor). */
+  registeredMcpAudit(cursor: string | null, limit = 50): Promise<RegisteredMcpResult<RegisteredMcpAuditPage>> {
+    if ((cursor !== null && (typeof cursor !== "string" || !cursor)) || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid MCP audit request");
+    return this.registeredCall(async (client) => parseAuditPage(await client.request<unknown>("GET", "/v2/codex/registered-mcp/audit", { query: { limit: String(limit), ...(cursor ? { cursor } : {}) } })));
+  }
+
+  /** Replace the owner's whole grant list (revoking = leaving a grant out). */
+  setRegisteredMcpGrants(grants: RegisteredMcpGrant[], expectedRevision: number): Promise<RegisteredMcpResult<{ revision: number }>> {
+    if (!Array.isArray(grants) || !Number.isInteger(expectedRevision)) throw new Error("Invalid MCP grants");
+    const clean = grants.map((g) => {
+      const grant = parseGrant(g);
+      if (!grant) throw new Error("Invalid MCP grant");
+      return grant;
+    });
+    return this.registeredCall(async (client) => {
+      const r = await client.request<{ revision?: unknown }>("PUT", "/v2/codex/registered-mcp/grants", { body: { grants: clean, expectedRevision } });
+      return typeof r?.revision === "number" ? { revision: r.revision } : null;
+    });
+  }
+
+  /** The owner adds a registered service to this agent or removes it (by the attached digest); next launch. */
+  setAgentRegisteredMcp(sessionId: string, change: { serviceId: string; definitionSha256: string; enabled: boolean }, expectedRevision: number): Promise<AgentMcpResult> {
+    if (typeof sessionId !== "string" || !change || typeof change.serviceId !== "string" || typeof change.definitionSha256 !== "string" || typeof change.enabled !== "boolean" || !Number.isInteger(expectedRevision)) throw new Error("Invalid registered MCP change");
+    return this.agentMcpCall(async (client) => {
+      try {
+        await client.request<unknown>("PUT", `/v2/sessions/${encodeURIComponent(sessionId)}/mcp/registered`, { body: { serviceId: change.serviceId, definitionSha256: change.definitionSha256, enabled: change.enabled, expectedRevision } });
+      } catch (error) {
+        // The reason, not the generic `registered_mcp_refused`.
+        const refusal = error instanceof CutexApiError ? (error.details as { refusalCode?: unknown } | null | undefined)?.refusalCode : null;
+        if (error instanceof CutexApiError && typeof refusal === "string" && refusal) throw new CutexApiError(error.status, refusal, error.message, error.retryable, error.details);
+        throw error;
+      }
       return this.readAgentMcp(client, sessionId);
     });
   }
@@ -4248,6 +4536,49 @@ export class DaemonService implements DaemonApi {
     return this.requireClient().identityClaim(claim);
   }
 
+  /**
+   * cutex `session-avatar-pictures` (r304): an agent's picture avatar as a data: URL, from the main-only disk image
+   * cache keyed by this host and the version (its SHA-256, checked on write and read), so a version is downloaded once
+   * per host. A new version is a new key. Null: none / gone / older cutex.
+   */
+  /**
+   * cutex `peer-agent-avatar-pictures`: peer `peerId`'s agent `sessionId` picture (the directory's avatarPicture.version)
+   * through this host, cached in main per (peer, version) and checked against the SHA-256. null (the letter) on a host
+   * without the capability, 404 avatar_not_found and 403; 502 peer_avatar_unavailable throws and is never cached.
+   */
+  async peerAgentAvatarPicture(peerId: string, sessionId: string, version: string): Promise<{ dataUrl: string } | null> {
+    if (typeof peerId !== "string" || !peerId || typeof sessionId !== "string" || !sessionId || typeof version !== "string" || !PICTURE_VERSION.test(version)) return null;
+    const client = this.requireClient(), generation = this.gen, cache = currentImageCache();
+    if (this.peerAvatarClient !== client) return null;
+    const load = async () => {
+      const image = await client.peerAgentAvatarPicture(peerId, sessionId, version);
+      this.assertInputScope(client, generation);
+      return image ? { bytes: new Uint8Array(Buffer.from(image.data, "base64")), mime: image.contentType } : null;
+    };
+    const picture = await readAgentPicture(cache, this.imageCacheScope(client), version, load, ["peer-agent-avatar", peerId]);
+    this.assertInputScope(client, generation);
+    return picture;
+  }
+
+  async agentAvatarPicture(sessionId: string, version: string): Promise<{ dataUrl: string } | null> {
+    if (typeof sessionId !== "string" || !sessionId || typeof version !== "string" || !PICTURE_VERSION.test(version)) return null;
+    const client = this.requireClient(), generation = this.gen, cache = currentImageCache();
+    const load = async () => {
+      const image = await client.sessionAvatarPicture(sessionId, version);
+      this.assertInputScope(client, generation);
+      if (!image || image === NOT_MODIFIED) return null;
+      return { bytes: new Uint8Array(Buffer.from(image.data, "base64")), mime: image.contentType };
+    };
+    const picture = await readAgentPicture(cache, this.imageCacheScope(client), version, load);
+    this.assertInputScope(client, generation);
+    return picture;
+  }
+
+  /** cutex `session-avatar-pictures` (r304): the owner's upload of an agent's picture (credentials stay here). */
+  putAgentAvatar(sessionId: string, upload: SessionAvatarUpload): Promise<SessionAvatarUploadResult> {
+    return this.requireClient().putSessionAvatar(sessionId, upload);
+  }
+
   async userAvatar(userId: string): Promise<{ dataUrl: string; etag: string | null } | null> {
     const avatar = await this.requireClient().userAvatar(userId);
     return avatar ? { dataUrl: `data:${avatar.contentType};base64,${avatar.data}`, etag: avatar.etag } : null;
@@ -4495,7 +4826,9 @@ export class DaemonService implements DaemonApi {
         logSteerFailure("queuePromote", sessionId, error);
         const kind = error instanceof CutexApiError ? retryableHostBusy(error) ? "hostBusy" : retryableSteerPreflight(error) ? "runtimeNotReady" : queueSteerErrorKind(error.code, error.details) : null;
         if (kind === null) throw error;
-        throw new Error(queueSteerErrorMessage(kind, steerErrorDetail(kind, error as CutexApiError)));
+        // A definite pre-send busy refusal names its wait: the renderer asks again quietly (shared/queueSteer queueSteerBusyWait).
+        const detail = kind === "hostBusy" && retryableHostBusy(error) ? queueSteerBusyDetail(hostBusyRetryDelay(error, 0)) : steerErrorDetail(kind, error as CutexApiError);
+        throw new Error(queueSteerErrorMessage(kind, detail));
       }
     }
     const { items } = await withHostBusyRetry(() => client.queueList(sessionId), () => this.assertInputScope(client, generation), (error, attempt) => logSteerFailure("queuePromote", sessionId, error, attempt));
@@ -4848,3 +5181,4 @@ function changedOf(v: unknown): { changed: number } {
   const n = (v as { changed?: unknown } | null)?.changed;
   return { changed: typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0 };
 }
+

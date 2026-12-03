@@ -4,7 +4,8 @@
 // hovering or focusing a card holds its timer.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FileBox, Globe, X } from "lucide-react";
+import { X } from "lucide-react";
+import { EVENT_ICONS } from "../lib/eventIcons";
 import { useI18n } from "../i18n";
 import { dismissAgentToast, holdAgentToast, releaseAgentToast, useAgentToasts, type AgentToast } from "../lib/agentToasts";
 import { agentHost, useApp } from "../store";
@@ -28,7 +29,7 @@ function stackFor(anchor: HTMLElement): HTMLElement | null {
 
 function Card({ toast }: { toast: AgentToast }) {
   const { t } = useI18n();
-  const Icon = toast.icon === "service" ? Globe : FileBox;
+  const Icon = EVENT_ICONS[toast.icon === "service" ? "service" : "artifact"];
   return (
     <div
       role="status"

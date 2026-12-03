@@ -1,6 +1,7 @@
 import { runtimePruneBody, type RuntimePrunePlan, type RuntimePruneResult } from "./runtimePrune";
 import type { MobileProfile, ProfileQuota, MobileUsageReport, UsageDimension, MobileService, HumanSessionCreate, HumanAgentCreate } from "./mobileManagement";
 import { userAccessOf } from "./users";
+import { NOT_MODIFIED, PICTURE_VERSION, SESSION_AVATAR_PICTURES_HEADER, SESSION_AVATAR_MAX_BYTES, sessionAvatarBody, sessionAvatarResult, type SessionAvatarUpload, type SessionAvatarUploadResult } from "./sessionAvatar";
 import type { SessionPageQuery, SessionCatalogPage, SessionChangePage, SessionResync } from "./sessionDeltas";
 import { pageQuery, pageResponse, type PageQuery, type OwnerNotificationsPageQuery, type SafetyChecksPageQuery } from "./pagination";
 import type { ApprovalsPage, OwnerNotificationList, SafetyChecksPage } from "@cutex-desktop/protocol";
@@ -64,9 +65,12 @@ import type { OperatorActionReceipt, OperatorActionRequest, OperatorProjectWorks
 import type { ClientTokenList, ClientTokenRenamed, HostSummary, PairingCode, PairRequest, PairResponse, SummaryReadResult } from "./summary";
 import { approveBody, denyBody, pairingInviteBody, pairingInvitePaths, readCreatedPairingInvite, readPairingInvite, readPairingInvites, type CreatedPairingInvite, type PairingInvite, type PairingInviteCreate } from "./pairingInvites";
 import { readRelayPairingStatus, RELAY_PAIRING_PATH, relayPairingBody, type RelayPairingStatus } from "./relayPairing";
+import { readRelayCertificates, readRelayEnrollments, relayApproveBody, relayEnrollmentPaths, type RelayCertificate, type RelayEnrollment } from "./relayEnrollments";
 import { CutexApiError, CutexUnreachableError } from "./errors";
+import { paProjectCreationSelection, type PaProjectCreationSelection } from "./personalAssistants";
 import { isAttachmentId, readSessionServerRequests, SESSION_ATTACHMENT_MAX_BYTES, type SessionServerRequests } from "./sessionReads";
 import { errorOf, fetchWithRetry, type HttpRetryOptions } from "./retry";
+import { attachmentUuid } from "./attachmentRefs";
 import { admittedResponse, finiteRead, ReadLoad, subscriptionRead } from "./readLoad";
 import { CLIENT_INSTANCE_ID, clientPresenceBody, closeGraceSeconds, readClientPresenceReply, readClientState, readOnlineClients, type ClientClosingOutcome, type ClientPresence, type ClientPresenceReply, type ClientState, type OnlineClient } from "./clients";
 import { componentName, readComponentOperation, readComponentsList, type ComponentOperation, type ComponentsList } from "./components";
@@ -365,6 +369,9 @@ export class CutexClient {
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== "") url.searchParams.set(key, String(value));
     }
+    // `/` stays raw in query values (RFC 3986 allows it there; every other character stays encoded): r299's PA agenda
+    // compares `displayTimezone` undecoded, so `Australia%2FSydney` was refused as invalid_timezone (r301 decodes it).
+    if (url.search) url.search = url.searchParams.toString().replace(/%2F/gi, "/");
     return url.toString();
   }
 
@@ -470,18 +477,33 @@ export class CutexClient {
    * `includeHidden` (capability `include-hidden`, root credential only): also agents created with
    * `expose_to_im: false` (rows carry `visible: false`). Older cutex answers 400, a non-root token 403.
    */
+  /**
+   * cutex `session-avatar-pictures`: the caller has seen the capability on this host (main sets it from discovery). Then
+   * the direct session reads (list, one session, a catalog page with resources, bootstrap) send
+   * `X-Cutex-Session-Avatar-Pictures: 1` and get a picture avatar in `avatar` (with `avatarFallback`); without it
+   * cutex keeps the legacy avatar there.
+   */
+  private avatarPictures = false;
+  setSessionAvatarPictures(on: boolean): void {
+    this.avatarPictures = on;
+  }
+  private avatarPictureHeaders(): { headers?: Record<string, string> } {
+    return this.avatarPictures ? { headers: { [SESSION_AVATAR_PICTURES_HEADER]: "1" } } : {};
+  }
+
   sessions(lifecycle: SessionLifecycle = "active", options: ReadOptions & { includeHidden?: boolean } = {}): Promise<SessionList> {
     const { includeHidden, ...rest } = options;
-    return this.request("GET", "/v2/sessions", { query: { lifecycle, ...(includeHidden ? { includeHidden: "true" } : {}) }, ...rest });
+    return this.request("GET", "/v2/sessions", { query: { lifecycle, ...(includeHidden ? { includeHidden: "true" } : {}) }, ...rest, ...this.avatarPictureHeaders() });
   }
 
   session(id: string, lifecycle?: SessionLifecycle, options: ReadOptions = {}): Promise<SessionResource> {
-    return this.request("GET", `/v2/sessions/${encodeURIComponent(id)}`, { query: { lifecycle }, ...options });
+    return this.request("GET", `/v2/sessions/${encodeURIComponent(id)}`, { query: { lifecycle }, ...options, ...this.avatarPictureHeaders() });
   }
 
   /** session-deltas-v1; negotiate capability AND owner access before using. */
   sessionPage(query: SessionPageQuery = {}, options: ReadOptions = {}): Promise<SessionCatalogPage | SessionResync> {
-    return this.request("GET", "/v2/sessions/page", { query: { ...query }, ...options });
+    const resources = String((query as { include?: unknown }).include ?? "").split(",").includes("resource");
+    return this.request("GET", "/v2/sessions/page", { query: { ...query }, ...options, ...(resources ? this.avatarPictureHeaders() : {}) });
   }
 
   sessionChanges(cursor: string, query: { limit?: number; maxBytes?: number } = {}, options: ReadOptions = {}): Promise<SessionChangePage | SessionResync> {
@@ -503,7 +525,7 @@ export class CutexClient {
     // bootstrap-bounded-bus: unresolved messages + the finished ones of the returned turns (busMessages pages the rest).
     // Send it only to a host with the capability; a bootstrap without `busMessagesPage` is a full one.
     if (opts.boundedBus) query.bus = "bounded";
-    return this.request("GET", `/v2/sessions/${encodeURIComponent(id)}/bootstrap`, { query, ...(opts.signal ? { signal: opts.signal } : {}) });
+    return this.request("GET", `/v2/sessions/${encodeURIComponent(id)}/bootstrap`, { query, ...(opts.signal ? { signal: opts.signal } : {}), ...this.avatarPictureHeaders() });
   }
 
   /**
@@ -633,6 +655,8 @@ export class CutexClient {
       allowHeld?: boolean;
       /** interrupt-send-many-v1 (strategy "interrupt" only): the unread owner inputs that go along before this one. */
       interruptSend?: UserInputSubmitParams["interruptSend"];
+      /** mention-grants-v1 (the caller checked the feature and the items). */
+      mentionGrants?: UserInputSubmitParams["mentionGrants"];
     } = {},
   ): Promise<UserInputSubmitResult> {
     const params: UserInputSubmitParams = {
@@ -648,6 +672,7 @@ export class CutexClient {
     if (extra.joinDelegation) params.joinDelegation = extra.joinDelegation;
     if (extra.allowHeld) params.allowHeld = true;
     if (extra.interruptSend && strategy === "interrupt") params.interruptSend = extra.interruptSend;
+    if (extra.mentionGrants) params.mentionGrants = extra.mentionGrants;
     // The same requestId on every attempt (the idempotency key); clientUserMessageId is fixed in params.
     const requestId = randomUUID();
     return this.retryWhenFull(async (attempt) => {
@@ -925,6 +950,26 @@ export class CutexClient {
     return readRelayPairingStatus(await this.request<unknown>("POST", RELAY_PAIRING_PATH, { body: relayPairingBody(enabled) }));
   }
 
+  /** 中继开通 (owner read): pending CSR enrollments, display fields only (the issued certificate is dropped). */
+  async relayEnrollments(): Promise<RelayEnrollment[]> {
+    return readRelayEnrollments(await this.request<unknown>("GET", relayEnrollmentPaths.enrollments));
+  }
+
+  /** 中继开通: issue the certificate for exactly this CSR (owner-local; idempotent). The reply carries the certificate: not returned. */
+  async approveRelayEnrollment(enrollment: Pick<RelayEnrollment, "enrollmentId" | "csrSha256" | "keySha256">): Promise<void> {
+    await this.request<unknown>("POST", relayEnrollmentPaths.certificates, { body: relayApproveBody(enrollment) });
+  }
+
+  /** Issued relay client certificates (never their PEM). */
+  async relayCertificates(): Promise<RelayCertificate[]> {
+    return readRelayCertificates(await this.request<unknown>("GET", relayEnrollmentPaths.certificates));
+  }
+
+  /** Revoke one relay client certificate (204; the device keeps its token). */
+  async revokeRelayCertificate(certificateId: string): Promise<void> {
+    await this.request<unknown>("DELETE", relayEnrollmentPaths.certificate(certificateId));
+  }
+
   /** Pairing v2: cancel an invite (an approved one cannot be: revoke the device instead). */
   async cancelPairingInvite(inviteId: string): Promise<void> {
     await this.request<unknown>("DELETE", pairingInvitePaths.one(inviteId));
@@ -1071,9 +1116,11 @@ export class CutexClient {
    * `client` (cutex `approval-decided-by` only; an older cutex refuses the field): what this client says
    * about itself (`app`, `version`, `device`, `surface`, `input`; one line, ≤ 80 chars each).
    */
-  async decideApproval<T = JsonObject>(approvalId: string, decision: ApprovalDecisionKind, note?: string, client?: Record<string, string>): Promise<T> {
+  async decideApproval<T = JsonObject>(approvalId: string, decision: ApprovalDecisionKind, note?: string, client?: Record<string, string>, projectCreation?: PaProjectCreationSelection): Promise<T> {
     if (!APPROVAL_ID.test(approvalId)) throw new Error("bad approval id");
     if (decision !== "approve" && decision !== "deny") throw new Error("bad decision");
+    // r307: a project creation is approved with the owner's selection (bound to the card's digest); a denial has none.
+    if (projectCreation !== undefined && decision !== "approve") throw new Error("bad decision");
     const text = note?.trim();
     const body: JsonObject = text ? { note: text.slice(0, 1000) } : {};
     if (client) {
@@ -1084,6 +1131,7 @@ export class CutexClient {
       }
       if (Object.keys(facts).length) body.client = facts;
     }
+    if (projectCreation !== undefined) body.projectCreation = paProjectCreationSelection(projectCreation) as unknown as JsonObject;
     const r = await this.request<{ approval: T }>("POST", `/v2/approvals/${approvalId}/${decision}`, { body });
     return r.approval;
   }
@@ -1812,6 +1860,34 @@ export class CutexClient {
   }
 
   /**
+   * cutex `session-avatar-pictures` (r304): `GET /v2/sessions/{id}/avatar?version=<sha256>`, the agent's picture
+   * avatar (null: none, gone, or a cutex without the route). `ifNoneMatch`: the version the caller already holds; a
+   * 304 answers NOT_MODIFIED. The caller checks the bytes against the version (content addressed).
+   */
+  async sessionAvatarPicture(sessionId: string, version: string, opts: { ifNoneMatch?: string } = {}): Promise<UserAvatar | typeof NOT_MODIFIED | null> {
+    if (!PICTURE_VERSION.test(version)) throw new Error("bad avatar version");
+    const path = `/v2/sessions/${encodeURIComponent(sessionId)}/avatar?version=${version}`;
+    return this.fetchImageWith(path, SESSION_AVATAR_MAX_BYTES, opts.ifNoneMatch ? { "If-None-Match": `"${opts.ifNoneMatch}"` } : {});
+  }
+
+  /**
+   * cutex `peer-agent-avatar-pictures`: a peer agent's picture through this host's proxy,
+   * `GET /v2/peers/{peerId}/agents/{id}/avatar?version=<directory avatarPicture.version>` (raw bytes + MIME). null on
+   * 404 avatar_not_found / 403; 502 peer_avatar_unavailable throws (a passing failure, not an answer).
+   */
+  async peerAgentAvatarPicture(peerId: string, sessionId: string, version: string): Promise<UserAvatar | null> {
+    if (!PICTURE_VERSION.test(version)) throw new Error("bad avatar version");
+    const path = `/v2/peers/${encodeURIComponent(peerId)}/agents/${encodeURIComponent(sessionId)}/avatar?version=${version}`;
+    const image = await this.fetchImageWith(path, SESSION_AVATAR_MAX_BYTES, {});
+    return image === NOT_MODIFIED ? null : image;
+  }
+
+  /** cutex `session-avatar-pictures` (r304): `PUT /v2/sessions/{id}/avatar` (owner); 409 on a stale revision. */
+  async putSessionAvatar(sessionId: string, upload: SessionAvatarUpload): Promise<SessionAvatarUploadResult> {
+    return sessionAvatarResult(await this.request("PUT", `/v2/sessions/${encodeURIComponent(sessionId)}/avatar`, { body: sessionAvatarBody(upload) }));
+  }
+
+  /**
    * cutex `profile-avatar`: `GET /v2/profiles/{id}/avatar | intro-portrait` (null: none, or a cutex
    * without the route). Owner only, like every profile route.
    */
@@ -1871,6 +1947,21 @@ export class CutexClient {
     if (!isAttachmentId(attachmentId)) throw new Error("bad attachment id");
     const path = `/v2/sessions/${encodeURIComponent(sessionId)}/attachments/${attachmentId}`;
     return this.fetchHistoryMediaBytes(path, attachmentId, mediaBytesExpected(expected), SESSION_ATTACHMENT_MAX_BYTES, true);
+  }
+
+  /**
+   * An owner image forwarded to this recipient (owner-attachment-history-read-v1):
+   * `GET /v2/sessions/{recipientSessionId}/received-images/{uuid}`, `ref` = `cutex:attachment/<canonical lowercase uuid>`.
+   * Null on 404 (unknown, not delivered to this recipient, or no access: cutex does not tell them apart) and on a
+   * non-image answer. Optional addition; no existing signature changed.
+   */
+  async receivedImage(sessionId: string, ref: string): Promise<HistoryMediaBytes | null> {
+    if (typeof sessionId !== "string" || !SESSION_ID.test(sessionId)) throw new Error("bad session id");
+    const uuid = attachmentUuid(ref);
+    if (!uuid) throw new Error("bad attachment ref");
+    const path = `/v2/sessions/${encodeURIComponent(sessionId)}/received-images/${uuid}`;
+    const image = await this.fetchHistoryMediaBytes(path, uuid, undefined, HISTORY_MEDIA_DESCRIPTOR_MAX_BYTES, false);
+    return image && /^image\/[a-z0-9.+-]+$/.test(image.mime) ? image : null;
   }
 
   /** A granted event blob on the visible-session route; never falls back to owner-only history media. */
@@ -1956,12 +2047,22 @@ export class CutexClient {
   }
 
   private async fetchImage(path: string, maxBytes: number): Promise<UserAvatar | null> {
+    const image = await this.fetchImageWith(path, maxBytes, {});
+    return image === NOT_MODIFIED ? null : image;
+  }
+
+  /** fetchImage with extra request headers; NOT_MODIFIED only on a 304 (an `If-None-Match` the host matched). */
+  private async fetchImageWith(path: string, maxBytes: number, extra: Record<string, string>): Promise<UserAvatar | typeof NOT_MODIFIED | null> {
     const url = this.url(path);
     let response: Response;
     try {
-      response = await this.fetchRaw(url, { headers: this.headers({ Accept: "image/*" }) });
+      response = await this.fetchRaw(url, { headers: this.headers({ Accept: "image/*", ...extra }) });
     } catch (error) {
       throw new CutexUnreachableError(this.endpoint.baseUrl, error);
+    }
+    if (response.status === 304) {
+      await response.body?.cancel().catch(() => undefined);
+      return NOT_MODIFIED;
     }
     if (response.status === 404 || response.status === 403 || response.status === 405) {
       await response.body?.cancel();

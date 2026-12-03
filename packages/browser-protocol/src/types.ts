@@ -65,9 +65,14 @@ export type BrowserTabOperation =
   | { kind: 'tab.release' };
 export type BrowserOperation = BrowserTabOperation
   | { kind: 'tabs.list' }
-  | { kind: 'tabs.open'; url: string }
+  /** identity (browser-identities-v1): "own" (default) | "once" | an owner identity id or exact name. */
+  | { kind: 'tabs.open'; url: string; identity?: string }
   /** Reserved owner-origin selection: reports a chosen tab, never grants control. */
-  | { kind: 'tabs.claim' };
+  | { kind: 'tabs.claim' }
+  /** Direct claim (browser-identities-v1, relay): main picks an owner tab in an identity open to the caller. */
+  | { kind: 'tabs.claim'; reason: string; urlHint?: string }
+  /** The identities the caller may use (browser-identities-v1, relay). */
+  | { kind: 'identities.list' };
 
 export const BROWSER_ERROR_CODES = [
   'invalid_request', 'message_too_large', 'version_mismatch', 'permission_denied',
@@ -121,7 +126,11 @@ export interface BrowserSnapshot {
   /** True if any node was omitted or any role/name/value was shortened. */
   truncated: boolean;
 }
-export interface BrowserTabSummary { guestId: string; url: string; title: string; pageGeneration: number; tabRef?: string }
+/** The browser identity a tab runs in (browser-identities-v1 hosts only). */
+export type BrowserTabIdentity = { kind: 'owner'; name: string } | { kind: 'own' | 'once' };
+export interface BrowserTabSummary { guestId: string; url: string; title: string; pageGeneration: number; tabRef?: string; identity?: BrowserTabIdentity }
+/** One identity a caller may use: its own, a one-time one, or an owner identity whose access allows it. */
+export interface BrowserIdentityEntry { id: string; kind: 'owner' | 'own' | 'once'; name: string; confirmSends: boolean; signedInSites?: string[] }
 export interface BrowserScreenshotMetadata {
   /** CSS layout viewport, independent of the host card's displayed size. */
   viewport: { width: number; height: number };
@@ -154,7 +163,8 @@ export type BrowserOperationResult =
   | { kind: 'tabs.list'; tabs: BrowserTabSummary[] }
   /** Selection/creation acknowledgement only. Cutex, not a provider, issues leaseId. */
   | { kind: 'tabs.open'; tab: BrowserTabSummary; loadState?: 'loading' | 'loaded' }
-  | { kind: 'tabs.claim'; tab: BrowserTabSummary };
+  | { kind: 'tabs.claim'; tab: BrowserTabSummary }
+  | { kind: 'identities.list'; identities: BrowserIdentityEntry[] };
 
 export interface BrowserMessageRoute {
   protocolVersion: 1;

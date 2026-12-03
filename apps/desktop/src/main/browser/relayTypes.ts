@@ -6,7 +6,10 @@ export const RELAY_KEY_HEADER = "X-Cutex-Browser-Key";
 export const RELAY_GENERATION_HEADER = "X-Cutex-Browser-Generation";
 export const RELAY_MAX_BYTES = MAX_MESSAGE_BYTES;
 export const RELAY_MAX_LEASES = 256;
-export const RELAY_CODES = ["invalid_request", "unsupported_operation", "unsupported_provider", "permission_denied", "loopback_only", "browser_disabled", "browser_unavailable", "target_closed", "lease_revoked", "lease_ended_desktop_restarted", "target_hidden", "owner_paused", "scope_unsupported", "scope_invalid", "stale_connection", "stale_request", "stale_ref", "deadline_exceeded", "cancelled", "outcome_unknown", "request_conflict", "request_result_not_retained", "approval_required", "approval_denied", "lease_limit", "lease_conflict", "busy", "idempotency_capacity_exceeded", "external_pages_unavailable", "service_proxy_required", "service_unavailable", "service_auth_failed", "navigation_failed", "browser_identity_unavailable", "invalid_result", "message_too_large"] as const;
+export const RELAY_CODES = ["invalid_request", "unsupported_operation", "unsupported_provider", "permission_denied", "loopback_only", "browser_disabled", "browser_unavailable", "target_closed", "lease_revoked", "lease_ended_desktop_restarted", "target_hidden", "owner_paused", "scope_unsupported", "scope_invalid", "stale_connection", "stale_request", "stale_ref", "deadline_exceeded", "cancelled", "outcome_unknown", "request_conflict", "request_result_not_retained", "approval_required", "approval_denied", "lease_limit", "lease_conflict", "busy", "idempotency_capacity_exceeded", "external_pages_unavailable", "service_proxy_required", "service_unavailable", "service_auth_failed", "navigation_failed", "browser_identity_unavailable", "invalid_result", "message_too_large",
+  // browser-identities-v1 (negotiated connections only): an identity the caller may not use / no such identity / a
+  // name matching several / a direct claim with no tab in an identity open to the caller.
+  "identity_not_allowed", "identity_unknown", "identity_ambiguous", "no_matching_tab"] as const;
 /** Wire codes; the precise refusals only reach a host advertising REFUSAL_REASONS_CAPABILITY. */
 export type RelayErrorCode = typeof RELAY_CODES[number] | BrowserRefusalCode;
 export class BrowserRelayError extends Error {
@@ -58,6 +61,20 @@ export const OPEN_STAGES_CAPABILITY = "browser-open-stages-v1";
 export const ERROR_DETAIL_CAPABILITY = "browser-error-detail-v1";
 /** The host reads snapshot / find node `url` and tab.act `newTab`. */
 export const PAGE_LINKS_CAPABILITY = "browser-page-links-v1";
+/** r308 browser identities (docs/research/browser-identities-r308-contract.md). Negotiated: the host lists it and this
+ * desktop's registration repeats it; only then do `actor`, `tabs.open.identity`, `identities.list`, the direct
+ * `tabs.claim`, `agent-claim` grants, tab summary `identity` and the identity refusal codes cross the relay. */
+export const IDENTITIES_CAPABILITY = "browser-identities-v1";
+/** Who is asking, as cutex stamps it from the verified session (never from tool arguments). */
+export type RelayActor = { kind: "assistant"; assistantId: string } | { kind: "director"; projectId: string } | { kind: "agent" };
+/** Absent or malformed: an ordinary agent (least authority). */
+export function relayActor(value: unknown): RelayActor {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { kind: "agent" };
+  const v = value as Record<string, unknown>, keys = Object.keys(v), id = /^[A-Za-z0-9._:-]{1,200}$/;
+  if (v.kind === "assistant" && keys.length === 2 && typeof v.assistantId === "string" && id.test(v.assistantId)) return { kind: "assistant", assistantId: v.assistantId };
+  if (v.kind === "director" && keys.length === 2 && typeof v.projectId === "string" && id.test(v.projectId)) return { kind: "director", projectId: v.projectId };
+  return { kind: "agent" };
+}
 export function isBrowserRefusalCode(code: unknown): code is BrowserRefusalCode { return typeof code === "string" && (BROWSER_REFUSAL_CODES as readonly string[]).includes(code); }
 /** The code a host may receive: precise refusals only where advertised. */
 export function relayWireError(code: RelayErrorCode, precise: boolean): RelayErrorCode { return !precise && isBrowserRefusalCode(code) ? "external_pages_unavailable" : code; }
@@ -85,14 +102,16 @@ export interface RelayRegistration { deviceId: string; hostId: string; providerI
 export type RelayBinding = Omit<RelayRegistration, "connectionKey" | "heartbeatMs" | "offlineMs">;
 export interface RelayLease { leaseId: string; cutexSessionId: string; target: RelayTarget & { guestId: string }; state: "pending" | "active"; title: string; url: string; origin: "owner" | "agent"; agentName: string }
 interface RelayBase { version: 1; providerId: "browser"; deviceId: string; connectionGeneration: string }
-export interface RelayCommand extends RelayBase { kind: "command"; requestId: string; dispatchSeq: number; remainingMs: number; cutexSessionId: string; turnId: string; target: RelayTarget; leaseId?: string; title: string; operation: BrowserOperation; purpose: "agent" | "owner-turn-shot" }
+export interface RelayCommand extends RelayBase { kind: "command"; requestId: string; dispatchSeq: number; remainingMs: number; cutexSessionId: string; turnId: string; target: RelayTarget; leaseId?: string; title: string; operation: BrowserOperation; purpose: "agent" | "owner-turn-shot";
+  /** browser-identities-v1; read through relayActor (absent / malformed = agent). */
+  actor?: unknown }
 export type RelayMessage = RelayCommand
   | (RelayBase & { kind: "inventory"; leases: RelayLease[] })
   | (RelayBase & { kind: "cancel"; requestId: string; dispatchSeq: number; reason: string })
   | (RelayBase & { kind: "lease-revoked"; leaseId: string; reason: string });
 export type RelayState = "accepted" | "dispatched" | "running" | "succeeded" | "failed" | "cancelled" | "outcome_unknown";
 export interface RelayResult { dispatchSeq: number; target: RelayTarget; operationKind: BrowserOperation["kind"]; status: RelayState; metadataOnly?: true; result?: BrowserOperationResult; error?: { code: RelayErrorCode; detail?: RelayErrorDetail } }
-export interface RelayGrant { deviceId: string; guestId: string; cutexSessionId: string; title: string; url: string; source: { kind: "owner" } | { kind: "claim"; approvalId: string } | { kind: "agent-open"; requestId: string } | { kind: "popup"; openerLeaseId: string } }
+export interface RelayGrant { deviceId: string; guestId: string; cutexSessionId: string; title: string; url: string; source: { kind: "owner" } | { kind: "claim"; approvalId: string } | { kind: "agent-open"; requestId: string } | { kind: "agent-claim"; requestId: string } | { kind: "popup"; openerLeaseId: string } }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function relayId(value: unknown): asserts value is string { if (typeof value !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/.test(value)) throw new BrowserRelayError("invalid_request"); }
 function text(value: unknown, max: number, empty = false): asserts value is string { if (typeof value !== "string" || (!empty && !value) || Array.from(value).length > max || /[\x00-\x1f\x7f]/.test(value)) throw new BrowserRelayError("invalid_request"); }
@@ -116,7 +135,7 @@ export function parseRelayMessage(value: unknown, binding: RelayBinding): RelayM
   boundedRelayJson(value); const common = ["version", "providerId", "deviceId", "connectionGeneration", "kind"];
   const kind = value && typeof value === "object" && "kind" in value ? value.kind : undefined;
   const extras = kind === "inventory" ? ["leases"] : kind === "cancel" ? ["requestId", "dispatchSeq", "reason"] : kind === "lease-revoked" ? ["leaseId", "reason"] : kind === "command" ? ["requestId", "dispatchSeq", "remainingMs", "cutexSessionId", "turnId", "target", "title", "operation", "purpose"] : undefined;
-  if (!extras) throw new BrowserRelayError("invalid_request"); const v = record(value, [...common, ...extras], kind === "command" ? ["leaseId"] : []);
+  if (!extras) throw new BrowserRelayError("invalid_request"); const v = record(value, [...common, ...extras], kind === "command" ? ["leaseId", "actor"] : []);
   if (v.version !== 1 || v.providerId !== "browser") throw new BrowserRelayError("unsupported_provider");
   if (v.deviceId !== binding.deviceId || v.connectionGeneration !== binding.connectionGeneration) throw new BrowserRelayError("stale_connection");
   if (kind === "inventory") { if (!Array.isArray(v.leases) || v.leases.length > RELAY_MAX_LEASES) throw new BrowserRelayError("invalid_request"); const ids = new Set(); for (const raw of v.leases) { const lease = parseRelayLease(raw); if (lease.target.hostId !== binding.hostId || lease.target.deviceId !== binding.deviceId || ids.has(lease.leaseId)) throw new BrowserRelayError("invalid_request"); ids.add(lease.leaseId); } }
@@ -132,11 +151,20 @@ export function parseRelayMessage(value: unknown, binding: RelayBinding): RelayM
       && typeof raw.url === "string" && raw.url.startsWith("cutex:service/");
     const waitService = raw?.kind === "tab.act" && action?.kind === "wait" && condition?.kind === "url"
       && typeof condition.url === "string" && condition.url.startsWith("cutex:service/");
-    const serviceUrl = service ? raw.url : waitService ? condition.url : undefined;
+    // A direct claim's urlHint may name a cutex service as the tool accepts it.
+    const hintService = raw?.kind === "tabs.claim" && typeof raw.urlHint === "string" && raw.urlHint.startsWith("cutex:service/");
+    const serviceUrl = service ? raw.url : waitService ? condition.url : hintService ? raw.urlHint : undefined;
     if (serviceUrl !== undefined) { text(serviceUrl, 8192); if (!parseBrowserServiceUrl(serviceUrl as string)) throw new BrowserRelayError("invalid_request"); }
     const validated = service ? { ...raw, url: "http://service-validation.localhost/" } : waitService
-      ? { ...raw, action: { ...action, condition: { ...condition, url: "http://service-validation.localhost/" } } } : raw;
-    const operation = parseBrowserOperation(validated), t = target(v.target, operation.kind === "tabs.open");
+      ? { ...raw, action: { ...action, condition: { ...condition, url: "http://service-validation.localhost/" } } }
+      : hintService ? { ...raw, urlHint: "http://service-validation.localhost/" } : raw;
+    const parsed = parseBrowserOperation(validated);
+    // The service ref itself travels on (main resolves it); only its shape was checked above.
+    const operation = hintService && parsed.kind === "tabs.claim" ? { ...parsed, urlHint: raw.urlHint as string } : parsed;
+    if (operation !== parsed) v.operation = operation;
+    // Operations without a tab: open, the direct claim (reason present) and the identity list.
+    const tabless = operation.kind === "tabs.open" || operation.kind === "identities.list" || operation.kind === "tabs.claim" && "reason" in operation;
+    const t = target(v.target, tabless);
     if (t.hostId !== binding.hostId || t.deviceId !== binding.deviceId || !["agent", "owner-turn-shot"].includes(v.purpose as string)) throw new BrowserRelayError("permission_denied");
     if (v.purpose === "owner-turn-shot" && operation.kind !== "tab.screenshot") throw new BrowserRelayError("invalid_request");
     if (operation.kind.startsWith("tab.") && v.leaseId === undefined) throw new BrowserRelayError("permission_denied");
@@ -149,6 +177,6 @@ export function validateRelayResult(value: BrowserOperationResult, command: Rela
 }
 export function parseRelayGrant(value: unknown, deviceId: string): RelayGrant {
   const v = record(value, ["deviceId", "guestId", "cutexSessionId", "title", "url", "source"]); if (v.deviceId !== deviceId) throw new BrowserRelayError("permission_denied"); relayId(v.guestId); relayId(v.cutexSessionId); text(v.title, 200); text(v.url, 8192);
-  const source = v.source as Record<string, unknown> | undefined, kind = source?.kind; record(source, kind === "owner" ? ["kind"] : kind === "claim" ? ["kind", "approvalId"] : kind === "agent-open" ? ["kind", "requestId"] : kind === "popup" ? ["kind", "openerLeaseId"] : []);
-  if (kind === "claim") relayId(source!.approvalId); else if (kind === "agent-open") relayId(source!.requestId); else if (kind === "popup") relayId(source!.openerLeaseId); else if (kind !== "owner") throw new BrowserRelayError("invalid_request"); return v as unknown as RelayGrant;
+  const source = v.source as Record<string, unknown> | undefined, kind = source?.kind; record(source, kind === "owner" ? ["kind"] : kind === "claim" ? ["kind", "approvalId"] : kind === "agent-open" || kind === "agent-claim" ? ["kind", "requestId"] : kind === "popup" ? ["kind", "openerLeaseId"] : []);
+  if (kind === "claim") relayId(source!.approvalId); else if (kind === "agent-open" || kind === "agent-claim") relayId(source!.requestId); else if (kind === "popup") relayId(source!.openerLeaseId); else if (kind !== "owner") throw new BrowserRelayError("invalid_request"); return v as unknown as RelayGrant;
 }

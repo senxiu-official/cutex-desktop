@@ -25,6 +25,12 @@ export type SettingsShelfSide = "left" | "right";
 export const SETTINGS_SHELF_DEFAULT_W = 760;
 /** The narrowest the card is dragged (px); in a window too small for it and a conversation it takes what's left of the row. */
 export const SETTINGS_SHELF_MIN_W = 640;
+/**
+ * How far the card gives way in a row too small for its minimum and a conversation (px): the nav folds to its icons
+ * (under SETTINGS_NAV_FOLD_UNDER) and the page keeps ~430. Audit 2026-12-01: at 1600 px and 150 % the card held 640
+ * and the conversation beside it was ~90 px with a 15 px input. The owner's own width is not changed.
+ */
+export const SETTINGS_SHELF_SQUEEZE_W = 480;
 /** What the work row keeps beside the Shelf while it is not maximised (px): a conversation column. */
 export const SETTINGS_SHELF_ROW_KEEP = 420;
 /** The category nav inside the card (px): icon + name rows, or folded to the icons. */
@@ -170,15 +176,17 @@ export function setSettingsShelfWidth(width: number): void {
 
 /**
  * The card's width drawn in a work row of `rowWidth` (pure): the owner's width, but the row keeps `keep`
- * (SETTINGS_SHELF_ROW_KEEP for a conversation; more while its Shelf is expanded, `settingsRowKeep`) beside it,
- * never under SETTINGS_SHELF_MIN_W. A row too small for both: the card keeps its minimum (the conversation beside
- * it gets the rest and collapses by its own narrow rules — its Shelf a drawer; the Shelf is not maximised behind
- * the owner's back), and never more than the row itself.
+ * (SETTINGS_SHELF_ROW_KEEP for a conversation; more while its Shelf is expanded, `settingsRowKeep`) beside it.
+ * A row too small for both: the card gives way down to SETTINGS_SHELF_SQUEEZE_W (its nav folded to icons), then keeps
+ * that (the conversation beside it gets the rest and collapses by its own narrow rules — its Shelf a drawer; the
+ * Shelf is not maximised behind the owner's back). A row under SETTINGS_SHELF_MIN_W is all the card's, as before
+ * (no sliver of a conversation); never more than the row itself.
  */
 export function settingsShelfWidth(stored: number, rowWidth: number, keep: number = SETTINGS_SHELF_ROW_KEEP): number {
   const w = Math.max(SETTINGS_SHELF_MIN_W, stored);
   if (!(rowWidth > 0)) return w;
-  return Math.min(rowWidth, Math.max(SETTINGS_SHELF_MIN_W, Math.min(w, rowWidth - keep)));
+  if (rowWidth < SETTINGS_SHELF_MIN_W) return rowWidth;
+  return Math.max(SETTINGS_SHELF_SQUEEZE_W, Math.min(w, rowWidth - keep));
 }
 
 /**

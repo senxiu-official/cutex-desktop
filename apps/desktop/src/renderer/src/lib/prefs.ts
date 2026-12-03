@@ -6,7 +6,7 @@ import { migrateTurnBarPins, type TurnBarPins } from "./turnBarPins";
 import { DEFAULT_PORTRAIT_THEMES, isPortraitThemeKey, migratePortraitThemes } from "../../../shared/portraitDefaults";
 import { useSyncExternalStore } from "react";
 import type { SendKeyPreset } from "./sendKeys";
-import type { AtMentionOrder } from "./useProfileMentions";
+import type { AtMentionOrder } from "@cutex-desktop/cutex-client/mentions";
 import type { CreateHostDefault } from "./hostPick";
 import { DEFAULT_CAPSULE_CORNER, DEFAULT_CAPSULE_EDGE, migrateCapsuleAnchor, type CapsuleCorner, type CapsuleEdge } from "./capsuleLayout";
 import { DEFAULT_OLDER_PROJECTS_AFTER, migrateOlderProjectsAfter, type OlderProjectsAfter } from "./rosterTiers";
@@ -16,8 +16,10 @@ import { DEFAULT_REASONING_VIEW, migrateReasoningView, REASONING_VIEW_REV, type 
 import type { TurnSummaryMode } from "./turnSummary";
 import { DEFAULT_QUOTA_VIEW, migrateGaugeChoices, migrateQuotaView, type GaugeChoice, type QuotaView } from "./quota";
 import { migrateSections, type SectionCollapsedShows, type SidebarSection } from "./sidebarSections";
+import { readAssistantsGroupPrefs, type AssistantsGroupPrefs } from "./sidebarAssistants";
 import { migrateRemarks, withRemark } from "./projectRemarks";
 import { migrateIcons, withIcon, type ProjectIconChoice } from "./projectIcons";
+import { migrateStandaloneFilters, readStandaloneFilter, type StandaloneFilter } from "./standaloneFilter";
 import { clampDockPref, DOCK_WIDTH_DEFAULT } from "./gutterDock";
 import { DEFAULT_PROJECT_SEPARATION, migrateProjectSeparation, PROJECT_SEPARATION_REV, type ProjectSeparation } from "./projectSeparation";
 import { DEFAULT_STATUS_CHIPS, migrateStatusChips, type StatusChips } from "./statusChips";
@@ -30,6 +32,7 @@ import { DEFAULT_RUNNING_AGENTS, migrateRunningAgents, RUNNING_AGENTS_REV, type 
 import { normalizeAvatarThemes, type AvatarThemeId } from "./avatarThemes";
 import { onProfileLooksNoted, patchProfileLook, profileLookOf, profileLooksApi, profileLooksSynced } from "./profileLooks";
 import { AGENT_AVATAR_DEFAULT_REV, migrateAgentAvatarDefault, type AgentAvatarDefault } from "./avatarDefault";
+import { migrateAgentIconStyle, type AgentIconStylePref } from "./agentIconStylePref";
 import { DEFAULT_DIRECTOR_HEADWEAR, migrateDirectorHeadwear, type DirectorHeadwear } from "./directorHeadwear";
 import { migrateImageHistoryHintDone } from "./imageHistoryHint";
 import { migrateMultiWindow, takeLegacyDesksFlag } from "./multiWindowPref";
@@ -45,11 +48,11 @@ export const SYSTEM_ROW_STYLES: readonly SystemRowStyle[] = ["plain", "line", "b
  * 1: the old default 虚线 became 无线 (owner 2026-11-18: no long line on any header). A stored "line" from before is
  * that old default (the pref was saved whole), so it moves once; choosing 虚线 again later sticks.
  */
-export const SYSTEM_ROWS_REV = 1;
+/** 2 (owner 2026-12-02 「底部这几个特殊分组…和普通类别行不一样」): an earlier 虚线 / 灰底条 goes back to 无线 once; picking one again sticks. */
+export const SYSTEM_ROWS_REV = 2;
 
 export function migrateSystemRows(stored: unknown, rev: unknown): SystemRowStyle {
-  if (stored === "band") return "band";
-  if (stored === "line" && typeof rev === "number" && rev >= SYSTEM_ROWS_REV) return "line";
+  if ((stored === "band" || stored === "line") && typeof rev === "number" && rev >= SYSTEM_ROWS_REV) return stored;
   return "plain";
 }
 export type { AgentAvatarDefault };
@@ -89,6 +92,8 @@ export interface UiPrefs {
   /** Pinned models per host id, then profile name (composer model picker; lib/models); absent =
    *  first few of the catalog. Two hosts with a same-named profile keep their own pins. */
   modelPins: Record<string, Record<string, string[]>>;
+  /** Models recently picked in the composer, newest first, per host then Profile (lib/modelMenu; study 2026-11-28). */
+  modelRecent: Record<string, Record<string, string[]>>;
   /** Last working directory used for a new independent agent (prefill). */
   lastAgentCwd: string;
   /** Same, per SSH host id (a path on that host; the local one never prefills a remote form). */
@@ -128,9 +133,14 @@ export interface UiPrefs {
   timelineTurns: number;
   /** 会话开场: the `timeline.intro` opening above a conversation's first turn (§19.3). */
   timelineIntro: boolean;
+  /** 显示我的头像 (owner 2026-11-30): your name and picture on the line above your own messages, like a shared user's. */
+  showMyAvatar: boolean;
   /** Handled interactions (questions answered, approvals decided) stay as one timeline row
    *  (lib/interactionLog; this run only — cutex keeps no handled requests yet). */
   timelineInteractions: boolean;
+  /** 智能体互动单独显示 (owner 2026-11-29): agent interactions (lib/interactionTools) stand outside the folded work
+   *  group as their own row. Off: today's grouping. */
+  timelineSplitInteractions: boolean;
   /** Sidebar project order set by dragging (project ids); empty = automatic (live agents first). */
   projectOrder: string[];
   /** Profile order set on Settings → Profiles (lib/profileOrder; profile ids, per host); empty = cutex's
@@ -172,6 +182,8 @@ export interface UiPrefs {
   /** Sidebar project sections (lib/sidebarSections): named, ordered, foldable; members are project
    *  host keys. Global across view scopes (not a HOST_LISTS entry: members are always host keys). */
   sidebarSections: SidebarSection[];
+  /** The 个人助理 group at the top of the sidebar (lib/sidebarAssistants): the owner's label / colour / icon. */
+  sidebarAssistantsGroup: AssistantsGroupPrefs;
   /** 本机备注 per project (lib/projectRemarks): hostKey(hostId, projectId) → one-line note. Always host
    *  keys, global across view scopes (not a HOST_LISTS entry). */
   projectRemarks: Record<string, string>;
@@ -182,6 +194,9 @@ export interface UiPrefs {
    *  absent = the daemon's letter badge. Device-local until cutex gains a presentation icon field.
    *  Always host keys, global across view scopes (not a HOST_LISTS entry). */
   projectIcons: Record<string, ProjectIconChoice>;
+  /** The 独立智能体 groups' filter (lib/standaloneFilter): hostKey(hostId, groupId) → "owner" / "pa:<assistant id>";
+   *  absent = 全部. Always host keys, global across view scopes (not a HOST_LISTS entry). */
+  standaloneFilters: Record<string, string>;
   /** A folded section lists nothing but its header summary, or still the projects that need you. */
   sectionCollapsedShows: SectionCollapsedShows;
   /** 项目颜色: where a project's colour shows besides its icon (lib/projectSeparation). */
@@ -191,7 +206,7 @@ export interface UiPrefs {
   /** 项目图标样式 (Settings → 左侧栏): a soft tint tile, or the glyph / letters alone in the same box (components/ProjectBadge). */
   projectIconStyle: ProjectIconStyle;
   /**
-   * 系统行样式 (Settings → 左侧栏, owner 2026-11-06): how the sidebar's automatic rows — 独立智能体, 快速会话 and
+   * 系统行样式 (Settings → 左侧栏, owner 2026-11-06): how the sidebar's automatic rows — 独立智能体, 快速对话 and
    * the top-level 「更早的项目」 — set themselves apart from the owner's folders: a grey dashed line (line) or a
    * grey band (band). Folders and 「更早的项目」 inside a folder are not affected.
    */
@@ -217,6 +232,8 @@ export interface UiPrefs {
    *  (none), or on a 16 % backdrop of the Profile's provider colour with a provider ring (provider). Emoji /
    *  letters keep their Profile-colour circle either way. */
   avatarTint: AvatarTint;
+  /** 图标风格 (lib/agentIconStyle, owner 2026-11-29): the agent-role icons while a term says maid; "auto" = maid then. */
+  agentIconStyle: AgentIconStylePref;
   /** 主管头饰 (lib/directorHeadwear, owner 2026-10-24): what a project Director wears on its avatar (≥ 28 px), or none. */
   directorHeadwear: DirectorHeadwear;
   /** 副主管也戴 (lib/directorHeadwear, 2026-10-25): a project's Operator wears the companion of the Director's style. */
@@ -306,7 +323,7 @@ export type { RunningAgents };
 
 const KEY = "cutex-desktop.ui";
 const ROW_PREVIEW_REV = 1;
-const BASE_DEFAULTS: Omit<UiPrefs, "imageHistoryHintDone"> = { deskPerformanceHintDone: false, viewerAutoRefresh: true, quotaGauges: {}, quotaResetDefault: true, quotaMerge: true, quotaRunOutAlert: true, composerProfileAvatar: true, quotaView: DEFAULT_QUOTA_VIEW, sidebarOpen: true, sidebarRail: false, agentMessages: "compact", foldedGroups: [], modelPins: {}, lastAgentCwd: "", remoteAgentCwd: {}, sendKeys: "queueFirst", multilineEnterNewline: false, atMentionOrder: "agents", delegationSteerKeys: false, capsuleCorner: DEFAULT_CAPSULE_CORNER, capsuleEdge: DEFAULT_CAPSULE_EDGE, reasoningView: DEFAULT_REASONING_VIEW, reasoningViewRev: REASONING_VIEW_REV, capsuleOpen: false, capsuleFoldedItems: [], timelineTurns: 30, timelineInteractions: true, timelineIntro: true, capsuleAlways: false, projectOrder: [], profileOrder: [], restOpen: [], olderProjectsAfter: DEFAULT_OLDER_PROJECTS_AFTER, nameGrouping: null, nameReading: null,runtimeButton: "all", foldLong: true, foldLines: DEFAULT_FOLD_LINES, foldOlderReplies: false, projectGrouping: "all", noOnlineProjects: "collapse", runningAgents: DEFAULT_RUNNING_AGENTS, runningAgentsRev: RUNNING_AGENTS_REV, offlineFoldOpen: [], foldedProjects: [], starredProjects: [], sidebarSections: [], projectRemarks: {}, projectDirectors: {}, projectIcons: {}, sectionCollapsedShows: "summary", projectSeparation: DEFAULT_PROJECT_SEPARATION, projectSeparationRev: PROJECT_SEPARATION_REV, projectIconStyle: "tint", systemRows: "plain", systemRowsRev: SYSTEM_ROWS_REV, statusChips: DEFAULT_STATUS_CHIPS, needsYouStrip: true, titleTwoLines: true, rowPreview: "all", rowPreviewRev: ROW_PREVIEW_REV, agentAvatarDefault: "important", agentAvatarDefaultRev: AGENT_AVATAR_DEFAULT_REV, avatarTint: "none", directorHeadwear: DEFAULT_DIRECTOR_HEADWEAR, operatorHeadwear: true, seasonalHeadwear: true, portraitPacks: [...DEFAULT_PORTRAIT_THEMES], avatarThemes: {}, messageImages: "thumbnail", turnSummary: "collapsed", sideMode: "push", sideNarrow: "overlay", sidePreview: DEFAULT_SIDE_PREVIEW, sidePreviewRev: SIDE_PREVIEW_REV, sideRestore: true, sideKeepHidden: 4, sideKeepMounted: 4, sideLauncherPins: {}, sidebarLayout: "roster", sidebarNowHeight: NOW_HEIGHT.def, navPins: null, turnBarPins: {}, peekTarget: "auto", gutterDocked: [], sideHomes: {}, gutterDockWidth: DOCK_WIDTH_DEFAULT, hostMarksSingle: false, hostMarkLocal: false, queueSectionStrip: true, queuePanelFold: DEFAULT_QUEUE_PANEL_FOLD, lastCreateHost: "", createHostDefault: "local", perfMode: "save" };
+const BASE_DEFAULTS: Omit<UiPrefs, "imageHistoryHintDone"> = { deskPerformanceHintDone: false, viewerAutoRefresh: true, quotaGauges: {}, quotaResetDefault: true, quotaMerge: true, quotaRunOutAlert: true, composerProfileAvatar: true, quotaView: DEFAULT_QUOTA_VIEW, sidebarOpen: true, sidebarRail: false, agentMessages: "compact", foldedGroups: [], modelPins: {}, modelRecent: {}, lastAgentCwd: "", remoteAgentCwd: {}, sendKeys: "queueFirst", multilineEnterNewline: false, atMentionOrder: "agents", delegationSteerKeys: false, capsuleCorner: DEFAULT_CAPSULE_CORNER, capsuleEdge: DEFAULT_CAPSULE_EDGE, reasoningView: DEFAULT_REASONING_VIEW, reasoningViewRev: REASONING_VIEW_REV, capsuleOpen: false, capsuleFoldedItems: [], timelineTurns: 30, timelineInteractions: true, timelineSplitInteractions: true, timelineIntro: true, showMyAvatar: false, capsuleAlways: false, projectOrder: [], profileOrder: [], restOpen: [], olderProjectsAfter: DEFAULT_OLDER_PROJECTS_AFTER, nameGrouping: null, nameReading: null,runtimeButton: "all", foldLong: true, foldLines: DEFAULT_FOLD_LINES, foldOlderReplies: false, projectGrouping: "all", noOnlineProjects: "collapse", runningAgents: DEFAULT_RUNNING_AGENTS, runningAgentsRev: RUNNING_AGENTS_REV, offlineFoldOpen: [], foldedProjects: [], starredProjects: [], sidebarSections: [], sidebarAssistantsGroup: {}, projectRemarks: {}, projectDirectors: {}, projectIcons: {}, standaloneFilters: {}, sectionCollapsedShows: "summary", projectSeparation: DEFAULT_PROJECT_SEPARATION, projectSeparationRev: PROJECT_SEPARATION_REV, projectIconStyle: "tint", systemRows: "plain", systemRowsRev: SYSTEM_ROWS_REV, statusChips: DEFAULT_STATUS_CHIPS, needsYouStrip: true, titleTwoLines: true, rowPreview: "all", rowPreviewRev: ROW_PREVIEW_REV, agentAvatarDefault: "important", agentAvatarDefaultRev: AGENT_AVATAR_DEFAULT_REV, avatarTint: "none", agentIconStyle: "auto", directorHeadwear: DEFAULT_DIRECTOR_HEADWEAR, operatorHeadwear: true, seasonalHeadwear: true, portraitPacks: [...DEFAULT_PORTRAIT_THEMES], avatarThemes: {}, messageImages: "thumbnail", turnSummary: "collapsed", sideMode: "push", sideNarrow: "overlay", sidePreview: DEFAULT_SIDE_PREVIEW, sidePreviewRev: SIDE_PREVIEW_REV, sideRestore: true, sideKeepHidden: 4, sideKeepMounted: 4, sideLauncherPins: {}, sidebarLayout: "roster", sidebarNowHeight: NOW_HEIGHT.def, navPins: null, turnBarPins: {}, peekTarget: "auto", gutterDocked: [], sideHomes: {}, gutterDockWidth: DOCK_WIDTH_DEFAULT, hostMarksSingle: false, hostMarkLocal: false, queueSectionStrip: true, queuePanelFold: DEFAULT_QUEUE_PANEL_FOLD, lastCreateHost: "", createHostDefault: "local", perfMode: "save" };
 const DEFAULTS: UiPrefs = { ...BASE_DEFAULTS, imageHistoryHintDone: [] };
 const listeners = new Set<() => void>();
 /**
@@ -479,13 +496,17 @@ function load(): UiPrefs {
       reasoningView: migrateReasoningView(stored.reasoningView, stored.reasoningViewRev),
       reasoningViewRev: REASONING_VIEW_REV,
       sidebarSections: migrateSections(stored.sidebarSections),
+      sidebarAssistantsGroup: readAssistantsGroupPrefs(stored.sidebarAssistantsGroup),
       projectRemarks: migrateRemarks(stored.projectRemarks),
       projectDirectors: migrateProjectDirectors(stored.projectDirectors),
       projectIcons: migrateIcons(stored.projectIcons),
+      standaloneFilters: migrateStandaloneFilters(stored.standaloneFilters),
       sectionCollapsedShows: stored.sectionCollapsedShows === "attention" ? "attention" : "summary",
       viewerAutoRefresh: stored.viewerAutoRefresh !== false,
       timelineIntro: stored.timelineIntro !== false,
+      showMyAvatar: stored.showMyAvatar === true,
       timelineInteractions: stored.timelineInteractions !== false,
+      timelineSplitInteractions: stored.timelineSplitInteractions !== false,
       gutterDockWidth: clampDockPref(stored.gutterDockWidth),
       projectSeparation: migrateProjectSeparation(stored.projectSeparation, stored.projectSeparationRev, projectHeaderTint),
       projectSeparationRev: PROJECT_SEPARATION_REV,
@@ -507,6 +528,7 @@ function load(): UiPrefs {
       agentAvatarDefault: migrateAgentAvatarDefault(stored.agentAvatarDefault, stored.agentAvatarDefaultRev),
       agentAvatarDefaultRev: AGENT_AVATAR_DEFAULT_REV,
       avatarTint: stored.avatarTint === "provider" ? "provider" : "none",
+      agentIconStyle: migrateAgentIconStyle(stored.agentIconStyle),
       directorHeadwear: migrateDirectorHeadwear(stored.directorHeadwear),
       operatorHeadwear: stored.operatorHeadwear !== false,
       seasonalHeadwear: stored.seasonalHeadwear !== false,
@@ -608,6 +630,11 @@ export function toggleOfflineFoldOpen(groupId: string, hostId?: string): void {
 /** Stars / unstars a project (sidebar group id); `hostId`: the project's host. */
 export function toggleStarred(groupId: string, hostId?: string): void {
   toggleIn("starredProjects", groupId, hostId);
+}
+
+/** The 个人助理 group's label / look: `null` = back to the term and the default look (恢复默认). */
+export function setAssistantsGroup(next: AssistantsGroupPrefs | null): void {
+  persist({ ...effective(), sidebarAssistantsGroup: next ? readAssistantsGroupPrefs(next) : {} });
 }
 
 /** Rewrites the sidebar sections (lib/sidebarSections helpers take the current list, return the next). */
@@ -724,6 +751,17 @@ export function setProjectDirector(hostId: string, projectId: string, sessionId:
 export function setProjectRemark(hostId: string, projectId: string, text: string): void {
   const next = withRemark(stored.projectRemarks, hostId, projectId, text);
   if (next !== stored.projectRemarks) persist({ ...stored, projectRemarks: next });
+}
+
+/** Picks a 独立智能体 group's filter (全部 clears it). `groupId`: the group's id on `hostId`. */
+export function setStandaloneFilter(hostId: string, groupId: string, filter: StandaloneFilter): void {
+  const key = hostKey(hostId, groupId);
+  const value = readStandaloneFilter(filter);
+  if ((stored.standaloneFilters?.[key] ?? "all") === value) return;
+  const next = { ...stored.standaloneFilters };
+  if (value === "all") delete next[key];
+  else next[key] = value;
+  persist({ ...stored, standaloneFilters: next });
 }
 
 /** Sets / clears (null) the 项目图标 of `projectId` on `hostId` (lib/projectIcons sanitises it). */

@@ -2,7 +2,7 @@ import { BROWSER_ERROR_CODES, isBrowserUrl, MAX_FILL_TEXT_CODE_POINTS, MAX_SCREE
   MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_NODES, ProtocolError } from '@cutex-desktop/browser-protocol';
 import { parseBrowserAction, parseBrowserFindQuery, DEFAULT_FIND_LIMIT, DEFAULT_SCROLL_AMOUNT, MAX_DIALOG_POLICY_MS } from '@cutex-desktop/browser-protocol';
 import type { BrowserErrorCode, BrowserAction, BrowserFindQuery } from '@cutex-desktop/browser-protocol';
-import { ARM_RECEIPT, CHECK_FOCUS, FRAME_IDENTITY, INSPECT, SELECT_VALUE, SCROLL_INTO_VIEW, SELECT_OPTIONS, CHECKED_STATE, ARM_MOTION } from './page-functions.js';
+import { ARM_RECEIPT, CHECK_FOCUS, COMMIT_FACTS, FRAME_IDENTITY, INSPECT, SELECT_VALUE, SCROLL_INTO_VIEW, SELECT_OPTIONS, CHECKED_STATE, ARM_MOTION } from './page-functions.js';
 import { imageDimensions } from './image.js';
 import { exceedsCodePointLimit, serializedBytes, snapshotNode } from './limits.js';
 import type { SnapshotNode } from './limits.js';
@@ -56,6 +56,27 @@ export interface BrowserSnapshot { pageGeneration: number; snapshotId: number; u
  * and whether it now sits at the edge in the requested direction (e.g. the bottom for `down`). */
 export interface ScrollOutcome { dx: number; dy: number; atEdge: boolean }
 export interface DispatchResult { status: 'dispatched'; observed?: true; pageGeneration: number; scroll?: ScrollOutcome }
+/** Structural description of the element a click / press would act on. `null` = could not be read. */
+export interface CommitTarget {
+  /** Lower-case local name. */
+  tag: string | null;
+  /** The control's normalized type (input / button only; a button without a valid type is "submit"). */
+  type: string | null;
+  /** Computed AX role, else the explicit role attribute, else the implicit button / link role. */
+  role: string | null;
+  /** Computed accessible name (AX), untrimmed. */
+  name: string | null;
+  /** Text-entry input, textarea or contenteditable. */
+  editable: boolean | null;
+  /** Has a form owner (ancestor form or a form= attribute naming a form). */
+  formOwner: boolean | null;
+  /** The owner form has a submit button (button type submit, input submit / image). */
+  formHasSubmit: boolean | null;
+  /** Text-entry inputs in the owner form (counted over at most COMMIT_FORM_CAP controls). */
+  formTextFields: number | null;
+}
+/** At most this many form controls are inspected per describeCommit. */
+export const COMMIT_FORM_CAP = 200;
 type Ref = { backendNodeId: number; generation: number; expiresAt: number; frameId: string; unsupported: boolean };
 type Active = { operation: ExecutorOperation; controller: AbortController; sideEffects: boolean; generation: number; deadline: number; refExpiresAt?: number; focusEmulationSent?: boolean; focusResetAttempt?: Promise<boolean>; allowNavigation?: boolean };
 type FocusResetFlight = { wait: Promise<boolean>; pending: boolean; timedOut: boolean };
@@ -427,6 +448,57 @@ export class BrowserCdpExecutor {
         if (ctx.focusEmulationSent && !await this.resetFocusFor(ctx))
           throw error('transport_error', 'Focus-emulation restoration is unconfirmed; release and detach if repair cannot complete');
       }
+    });
+  }
+
+  /**
+   * Read-only description of the element a click / press would act on: the ref'd node (a press
+   * focuses that node before its key, so it is the key's target too). No input, focus or
+   * visibility change. Null for other actions. Throws what action() would for an invalid action,
+   * unsupported key, stale ref or unsupported frame; unreadable facts are null fields instead.
+   */
+  async describeCommit(action: BrowserAction, options: OperationOptions = {}): Promise<CommitTarget | null> {
+    const input = parseBrowserAction(action);
+    if (input.kind !== 'click' && input.kind !== 'press') return null;
+    if (input.kind === 'press') keySpec(input.key);
+    return this.run('read', options, async ctx => {
+      const entry = this.refs.get(input.ref);
+      if (!entry || entry.generation !== this.generation || entry.expiresAt <= this.now())
+        throw error('stale_ref', 'Read a new snapshot before acting');
+      if (entry.unsupported) throw error('unsupported_frame', 'Iframe actions are not implemented');
+      await this.checkCurrentUrl(ctx);
+      return this.withRef(ctx, input.ref, async objectId => {
+        const target: CommitTarget = { tag: null, type: null, role: null, name: null,
+          editable: null, formOwner: null, formHasSubmit: null, formTextFields: null };
+        // Protocol / page failures leave fields null; cancellation, detach and navigation throw.
+        const tolerate = (cause: unknown) => {
+          const code = knownError(cause)?.code;
+          if (!(code === 'not_actionable' || code === 'transport_error' && !this.closed)) throw cause;
+          this.check(ctx); this.samePage(ctx);
+        };
+        let domRole: string | null = null;
+        try {
+          const facts = await this.call(ctx, objectId, COMMIT_FACTS, [COMMIT_FORM_CAP]);
+          if (facts.error === 'stale_ref') this.pageResult(facts);
+          this.samePage(ctx);
+          const text = (value: unknown) => typeof value === 'string' && value ? value.slice(0, 64) : null;
+          const flag = (value: unknown) => typeof value === 'boolean' ? value : null;
+          target.tag = text(facts.tag); target.type = text(facts.type); domRole = text(facts.domRole);
+          target.editable = flag(facts.editable); target.formOwner = flag(facts.formOwner); target.formHasSubmit = flag(facts.formHasSubmit);
+          target.formTextFields = Number.isSafeInteger(facts.formTextFields) && facts.formTextFields >= 0 ? facts.formTextFields : null;
+        } catch (cause) { tolerate(cause); }
+        try {
+          const ax = await this.send(ctx, 'Accessibility.getPartialAXTree', { backendNodeId: entry.backendNodeId, fetchRelatives: false }) as Json;
+          this.samePage(ctx);
+          const node = Array.isArray(ax.nodes) ? ax.nodes.find((candidate: Json) => candidate?.backendDOMNodeId === entry.backendNodeId) : undefined;
+          if (node && !node.ignored) {
+            if (typeof node.role?.value === 'string' && node.role.value) target.role = node.role.value.slice(0, 64);
+            if (typeof node.name?.value === 'string') target.name = node.name.value.slice(0, 1024);
+          }
+        } catch (cause) { tolerate(cause); }
+        target.role ??= domRole;
+        return target;
+      });
     });
   }
 

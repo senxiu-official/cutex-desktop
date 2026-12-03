@@ -44,6 +44,8 @@ function candidate(id: string, over: Partial<OutdatedClaudeRuntimeAgent> = {}): 
     name: id.toUpperCase(),
     current: "claude-r24",
     target: "claude-r25",
+    currentLabel: over.current ?? "claude-r24",
+    targetLabel: over.target ?? "claude-r25",
     runtimeStatus: "online",
     online: true,
     busy: false,
@@ -245,5 +247,22 @@ describe("combined runtime result", () => {
 
     const oldClaudeOnly = createClaudeRuntimeBatch([candidate("old", { busy: true, busyReason: "activeTurn", activeTurnId: "t" })], null, "2026-10-24T00:00:00Z");
     expect(displayedRuntimeRuns({ activeRun: null, lastRun: native }, oldClaudeOnly).last?.runId).toBe("rpu-native");
+  });
+});
+
+// cutex r309: the upgrade list shows display versions; the release stays the batch's identity.
+describe("display versions in the upgrade list", () => {
+  it("label current → target by display version, keep releases as identity", () => {
+    const s = session("idle", "claude-r20");
+    (s.runtime as any).claudeRuntime = { release: "claude-r20", pendingRelease: null, displayVersion: "2.1.300-r20" };
+    const bar: SidebarSnapshot = { ...sidebar([s]), claudeRuntime: { selectedRelease: "claude-r25", selectedDisplayVersion: "2.1.331-r25" } };
+    const [agent] = outdatedClaudeRuntimeAgents(FEATURES, bar);
+    expect(agent).toMatchObject({ current: "claude-r20", target: "claude-r25", currentLabel: "2.1.300-r20", targetLabel: "2.1.331-r25" });
+    const item = createClaudeRuntimeBatch([agent!], null).run.items[0]!;
+    expect(item).toMatchObject({ previousRuntimeVersion: "claude-r20", targetRuntimeVersion: "claude-r25", previousRuntimeLabel: "2.1.300-r20", targetRuntimeLabel: "2.1.331-r25" });
+  });
+  it("an older host labels by release", () => {
+    const [agent] = outdatedClaudeRuntimeAgents(FEATURES, sidebar([session("idle", "claude-r20")]));
+    expect(agent).toMatchObject({ currentLabel: "claude-r20", targetLabel: "claude-r25" });
   });
 });

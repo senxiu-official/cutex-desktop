@@ -1,7 +1,7 @@
 // Decisions of Codex's automatic approval reviewer (「自动」 mode): a line under the tool row it
 // reviewed, or a notice row for a review without a tool item (network access) / a reviewer warning.
 import { useState } from "react";
-import { Loader2, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
+import { LoaderCircle, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import type { AutoReview } from "../lib/timeline";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
@@ -22,7 +22,7 @@ const RISK_KEY: Record<NonNullable<AutoReview["riskLevel"]>, MessageKey> = {
 };
 
 function ReviewIcon({ status }: { status: AutoReview["status"] }) {
-  if (status === "inProgress") return <Loader2 size={12} className="shrink-0 animate-spin text-accent" />;
+  if (status === "inProgress") return <LoaderCircle size={12} className="shrink-0 animate-spin text-accent" />;
   if (status === "approved") return <ShieldCheck size={12} className="shrink-0 text-ok" />;
   if (status === "denied") return <ShieldAlert size={12} className="shrink-0 text-danger" />;
   return <ShieldQuestion size={12} className="shrink-0 text-warn" />;

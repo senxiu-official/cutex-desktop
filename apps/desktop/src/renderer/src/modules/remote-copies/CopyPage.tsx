@@ -13,7 +13,6 @@ import { formatDate } from "../../lib/dateText";
 import { fileKind } from "../../lib/fileKinds";
 import { FILE_KIND_ICON } from "../../lib/fileKindIcons";
 import { contextMenu, openMenuFrom } from "../../lib/contextMenu";
-import { useSizeFlags, widthBelow } from "../../lib/sizeFlags";
 import type { RemoteCopy } from "../../../../shared/remoteCopies";
 import { chooseDownloadFolder, defaultDownloadFolder, dismissCopy, openDownloadFolder, refreshCopies, refreshDownloadFolder, startPrepared, useCopies } from "../../lib/remoteCopies";
 import type { DownloadFolder } from "../../../../shared/remoteCopyRequests";
@@ -154,9 +153,9 @@ function CopyRow({ copy }: { copy: RemoteCopy }) {
   </article>;
 }
 
-// The list drops columns as the pane narrows (lib/sizeFlags, no @container): host / project first, then the date, then the size,
-// so the name keeps about 12rem beside the fixed columns (34.25rem with all of them).
-const LIST_SIZES = { noPlace: widthBelow(46), noDate: widthBelow(37), noSize: widthBelow(28) };
+// Where the name would get less than 12rem beside the fixed columns (34.25rem), host / project, size and date go on a second
+// line under it (DataTable `fit`): nothing is dropped and nothing scrolls sideways (owner 2026-12-03).
+const NAME_REM = 12;
 const ROW = "[data-copy-list-row]";
 
 /** ↑ ↓ / Home / End move between rows, Enter opens the copy, the menu key or Shift+F10 opens its menu. */
@@ -180,7 +179,6 @@ function rowKeys(e: KeyboardEvent<HTMLTableRowElement>, copy: RemoteCopy, openab
 function CopyList({ copies, names, sort, desc }: { copies: RemoteCopy[]; names: PlaceNames; sort: CopySort; desc: boolean }) {
   const { t, locale } = useI18n();
   const hosts = useApp((s) => s.hosts?.hosts);
-  const [ref, size] = useSizeFlags(LIST_SIZES);
   const [focusId, setFocusId] = useState<string | null>(null);
   const capsOf = (c: RemoteCopy) => copyCaps(c, hosts?.find((h) => h.id === c.source.hostId));
   const menu = (c: RemoteCopy) => copyMenu(c, capsOf(c), t);
@@ -201,13 +199,13 @@ function CopyList({ copies, names, sort, desc }: { copies: RemoteCopy[]; names: 
       },
     },
     {
-      key: "host", header: t("remote-copies.col.place"), width: "9rem", sortable: true,
+      key: "host", header: t("remote-copies.col.place"), width: "9rem", sortable: true, narrow: "second",
       cell: (c) => { const p = placeOf(c, names); const label = p.project ? `${p.host} · ${p.project}` : p.host; const scope = c.source.scope; return <span className="block truncate text-xs text-muted" title={label}>{p.project !== null && scope?.kind === "project" ? <>{p.host} · <EntityMention entity={{ kind: "project", id: scope.id, hostId: c.source.hostId }}>{p.project}</EntityMention></> : label}</span>; },
     },
-    { key: "size", header: t("remote-copies.col.size"), width: "5rem", align: "right", sortable: true, cell: (c) => <span className="text-xs tabular-nums text-muted">{formatSize(c.size)}</span> },
-    { key: "date", header: <span title={t("remote-copies.col.dateHint")}>{t("remote-copies.col.date")}</span>, width: "8.5rem", sortable: true, cell: (c) => <span className="block truncate text-xs tabular-nums text-muted" title={new Date(copyDate(c)).toLocaleString()}>{date(copyDate(c))}</span> },
+    { key: "size", header: t("remote-copies.col.size"), width: "5rem", align: "right", sortable: true, narrow: "second", cell: (c) => <span className="text-xs tabular-nums text-muted">{formatSize(c.size)}</span> },
+    { key: "date", header: t("remote-copies.col.date"), headerTitle: t("remote-copies.col.dateHint"), width: "8.5rem", sortable: true, narrow: "second", cell: (c) => <span className="block truncate text-xs tabular-nums text-muted" title={new Date(copyDate(c)).toLocaleString()}>{date(copyDate(c))}</span> },
     {
-      key: "status", header: t("remote-copies.col.status"), width: "6.5rem",
+      key: "status", header: t("remote-copies.col.status"), width: "6.5rem", narrow: "tight",
       cell: (c) => c.status === "downloading"
         ? <span className="flex min-w-0 items-center gap-1.5" title={`${formatSize(c.received)} / ${formatSize(c.size)}`}><progress className="h-1 min-w-0 flex-1 accent-accent" value={c.received} max={Math.max(c.size, 1)} aria-label={t("remote-copies.downloading")} /><span className="shrink-0 text-xs tabular-nums text-muted">{Math.floor((c.received / Math.max(c.size, 1)) * 100)}%</span></span>
         : <span className={`block truncate text-xs ${c.status === "failed" ? "text-danger" : c.status === "complete" ? "text-muted" : "text-subtle"}`} title={c.error ?? t(`remote-copies.${c.status}` as MessageKey)}>{t(`remote-copies.${c.status}` as MessageKey)}</span>,
@@ -224,10 +222,10 @@ function CopyList({ copies, names, sort, desc }: { copies: RemoteCopy[]; names: 
       },
     },
   ];
-  const shown = columns.filter((c) => !(size.noPlace && c.key === "host") && !(size.noDate && c.key === "date") && !(size.noSize && c.key === "size"));
-  return <div ref={ref} className="min-w-0" data-copy-list>
+  return <div className="min-w-0" data-copy-list>
     <DataTable
-      columns={shown}
+      columns={columns}
+      fit={NAME_REM}
       groups={[{ key: "all", label: null, rows: copies }]}
       rowKey={(c) => c.id}
       foldPrefix="remote-copies"

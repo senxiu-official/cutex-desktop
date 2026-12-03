@@ -13,7 +13,11 @@ import { Markdown } from "./Markdown";
 import { Tag } from "./Tag";
 import { Button, btnFace, btnShape } from "./Button";
 import { ArmedButton } from "./ArmedButton";
+import { InfoTip } from "./settings/Form";
+import { areaLabel, shownBody, type MemoryIndexV2 } from "../lib/projectMemoryView";
+import { Icon } from "@cutex-desktop/ui-icons";
 import {
+  MAX_MEMORY_AREAS,
   MEMORY_TYPES,
   memoryDraftProblems,
   memoryFileProblem,
@@ -35,6 +39,8 @@ const PROBLEM_KEY: Record<MemoryProblem, MessageKey> = {
   description: "projects.memoryProblemDescription",
   descriptionLines: "projects.memoryProblemDescriptionLines",
   type: "projects.memoryProblemType",
+  areas: "projects.memoryProblemAreas",
+  review: "projects.memoryProblemReview",
   tooLarge: "projects.memoryProblemTooLarge",
 };
 const TYPE_KEY: Record<string, MessageKey> = {
@@ -46,15 +52,18 @@ const TYPE_KEY: Record<string, MessageKey> = {
 const FIELD = "w-full rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent";
 
 /** What the editor needs besides the draft: where it saves and what it started from. */
-type EditTarget = { file: string | null; loaded: Loaded | null };
+export type EditTarget = { file: string | null; loaded: Loaded | null };
+export type { Loaded as MemoryLoaded };
 
-function MemoryEditor({
+
+export function MemoryEditor({
   hostId,
   projectId,
   memory,
   target,
   onDone,
   onCancel,
+  v2,
 }: {
   hostId: string;
   projectId: string;
@@ -63,10 +72,16 @@ function MemoryEditor({
   /** Saved (or the owner gave up their changes); `note`: what to tell them afterwards (the index was not updated). */
   onDone(note?: string): void;
   onCancel(): void;
+  /** Present on a project-memory-index-v2 host. */
+  v2?: MemoryIndexV2;
 }) {
   const { t } = useI18n();
   const isNew = target.file === null;
-  const start = useMemo<MemoryDraft>(() => (target.loaded ? parseMemory(target.loaded.content) : { name: "", description: "", type: "project", body: "", frontmatter: null }), [target.loaded]);
+  const start = useMemo<MemoryDraft>(() => {
+    const d = target.loaded ? parseMemory(target.loaded.content) : { name: "", description: "", type: "project", body: "", frontmatter: null };
+    // An old host's editor leaves areas / review as written (not in the draft, so never rewritten).
+    return v2 ? { ...d, areas: d.areas ?? [], review: d.review ?? null } : { ...d, areas: undefined, review: undefined };
+  }, [target.loaded, v2]);
   const [draft, setDraft] = useState<MemoryDraft>(start);
   const [file, setFile] = useState(target.file ?? "");
   const [fileTouched, setFileTouched] = useState(false);
@@ -78,7 +93,8 @@ function MemoryEditor({
   const shownFile = isNew && !fileTouched ? (draft.name ? `${draft.name}.md` : "") : file;
   const taken = useMemo(() => memory.entries.map((e) => e.file), [memory.entries]);
   const problems = [...(isNew ? [memoryFileProblem(shownFile, taken)].filter((p): p is MemoryProblem => !!p) : []), ...memoryDraftProblems(draft)];
-  const changed = isNew || draft.name !== start.name || draft.description !== start.description || draft.type !== start.type || draft.body !== start.body;
+  const changed = isNew || draft.name !== start.name || draft.description !== start.description || draft.type !== start.type || draft.body !== start.body
+    || (draft.areas ?? []).join(",") !== (start.areas ?? []).join(",") || (draft.review ?? null) !== (start.review ?? null);
   const set = (patch: Partial<MemoryDraft>) => {
     setTouched(true);
     setDraft((d) => ({ ...d, ...patch }));
@@ -90,7 +106,7 @@ function MemoryEditor({
     setConflict(null);
     try {
       const prev = isNew ? null : { name: start.name, description: start.description };
-      const r = await saveMemoryEntry(hostApi(hostId), projectId, { file: shownFile, draft, baseRevision: expected, prev });
+      const r = await saveMemoryEntry(hostApi(hostId), projectId, { file: shownFile, draft, baseRevision: expected, prev, generatedIndex: !!v2 });
       if (r.ok) return onDone(r.indexError ? t("projects.memoryIndexFailed", { message: r.indexError }) : undefined);
       if (r.code === "revision_conflict") setConflict({ current: r.currentRevision });
       else setError(r.code === "memory_not_found" ? t("projects.memoryGone") : r.message);
@@ -141,6 +157,7 @@ function MemoryEditor({
         <input aria-label={t("projects.memoryDescription")} value={draft.description} placeholder={t("projects.memoryDescriptionPlaceholder")} className={FIELD} onChange={(e) => set({ description: e.target.value })} />,
         ["description", "descriptionLines"],
       )}
+      {v2 && <MemoryAreasField v2={v2} draft={draft} set={set} touched={touched} problems={problems} />}
       {label(
         "projects.memoryBody",
         <textarea aria-label={t("projects.memoryBody")} value={draft.body} rows={10} spellCheck={false} placeholder={t("projects.memoryBodyPlaceholder")} className={`${FIELD} min-h-32 resize-y font-mono text-xs leading-relaxed`} onChange={(e) => set({ body: e.target.value })} />,
@@ -157,17 +174,57 @@ function MemoryEditor({
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" data-testid="memory-save" disabled={busy || !changed || problems.length > 0 || !!conflict} onClick={() => (setTouched(true), void save(target.loaded?.revision ?? null))}>{t("projects.memorySave")}</Button>
         <Button disabled={busy} onClick={onCancel}>{t("projects.memoryCancel")}</Button>
-        <span className="min-w-0 flex-1 text-right text-xs text-subtle">{t("projects.memoryLaunchNote")}</span>
+        <span className="min-w-0 flex-1 text-right text-xs text-subtle">{t(v2 ? "projects.memoryPage.launchNote" : "projects.memoryLaunchNote")}</span>
       </div>
     </div>
   );
 }
 
-/** A memory file as read: its body when it has a frontmatter block (the row already shows name, type and description). */
-const shownBody = (content: string) => {
-  const d = parseMemory(content);
-  return d.frontmatter ? d.body : content;
-};
+
+/** 区域 (up to 3, from the project's vocabulary; a slug already written but not in it stays removable) and 复查日期. */
+function MemoryAreasField({ v2, draft, set, touched, problems }: { v2: MemoryIndexV2; draft: MemoryDraft; set(patch: Partial<MemoryDraft>): void; touched: boolean; problems: MemoryProblem[] }) {
+  const { t } = useI18n();
+  const areas = draft.areas ?? [];
+  const unknown = areas.filter((a) => !v2.vocabulary.includes(a));
+  const toggle = (slug: string) => set({ areas: areas.includes(slug) ? areas.filter((a) => a !== slug) : [...areas, slug] });
+  const full = areas.length >= MAX_MEMORY_AREAS;
+  return (
+    <div className="flex flex-wrap items-start gap-x-6 gap-y-2" data-memory-editor-v2="">
+      <div className="min-w-[14rem] flex-[3]">
+        <span className="mb-0.5 flex items-center gap-1 text-xs text-subtle">{t("projects.memoryPage.areas")}<InfoTip>{t("projects.memoryPage.areasEditInfo", { n: MAX_MEMORY_AREAS })}</InfoTip></span>
+        <div className="flex flex-wrap gap-1" role="group" aria-label={t("projects.memoryPage.areas")}>
+          {v2.vocabulary.length === 0 && <span className="text-xs text-subtle">{t("projects.memoryPage.noVocabulary")}</span>}
+          {v2.vocabulary.map((slug) => {
+            const on = areas.includes(slug);
+            return (
+              <button key={slug} type="button" aria-pressed={on} data-memory-area-pick={slug} disabled={!on && full}
+                onClick={() => toggle(slug)}
+                className={`h-6 rounded-chip border px-2 text-xs transition-colors disabled:opacity-40 ${on ? "border-accent bg-accent-soft text-accent" : "border-border text-muted hover:border-accent/60"}`}>
+                {areaLabel(v2, slug)}
+              </button>
+            );
+          })}
+          {unknown.map((slug) => (
+            <button key={slug} type="button" data-memory-area-unknown={slug} title={t("projects.memoryPage.areaUnknown")} onClick={() => toggle(slug)}
+              className="flex h-6 items-center gap-1 rounded-chip border border-warn/50 bg-warn/10 px-2 text-xs text-warn-text">
+              {slug}<Icon name="close" size="xs" />
+            </button>
+          ))}
+        </div>
+        {touched && problems.includes("areas") && <span className="mt-0.5 block text-xs text-danger">{t(PROBLEM_KEY.areas)}</span>}
+      </div>
+      <label className="block w-48 flex-none">
+        <span className="mb-0.5 flex items-center gap-1 text-xs text-subtle">{t("projects.memoryPage.review")}<InfoTip>{t("projects.memoryPage.reviewInfo")}</InfoTip></span>
+        <span className="flex items-center gap-1">
+          <input type="date" aria-label={t("projects.memoryPage.review")} value={draft.review ?? ""} className={FIELD} onChange={(e) => set({ review: e.target.value || null })} />
+          {draft.review && <Button size="sm" onClick={() => set({ review: null })}>{t("projects.memoryPage.reviewClear")}</Button>}
+        </span>
+        {touched && problems.includes("review") && <span className="mt-0.5 block text-xs text-danger">{t(PROBLEM_KEY.review)}</span>}
+      </label>
+    </div>
+  );
+}
+
 
 const isKebabish = (v: string) => /^[a-z0-9-]*$/.test(v);
 

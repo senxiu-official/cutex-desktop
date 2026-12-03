@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SideComponentItem } from "../src/renderer/src/modules/slots";
 import type { ItemId } from "../src/renderer/src/modules/types";
 import type { MenuAction } from "../src/renderer/src/lib/contextMenu";
-import { fitLaunchers, isPinned, launcherClickAction, migrateLauncherPins, splitLaunchers, withPin, type LauncherClickInput } from "../src/renderer/src/lib/sideLaunchers";
+import { fitLaunchers, isPinned, launcherClickAction, migrateLauncherPins, renameLauncherPin, splitLaunchers, withPin, type LauncherClickInput } from "../src/renderer/src/lib/sideLaunchers";
 import { kindBadges } from "../src/renderer/src/lib/sidePills";
 import { emptyLayout, type SideLayout, type SideViewContext } from "../src/renderer/src/lib/sideLayout";
 
@@ -74,6 +74,13 @@ describe("pins", () => {
     expect(migrateLauncherPins(null)).toEqual({});
     expect(migrateLauncherPins([true])).toEqual({});
     expect(migrateLauncherPins({ a: true, b: "yes", c: false })).toEqual({ a: true, c: false });
+  });
+
+  it("moves a renamed launcher's pin once, keeping a choice already made for the new id", () => {
+    const pins = { "old.kind": true, other: false };
+    expect(renameLauncherPin(pins, "old.kind", "action:new")).toEqual({ other: false, "action:new": true });
+    expect(renameLauncherPin({ "old.kind": true, "action:new": false }, "old.kind", "action:new")).toEqual({ "action:new": false });
+    expect(renameLauncherPin(pins, "absent", "action:new")).toBe(pins);
   });
 
   it("order: pinned first, each by launcher.order then id", () => {
@@ -278,6 +285,8 @@ describe("launcher list and ＋ menu", () => {
   it("gated-off kinds never show; pin toggles store per device", () => {
     env.gate.add("x.chat");
     expect(launchable().map((i) => i.kind)).toEqual(["x.notes", "x.term", "status:alarm", "status:jobs"]);
+    // The empty Shelf page's launchers leave the status panels out (owner 2026-12-03); ＋ keeps them.
+    expect(launchable(false, { status: false }).map((i) => i.kind)).toEqual(["x.notes", "x.term"]);
     env.gate.clear();
     setLauncherPinned("x.chat", false);
     setLauncherPinned("x.notes", true);
@@ -310,6 +319,45 @@ describe("launcher list and ＋ menu", () => {
     rows[2]!.onSelect();
     expect(env.prefs.sideLauncherPins).toEqual({ "x.term": false });
     expect(launcherContextMenu("x.chat").filter((e) => !!e && e !== "separator")).toHaveLength(2);
+  });
+});
+
+// Shelf actions (lib/shelfActions; owner 2026-12-02: wherever 百度网盘 shows, WhatsApp shows): a module's launcher that runs
+// instead of opening a component — in the launcher list (empty Shelf, ＋, empty column, 打开 Shelf, Ctrl+T), pinnable to
+// the title bar, pressed / launched = run, never 「新…」; gone when the module unregisters it or it is not available.
+describe("Shelf actions are launchers", () => {
+  it("listed with the tools by order, pinnable; pressing or launching runs it (no component opens); no 新…; gone when removed", async () => {
+    const { registerShelfAction } = await import("../src/renderer/src/lib/shelfActions");
+    const run = vi.fn();
+    let ready = true;
+    const off = registerShelfAction({ id: "wa", titleKey: "whatsapp.title" as never, Icon: (() => null) as never, category: "content", order: 15, available: () => ready, run });
+    try {
+      const kinds: string[] = launchable().map((i) => i.kind);
+      expect(kinds).toContain("action:wa");
+      // With the tools, before the status categories.
+      expect(kinds.indexOf("action:wa")).toBeLessThan(kinds.indexOf("status:alarm"));
+      const item = launchable().find((i) => (i.kind as string) === "action:wa")!;
+      expect(item).toMatchObject({ multi: false, pin: undefined, category: "content", group: "tool" });
+      const before = env.opened.length;
+      pressLauncher("action:wa" as ItemId);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(env.opened.length).toBe(before);
+      // ＋: a row with a pin toggle that runs it; pinning stores per device under its kind.
+      const row = launcherMenu().find((e): e is MenuAction => !!e && e !== "separator" && e.label === item.label)!;
+      expect(row.toggle).toBeTruthy();
+      row.onSelect();
+      expect(run).toHaveBeenCalledTimes(2);
+      row.toggle!.onToggle(true);
+      expect(env.prefs.sideLauncherPins).toMatchObject({ "action:wa": true });
+      expect(launcherMenu().some((e) => !!e && e !== "separator" && (e as MenuAction).label.includes(item.label) && (e as MenuAction).label !== item.label)).toBe(false); // no 新…
+      // Right-click on its title-bar button: just 取消固定.
+      expect(launcherContextMenu("action:wa" as ItemId).filter((e) => !!e && e !== "separator")).toHaveLength(2);
+      ready = false;
+      expect(launchable().map((i) => i.kind)).not.toContain("action:wa");
+    } finally {
+      off();
+    }
+    expect(launchable().map((i) => i.kind)).not.toContain("action:wa");
   });
 });
 

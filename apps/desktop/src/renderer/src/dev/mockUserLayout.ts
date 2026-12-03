@@ -14,7 +14,20 @@ const views = new Map<string, Map<string, { revision: number; data: Record<strin
 // so Settings → 你 shows 本机设置 vs 同步设置 and the 「保留哪一份？」 question.
 const syncScene = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("settingsSync");
 const field = (v: unknown) => ({ v, t: 1_790_000_000_000 });
+/** cutex stores a section as serde_json without preserve_order: object keys come back sorted at every level. */
+const serdeSorted = (v: unknown): unknown => Array.isArray(v) ? v.map(serdeSorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, serdeSorted((v as Record<string, unknown>)[k])])) : v;
+// `?settingsSync=sameMeaning` (owner 2026-11-29, WORKSTATION): 术语与语言 and 引导已看 synced with the same meaning as this
+// computer's — the term map in the host's sorted key order, fewer guides seen than here — which must not count as different.
+const SAME_TERMS = { "zh-CN": { director: { sidebar: "主管", one: "主管" }, operator: { sidebar: "成员", one: "成员" }, agent: { one: "伙伴", many: "伙伴们" } } };
+function seedSameMeaningLocal() {
+  localStorage.setItem("cutex-desktop.terms", JSON.stringify(SAME_TERMS));
+  localStorage.setItem("cutex-desktop.guides", JSON.stringify({ schema: 1, seen: ["tip.shelf", "tip.tray", "tip.queue"], asked: true }));
+}
 function seededSettings(): [string, Record<string, unknown>][] {
+  if (syncScene === "sameMeaning") return [
+    ["settings-terms-language", serdeSorted({ fields: { locale: field("zh-CN"), terms: field(SAME_TERMS) } }) as Record<string, unknown>],
+    ["settings-onboarding", { fields: { doneRevision: field(JSON.parse(localStorage.getItem("cutex-desktop.onboarding") ?? "{}").doneRevision ?? 0), lastWhatsNew: field(JSON.parse(localStorage.getItem("cutex-desktop.onboarding") ?? "{}").lastWhatsNew ?? null), guidesSeen: field(["tip.shelf", "tip.tray"]), guidesAsked: field(true) } }],
+  ];
   if (syncScene !== "differs") return [];
   return [
     ["settings-appearance", { fields: { theme: field("dark"), accent: field("indigo"), contrast: field("standard"), lightPalette: field("plain"), darkPalette: field("graphite") } }],
@@ -23,6 +36,7 @@ function seededSettings(): [string, Record<string, unknown>][] {
 }
 export function prepareMockLayout() {
   if (!scene) return;
+  if (syncScene === "sameMeaning") seedSameMeaningLocal();
   const confirmed = { ...emptySidebar(), sections: scene === "migration" ? [{ id: "remote-work", name: "Remote work", collapsed: false, members: [] }] : [] };
   localStorage.setItem("cutex-desktop.userLayout.v1", JSON.stringify({ memoryHost, hosts: { local: MOCK_LAYOUT_INSTANCE }, entries: scene === "migration" ? {} : { [memoryHost.instanceId]: { docKey: "owner", revision: 0, confirmed, operations: [], migratedAt: 1 } } }));
 }
@@ -42,7 +56,7 @@ export function mockUserLayoutApi(id: string, changed: (section: string, revisio
       const e = doc.get(section) ?? { revision: 0, data: null };
       doc.set(section, e);
       if (revision !== e.revision) return { ok: false, error: { code: "layout_revision_conflict", message: "Changed", revision: e.revision } };
-      e.revision++; e.data = structuredClone(data); changed(section, e.revision);
+      e.revision++; e.data = serdeSorted(structuredClone(data)) as Record<string, unknown>; changed(section, e.revision);
       return { ok: true, value: { revision: e.revision, updatedAt: "2026-11-03T00:00:00Z" } };
     },
     async putLayoutPointer(pointer) { return { ok: true, value: { memoryHost: pointer.instanceId, label: pointer.label, setAt: "2026-11-03T00:00:00Z" } }; },

@@ -44,7 +44,7 @@ export const BUILT_IN_MODULE_IDS: readonly string[] = [
   "about", "agent-bus", "agent-config", "alarms", "approvals", "archive", "artifacts", "backend-upgrade",
   "background-terminals", "baidu-pan", "bookmarks", "browser", "claude-accounts", "claude-science", "codex-config",
   "connection", "conversation", "delegations", "diff", "feature-profiles", "goal", "home", "input-refinement", "intro", "jobs", "kimi-accounts",
-  "nci", "notes", "notifications", "onboarding", "owner-notify", "peers", "perf-log", "personal-assistants", "plan",
+  "mention-grants", "nci", "notes", "notifications", "onboarding", "owner-notify", "peers", "perf-log", "personal-assistants", "plan",
   "profile-import", "project-view", "projects", "proxy", "quick-chats", "quick-switch", "remote-access",
   "remote-copies", "running-agents", "runtime-packages", "runtimes", "safety-grants", "service-notify", "services", "session-search", "shell",
   "side-chat", "start", "status-capsule", "storage", "subagents", "task-service", "terminal", "thread-search",

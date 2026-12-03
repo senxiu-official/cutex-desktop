@@ -117,7 +117,7 @@ export function HostSwitcher() {
             <span className="min-w-0 flex-1 truncate" data-tip={hostTip(h)}>
               <ScriptText text={h.label} />
               {h.local && <span className="text-subtle"> · {t("titlebar.local")}</span>}
-              {/* The cutex version, always (owner 2026-11-28: 「SAMPLEHOSTA · 本机 · r298」); a host whose version differs from the
+              {/* The cutex version, always (owner 2026-11-28: 「WORKSTATION · 本机 · r298」); a host whose version differs from the
                   others in view keeps the attention tag in the same place (RFC §7.2). Online hosts only, as the tooltip. */}
               {shownVersion(h) && (
                 <span className="text-subtle" data-host-version={h.id} data-version-differs={outliers.has(h.id) ? "" : undefined}>

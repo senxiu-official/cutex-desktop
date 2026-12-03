@@ -1,7 +1,7 @@
 // 浏览器身份 IPC (package 0): the app's main frame only; every request is parsed strictly, then routed to the
 // service of its package. An op whose service is not installed answers `unsupported_operation` (the renderer
 // hides that part). Not reachable by pages, plugins, opaque frames or agents.
-import { parseBrowserIdentityRequest, type BrowserIdentityRequest } from "../../../shared/browserIdentity";
+import { isAgentIdentityKey, parseBrowserIdentityRequest, type BrowserIdentityRequest } from "../../../shared/browserIdentity";
 import type { BrowserIdentityServices } from "./contract";
 
 const unsupported = (): never => { throw new Error("unsupported_operation"); };
@@ -18,17 +18,19 @@ export async function route(r: BrowserIdentityRequest, s: BrowserIdentityService
   const history = () => s.history ?? unsupported();
   const passwords = () => s.passwords ?? unsupported();
   const sync = () => s.sync ?? unsupported();
+  const agents = () => s.agents ?? unsupported();
   switch (r.op) {
     case "state": return ids().state();
-    case "create": return ids().create(r.name, r.color, r.initial);
-    case "update": return ids().update(r.id, r.expectedRevision, { name: r.name, color: r.color, initial: r.initial });
+    case "create": return ids().create(r.name, r.color, r.initial, r.look);
+    case "update": return ids().update(r.id, r.expectedRevision, { name: r.name, color: r.color, initial: r.initial, look: r.look });
+    case "pickImage": return ids().pickImage();
     case "setCurrent": return ids().setCurrent(r.id);
     case "signOut": return ids().signOut(r.id);
     case "signOutHost": return ids().signOutHost(r.id, r.hostId);
     case "clearLeftover": return ids().clearLeftover(r.id, r.hostId);
     case "remove": return ids().remove(r.id);
     case "storage": return ids().storage(r.id);
-    case "signedInSites": return ids().signedInSites(r.id, r.hostId);
+    case "signedInSites": return isAgentIdentityKey(r.id) ? agents().signedInSites(r.id, r.hostId) : ids().signedInSites(r.id, r.hostId);
     case "clearData": {
       const { types } = r.request;
       if (types.includes("history")) await history().clear(r.request);
@@ -59,5 +61,8 @@ export async function route(r: BrowserIdentityRequest, s: BrowserIdentityService
     case "syncState": return sync().state();
     case "setHostSync": return sync().setHostSync(r.hostId, r.enabled);
     case "confirmCleanup": return sync().confirmCleanup(r.identityId, r.deletionRevision);
+    case "setAccess": return ids().setAccess(r.id, r.expectedRevision, r.access);
+    case "agentIdentities": return agents().list();
+    case "clearAgentIdentity": return agents().clear(r.key);
   }
 }

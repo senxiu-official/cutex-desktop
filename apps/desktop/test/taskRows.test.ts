@@ -46,6 +46,11 @@ describe("delegation rows", () => {
     expect(taskToolRow(call("agent_ask", { target: "cutex.mika", text: "Run the tests" }))).toMatchObject({ verb: "delegate", counterpartId: "cutex.mika", counterpartName: null, text: "Run the tests" });
     expect(taskToolRow(call("delegation_stop", { delegation: "d-1" }))).toMatchObject({ verb: "delegationStop", text: null, delegation: { id: "d-1", title: "Parser review", label: true } });
     expect(taskToolRow(call("delegation_read", { delegation_id: "d-unknown" }))).toMatchObject({ verb: "delegationRead", delegation: { id: "d-unknown", title: null } });
+    // view "details" (cutex B batch): 查看委托状态, no result text — not 读取委托结果.
+    const details = { ok: true, view: "details", delegation: "ask-1", title: "Fix the parser", target: "Helper", state: "running", closed: null, review: null, hold: { reason: "waitingForEvent" }, waiting: { can_resume: true }, continuationWait: { kind: "after", until: "2026-12-03T05:00:00Z" }, attempt: 2, activity: { toolCalls: 3 }, jobs: [], revisions: [{ id: "v2" }] };
+    expect(taskToolRow({ ...call("delegation_read", { delegation: "ask-1", view: "details" }), result: { content: [], structuredContent: details } })).toMatchObject({ verb: "delegationDetails", text: null, delegation: { id: "ask-1", title: "Fix the parser" } });
+    // An older result read keeps its verb and text.
+    expect(taskToolRow({ ...call("delegation_read", { delegation: "ask-1" }), result: { content: [], structuredContent: { ok: true, delegation: "ask-1", text: "the answer" } } })).toMatchObject({ verb: "delegationRead", text: "the answer" });
   });
 
   it("labels read_overlength_content (and its r214 name document_read)", () => {

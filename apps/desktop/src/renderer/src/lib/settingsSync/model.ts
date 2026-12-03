@@ -26,7 +26,28 @@ export function readSyncDoc(raw: Record<string, unknown> | null | undefined): Sy
   return d;
 }
 
-export const sameValue = (a: SyncValue | undefined, b: SyncValue | undefined): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/**
+ * A value as JSON with object keys sorted at every level (undefined members dropped, like JSON). The memory host stores
+ * objects with sorted keys (cutex serde_json without preserve_order), while this device builds them in its own order
+ * (e.g. lib/terms parseOverrides): comparing raw JSON called equal values different, forever (owner 2026-11-29).
+ */
+export function canonicalJson(v: unknown): string {
+  if (v === undefined || v === null) return "null";
+  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? "null" : canonicalJson(x))).join(",")}]`;
+  if (typeof v === "object") {
+    const entries = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, x]) => `${JSON.stringify(k)}:${canonicalJson(x)}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+export const sameValue = (a: SyncValue | undefined, b: SyncValue | undefined): boolean => canonicalJson(a ?? null) === canonicalJson(b ?? null);
+
+/** The synced fields this device does not hold (default: those whose value differs, or that it lacks). */
+export const lackingKeys = (local: SyncValues, synced: SyncValues): string[] => Object.keys(synced).filter((k) => !sameValue(local[k], synced[k]));
+
+/** The latest time any field of a document was set (an explicit 「把本机设置同步上去」 must be later than all of them). */
+export const latestT = (doc: SyncDoc): number => Object.values(doc.fields).reduce((m, f) => Math.max(m, f.t), 0);
 
 /** Each op wins over the stored field unless that one is newer (last writer per field). */
 export function applySyncOps(doc: SyncDoc, ops: readonly SyncOp[]): SyncDoc {

@@ -2,7 +2,7 @@
 // the launcher lists. The menu way to every user override (移到页 / 移到新页面 / 拆到新卡片 / 合并到 /
 // 恢复默认位置 / 重置 Shelf 布局) — drag and drop (P1b) runs the same reducers. Shell code: no feature names.
 import { cardCloseForetell, cardMoveForetell } from "./menuForetells";
-import { ArrowDown, ArrowRight, ArrowUp, Bot, ChevronDown, Columns2, Combine, Expand, Layers, LayoutDashboard, Maximize2, Pencil, Pin, PinOff, Plus, RotateCcw, Split, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, Columns2, Combine, Expand, Layers, LayoutDashboard, Maximize2, Pencil, Pin, PinOff, Plus, RotateCcw, Split, X } from "lucide-react";
 import { resetWindowLayout } from "./layoutReset";
 import { translate } from "../i18n";
 import type { ItemId, Json } from "../modules/types";
@@ -10,6 +10,7 @@ import type { SideComponentItem } from "../modules/slots";
 import { closeWarnings, sideReveal } from "./sideServices";
 import { promptDialog, type MenuAction, type MenuEntry } from "./contextMenu";
 import { openAgentSide, openSide } from "./sideOpen";
+import { SHELF_ACTION_PREFIX, shownShelfActions, useShelfActions } from "./shelfActions";
 import { buildSidebar, type AgentRow } from "./sidebar";
 import {
   cardCloseWarnings,
@@ -82,6 +83,7 @@ import { instanceRef } from "./refServices";
 import { appModules } from "../modules/app";
 import { pageKind } from "./paneLayout";
 import { EntityIcon } from "../components/EntityIcon";
+import { AgentIcon } from "../components/AgentIcons";
 
 const activeHost = () => useApp.getState().hosts?.active ?? "local";
 
@@ -114,6 +116,8 @@ export interface Launchable {
   category?: "content" | "tool";
   /** Status categories (`status:<id>`, §18.9) come after the tool kinds. */
   group: LauncherGroup;
+  /** A Shelf action (lib/shelfActions, kind `action:<id>`): pressing it runs this instead of opening a component. */
+  run?(): void;
 }
 
 function safeParams(read: (() => Json | null) | undefined): Json | null {
@@ -127,13 +131,16 @@ function safeParams(read: (() => Json | null) | undefined): Json | null {
 
 /** Components that can be opened from a launcher (＋ menus, launcher page, empty column), by launcher order.
  * A new instance binds to the selected agent's host: components whose capabilities it lacks are left out. */
-export function launchable(includePages = false): Launchable[] {
+/** `status: false`: leave out the conversation's status panels (the empty Shelf page's launchers, owner 2026-12-03); a
+ *  page their module also has (委托, 作业) is offered then, as for any page. */
+export function launchable(includePages = false, { status = true }: { status?: boolean } = {}): Launchable[] {
   const out: Launchable[] = [];
   const host = agentHost(useApp.getState());
   const registry = sideRegistry();
   for (const [kind, entry] of registry) {
     const launcher = entry.item.launcher;
     if (!launcher || !entryGateNow(host, entry).ok) continue;
+    if (!status && kind.startsWith(STATUS_COMPONENT_PREFIX)) continue;
     const params = safeParams(() => launcher.params());
     if (params === null) continue;
     const Icon = entry.item.icon;
@@ -153,11 +160,24 @@ export function launchable(includePages = false): Launchable[] {
     const Icon = nav.item.icon;
     out.push({ kind, label, icon: <Icon size={ICON} />, Icon, params: Object.fromEntries(Object.entries(nav.item.target.params ?? {}).filter((pair): pair is [string, string] => pair[1] !== undefined)), order: nav.item.order ?? 500, pin: "never", multi: false, group: "page" });
   }
+  // The modules' Shelf actions (WhatsApp's owner tab): tools-group launchers that run instead of opening.
+  for (const a of shownShelfActions(useShelfActions.getState().actions)) {
+    const Icon = a.Icon as SideComponentItem["icon"];
+    out.push({ kind: (SHELF_ACTION_PREFIX + a.id) as ItemId, label: translate(a.titleKey), icon: <Icon size={ICON} />, Icon, params: null, order: a.order, pin: undefined, multi: false, category: a.category, group: "tool", run: () => void a.run({ open: openSide }) });
+  }
   return sortLaunchers(out);
+}
+
+/** A Shelf action's launcher was pressed: it runs (true), whatever page asked. False: `kind` is a component. */
+function runAction(kind: ItemId): boolean {
+  if (!kind.startsWith(SHELF_ACTION_PREFIX)) return false;
+  shownShelfActions(useShelfActions.getState().actions).find((a) => SHELF_ACTION_PREFIX + a.id === kind)?.run({ open: openSide });
+  return true;
 }
 
 /** Opens a launcher entry: into `pageId` (explicit page, beats overrides) or by the rules. */
 export function launch(kind: ItemId, params: Json, pageId: string | null): void {
+  if (runAction(kind)) return;
   openSide(kind, params, { ...(pageId ? { page: pageId } : {}), focus: true, reveal: true });
 }
 
@@ -222,6 +242,7 @@ function cardOnPage(page: SidePage | null, kind: ItemId) {
  * background unless `mods.focus` (Shift, or a menu row).
  */
 export function pressLauncher(kind: ItemId, mods: OpenModifiers = PLAIN_OPEN): void {
+  if (runAction(kind)) return;
   const newInstance = mods.newInstance;
   const entry = sideRegistry().get(kind);
   const launcher = entry?.item.launcher;
@@ -349,7 +370,7 @@ export function launcherMenu(): MenuEntry[] {
     ...statuses.map((i) => row(i, false)),
     "separator",
     ...fresh.map((i) => ({ label: newLabel(i.label), icon: <Plus size={ICON} />, hint: newHint(), onSelect: () => pressLauncher(i.kind, NEW_SHOWN) })),
-    { label: translate("side.agents"), icon: <Bot size={ICON} />, onSelect: () => {}, submenu: agentsSubmenu() },
+    { label: translate("side.agents"), icon: <AgentIcon size={ICON} />, onSelect: () => {}, submenu: agentsSubmenu() },
     "separator",
     { label: translate("side.newPage"), icon: <Layers size={ICON} />, hint: "Ctrl+Shift+N", onSelect: () => void newPage() },
     page && {

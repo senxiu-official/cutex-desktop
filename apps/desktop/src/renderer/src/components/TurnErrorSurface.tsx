@@ -4,7 +4,7 @@
 // closes it. The badge goes once a later turn started or the agent was opened (lib/turnErrorBanner
 // settleTurnErrorBadge); timeline history stays either way.
 import { useEffect, useMemo } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { TriangleAlert, X } from "lucide-react";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import { useI18n } from "../i18n";
 import { featuresOf, useApp, viewOf } from "../store";
@@ -36,7 +36,7 @@ export function TurnErrorBadge({ session, hostId }: { session: SessionResource; 
   const summary = turnErrorSummary(t, error);
   return (
     <span data-testid="turn-error-badge" data-turn-error-code={error.code} role="img" aria-label={summary} title={summary} className="flex shrink-0 text-danger">
-      <AlertTriangle size={11} aria-hidden />
+      <TriangleAlert size={11} aria-hidden />
     </span>
   );
 }
@@ -73,7 +73,7 @@ export function TurnErrorBanner({ session, hostId }: { session: SessionResource;
       role="status"
       className="flex shrink-0 items-center gap-2 border-b border-danger/30 bg-danger/5 py-1 pr-2 pl-3 text-meta text-danger"
     >
-      <AlertTriangle size={13} className="shrink-0" aria-hidden />
+      <TriangleAlert size={13} className="shrink-0" aria-hidden />
       <span data-turn-error-summary="" className="min-w-0 flex-1 truncate" title={error.message || summary}>
         {summary}
       </span>

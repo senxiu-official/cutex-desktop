@@ -15,6 +15,8 @@ export function hashColor(seed: string): string {
 
 /** cutex capability: an emoji / icon avatar may carry its own circle colour. */
 export const AVATAR_COLOR_FEATURE = "agent-avatar-color";
+/** r318: `POST /v2/human/agents` takes `avatarMode` (inherit = 跟随 Profile, fixed = the face picked on 新建智能体). */
+export const HUMAN_AGENT_AVATAR_MODE_FEATURE = "human-agent-avatar-mode";
 
 const HEX = /^#[0-9a-f]{6}$/i;
 export const isHexColor = (value: string | null | undefined): value is string => !!value && HEX.test(value);
@@ -27,6 +29,15 @@ export function cleanAvatar(avatar: SessionAvatar | null): SessionAvatar | null 
   if (!value || [...value].length > AVATAR_VALUE_MAX || /[\u0000-\u001f\u007f-\u009f]/.test(value)) return null;
   const color = avatar.kind !== "color" && isHexColor(avatar.color) ? avatar.color.toLowerCase() : null;
   return color ? { kind: avatar.kind, value, color } : { kind: avatar.kind, value };
+}
+
+/**
+ * A colour picked for an avatar. On a host with `agent-avatar-color` (`combine`) it joins an emoji / picture face as its
+ * circle colour (编辑信息 and 新建智能体 alike, owner 2026-12-03); otherwise, or with no face, it is a colour avatar.
+ */
+export function avatarWithColor(face: SessionAvatar | null, color: string, combine: boolean): SessionAvatar {
+  const c = color.toLowerCase();
+  return combine && face && (face.kind === "emoji" || face.kind === "icon") ? { ...face, color: c } : { kind: "color", value: c };
 }
 
 /** The circle colour an avatar sets itself (a `color` avatar, or an emoji / icon with `color`); null = profile / hash colour. */
@@ -78,6 +89,8 @@ export interface AgentInfoOptions {
   /** `session-metadata` displayName: the 显示名 field. */
   editName: boolean;
   editBadge?: boolean;
+  /** `agent-badge-tint-hex` (r318): the badge colour is any #rrggbb (the shared colour picker). */
+  badgeTintHex?: boolean;
   /** session-avatar-mode: fixed choices and draw-time Profile following. */
   editAvatarMode?: boolean;
   /** formal-agent-name-rename-v1 (owner, agent with an own name): the 自己的名字 block (components/AgentOwnName). */

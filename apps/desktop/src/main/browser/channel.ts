@@ -2,10 +2,12 @@ import { isBrowserCursorColor } from "../../shared/browserCursor";
 import { isBrowserCarrierFrameRate, type BrowserCarrierFrameRate } from "../../shared/browserCarrier";
 import { BROWSER_OWNER_INPUT_KINDS, isBrowserControlSettings, isBrowserToolSurface, type BrowserOwnerInputKind, type BrowserRequest } from "../../shared/browser";
 import { browserLoginOrigin } from "./loginWarning";
-import { isBrowserClaimMode } from "../../shared/browserClaim";
 import type { HostBinding } from "../../shared/hosts";
-import { isBrowserIdentityId } from "../../shared/browserIdentity";
+import { isAgentIdentityKey, isBrowserIdentityId, LEGACY_AGENT_IDENTITY_ID } from "../../shared/browserIdentity";
 import { admitHostBinding, type FenceHosts, type HostFence } from "../hostFence";
+
+/** An agent-class identity the owner may open a tab in: 「智能体共用（旧）」 or an agent's own (never a one-time one). */
+const isOwnerOpenableAgentKey = (v: unknown): v is string => v === LEGACY_AGENT_IDENTITY_ID || isAgentIdentityKey(v);
 
 export function parseBrowserRequest(raw: unknown): BrowserRequest {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("invalid_browser_request");
@@ -15,9 +17,21 @@ export function parseBrowserRequest(raw: unknown): BrowserRequest {
     return { op: value.op };
   }
   if (value.op === "reserveOwnerTab") {
+    // An owner identity, or an agent-class one the owner opens (「智能体共用（旧）」 / an agent's own: 替它登录).
+    const id = value.browserIdentityId;
     if (Object.keys(value).some(k => k !== "op" && k !== "browserIdentityId")
-      || value.browserIdentityId !== undefined && !isBrowserIdentityId(value.browserIdentityId)) throw Error("invalid_browser_request");
-    return { op: value.op, ...(isBrowserIdentityId(value.browserIdentityId) ? { browserIdentityId: value.browserIdentityId } : {}) };
+      || id !== undefined && !isBrowserIdentityId(id) && !isOwnerOpenableAgentKey(id)) throw Error("invalid_browser_request");
+    return { op: value.op, ...(typeof id === "string" ? { browserIdentityId: id } : {}) };
+  }
+  if (value.op === "sendConfirms" || value.op === "sendAudit") {
+    if (Object.keys(value).length !== 1) throw Error("invalid_browser_request");
+    return { op: value.op };
+  }
+  if (value.op === "sendConfirmCrop" || value.op === "sendConfirmAnswer") {
+    if (Object.keys(value).some(k => !["op", "confirmId", ...(value.op === "sendConfirmAnswer" ? ["allow"] : [])].includes(k))
+      || typeof value.confirmId !== "string" || !/^[a-f0-9]{32}$/.test(value.confirmId)
+      || (value.op === "sendConfirmAnswer" && typeof value.allow !== "boolean")) throw Error("invalid_browser_request");
+    return value.op === "sendConfirmAnswer" ? { op: value.op, confirmId: value.confirmId, allow: value.allow as boolean } : { op: value.op, confirmId: value.confirmId };
   }
   if (value.op === "cursorColor") {
     if (Object.keys(value).some(k => !["op", "color"].includes(k)) || (value.color !== undefined && value.color !== null && !isBrowserCursorColor(value.color))) throw Error("invalid_browser_request");
@@ -48,12 +62,13 @@ export function parseBrowserRequest(raw: unknown): BrowserRequest {
     if (Object.keys(value).some(k => !["op", "forget"].includes(k))) throw Error("invalid_browser_request");
     if (forget === undefined) return { op: "sitePermissions" };
     if (forget === "all") return { op: "sitePermissions", forget: "all" };
+    // pool agent: browserIdentityId is the agent-class identity (legacy-agent / an ag- key; absent = legacy-agent).
     if (!forget || typeof forget !== "object" || Array.isArray(forget) || Object.keys(forget).some(k => !["pool", "origin", "browserIdentityId"].includes(k))
       || (forget.pool !== "owner" && forget.pool !== "agent")
-      || (forget.browserIdentityId !== undefined && (forget.pool !== "owner" || !isBrowserIdentityId(forget.browserIdentityId)))
+      || (forget.browserIdentityId !== undefined && (forget.pool === "owner" ? !isBrowserIdentityId(forget.browserIdentityId) : !isOwnerOpenableAgentKey(forget.browserIdentityId)))
       || typeof forget.origin !== "string" || !forget.origin || forget.origin.length > 300 || /[\x00-\x1f\x7f]/.test(forget.origin)) throw Error("invalid_browser_request");
     return { op: "sitePermissions", forget: { pool: forget.pool, origin: forget.origin,
-      ...(isBrowserIdentityId(forget.browserIdentityId) ? { browserIdentityId: forget.browserIdentityId } : {}) } };
+      ...(typeof forget.browserIdentityId === "string" ? { browserIdentityId: forget.browserIdentityId } : {}) } };
   }
   const validId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9._:-]{1,200}$/.test(v);
   if (value.op === "setWhatsAppWatch" || value.op === "unbindWhatsAppWatch") {
@@ -87,7 +102,7 @@ export function parseBrowserRequest(raw: unknown): BrowserRequest {
       || (value.enabled !== undefined && typeof value.enabled !== "boolean") || (value.surface !== undefined && !isBrowserToolSurface(value.surface))) throw Error("invalid_browser_request");
     return { op: "profileTools", profile: value.profile, ...(value.enabled !== undefined ? { enabled: value.enabled } : {}), ...(value.surface !== undefined ? { surface: value.surface } : {}) };
   }
-  if (value.op === "claimAllows" || value.op === "claimAudit") {
+  if (value.op === "claimAudit") {
     if (Object.keys(value).length !== 1) throw Error("invalid_browser_request");
     return { op: value.op };
   }
@@ -95,25 +110,15 @@ export function parseBrowserRequest(raw: unknown): BrowserRequest {
     if (Object.keys(value).some(k => !["op", "approvalId", "settings"].includes(k)) || !validId(value.approvalId) || !isBrowserControlSettings(value.settings)) throw Error("invalid_browser_request");
     return { op: "claimOpen", approvalId: value.approvalId, settings: value.settings };
   }
-  if (value.op === "claimPolicy") {
-    if (Object.keys(value).some(k => !["op", "profile", "mode"].includes(k)) || typeof value.profile !== "string" || !value.profile.trim() || value.profile.length > 200 || /[\x00-\x1f\x7f-\x9f/\\]/.test(value.profile) || [".", ".."].includes(value.profile)
-      || (value.mode !== undefined && value.mode !== null && !isBrowserClaimMode(value.mode))) throw Error("invalid_browser_request");
-    return { op: "claimPolicy", profile: value.profile, ...(value.mode !== undefined ? { mode: value.mode } : {}) };
-  }
-  if (value.op === "claimAllowRevoke") {
-    if (Object.keys(value).some(k => !["op", "sessionId", "origin"].includes(k)) || !validId(value.sessionId)
-      || (value.origin !== undefined && (typeof value.origin !== "string" || !value.origin || value.origin.length > 300 || /[\x00-\x1f\x7f]/.test(value.origin)))) throw Error("invalid_browser_request");
-    return { op: "claimAllowRevoke", sessionId: value.sessionId, ...(value.origin !== undefined ? { origin: value.origin } : {}) };
-  }
   if (value.op === "openRefused") {
     if (Object.keys(value).some(k => !["op", "requestId", "code"].includes(k)) || !validId(value.requestId) || !["lease_limit", "scope_invalid", "scope_unsupported", "target_closed", "stale_connection", "browser_disabled", "invalid_request"].includes(value.code as string)) throw Error("invalid_browser_request");
     return value as unknown as BrowserRequest;
   }
   if (["grantAgent", "holdReady", "releaseLease", "resumeLease", "pauseLease"].includes(value.op as string)) {
-    const fields = value.op === "grantAgent" ? ["sessionId", "settings", "approvalId", "expected", "remember"] : value.op === "holdReady" ? ["leaseId", "held"] : value.op === "resumeLease" ? ["leaseId", "settings"] : value.op === "pauseLease" ? ["leaseId"] : ["leaseId", "owner"];
+    const fields = value.op === "grantAgent" ? ["sessionId", "settings", "approvalId", "expected"] : value.op === "holdReady" ? ["leaseId", "held"] : value.op === "resumeLease" ? ["leaseId", "settings"] : value.op === "pauseLease" ? ["leaseId"] : ["leaseId", "owner"];
     if (Object.keys(value).some(k => !["op", "tabKey", ...fields].includes(k)) || !validId(value.tabKey) || !validId(value.op === "grantAgent" ? value.sessionId : value.leaseId)
       || (value.op === "holdReady" && typeof value.held !== "boolean") || ((value.op === "grantAgent" || value.op === "resumeLease") && !isBrowserControlSettings(value.settings))
-      || (value.approvalId !== undefined && !validId(value.approvalId)) || (value.remember !== undefined && (value.remember !== true || value.approvalId === undefined))
+      || (value.approvalId !== undefined && !validId(value.approvalId))
       || (value.owner !== undefined && value.owner !== true)) throw Error("invalid_browser_request");
     if (value.op === "grantAgent") {
       const expected = value.expected as Record<string, unknown>;
@@ -163,19 +168,22 @@ export function parseBrowserRequest(raw: unknown): BrowserRequest {
     return { op: "setMuted", tabKey, muted: value.muted };
   }
   if (value.op === "pauseMedia") return { op: "pauseMedia", tabKey };
+  if (value.op === "presenterStart" || value.op === "presenterEnd" || value.op === "presenterFocus") return { op: value.op, tabKey };
   if (value.op === "rememberView" || value.op === "restoreView" || value.op === "viewMemory") return { op: value.op, tabKey };
   if (value.op === "open" || value.op === "navigate") {
     if (typeof value.url !== "string" || value.url.length > 8000 || !value.url || /[\x00-\x1f\x7f]/.test(value.url)) throw new Error("invalid_browser_url");
     let identity: Extract<BrowserRequest, {op:"open"}>["identity"];
     if (value.op === "open" && value.identity !== undefined) {
       const raw = value.identity as Record<string, unknown>;
-      if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(k => !["pendingOpen", "agentOpened", "carrier", "browserIdentityId"].includes(k))
+      if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(k => !["pendingOpen", "agentOpened", "carrier", "browserIdentityId", "agentIdentity"].includes(k))
         || (raw.pendingOpen !== undefined && !validId(raw.pendingOpen)) || (raw.agentOpened !== undefined && raw.agentOpened !== true)
         || (raw.carrier !== undefined && (raw.carrier !== "background" || value.receipt !== undefined))
-        || raw.browserIdentityId !== undefined && (!isBrowserIdentityId(raw.browserIdentityId) || raw.agentOpened === true || raw.pendingOpen !== undefined || raw.carrier !== undefined)) throw Error("invalid_browser_request");
+        || raw.browserIdentityId !== undefined && (!isBrowserIdentityId(raw.browserIdentityId) || raw.agentOpened === true || raw.pendingOpen !== undefined || raw.carrier !== undefined)
+        || raw.agentIdentity !== undefined && (!isOwnerOpenableAgentKey(raw.agentIdentity) || raw.browserIdentityId !== undefined || raw.agentOpened === true || raw.pendingOpen !== undefined || raw.carrier !== undefined)) throw Error("invalid_browser_request");
       identity = { ...(raw.pendingOpen !== undefined ? { pendingOpen: raw.pendingOpen as string } : {}), ...(raw.agentOpened === true ? { agentOpened: true as const } : {}),
         ...(raw.carrier === "background" ? { carrier: "background" as const } : {}),
-        ...(isBrowserIdentityId(raw.browserIdentityId) ? { browserIdentityId: raw.browserIdentityId } : {}) };
+        ...(isBrowserIdentityId(raw.browserIdentityId) ? { browserIdentityId: raw.browserIdentityId } : {}),
+        ...(isOwnerOpenableAgentKey(raw.agentIdentity) ? { agentIdentity: raw.agentIdentity } : {}) };
     }
     if (value.op === "open" && value.receipt !== undefined) {
       const r = value.receipt as Record<string, unknown>;

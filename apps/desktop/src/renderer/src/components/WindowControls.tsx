@@ -1,48 +1,52 @@
-// Window caption parts shared by the title bar and the right side's full-screen title row: Linux
-// gets drawn buttons; Windows keeps native caption buttons over the right end (a spacer under them);
-// macOS keeps the traffic lights on the left (callers pad by 76 px).
-import { Minus, Square, X } from "lucide-react";
+// Window caption parts shared by the title bar and the desk windows' bars: Windows and Linux get buttons the app draws
+// (owner 2026-12-02: a capsule like the window bar's other groups, right of the Shelf group with the same gap and the
+// same edge margin as the left group — docs/design/029); macOS keeps the traffic lights on the left (callers pad by 76 px).
+import { Copy, Minus, Square, X } from "lucide-react";
 import { bridge } from "../bridge";
 import { useI18n } from "../i18n";
 import { TITLEBAR_HEIGHT } from "../../../shared/ipc";
 import { getAppearance } from "../lib/appearance";
+import { useWindowState } from "../lib/windowState";
+import { BAR_ICON, btnShape, PRESS_ICON } from "./Button";
 
 const win = bridge.window;
 
-/** `deskId`: the buttons of a desk window (multi-window): main checks the desk and acts on that window. */
-export function LinuxControls({ deskId }: { deskId?: string } = {}) {
+// The window bar's icon button (components/Button BAR_ICON: 28 px, 16 px icon, 2 px apart), as the Shelf group beside it.
+const BUTTON = `${btnShape({ icon: true })} text-muted`;
+const PLAIN = "hover:bg-hover hover:text-foreground";
+
+/**
+ * — □ × in a capsule of the window bar (`.titlebar-capsule`: on the desktop it is frosted and takes the tone of the
+ * cover under it like the other groups; elsewhere it is the bar's plain group). □ shows the restore icon while the
+ * window is maximised; nothing in full screen. Double-clicking the bar's empty part maximises / restores (the OS does
+ * it on the drag region). `deskId`: a desk window's buttons (main checks the desk and acts on that window).
+ */
+export function WindowButtons({ deskId }: { deskId?: string } = {}) {
   const { t } = useI18n();
-  if (!win || win.nativeControls !== null) return null;
+  const state = useWindowState(deskId);
+  if (!win || win.nativeControls !== null || state.fullscreen) return null;
+  const size = state.maximized ? t("window.restore") : t("window.maximize");
   // Drawn buttons have no native names: each says what it does (aria-label + the app's tip).
   return (
-    <div className="ml-1 flex items-center [app-region:no-drag]">
-      <button aria-label={t("window.minimize")} data-tip={t("window.minimize")} onClick={() => void win.control("minimize", deskId)} className="press px-3 py-2.5 text-muted hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
-        <Minus size={14} />
+    <div role="group" aria-label={t("window.controls")} data-window-bar="caption" className="titlebar-capsule ml-2 flex h-8 shrink-0 items-center gap-0.5 px-1 [app-region:no-drag]">
+      <button type="button" aria-label={t("window.minimize")} data-tip={t("window.minimize")} data-window-button="minimize" onClick={() => void win.control("minimize", deskId)} className={`${PRESS_ICON} ${BUTTON} ${PLAIN}`}>
+        <Minus size={BAR_ICON} />
       </button>
-      <button aria-label={t("window.maximize")} data-tip={t("window.maximize")} onClick={() => void win.control("toggleMaximize", deskId)} className="press px-3 py-2.5 text-muted hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
-        <Square size={12} />
+      <button type="button" aria-label={size} data-tip={size} data-window-button={state.maximized ? "restore" : "maximize"} onClick={() => void win.control("toggleMaximize", deskId)} className={`${PRESS_ICON} ${BUTTON} ${PLAIN}`}>
+        {state.maximized ? <Copy size={BAR_ICON - 2} className="-scale-x-100" /> : <Square size={BAR_ICON - 3} />}
       </button>
-      <button aria-label={t("window.close")} data-tip={t("window.close")} onClick={() => void win.control("close", deskId)} className="press-solid px-3 py-2.5 text-muted hover:bg-danger-solid hover:text-white active:bg-danger-solid active:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
-        <X size={14} />
+      <button type="button" aria-label={t("window.close")} data-tip={t("window.close")} data-window-button="close" onClick={() => void win.control("close", deskId)} className={`press-solid ${BUTTON} hover:bg-danger-solid hover:text-white active:bg-danger-solid active:text-white`}>
+        <X size={BAR_ICON} />
       </button>
     </div>
   );
 }
 
 /**
- * Space under the native Windows caption buttons (3 × 46 px). Their fill is transparent (docs/design/029,
- * shared/windowChrome): the window bar's own frost (styles.css, over the desktop background) or the window colour
- * shows through, exactly as under the rest of the bar.
- */
-export function CaptionSpace() {
-  return win?.nativeControls === "right" ? <div className="w-[138px] shrink-0" /> : null;
-}
-
-/**
  * The top band a full-window overlay (the enlarged image) leaves to the window's own buttons (owner 2026-11-28: the
- * viewer's × sat on the window's ×). Where the OS draws them over the page — Windows' caption buttons on the right,
- * macOS' traffic lights on the left — it is the window bar's height, the one main gives the caption overlay
- * (TITLEBAR_HEIGHT), maximised or not. Linux (null): the drawn buttons are page content the overlay covers, so 0.
+ * viewer's × sat on the window's ×). Where the OS draws them over the page — macOS' traffic lights on the left (and
+ * Windows' caption overlay, "right", until 2026-12-02) — it is the window bar's height (TITLEBAR_HEIGHT), maximised or
+ * not. Windows / Linux (null): the drawn buttons are page content the overlay covers, so 0.
  * In CSS px: main's band is TITLEBAR_HEIGHT device-independent px, the page is zoomed by the app's 缩放 (`zoom`, 1 =
  * 100 %): at 80 % the band is 50 CSS px — 40 left the viewer's × under the window's × (owner 2026-11-28).
  */

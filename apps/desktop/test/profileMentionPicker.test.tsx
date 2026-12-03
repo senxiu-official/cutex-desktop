@@ -4,14 +4,12 @@ import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProfileItem, ProfileModelsView } from "../src/shared/ipc";
-import { AT_GROUP_ROWS, atAgentRows, atGroupOffsets, atOrdered, useProfileMentions } from "../src/renderer/src/lib/useProfileMentions";
-import { agentMentionCandidates, type MentionHost } from "../src/renderer/src/lib/composerAgentMentions";
+import { useProfileMentions } from "../src/renderer/src/lib/useProfileMentions";import { AT_GROUP_ROWS, atAgentRows, atGroupOffsets, atOrdered, agentMentionCandidates, type MentionHost, profileMentionText } from "@cutex-desktop/cutex-client/mentions";
 import { getUiPrefs, setUiPref } from "../src/renderer/src/lib/prefs";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { SidebarSnapshot } from "../src/shared/ipc";
-import { profileMentionText } from "../src/renderer/src/lib/profileMentions";
-import { mentionAt } from "../src/renderer/src/lib/slashCommands";
-import { profileMentionModelChoices } from "../src/renderer/src/lib/profileMentionModels";
+import { mentionAt } from "@cutex-desktop/cutex-client/mentions";
+import { profileMentionModelChoices } from "@cutex-desktop/cutex-client/models";
 import { en } from "../src/renderer/src/lib/agentMentionMessages";
 const mocks = vi.hoisted(() => ({ list: vi.fn(), models: vi.fn() }));
 vi.mock("../src/renderer/src/bridge", () => ({ apiFor: (host: string) => ({ profileModels: (id: string) => mocks.models(host, id) }) }));
@@ -174,10 +172,12 @@ describe("plain @: the profile group beside the agents", () => {
  });
  it("Composer: rows, the keyboard index and the pick all use the one order (no group read by a fixed offset)", () => {
   const src = readFileSync("src/renderer/src/components/Composer.tsx", "utf8");
-  expect(src).toContain("const atAt = atGroupOffsets(atOrder, shownAgents.length, mentionProfiles.length);");
-  expect(src).toContain("atOrdered<string>(atOrder, shownAgents.map(agent => agent.id), mentionProfiles.map(row => row.key), mentionPaths)");
-  expect(src).toContain("const mentionRows: PaletteRow[] = atOrdered<PaletteRow>(atOrder,");
-  expect(src).toContain("profileMention.pickAt(index - atAt.profiles)");
+  // One entry list (cutex-client mentions/atCategories atEntries) feeds the rows, the reset key and the pick.
+  expect(src).toContain("const atList = atEntries(atCategory, atOrder,");
+  expect(src).toContain("atList.entries.map(atEntryKey)");
+  expect(src).toContain("const mentionRows: PaletteRow[] = atList.entries.map(");
+  expect(src).toContain("const entry = atList.entries[index];");
+  expect(src).toContain("profileMention.pickAt(entry.index, atCategory === \"profiles\")");
   expect(src).not.toMatch(/index - shownAgents.length/);
  });
  it("picking a profile row replaces the @ text and continues the model cascade", async () => {

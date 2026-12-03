@@ -11,6 +11,7 @@ const INVITES_PATH = "/v2/pairing/invites";
 const INVITE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const REQUEST_ID = INVITE_ID;
 const SHORT_CODE = /^\d{6}$/;
+const DEVICE_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const PLATFORMS = ["android", "ios", "web", "other"] as const;
 
 export const pairingInvitePaths = {
@@ -78,6 +79,8 @@ export interface PairingInviteCreate {
   userId?: string;
   scope?: DeviceScope;
   label?: string;
+  /** Existing-device mode (补开中继): add relay access to this paired device; the host takes its user and scope. */
+  deviceId?: string;
 }
 
 export function pairingInviteBody(options: PairingInviteCreate): Record<string, string> {
@@ -92,6 +95,10 @@ export function pairingInviteBody(options: PairingInviteCreate): Record<string, 
   }
   const label = options.label?.trim();
   if (label) body.label = label.slice(0, 60);
+  if (options.deviceId !== undefined) {
+    if (!DEVICE_ID.test(options.deviceId)) throw new Error("bad device id");
+    body.deviceId = options.deviceId;
+  }
   return body;
 }
 

@@ -192,7 +192,8 @@ describe("the float and the panel in it", () => {
     expect(reason.tagName).toBe("SPAN");
     const line = reason.parentElement!;
     expect(line.querySelector("[data-correction-reason-sep]")!.textContent).toBe("input-refinement.reasonSep");
-    expect(line.textContent).toContain("pouvais → pourrais");
+    expect(line.textContent).toContain("pouvais  pourrais");
+    expect(line.querySelector('[data-icon="to"]')).not.toBeNull();
     expect(line.textContent!.indexOf("pourrais")).toBeLessThan(line.textContent!.indexOf("reason 0"));
     act(() => foot!.querySelector<HTMLElement>("[data-testid=prompt-enhance-adopt]")!.click());
     expect(onAdopt).toHaveBeenCalledTimes(1);

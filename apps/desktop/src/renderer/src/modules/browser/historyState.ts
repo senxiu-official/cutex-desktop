@@ -27,7 +27,7 @@ export function useHistoryTab({ instance }: SideTabProps<BrowserHistoryState>): 
   const { t } = useI18n();
   const identity = useIdentity(instance.state.identityId);
   const named = identity && !identity.isDefault ? identity : undefined;
-  const tint = named ? identityColor(named) : undefined;
+  const tint = identityColor(identity); // The default 个人 too once the owner gave it a colour.
   return { title: t("browser.history.title"), ...(named ? { tooltip: t("browser.identity.tabTooltip", { name: named.name }) } : {}), ...(tint ? { tint } : {}) };
 }
 

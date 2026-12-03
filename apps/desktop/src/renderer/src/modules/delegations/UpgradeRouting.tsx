@@ -12,7 +12,14 @@ const field = `${FIELD} w-full`;
 const modes = ["approvalRequired", "allowlistedOnly", "open"] as const;
 const refKey = (ref: DelegationRef) => JSON.stringify([ref.hostId, ref.id]);
 
-export function UpgradeRouting({ snapshot, busy, onAction }: UpgradeSectionProps) {
+/**
+ * The routing controls in two parts (owner 2026-12-03, project page v2): "approvals" = the delegations' routing requests
+ * to approve or deny (项目页 › 委托), "policy" = the project's member_mode policy and the one-time grants inside a root
+ * delegation (项目页 › 设置 › 委托与审核). No part: both, as before.
+ */
+export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectionProps & { part?: "approvals" | "policy" }) {
+  const showApprovals = part !== "policy";
+  const showPolicy = part !== "approvals";
   const { t, locale } = useI18n();
   const now = useClock();
   const id = useId();
@@ -30,7 +37,8 @@ export function UpgradeRouting({ snapshot, busy, onAction }: UpgradeSectionProps
     && node.parentState === "none" && node.parent === null && node.rootState === "visible"
     && node.root !== null && refKey(node.root) === refKey(node.ref));
   const members = snapshot.parties;
-  const reviews = snapshot.approvals;
+  // On 委托 only the requests still to decide (pending, or stale = changed before a decision); decided ones are history.
+  const reviews = part === "approvals" ? snapshot.approvals.filter(a => a.state === "pending" || a.state === "stale") : snapshot.approvals;
   const requester = members.find(member => refKey(member) === requesterKey);
   const target = members.find(member => refKey(member) === targetKey);
   const root = roots.find(node => refKey(node.ref) === rootKey);
@@ -65,11 +73,11 @@ export function UpgradeRouting({ snapshot, busy, onAction }: UpgradeSectionProps
     const ms = Date.parse(iso);
     return Number.isFinite(ms) ? formatWhen(ms / 1000, now, locale) : iso;
   };
-  return <section aria-labelledby={`${id}-title`} className="space-y-3">
-    <h2 id={`${id}-title`} className={SECTION_TITLE}>{t("delegations.upgrade.routing.title")}</h2>
+  return <section aria-labelledby={`${id}-title`} className="space-y-3" data-routing-part={part ?? "all"}>
+    <h2 id={`${id}-title`} className={SECTION_TITLE}>{t(part === "policy" ? "delegations.upgrade.routing.policy" : "delegations.upgrade.routing.title")}</h2>
     {failed && <p role="alert" className="text-meta text-danger">{t("delegations.upgrade.routing.failed")}</p>}
-    {reviews.length === 0 && <p className="text-meta text-subtle">{t("delegations.upgrade.routing.empty")}</p>}
-    {reviews.map(compact => {
+    {showApprovals && reviews.length === 0 && <p className="text-meta text-subtle">{t("delegations.upgrade.routing.empty")}</p>}
+    {showApprovals && reviews.map(compact => {
       const node = nodes.find(node => node.ref.hostId === compact.delegationRef.hostId && node.ref.id === compact.delegationRef.id);
       const approval = compact;
       const state = approval?.state ?? compact.state;
@@ -98,8 +106,9 @@ export function UpgradeRouting({ snapshot, busy, onAction }: UpgradeSectionProps
         </div>
       </article>;
     })}
-    <fieldset disabled={locked || !canUpdate} className="space-y-1.5 pt-2">
-      <legend className={`mb-1.5 ${SECTION_TITLE}`}>{t("delegations.upgrade.routing.policy")}</legend>
+    {showPolicy && <>
+    <fieldset disabled={locked || !canUpdate} className="space-y-1.5 pt-2" aria-label={t("delegations.upgrade.routing.policy")}>
+      {part !== "policy" && <legend className={`mb-1.5 ${SECTION_TITLE}`}>{t("delegations.upgrade.routing.policy")}</legend>}
       {modes.map(mode => <label key={mode} className="flex w-fit cursor-pointer items-center gap-2 text-ui has-[:disabled]:cursor-default has-[:disabled]:opacity-60">
         <input type="radio" className={CHECK} name={`${id}-policy`} value={mode} checked={snapshot.policy.memberMode === mode} onChange={() => {
           if (canUpdate && !locked && mode !== snapshot.policy.memberMode) void run({ kind: "policy", memberMode: mode, expectedRevision: snapshot.policy.revision });
@@ -151,6 +160,7 @@ export function UpgradeRouting({ snapshot, busy, onAction }: UpgradeSectionProps
         </div>)}
       </div>
     </div>
+    </>}
   </section>;
 }
 

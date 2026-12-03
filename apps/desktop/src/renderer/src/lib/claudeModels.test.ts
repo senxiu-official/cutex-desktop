@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claudeCatalogChoices, claudeIdInfo, claudeShortName, foldClaudeModels, foldedRowFor, looksClaude } from "./claudeModels";
+import { claudeCatalogChoices, claudeIdInfo, claudeShortName, foldClaudeModels, foldedRowFor, looksClaude } from "@cutex-desktop/cutex-client/models";
 
 // The adapter's reference list (model_catalog.json 2026-10-18), in its order.
 const REFERENCE = [

@@ -12,6 +12,7 @@ import { CROSS_HOST_TELL_WAKE_FEATURE, PEER_LABEL, PEER_LIMITS, PEER_REVIEWS, PE
 import { MaskedText } from "../../components/MaskedText";
 import { ArmedHint } from "../../components/ArmedHint";
 import { PeerParty } from "../../components/PeerParty";
+import { PeerAgentFace, peerAgentPictureVersion } from "./PeerAgentFace";
 import { ArmedRemove, Button, Checkbox, EmptyState, ErrorNote, IconButton, Loading, Notice, NumberField, RefreshButton, Section, Segmented, Select, SettingRow, SettingsGroup, TextField, TextInput, Toggle } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
@@ -249,6 +250,12 @@ type AgentFilter = "all" | "busy" | "idle" | "offline";
 
 /** The peer's exported agents: busy first, in a scroll box; searchable past AGENTS_FILTER_FROM. */
 function PeerAgentList({ peer, agents }: { peer: PeerView; agents: readonly PeerRemoteAgent[] }) {
+  const host = useTargetHostId();
+  const features = useTargetFeatures();
+  const faceOf = (a: PeerRemoteAgent) => {
+    const version = peerAgentPictureVersion(features, a);
+    return version ? <PeerAgentFace host={host} version={version} peerId={peer.id} agent={a} size={16} /> : null;
+  };
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<AgentFilter>("all");
@@ -279,7 +286,7 @@ function PeerAgentList({ peer, agents }: { peer: PeerView; agents: readonly Peer
           {shown.map((a) => (
             <li key={a.cutexSessionId} className="flex items-center gap-2 border-b border-border py-1.5 text-sm last:border-b-0">
               {/* On this peer's own page every agent is @peer: the name alone. */}
-              <PeerParty text={a.name || a.short || a.cutexSessionId} label={peer.label} size={16} />
+              <PeerParty text={a.name || a.short || a.cutexSessionId} label={peer.label} size={16} face={faceOf(a)} />
               <span className="font-mono text-caption/[inherit] text-subtle">{a.short}</span>
               <span className="text-xs text-subtle">{a.runtime}</span>
               <span className={`ml-auto text-xs ${a.status === "busy" ? "text-accent" : a.status === "offline" ? "text-subtle" : "text-muted"}`}>

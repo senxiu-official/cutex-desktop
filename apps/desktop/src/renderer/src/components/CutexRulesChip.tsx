@@ -45,7 +45,8 @@ const KIND_LOOK: Record<ApprovalKind, [Icon, number]> = {
 };
 const tileStyle = (hue: number): CSSProperties => ({ color: `hsl(${hue} 60% 48%)`, background: `color-mix(in srgb, hsl(${hue} 60% 48%) 15%, transparent)` });
 
-function KindTile({ kind }: { kind: ApprovalKind }) {
+/** The kind's icon tile, as the 自动批准规则 popover shows it (also 新建个人助理's default rules). */
+export function KindTile({ kind }: { kind: ApprovalKind }) {
   const [KindIcon, hue] = KIND_LOOK[kind] ?? [Users, 220];
   return <span className="flex size-7 shrink-0 items-center justify-center rounded-ctl" style={tileStyle(hue)}><KindIcon size={15} aria-hidden /></span>;
 }

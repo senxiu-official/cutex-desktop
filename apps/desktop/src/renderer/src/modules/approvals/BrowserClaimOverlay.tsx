@@ -22,6 +22,7 @@ import type { OverlayLayout } from "../slots";
 import { BrowserClaimPanel } from "./BrowserClaimPanel";
 import { BrowserOpenCard } from "./BrowserOpenCard";
 import { PendingCard } from "./PendingApprovalCard";
+import { useBrowserIdentitiesV1 } from "../../lib/browserIdentitiesV1";
 
 /** Main grants local pages and 一直允许 origins by itself within about a second; a card for those would only flash. */
 export const CLAIM_CARD_DELAY_MS = 1500;
@@ -38,8 +39,10 @@ export function BrowserClaimOverlay({ sessionId }: { sessionId: string; reserve(
   const tick = useNow(holding);
   const now = holding ? tick : clock;
   const pending = agentPendingApprovals(data?.approvals ?? null, sessionId, now, holds);
-  const claims = pending.filter(record => !!browserClaimApproval(record, hostId));
-  const opens = pending.filter(record => record.kind === "browser_open" && record.state === "pending");
+  // r308: with browser identities (identitiesV1) a claim is answered by main directly; no claim / open card here.
+  const identitiesV1 = useBrowserIdentitiesV1(hostId);
+  const claims = identitiesV1 ? [] : pending.filter(record => !!browserClaimApproval(record, hostId));
+  const opens = identitiesV1 ? [] : pending.filter(record => record.kind === "browser_open" && record.state === "pending");
   // Holding first, then oldest first: the one the agent waits on longest (cutex lists newest first).
   const rest = pending.filter(record => record.kind !== "browser_claim" && record.kind !== "browser_open");
   const others = [...rest.filter(record => holdLeftMs(record, now) !== null), ...rest.filter(record => holdLeftMs(record, now) === null).reverse()];

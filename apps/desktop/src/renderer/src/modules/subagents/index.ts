@@ -1,5 +1,5 @@
 // 子 agent (collab sub-agents at work): its status category, and a sub-agent's thread as a right-side card.
-import { Bot, BotMessageSquare } from "lucide-react";
+
 import { ClaudeAgentRow, CollabRow } from "./CollabRow";
 import { isClaudeAgentTool } from "../../lib/claudeTasks";
 import { defineModule } from "../slots";
@@ -7,6 +7,7 @@ import { SubagentsBody, SubagentsMeta, SubagentsStatusBar } from "./SubagentsSta
 import { SubagentThreadBody } from "./SubagentThread";
 import { parseThreadParams, restoreThread, useThreadTab } from "./threadState";
 import { useSubagentsStatus } from "./useSubagentsStatus";
+import { SubagentIcon, SubagentThreadIcon } from "../../components/AgentIcons";
 
 export default defineModule({
   id: "subagents",
@@ -19,13 +20,13 @@ export default defineModule({
       { id: "subagents.claudeAgent", order: 310, match: isClaudeAgentTool, Row: ClaudeAgentRow, activity: () => "turn.activity.subagent" },
     ],
     "conversation.status": [
-      { id: "subagents.status", order: 400, titleKey: "subagents.statusTitle", defaultPlace: "both", useStatus: useSubagentsStatus, Meta: SubagentsMeta, Body: SubagentsBody, Bar: SubagentsStatusBar, icon: Bot },
+      { id: "subagents.status", order: 400, titleKey: "subagents.statusTitle", defaultPlace: "both", useStatus: useSubagentsStatus, Meta: SubagentsMeta, Body: SubagentsBody, Bar: SubagentsStatusBar, icon: SubagentIcon },
     ],
     "side.component": [
       {
         id: "subagents.thread",
         titleKey: "subagents.thread",
-        icon: BotMessageSquare,
+        icon: SubagentThreadIcon,
         instances: "multi",
         defaultBinding: "agent",
         placement: { home: "workspace", order: 450 },

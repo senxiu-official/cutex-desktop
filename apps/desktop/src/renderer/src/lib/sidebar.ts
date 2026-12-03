@@ -1,6 +1,7 @@
 import type { HostSessionRow, ProjectSummary, SessionResource } from "@cutex-desktop/protocol";
 import type { SidebarSnapshot } from "../../../shared/ipc";
 import { hostKey, type HostKey } from "./hostKeys";
+import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
 import { listInitials } from "./agentInitials";
 import { shortNames } from "./sidebarNames";
 import { compareNames } from "./rosterOrder";
@@ -89,7 +90,7 @@ export function sameAgentRow(a: { row: AgentRow }, b: { row: AgentRow }): boolea
 }
 
 /**
- * The sidebar's own group ids (not daemon ids) that host-keyed prefs store: 独立智能体, the 快速会话
+ * The sidebar's own group ids (not daemon ids) that host-keyed prefs store: 独立智能体, the 快速对话
  * list, 其他项目. Every host's snapshot claims them (store `snapshotIds`, lib/hostKeys).
  */
 export const SIDEBAR_GROUP_IDS: readonly string[] = ["__independent__", "__chats__", "__other__"];
@@ -100,15 +101,6 @@ export const rowKey = (row: Pick<AgentRow, "id" | "key">): string => row.key ?? 
 export const shownName = (row: Pick<AgentRow, "name" | "shortName">): string => row.shortName ?? row.name;
 export const groupKey = (group: Pick<SidebarGroup, "id" | "key">): string => group.key ?? group.id;
 
-/**
- * Quick chat: a plain owned session (`POST /v2/human/sessions`, `cutex new`, TUI "New session") —
- * local-only registration and no formal agent identity. Host rows call these kind "Session".
- */
-export function isQuickChat(session: SessionResource, host?: HostSessionRow): boolean {
-  if (session.formalAgentName) return false;
-  if (session.registrationClass === "local_only") return true;
-  return session.registrationClass == null && host?.kind === "Session";
-}
 
 /** cutex's placeholder name for an owned session until the native thread has a title. */
 const PLACEHOLDER_CHAT_NAME = /^Session [0-9a-f]{8}$/;

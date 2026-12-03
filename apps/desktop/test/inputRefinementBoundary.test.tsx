@@ -9,7 +9,7 @@ import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { composerKeyAction } from "../src/renderer/src/lib/sendKeys";
-import { composerCandidateKey } from "../src/renderer/src/lib/composerMentions";
+import { composerCandidateKey } from "@cutex-desktop/cutex-client/mentions";
 import { delegationKeyAction } from "../src/renderer/src/lib/delegationTurn";
 import { isImeComposing } from "../src/renderer/src/lib/ime";
 import { undoKeyOf } from "../src/renderer/src/lib/draftUndo";
@@ -26,7 +26,7 @@ function composerHandler(_phase: "running" | "done" | "failed") {
   const env = { text: "original draft", images: [], send, sendKeys: "queueFirst", busy: false,
     multilineNewline: false, composerKeyAction, composerCandidateKey, isImeComposing,
     delegationKeyAction, traceEnter: () => {}, popupCount: 0, selected: 0, profileMention: { open: false },
-    paletteOpen: false, mentionPopupOpen: false, panel: null, anyOverlayOpen: () => false,
+    paletteOpen: false, mentionPopupOpen: false, mentionOpen: false, mention: null, panel: null, anyOverlayOpen: () => false,
     sideLayersActive: () => false, textarea: { current: { selectionStart: 0, selectionEnd: 0 } },
     steersWaiting: 0, guardKeys: { delegation: false, allowSteerKeys: false },
     actions: { open: true, commandKey: () => false, openKey: (e: { preventDefault(): void }) => { e.preventDefault(); return true; } },

@@ -17,6 +17,7 @@ import { usesInputLedger } from "./deliveryMode";
 import { turnRunning } from "./effortNextTurn";
 import { modelOf, profileOf, runtimeOf } from "./agentList";
 import type { AgentRuntime } from "./agentFeatures";
+import { isAcpRuntime } from "./acpRuntimes";
 
 export interface BatchModelScope {
   hostId: string;
@@ -82,7 +83,8 @@ export function batchAgent(s: SessionResource, projectId: string | null, running
     threadId: s.native?.threadId ?? null,
     model: (online ? text(live?.model) : null) ?? modelOf(s) ?? text(s.launchBinding?.model),
     effort: (online ? text(live?.effort) : null) ?? text(s.runtimeDefaults?.reasoningEffort) ?? text(s.launchBinding?.reasoningEffort),
-    runtimeVersion: text(s.launchBinding?.runtimePackageVersion),
+    // A Claude agent by its runtime's display version (cutex r309), else the launch binding's package version.
+    runtimeVersion: text(s.runtime?.claudeRuntime?.displayVersion) ?? text(s.launchBinding?.runtimePackageVersion),
   };
 }
 
@@ -145,7 +147,7 @@ export function batchRows(agents: readonly BatchAgent[], source: BatchSource, ta
     .map((a): BatchRow => {
       const when: BatchWhen = !a.online ? "nextStart" : a.busy ? "afterTurn" : "now";
       let block: BatchBlock | null = null;
-      if (a.runtime === "dsh" || a.runtime === "kimi") block = "fixedAtCreation";
+      if (isAcpRuntime(a.runtime)) block = "fixedAtCreation";
       else if (a.online) {
         const list = runtimeModels.get(a.id);
         if (!a.threadId) block = "noThread";

@@ -3,7 +3,7 @@
 // jump's own notes: paging older history, and 「太早了：用参考卡片看这一轮」 when the turn is further back
 // than a jump pages.
 import { useEffect } from "react";
-import { CornerUpLeft, Loader2, TextQuote, X } from "lucide-react";
+import { CornerUpLeft, LoaderCircle, TextQuote, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { isEditableTarget } from "../../lib/escInterrupt";
 import { dismissMiss, goBack, useJump } from "../../lib/jump";
@@ -51,7 +51,7 @@ export function ReturnChip({ sessionId }: { sessionId: string }) {
     <>
       {busy && (
         <span className="pointer-events-auto flex h-7 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs text-muted shadow-md">
-          <Loader2 size={13} className="animate-spin" />
+          <LoaderCircle size={13} className="animate-spin" />
           {t("gutter.paging")}
         </span>
       )}

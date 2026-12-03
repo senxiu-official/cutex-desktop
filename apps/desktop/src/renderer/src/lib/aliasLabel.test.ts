@@ -1,7 +1,7 @@
 // Owner 2026-11-23: Claude alias labels are 「Opus 5.5」 (family + version), no 「最新」 / 「(alias)」; version from the SDK
 // handshake, else the catalog name of the model that last answered, else 「Opus」. Menus tag alias rows 「跟随最新」.
 import { describe, expect, it } from "vitest";
-import { aliasLabel, catalogRowFor, claudeCatalogChoices, claudePickerItems, claudeShortName, observedVersionFor } from "./claudeModels";
+import { aliasLabel, catalogRowFor, claudeCatalogChoices, claudePickerItems, claudeShortName, observedVersionFor } from "@cutex-desktop/cutex-client/models";
 import { answeringModelShown } from "./composerShown";
 
 const t = ((key: string, vars?: Record<string, string | number>) => (vars ? `${key}${JSON.stringify(vars)}` : key)) as never;

@@ -26,6 +26,7 @@ export function nowAction(chip: AttentionChip): NowAction {
   if (r === "question") return "answer";
   if (r === "ownerMessage" || r === "ownerReply") return "reply";
   if (r === "approval" || r === "review" || r === "acceptance" || r === "confirm" || r === "safetyBlock") return "approve";
+  // A paused auto-continue opens its delegation (继续 / 停止 are there).
   return "open";
 }
 

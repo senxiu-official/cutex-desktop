@@ -13,7 +13,7 @@ const menu = vi.hoisted(() => ({ entries: [] as { label: string; onSelect(): voi
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, v?: { count?: number }) => (v?.count === undefined ? key : `${key}:${v.count}`) }) }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({ openMenuAbove: (_el: HTMLElement, entries: { label: string; onSelect(): void }[]) => void (menu.entries = entries) }));
 import { RosterStick } from "../src/renderer/src/components/RosterStick";
-import { edgeKeys, spanStickHeaders } from "../src/renderer/src/lib/rosterStick";
+import { coverKeys, edgeKeys, lineKeys, spanStickHeaders } from "../src/renderer/src/lib/rosterStick";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -176,13 +176,21 @@ describe("RosterStick", () => {
   it("animates every real header on the list's scroll timeline, to its top and bottom slots, with the planned keyframes", async () => {
     await mount();
     expect(timelines.at(-1)!.source).toBe(nav());
-    const animated = animate.mock.contexts.map((el) => (el as HTMLElement).querySelector("button")!.dataset.header);
+    // Per header: its slide, then its band's edge line (the ::after; owner 2026-12-03 「无缝的黑条」: the band itself is always there).
+    const moves = animate.mock.calls.map((c, i) => [c, animate.mock.contexts[i]] as const).filter(([c]) => !(c[1] as { pseudoElement?: string }).pseudoElement);
+    const lines = animate.mock.calls.filter((c) => (c[1] as { pseudoElement?: string }).pseudoElement === "::after");
+    expect(animate.mock.calls.some((c) => (c[1] as { pseudoElement?: string }).pseudoElement === "::before")).toBe(false);
+    const animated = moves.map(([, el]) => (el as HTMLElement).querySelector("button")!.dataset.header);
     expect(animated).toEqual(["folder:a", "independent", "older", "chats"]);
     const maxScroll = contentHeight - listHeight;
-    expect(keysOf(animate.mock.calls[0]!)).toEqual(edgeKeys({ top: 0, height: HEADER }, { top: 0, bottom: 84 }, listHeight, maxScroll));
-    expect(keysOf(animate.mock.calls[1]!)).toEqual(edgeKeys({ top: 900, height: HEADER }, { top: 28, bottom: 56 }, listHeight, maxScroll));
-    expect(keysOf(animate.mock.calls[3]!)).toEqual(edgeKeys({ top: 1400, height: HEADER }, { top: 84, bottom: 0 }, listHeight, maxScroll));
-    expect(animate.mock.calls[0]![1]).toMatchObject({ fill: "both", easing: "linear" });
+    expect(keysOf(moves[0]![0])).toEqual(edgeKeys({ top: 0, height: HEADER }, { top: 0, bottom: 84 }, listHeight, maxScroll));
+    expect(keysOf(moves[1]![0])).toEqual(edgeKeys({ top: 900, height: HEADER }, { top: 28, bottom: 56 }, listHeight, maxScroll));
+    expect(keysOf(moves[3]![0])).toEqual(edgeKeys({ top: 1400, height: HEADER }, { top: 84, bottom: 0 }, listHeight, maxScroll));
+    expect(moves[0]![0][1]).toMatchObject({ fill: "both", easing: "linear" });
+    const title = (top: number, slot: { top: number; bottom: number }) => ({ header: { top, height: HEADER }, slot });
+    const line = lineKeys(title(900, { top: 28, bottom: 56 }), title(0, { top: 0, bottom: 84 }), title(1300, { top: 56, bottom: 28 }), listHeight, maxScroll)!;
+    expect(lines[1]![0]).toEqual(line.map((k) => ({ opacity: k.opacity, transform: `translateY(${k.y}px)`, offset: k.offset })));
+    expect(lines.length).toBe(4);
     // The headers are moved by the animations only (not CSS sticky), the stacking ones over the rest.
     expect(nav().hasAttribute("data-stick-js")).toBe(true);
     expect([...nav().querySelectorAll("[data-stacked] [data-header]")].map((e) => (e as HTMLElement).dataset.header)).toEqual(["folder:a", "independent", "older", "chats"]);
@@ -321,6 +329,36 @@ describe("RosterStick", () => {
     expect(animate).not.toHaveBeenCalled();
   });
 
+  // Owner 2026-12-02: a 项目 title covers the rows only while it is stuck. Measured here and run on the list's scroll
+  // timeline like the folders' bands (no CSS container query: settingsCard's guard, 26d3f9c75).
+  it("a 项目 title's cover fades in on the scroll timeline where the title leaves its place; a folded project never gets one", async () => {
+    await mount();
+    const folder = nav().querySelector<HTMLElement>('[data-stick-group="folder:a"]')!;
+    const block = (y: number, height: number) => {
+      const el = document.createElement("section");
+      el.dataset.y = String(y);
+      el.innerHTML = '<div data-stick="project"><span aria-hidden="true" data-stick-cover=""></span><button aria-expanded="true">P</button></div>';
+      Object.defineProperty(el, "clientHeight", { configurable: true, get: () => height });
+      folder.append(el);
+      return el;
+    };
+    const open = block(100, 200), folded = block(300, HEADER);
+    await flush();
+    const coverOf = (el: HTMLElement) => el.querySelector("[data-stick-cover]");
+    const covers = animate.mock.calls.map((c, i) => [c, animate.mock.contexts[i]] as const).filter(([, el]) => (el as HTMLElement).hasAttribute("data-stick-cover"));
+    expect(covers.map(([, el]) => el)).toEqual([coverOf(open)]);
+    const [call] = covers[0]!;
+    // Under folder:a's stack (its own header, --stick-top 28); the block's rows give it 172px to move.
+    expect(open.style.getPropertyValue("--stick-top")).toBe(`${HEADER}px`);
+    const maxScroll = contentHeight - listHeight;
+    const keys = coverKeys(100, HEADER, 200 - HEADER, maxScroll)!;
+    expect(call[0]).toEqual(keys.map((k) => ({ opacity: k.opacity, offset: k.offset })));
+    // The same scroll timeline as the folders' slides and bands.
+    const slide = animate.mock.calls.findLast((_, i) => !(animate.mock.contexts[i] as HTMLElement).hasAttribute("data-stick-cover"))!;
+    expect((call[1] as { timeline: unknown }).timeline).toBe((slide[1] as { timeline: unknown }).timeline);
+    expect(coverOf(folded)).not.toBeNull();
+  });
+
   it("without the stacks (older engine) nested headers stick under all the headers they are in: 文件夹 → 更早的项目 → 项目分组 add up per level (review 2026-11-18)", async () => {
     delete (window as unknown as { ScrollTimeline?: unknown }).ScrollTimeline;
     await mount();
@@ -393,7 +431,7 @@ describe("RosterStick", () => {
   // project gap) below their stuck place, and every scroll to the top moved them there in its last pixels.
   it("the list's spacing is its box's, not the scroller's: a title stuck at either end sits where it rests there", () => {
     const tsx = readFileSync(join(__dirname, "../src/renderer/src/components/Sidebar.tsx"), "utf8");
-    const nav = /<nav ref=\{roving\} data-sidebar-roster=[^>]*?className="([^"]*)"/.exec(tsx);
+    const nav = /<nav data-sidebar-roster=[^>]*?className="([^"]*)"/.exec(tsx);
     expect(nav).not.toBeNull();
     expect(nav![1]!).toContain("overflow-y-auto");
     // No vertical padding in the scroller (p-*, py-*, pt-*, pb-*, at any breakpoint).

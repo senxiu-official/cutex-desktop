@@ -2,7 +2,7 @@
 // 「谁在用」 — the top agents of a Claude account's window (lib/quotaAttribution, capability
 // `quota-attribution`; every figure approximate, 约). Clicking an agent opens it.
 import { useState } from "react";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { ChevronDown, LoaderCircle } from "lucide-react";
 import type { QuotaAttribution } from "../../../shared/quotaAttribution";
 import { useI18n } from "../i18n";
 import { shareText, summarizeAttribution, TOP_AGENTS, type AttributionLine } from "../lib/quotaAttribution";
@@ -86,7 +86,7 @@ export function WhoUses({ attribution, onOpenAgent }: { attribution: QuotaAttrib
               >
                 <span className="flex size-2 shrink-0 items-center justify-center rounded-full" style={{ background: l.bg ?? l.color, ...(l.bg ? { outline: "1px solid var(--border)" } : {}) }} aria-hidden />
                 <span className={`min-w-0 flex-1 truncate ${l.line ? "" : "text-muted"}`}>{l.label}</span>
-                {l.line?.row.running && <Loader2 size={11} className="shrink-0 animate-spin text-subtle" aria-label={t("quota.who.running")} />}
+                {l.line?.row.running && <LoaderCircle size={11} className="shrink-0 animate-spin text-subtle" aria-label={t("quota.who.running")} />}
                 <span className="shrink-0 text-subtle tabular-nums">{t("quota.who.share", { percent: shareText(l.share) })}</span>
               </button>
             </li>

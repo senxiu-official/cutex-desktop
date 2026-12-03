@@ -5,11 +5,14 @@
 // - 默认助理: the first one created is the default; a stored default that is gone falls back to the first;
 // - the title-bar popover lists the top waiting requests and what finished in the last day;
 // - each assumed call is gated by its feature (no feature → "unsupported" without asking the host);
-// - 今日 shows 待你确认 with the card, 在办 by project and host, 简报 / 提醒 / 记一下 from the assumed contract;
+// - the 今日 Shelf (owner 2026-11-29): the first 待你确认 open as its card, 在办 rows, 简报 / quick add from the assumed
+//   contract, 交给助理 only fills the assistant's input box, the wide layout, the header opening the assistant's
+//   conversation, and the 个人助理 page's picker in place of its inner list; its tabs lie flat when they fit the row,
+//   else 管理 groups the last five (the selection kept across the switch; old 「manage」 links land on the section);
 // - 运行方式 (r299 normal-agent assistants): the old kind says so; a mode change is one `runtime` change.
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { PaAssistant, PaRequest, PaView } from "../src/shared/personalAssistants";
 
 const calls: { method: string; args: unknown[] }[] = [];
@@ -26,7 +29,7 @@ vi.mock("../src/renderer/src/lib/hostLists", () => ({
       return r ? Promise.resolve().then(() => r(...args)) : Promise.reject(new Error(`no reply for ${m}`));
     }),
   }),
-  openHostAgent: () => Promise.resolve(),
+  openHostAgent: (...args: unknown[]) => (calls.push({ method: "openHostAgent", args }), Promise.resolve()),
 }));
 const services = vi.hoisted(() => ({ ui: { openPage: () => {}, toast: () => {}, notice: () => {} }, side: { open: () => {}, list: () => [] }, panes: { open: () => {} } }));
 vi.mock("../src/renderer/src/modules/app", () => ({ services }));
@@ -40,9 +43,19 @@ import { phase1 } from "../src/renderer/src/modules/personal-assistants/phase1Ap
 import { affectedBy, effectiveRoles, groupScopes, newlyConfirmForYou, ruleFor, withProjectRole } from "../src/renderer/src/modules/personal-assistants/scopeRules";
 import { menuRows } from "../src/renderer/src/modules/personal-assistants/todayMenu";
 import { todayTarget } from "../src/renderer/src/modules/personal-assistants/todayModel";
-import { TodayView } from "../src/renderer/src/modules/personal-assistants/TodayView";
+import { TodayShelf } from "../src/renderer/src/modules/personal-assistants/TodayShelf";
+import { RequestSplit, ShelfToday } from "../src/renderer/src/modules/personal-assistants/ShelfToday";
+import { AssistantsPage } from "../src/renderer/src/modules/personal-assistants/AssistantsPage";
+import { FLAT_TABS_SLACK, flatShelfTabs, openShelf, setShelf, SHELF_TABS, useMainShelf, usePaShelf } from "../src/renderer/src/modules/personal-assistants/shelfModel";
+import { setAlaUneScope, useAlaUneScopes } from "../src/renderer/src/modules/personal-assistants/alauneScope";
+import { PaHead } from "../src/renderer/src/modules/personal-assistants/PaHead";
+import { setProjectPicker, type ProjectPickerSlotProps } from "../src/renderer/src/lib/projectPickerSlot";
+import { hostKey } from "../src/renderer/src/lib/hostKeys";
 import { ScopeRulesCard } from "../src/renderer/src/modules/personal-assistants/ScopeRulesCard";
 import { RuntimeCard } from "../src/renderer/src/modules/personal-assistants/RuntimeCard";
+import { ProjectScopeCard } from "../src/renderer/src/modules/personal-assistants/ProjectScopeCard";
+import { PA_PROJECT_SCOPE_FEATURE } from "../src/shared/personalAssistantsPhase1";
+import { useApp } from "../src/renderer/src/store";
 import type { PaHost } from "../src/renderer/src/modules/personal-assistants/paHooks";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -84,10 +97,10 @@ describe("范围规则", () => {
   });
   it("folders (sidebar sections of host keys) become group scopes with refs, only when they hold one of the projects", () => {
     const sections = [
-      { id: "s1", name: "科研 Research", members: [JSON.stringify(["samplehostb", "thesis"]), JSON.stringify(["samplehostb", "other"])] },
+      { id: "s1", name: "科研 Research", members: [JSON.stringify(["remote", "thesis"]), JSON.stringify(["remote", "other"])] },
       { id: "s2", name: "杂项", members: [JSON.stringify(["eva", "notes"])] },
     ];
-    const groups = groupScopes(sections, (hostId) => (hostId === "samplehostb" ? B : hostId === "eva" ? A : null), refs);
+    const groups = groupScopes(sections, (hostId) => (hostId === "remote" ? B : hostId === "eva" ? A : null), refs);
     expect(groups).toEqual([{ kind: "group", groupId: "s1", name: "科研 Research", members: [ref(B, "thesis"), ref(B, "other")] }]);
   });
 });
@@ -179,7 +192,7 @@ const paHost = (features: string[], extra: Partial<PaHost> = {}): PaHost => ({
   projects: [{ project_id: "desktop", presentation: { display_name: "cutex-desktop" } }, { project_id: "waveline", presentation: { display_name: "Waveline" } }],
   names: new Map([["dir", "小侦探"]]), ...extra,
 }) as unknown as PaHost;
-const hostB = paHost([], { hostId: "b", label: "Samplehostb", instanceId: B, projects: [{ project_id: "thesis", presentation: { display_name: "论文" } }] as never });
+const hostB = paHost([], { hostId: "b", label: "Remote", instanceId: B, projects: [{ project_id: "thesis", presentation: { display_name: "论文" } }] as never });
 let hostsNow: PaHost[] = [];
 vi.mock("../src/renderer/src/modules/personal-assistants/paHooks", async (orig) => ({ ...(await orig<object>()), usePaHosts: () => hostsNow, usePaRefresh: () => {} }));
 
@@ -197,54 +210,112 @@ afterEach(() => {
   resetPaStore();
 });
 
-describe("今日", () => {
+describe("今日 Shelf", () => {
   const a = assistant("pa-1", "生活助理");
-  const seed = (list: PaRequest[]) => usePa.setState({ byHost: { a: { instanceId: A, assistants: [a], views: {}, requests: { "pa-1": list }, moreRequests: {}, ticks: {}, sendsTemplates: false, loadedAt: 1, loading: false, error: null } } });
+  const seed = (list: PaRequest[], more: PaAssistant[] = []) => usePa.setState({ byHost: { a: { instanceId: A, assistants: [a, ...more], views: {}, requests: { "pa-1": list }, moreRequests: {}, ticks: {}, sendsTemplates: false, loadedAt: 1, loading: false, error: null } } });
+  const shelf = (own = true) => h(TodayShelf, { hostId: "a", assistant: a, own });
   beforeEach(() => {
+    setShelf({ tab: "today", quick: "reminder", focusRequest: null });
     replies.paRequest = (_id, rid) => ({ request: request(String(rid), "awaitingOwner"), currentDirector: { sessionId: "dir", epoch: 1 }, currentAssistantRevision: 3, projectIssue: null });
-    replies.paAgenda = () => ({ date: "2026-11-27", timezone: "Australia/Sydney", items: [], reminders: [{ alarmId: "al-1", at: "2026-11-27T06:30:00Z", message: "看推送排查", state: "pending" }], nextReminderCursor: null, schedules: [], nextScheduleCursor: null });
+    replies.paAgenda = () => ({ date: "2026-11-27", timezone: "Australia/Sydney", items: [], reminders: [{ alarmId: "al-1", at: new Date(Date.now() + 3_600_000).toISOString(), message: "看推送排查", state: "pending" }], nextReminderCursor: null, schedules: [], nextScheduleCursor: null });
   });
-  it("待你确认 with the card, 在办 by project and host (a project of another host under that host)", async () => {
+  it("待你确认: the first request is open as its card with the recipient on the action; the others stay rows; 在办 says who acts next", async () => {
     hostsNow = [paHost([]), hostB];
-    seed([request("w1", "awaitingOwner"), request("q1", "queued", "waveline"), request("q2", "accepted", "thesis", undefined, { projectRef: ref(B, "thesis") })]);
-    await render(h(TodayView, { hostId: "a", assistant: a }));
-    expect($$("[data-pa-today-block=decide] [data-pa-request-card]")).toHaveLength(1);
-    expect($("[data-pa-today-block=decide]")?.textContent).toContain("发给");
-    const groups = $$("[data-pa-today-project]").map((g) => g.textContent);
-    expect(groups).toHaveLength(2);
-    expect(groups.some((t) => t?.includes("论文") && t.includes("Samplehostb"))).toBe(true);
-    expect(groups.some((t) => t?.includes("Waveline") && t.includes("EVA"))).toBe(true);
+    seed([request("w1", "awaitingOwner"), request("w2", "awaitingOwner", "waveline"), request("q1", "queued", "waveline"), request("q2", "accepted", "thesis", undefined, { projectRef: ref(B, "thesis") })]);
+    await render(shelf());
+    expect($$("[data-pa-decide-rows] [data-pa-request-card]").map((e) => e.getAttribute("data-pa-request-card"))).toEqual(["w1"]);
+    expect($("[data-pa-card-send]")?.textContent).toContain("小侦探");
+    expect($("[data-pa-card-recipient]")?.textContent).toContain("cutex-desktop");
+    expect($("[data-pa-decide-row=w2]")).not.toBeNull();
+    const open = $$("[data-pa-shelf-section=open] [data-pa-shelf-request]").map((e) => e.textContent);
+    expect(open).toHaveLength(2);
+    expect(open.some((t) => t?.includes("论文") && t.includes("Remote"))).toBe(true);
+    // Another row opens instead.
+    await act(async () => $("[data-pa-decide-row=w2]")!.click());
+    await settle();
+    expect($$("[data-pa-decide-rows] [data-pa-request-card]").map((e) => e.getAttribute("data-pa-request-card"))).toEqual(["w2"]);
   });
-  it("a host without the assumed features says so in place (no brief, no add, no memo)", async () => {
+  it("a host without the assumed features says so in place (no brief, no reminder, no note)", async () => {
     hostsNow = [paHost([])];
     seed([]);
-    await render(h(TodayView, { hostId: "a", assistant: a }));
-    expect($("[data-pa-today-block=brief]")?.textContent).toContain("还不支持简报");
-    expect(($("[data-pa-reminder-add]") as HTMLButtonElement).disabled).toBe(true);
-    expect(($("[data-pa-capture]") as HTMLTextAreaElement).disabled).toBe(true);
-    expect($$("[data-pa-reminder]")).toHaveLength(1);
+    await render(shelf());
+    expect($("[data-pa-brief-unsupported]")?.textContent).toContain("还不支持简报");
+    expect(($("[data-pa-quick-kind=reminder]") as HTMLButtonElement).disabled).toBe(true);
+    expect(($("[data-pa-quick-kind=note]") as HTMLButtonElement).disabled).toBe(true);
+    expect($$("[data-pa-timeline=reminder]")).toHaveLength(1);
+    expect($("[data-pa-shelf-quiet]")).not.toBeNull();
     expect(calls.some((c) => c.method === "paBrief")).toBe(false);
   });
-  it("简报 off by default links to the times; a reminder is added; 记一下 writes a note under the assistant", async () => {
+  it("简报 off; a reminder and a note are added from the quick-add bar", async () => {
     hostsNow = [paHost([PA_BRIEF_FEATURE, PA_REMINDERS_WRITE_FEATURE, OWNER_PINS_CREATE_FEATURE])];
     seed([]);
     replies.paBrief = () => ({ revision: 0, times: [], timezone: null, latest: null });
     replies.paReminderCreate = (_id, body) => ({ alarmId: "al-2", at: (body as { at: string }).at, message: (body as { message: string }).message, state: "pending" });
     replies.ownerPinCreate = (body) => ({ pinId: "pin-1", ...(body as object) });
-    await render(h(TodayView, { hostId: "a", assistant: a }));
+    await render(shelf());
     expect($("[data-pa-brief-off]")).not.toBeNull();
-    await act(async () => $("[data-pa-reminder-add]")!.click());
-    const [time, text] = $$("[data-pa-reminder-form] input") as HTMLInputElement[];
-    await act(async () => (setValue(time!, "15:30"), setValue(text!, "给导师回邮件")));
-    await act(async () => ($$("[data-pa-reminder-form] button")[0] as HTMLButtonElement).click());
+    await act(async () => (setValue($("[data-pa-quick-time]") as HTMLInputElement, "15:30"), setValue($("[data-pa-quick-text]") as HTMLInputElement, "给导师回邮件")));
+    await act(async () => $("[data-pa-quick-save]")!.click());
     await settle();
-    expect($$("[data-pa-reminder]").map((r) => r.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("给导师回邮件")]));
-    await act(async () => setValue($("[data-pa-capture]") as HTMLTextAreaElement, "周五前回复 Mika\n带上推送结论"));
-    await act(async () => $("[data-pa-capture-save]")!.click());
+    const reminder = calls.find((c) => c.method === "paReminderCreate")!.args[1] as Record<string, unknown>;
+    expect(reminder).toMatchObject({ message: "给导师回邮件" });
+    expect(new Date(String(reminder.at)).getHours()).toBe(15);
+    expect($("[data-pa-quick-note]")?.getAttribute("data-pa-quick-note")).toBe("ok");
+    await act(async () => $("[data-pa-quick-kind=note]")!.click());
+    await act(async () => setValue($("[data-pa-quick-text]") as HTMLInputElement, "周五前回复 Mika"));
+    await act(async () => $("[data-pa-quick-save]")!.click());
     await settle();
-    const pin = calls.find((c) => c.method === "ownerPinCreate")!.args[0] as Record<string, unknown>;
-    expect(pin).toMatchObject({ kind: "note", title: "周五前回复 Mika", detail: "带上推送结论", agentId: "pa-1-s" });
-    expect($("[data-pa-capture-note]")?.getAttribute("data-pa-capture-note")).toBe("ok");
+    expect(calls.find((c) => c.method === "ownerPinCreate")!.args[0]).toMatchObject({ kind: "note", title: "周五前回复 Mika", agentId: "pa-1-s" });
+  });
+  it("交给助理 puts the text into that assistant's input box and opens its conversation; nothing is sent", async () => {
+    hostsNow = [paHost([])];
+    seed([]);
+    const inserted: unknown[][] = [];
+    const insertIntoComposer = useApp.getState().insertIntoComposer;
+    useApp.setState({ insertIntoComposer: ((...args: unknown[]) => void inserted.push(args)) as never });
+    try {
+      await render(shelf(false));
+      await act(async () => $("[data-pa-quick-kind=ask]")!.click());
+      await act(async () => setValue($("[data-pa-quick-text]") as HTMLInputElement, "帮我整理周五组会的议程"));
+      await act(async () => $("[data-pa-quick-save]")!.click());
+      await settle();
+      expect(inserted).toEqual([["pa-1-s", "帮我整理周五组会的议程", "append", undefined, "a"]]);
+      expect(calls.filter((c) => c.method === "openHostAgent").map((c) => c.args)).toEqual([["a", "pa-1-s"]]);
+      expect(calls.some((c) => /send|turn|message|request(Create|Send)/i.test(c.method))).toBe(false);
+      expect(($("[data-pa-quick-text]") as HTMLInputElement).value).toBe("");
+    } finally {
+      useApp.setState({ insertIntoComposer });
+    }
+  });
+  it("beside another conversation 打开对话 opens the assistant's own; the header's picker names it", async () => {
+    hostsNow = [paHost([])];
+    seed([]);
+    await render(shelf(true));
+    expect($("[data-pa-shelf-open]")).toBeNull();
+    await render(shelf(false));
+    await act(async () => $("[data-pa-shelf-open]")!.click());
+    expect(calls.filter((c) => c.method === "openHostAgent").map((c) => c.args)).toEqual([["a", "pa-1-s"]]);
+    expect($("[data-pa-picker]")?.getAttribute("data-pa-picker")).toBe("a\npa-1");
+    expect($("[data-pa-picker]")?.textContent).toContain("生活助理");
+  });
+  it("wide: decisions beside the brief and time line; the open card shows its details", async () => {
+    hostsNow = [paHost([])];
+    seed([request("w1", "awaitingOwner")]);
+    await render(h(ShelfToday, { hostId: "a", host: hostsNow[0], hosts: hostsNow, assistant: a, requests: [request("w1", "awaitingOwner")], readOnly: false, wide: true }));
+    expect($("[data-pa-shelf-col=decisions] [data-pa-request-card=w1]")).not.toBeNull();
+    expect($("[data-pa-shelf-col=day] [data-pa-shelf-section=next]")).not.toBeNull();
+    expect($("[data-pa-card-more]")?.getAttribute("aria-expanded")).toBe("true");
+  });
+  it("请求 on a wide Shelf: the list beside the selected request's card", async () => {
+    hostsNow = [paHost([])];
+    const rows = [request("w1", "awaitingOwner"), request("q1", "queued", "waveline")];
+    seed(rows);
+    await render(h(RequestSplit, { hostId: "a", host: hostsNow[0], hosts: hostsNow, assistant: a, rows, readOnly: false }));
+    expect($("[data-pa-split-card]")?.getAttribute("data-pa-split-card")).toBe("w1");
+    expect($("[data-pa-split-row=w1]")?.getAttribute("aria-current")).toBe("true");
+    await act(async () => $("[data-pa-split-row=q1]")!.click());
+    await settle();
+    expect($("[data-pa-split-card]")?.getAttribute("data-pa-split-card")).toBe("q1");
   });
   it("简报 is read again when the host announces `brief` (a brief written or re-scheduled elsewhere)", async () => {
     expect(readChange({ assistantId: "pa-1", areas: ["brief", "audit"] })?.areas).toEqual(["brief", "audit"]);
@@ -252,7 +323,7 @@ describe("今日", () => {
     seed([]);
     let text = "早上好。今天有 1 件等你确认。";
     replies.paBrief = () => ({ revision: 1, times: ["08:30"], timezone: null, latest: { at: "2026-11-27T08:30:00+11:00", text, sources: ["requests"] } });
-    await render(h(TodayView, { hostId: "a", assistant: a }));
+    await render(shelf());
     expect($("[data-pa-brief]")?.textContent).toContain("1 件等你确认");
     const reads = () => calls.filter((c) => c.method === "paBrief").length;
     const before = reads();
@@ -260,7 +331,7 @@ describe("今日", () => {
     await act(async () => onPaChanged("a", { assistantId: "pa-1", areas: ["notes"] }));
     await settle();
     expect(reads()).toBe(before);
-    // …`brief` does, and the card shows the new text.
+    // …`brief` does, and the section shows the new text.
     text = "下午好。等你确认的都处理完了。";
     await act(async () => onPaChanged("a", { assistantId: "pa-1", areas: ["brief", "audit"] }));
     await settle();
@@ -273,11 +344,10 @@ describe("今日", () => {
     const latest = { at: "2026-11-27T08:30:00+11:00", text: "早上好。今天有 1 件等你确认。", sources: ["requests"] };
     const at1730 = new Date(2026, 10, 27, 17, 30).toISOString();
     replies.paBrief = () => ({ revision: 3, times: ["08:30", "17:30"], timezone: null, latest, pending: { runId: "run-1730", scheduledAt: at1730, queued: true }, stale: false });
-    await render(h(TodayView, { hostId: "a", assistant: a }));
+    await render(shelf());
     expect($("[data-pa-brief-writing]")?.textContent).toBe("17:30 的简报正在写…");
     expect($("[data-pa-brief-stale]")).toBeNull();
     expect($("[data-pa-brief]")?.textContent).toContain("1 件等你确认");
-    // Not queued yet (due later): no line.
     replies.paBrief = () => ({ revision: 4, times: ["08:30", "17:30"], timezone: null, latest, pending: { runId: "run-1730", scheduledAt: at1730, queued: false }, stale: true });
     await act(async () => onPaChanged("a", { assistantId: "pa-1", areas: ["brief"] }));
     await settle();
@@ -289,18 +359,167 @@ describe("今日", () => {
     hostsNow = [paHost([PA_BRIEF_FEATURE])];
     seed([]);
     replies.paBrief = () => ({ revision: 1, times: ["08:00"], timezone: null, latest: null, pending: { runId: "r", scheduledAt: new Date(2026, 10, 28, 8, 0).toISOString(), queued: true }, stale: false });
-    await render(h(TodayView, { hostId: "a", assistant: a }));
-    expect($("[data-pa-today-block=brief]")?.textContent).toContain("08:00 的简报正在写…");
-    expect($("[data-pa-today-block=brief]")?.textContent).not.toContain("还没写");
+    await render(shelf());
+    expect($("[data-pa-shelf-section=brief]")?.textContent).toContain("08:00 的简报正在写…");
+    expect($("[data-pa-shelf-section=brief]")?.textContent).not.toContain("还没写");
   });
-  it("the band (compact) lists 待你确认 as rows that open the card", async () => {
+});
+
+describe("今日 Shelf tabs: flat when they fit, else grouped under 管理", () => {
+  const a = assistant("pa-1", "生活助理");
+  const CELL = 50, NEED = 9 * CELL + 8 * 4; // the ruler's nine cells and their gaps
+  let rowWidth = 1000;
+  const observers: (() => void)[] = [];
+  let rect: { mockRestore(): void };
+  const tabs = () => $$("[data-pa-shelf-tabs] [data-pa-shelf-tab]").map((e) => e.getAttribute("data-pa-shelf-tab"));
+  const mode = () => $("[data-pa-shelf-tabs-mode]")?.getAttribute("data-pa-shelf-tabs-mode");
+  const resize = async (w: number) => {
+    rowWidth = w;
+    await act(async () => observers.forEach((f) => f()));
+  };
+  beforeEach(() => {
     hostsNow = [paHost([])];
-    seed([request("w1", "awaitingOwner")]);
-    await render(h(TodayView, { hostId: "a", assistant: a, compact: true }));
-    expect($$("[data-pa-today-block=decide] [data-pa-request-card]")).toHaveLength(0);
-    await act(async () => $("[data-pa-today-block=decide] [data-pa-today-request]")!.click());
+    usePa.setState({ byHost: { a: { instanceId: A, assistants: [a], views: {}, requests: { "pa-1": [] }, moreRequests: {}, ticks: {}, sendsTemplates: false, loadedAt: 1, loading: false, error: null } } });
+    setShelf({ tab: "today", manage: "templates" });
+    replies.paAgenda = () => ({ date: "2026-11-27", timezone: "Australia/Sydney", items: [], reminders: [], nextReminderCursor: null, schedules: [], nextScheduleCursor: null });
+    observers.length = 0;
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { observers.push(cb); } observe() {} disconnect() {} });
+    rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const w = this.hasAttribute("data-pa-shelf-tabs") ? rowWidth : this.hasAttribute("data-pa-shelf-ruler-cell") ? CELL : 0;
+      return { width: w, height: 0, top: 0, left: 0, right: w, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+  });
+  afterEach(() => {
+    rect.mockRestore();
+    vi.unstubAllGlobals();
+  });
+  it("the width rule: flat when the natural widths fit; back to flat only with room to spare", () => {
+    expect(flatShelfTabs(true, 400, 0)).toBe(true);
+    expect(flatShelfTabs(true, 400, 400)).toBe(true);
+    expect(flatShelfTabs(true, 401, 400)).toBe(false);
+    expect(flatShelfTabs(false, 400, 400)).toBe(false);
+    expect(flatShelfTabs(false, 400, 400 + FLAT_TABS_SLACK)).toBe(true);
+  });
+  it("wide: one flat row of nine, no 管理 and no second row; a management tab shows its card", async () => {
+    rowWidth = 1000;
+    await render(h(TodayShelf, { hostId: "a", assistant: a, own: true }));
+    expect(mode()).toBe("flat");
+    expect(tabs()).toEqual(["today", "projects", "requests", "templates", "notes", "settings", "grants", "contacts", "history"]);
+    expect($$("[data-pa-shelf-tab]").map((e) => e.textContent)).toEqual(["À LA UNE", "项目", "请求", "定期任务", "笔记", "设置", "权限", "联络", "历史"]);
+    expect($("[data-pa-shelf-manage-tabs]")).toBeNull();
+    await act(async () => $("[data-pa-shelf-tab=settings]")!.click());
+    expect($("[data-pa-shelf-manage-body]")?.getAttribute("data-pa-shelf-manage-body")).toBe("settings");
+  });
+  it("narrow: 今日 · 项目 · 请求 · 管理 with the six as a second row; the selection is kept across resizes", async () => {
+    rowWidth = 300;
+    await render(h(TodayShelf, { hostId: "a", assistant: a, own: true }));
+    expect(mode()).toBe("grouped");
+    expect(tabs()).toEqual(["today", "projects", "requests", "manage"]);
+    expect($("[data-pa-shelf-manage-tabs]")).toBeNull();
+    await act(async () => $("[data-pa-shelf-tab=manage]")!.click());
+    await act(async () => $("[data-pa-shelf-manage-tab=settings]")!.click());
+    expect($("[data-pa-shelf-tab=manage]")?.getAttribute("aria-selected")).toBe("true");
+    expect($("[data-pa-shelf-manage-tab=settings]")?.getAttribute("aria-selected")).toBe("true");
+    // Wider: flat, 设置 still selected.
+    await resize(1000);
+    expect(mode()).toBe("flat");
+    expect($("[data-pa-shelf-tab=settings]")?.getAttribute("aria-selected")).toBe("true");
+    expect($("[data-pa-shelf-manage-body]")?.getAttribute("data-pa-shelf-manage-body")).toBe("settings");
+    // Just under the need: grouped again, 管理 › 设置.
+    await resize(NEED - 1);
+    expect(mode()).toBe("grouped");
+    expect($("[data-pa-shelf-manage-tab=settings]")?.getAttribute("aria-selected")).toBe("true");
+    // At the boundary it doesn't flicker back until there is room to spare.
+    await resize(NEED + 2);
+    expect(mode()).toBe("grouped");
+    await resize(NEED + FLAT_TABS_SLACK);
+    expect(mode()).toBe("flat");
+    await resize(NEED);
+    expect(mode()).toBe("flat");
+  });
+  it("old links to a 管理 section land on its tab; 「管理」 alone (title-bar menu) goes back to the last one; the header has no 管理 button", async () => {
+    rowWidth = 1000;
+    await render(h(TodayShelf, { hostId: "a", assistant: a, own: true }));
+    await act(async () => openShelf("manage", { manage: "grants" }));
+    expect(usePaShelf.getState().tab).toBe("grants");
+    expect($("[data-pa-shelf-tab=grants]")?.getAttribute("aria-selected")).toBe("true");
+    await act(async () => setShelf({ tab: "notes" }));
+    await act(async () => setShelf({ tab: "today" }));
+    await act(async () => openShelf("manage"));
+    expect(usePaShelf.getState().tab).toBe("notes");
+    expect($("[data-pa-shelf-manage]")).toBeNull();
+  });
+});
+
+describe("个人助理 page head", () => {
+  // Project page v2 stage 4 (owner 2026-12-03): the page's picker and tabs are its title-bar head (./PaHead): 「个人助理 ›
+  // 生活助理 ⌄」 and the tabs. The picker is the project page's (lib/projectPickerSlot; its 个人助理 group is the projects
+  // module's), stubbed here with its contract: `selected` marks the shown assistant, `onAssistant` picks one.
+  const a1 = assistant("pa-1", "生活助理");
+  const a2 = assistant("pa-2", "研究助理");
+  const seen: { selected?: string }[] = [];
+  function StubPicker({ face, selected, onAssistant }: ProjectPickerSlotProps) {
+    seen.push({ selected });
+    return h("span", { "data-stub-picker": selected ?? "" }, face,
+      h("button", { type: "button", "data-stub-pick": "a\npa-2", onClick: () => onAssistant?.("a", "pa-2") }));
+  }
+  const both = () => h("div", null, h(PaHead, { params: {}, where: "pane" } as never), h(AssistantsPage, { params: {} }));
+  beforeEach(() => {
+    seen.length = 0;
+    setProjectPicker(StubPicker);
+    hostsNow = [paHost([])];
+    useAlaUneScopes.setState({ shelf: { kind: "follow" }, shelfConv: null, main: { kind: "follow" } });
+    useMainShelf.setState({ tab: "today" });
+    usePaShelf.setState({ tab: "today" });
+    replies.paAgenda = () => ({ date: "2026-11-27", timezone: "Australia/Sydney", items: [], reminders: [], nextReminderCursor: null, schedules: [], nextScheduleCursor: null });
+    usePa.setState({ byHost: { a: { instanceId: A, assistants: [a1, a2], views: {}, requests: { "pa-1": [], "pa-2": [request("w9", "awaitingOwner")] }, moreRequests: {}, ticks: {}, sendsTemplates: false, loadedAt: 1, loading: false, error: null } } });
+  });
+  afterEach(() => setProjectPicker(null));
+  it("the head picks: the default assistant first, another from the picker, 全部 from 「个人助理」; the body has no picker or tab row", async () => {
+    await render(both());
+    expect($("[data-pa-list]")).toBeNull();
+    expect($("[data-pa-detail]")).toBeNull();
+    // The main area follows the default assistant (the first one created).
+    expect($("[data-pa-page] [data-pa-place=main]")?.getAttribute("data-pa-shelf")).toBe("pa-1");
+    expect($("[data-pa-head]")?.getAttribute("data-pa-head")).toBe(hostKey("a", "pa-1"));
+    expect($("[data-stub-picker]")?.getAttribute("data-stub-picker")).toBe(`pa:${hostKey("a", "pa-1")}`);
+    expect($("[data-stub-picker]")?.textContent).toContain("生活助理");
+    expect($("[data-pa-place=main] [data-pa-picker]")).toBeNull();
+    expect($("[data-pa-place=main] [data-pa-shelf-tabs]")).toBeNull();
+    await act(async () => $("[data-stub-pick]")!.click());
     await settle();
-    expect($$("[data-pa-today-block=decide] [data-pa-request-card]")).toHaveLength(1);
+    expect($("[data-pa-place=main]")?.getAttribute("data-pa-shelf")).toBe("pa-2");
+    expect($("[data-pa-head]")?.getAttribute("data-pa-head")).toBe(hostKey("a", "pa-2"));
+    // 「个人助理」: every assistant together.
+    await act(async () => $("[data-pa-head-root]")!.click());
+    await settle();
+    expect($("[data-pa-place=main]")?.getAttribute("data-pa-shelf")).toBe("all");
+    expect($("[data-pa-head]")?.getAttribute("data-pa-head")).toBe("all");
+    expect($("[data-stub-picker]")?.getAttribute("data-stub-picker")).toBe("");
+    expect($("[data-pa-place=main] [data-pa-shelf-tabs]")).toBeNull();
+  });
+  it("the head's tabs are the main area's: every tab for one assistant (请求 with its count), À LA UNE · 项目 · 请求 for 全部", async () => {
+    const tabs = () => $$("[data-head-tab]").map((e) => e.getAttribute("data-head-tab"));
+    // Room for the tab row (jsdom has no layout; components/PageHeadRow folds when it doesn't fit).
+    const wide = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(2000);
+    onTestFinished(() => wide.mockRestore());
+    setAlaUneScope("main", { kind: "one", hostId: "a", assistantId: "pa-2" });
+    await render(both());
+    expect($("[data-head-row]")?.getAttribute("data-head-row")).toBe("tabs");
+    expect(tabs()).toEqual([...SHELF_TABS]);
+    expect($("[data-head-tab=requests]")?.textContent).toContain("1");
+    await act(async () => $("[data-head-tab=notes]")!.click());
+    await settle();
+    expect(useMainShelf.getState().tab).toBe("notes");
+    expect(usePaShelf.getState().tab).toBe("today");
+    await act(async () => $("[data-pa-head-root]")!.click());
+    await settle();
+    expect(tabs()).toEqual(["today", "projects", "requests"]);
+    expect($("[data-head-tab=today]")?.getAttribute("aria-current") ?? $("[data-head-tab=today]")?.getAttribute("aria-selected")).toBeTruthy();
+    await act(async () => $("[data-head-tab=requests]")!.click());
+    await settle();
+    expect(useMainShelf.getState().tab).toBe("requests");
+    expect($("[data-pa-place=main]")?.getAttribute("data-pa-shelf")).toBe("all");
   });
 });
 
@@ -357,5 +576,72 @@ describe("运行方式", () => {
     const body = calls.find((c) => c.method === "paUpdate")!.args[1] as { expectedRevision: number; change: unknown };
     expect(body.expectedRevision).toBe(3);
     expect(body.change).toEqual({ kind: "runtime", policy: { ...policy, initialPermissionMode: "auto" } });
+  });
+  // cutex changes how an assistant runs only while it is offline (`assistant_runtime_stop_required`; Alice v5).
+  const online = { cutexSessionId: "pa-1-s", runtime: { status: "online", runtimeGeneration: 7, activeTurnId: null } };
+  const order: string[] = [];
+  const sessionAction = vi.fn(async (id: string, method: string, params?: Record<string, unknown>, host?: string) => { order.push(`${method}:${id}:${String(params?.expectedRuntimeGeneration)}:${host}`); return null; });
+  beforeEach(() => { order.length = 0; sessionAction.mockClear(); useApp.setState({ sessionAction } as never); });
+  const armedClick = async (testId: string) => {
+    const b = () => container.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement;
+    await act(async () => b().click());
+    expect(b().hasAttribute("data-armed")).toBe(true);
+    await act(async () => b().click());
+    await settle();
+  };
+  it("saving the mode of a running assistant warns first, takes it offline, then saves", async () => {
+    const policy = { version: 1 as const, initialPermissionMode: "auto" as const, checkInFullAccess: false, authorizedWriteProjects: [] };
+    replies.paUpdate = (_id, body) => { order.push("paUpdate"); return { ...view(a), assistant: { ...a, revision: 4 }, echo: body }; };
+    await render(h(RuntimeCard, { hostId: "a", view: view(a, { runtime: { behavior: "agent", permissionMode: "auto", policy, workspace: null } }), readOnly: false, session: online }));
+    await act(async () => ([...container.querySelectorAll('input[type="radio"]')][1] as HTMLInputElement).click());
+    const save = container.querySelector('[data-testid="pa-runtime-save"]') as HTMLButtonElement;
+    expect(save.getAttribute("aria-label")).toBeNull();
+    await act(async () => save.click());
+    expect(save.getAttribute("aria-label")).toContain("先让它下线");
+    expect(calls.some((c) => c.method === "paUpdate")).toBe(false);
+    await act(async () => save.click());
+    await settle();
+    expect(order).toEqual(["cutex/runtime/offline:pa-1-s:7:a", "paUpdate"]);
+  });
+  it("an old restricted assistant can be upgraded to a normal agent: offline first, then the default policy", async () => {
+    replies.paUpdate = (_id, body) => { order.push("paUpdate"); return { ...view(a), assistant: { ...a, revision: 4 }, echo: body }; };
+    await render(h(RuntimeCard, { hostId: "a", view: view(a, { runtime: { behavior: "legacyRestricted", permissionMode: null, policy: null, workspace: null } }), readOnly: false, session: online }));
+    await armedClick("pa-runtime-upgrade");
+    expect(order).toEqual(["cutex/runtime/offline:pa-1-s:7:a", "paUpdate"]);
+    const body = calls.find((c) => c.method === "paUpdate")!.args[1] as { change: unknown };
+    expect(body.change).toEqual({ kind: "runtime", policy: { version: 1, initialPermissionMode: "auto", checkInFullAccess: false, authorizedWriteProjects: [] } });
+  });
+});
+
+// r301 项目范围: the host sends the first 100 projects in effect; 显示更多 reads the next pages by cursor.
+describe("项目范围 paging", () => {
+  const a = assistant("pa-1", "生活助理");
+  const scope = (over: Record<string, unknown> = {}) => ({ revision: 2, rules: [{ id: "r1", scope: { kind: "all" }, effect: "include" }], include: [], exclude: [], effective: [ref(A, "desktop")], nextCursor: "c1", ready: true, reason: null, unresolvedGroups: [], ...over });
+  it("appends later pages until there are no more", async () => {
+    replies.paProjectScope = () => scope();
+    replies.paProjectScopeEffective = (_id, cursor) => (cursor === "c1" ? { items: [ref(A, "waveline")], nextCursor: "c2", revision: 2, ready: true, reason: null } : { items: [ref(A, "proto")], nextCursor: null, revision: 2, ready: true, reason: null });
+    await render(h(ProjectScopeCard, { hostId: "a", view: view(a), hosts: [paHost([PA_PROJECT_SCOPE_FEATURE])], readOnly: false }));
+    const chips = () => [...container.querySelectorAll('[data-pa-pscope-effective] [data-pa-pscope-chip="in"]')].map((c) => c.textContent);
+    expect(chips()).toEqual(["cutex-desktop"]);
+    await act(async () => (container.querySelector("[data-pa-pscope-load-more]") as HTMLButtonElement).click());
+    await settle();
+    expect(chips()).toEqual(["cutex-desktop", "Waveline"]);
+    await act(async () => (container.querySelector("[data-pa-pscope-load-more]") as HTMLButtonElement).click());
+    await settle();
+    expect(chips()).toHaveLength(3);
+    expect(container.querySelector("[data-pa-pscope-more]")).toBeNull();
+    expect(calls.filter((c) => c.method === "paProjectScopeEffective").map((c) => c.args)).toEqual([["pa-1", "c1"], ["pa-1", "c2"]]);
+  });
+  it("a page from another revision reloads instead of mixing lists", async () => {
+    let rev = 2;
+    replies.paProjectScope = () => scope({ revision: rev });
+    replies.paProjectScopeEffective = () => ({ items: [ref(A, "waveline")], nextCursor: null, revision: 3, ready: true, reason: null });
+    await render(h(ProjectScopeCard, { hostId: "b2", view: view(a), hosts: [paHost([PA_PROJECT_SCOPE_FEATURE], { hostId: "b2" })], readOnly: false }));
+    rev = 3;
+    const reads = calls.filter((c) => c.method === "paProjectScope").length;
+    await act(async () => (container.querySelector("[data-pa-pscope-load-more]") as HTMLButtonElement).click());
+    await settle();
+    expect(calls.filter((c) => c.method === "paProjectScope").length).toBe(reads + 1);
+    expect([...container.querySelectorAll('[data-pa-pscope-effective] [data-pa-pscope-chip="in"]')].map((c) => c.textContent)).toEqual(["cutex-desktop"]);
   });
 });

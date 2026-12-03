@@ -41,10 +41,27 @@ export function newSince(releases: readonly ChangelogRelease[], seen: string | n
   );
 }
 
-/** The release to open first: the installed version's when it is listed, else the newest. */
+/**
+ * The listed release this build is (marked 当前版本), or null. The running build's version comes from its
+ * package (`status.current.version`, e.g. `0.2.11-r308` on our own builds, `0.2.11` on public ones) and
+ * must be listed exactly. This list is bundled into the same build, so a listed release newer than that
+ * version means the code is past it and the version label lags (builds after 0.2.4 still said 0.2.4):
+ * then nothing is marked rather than an older release.
+ */
+export function installedRelease(releases: readonly ChangelogRelease[], installed: string | null | undefined): string | null {
+  if (!installed || !releases.some((r) => r.version === installed)) return null;
+  const own = parseVersion(installed);
+  if (!own) return installed;
+  const newer = releases.some((r) => {
+    const v = parseVersion(r.version);
+    return !!v && compareVersions(v, own) > 0;
+  });
+  return newer ? null : installed;
+}
+
+/** The release to open first: the installed one (see installedRelease), else the newest. */
 export function initialOpen(releases: readonly ChangelogRelease[], installed: string | null | undefined): string | null {
-  if (installed && releases.some((r) => r.version === installed)) return installed;
-  return releases[0]?.version ?? null;
+  return installedRelease(releases, installed) ?? releases[0]?.version ?? null;
 }
 
 /** Inline Markdown of a changelog text as tokens: `code`, **bold**, [label](url) → label; the rest plain. */

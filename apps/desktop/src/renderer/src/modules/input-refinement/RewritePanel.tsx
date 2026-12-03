@@ -7,7 +7,7 @@
 // Layout (owner 2026-11-28): the title row and the 采用 / 取消 row stay put; only the middle (the comparison, the
 // numbered changes, 还可以补充) scrolls, within the float's capped height.
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, Sparkles, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, LoaderCircle, Sparkles, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { ProfileItem } from "../../../../shared/ipc";
 import { cachedProfileList, loadProfileList } from "../../lib/profileSnapshot";
@@ -17,6 +17,7 @@ import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
 import { correctionEdits, diffTexts, type CorrectionEdit, type DiffPart } from "./rewrite";
 import { shownVersion, versionText, type EnhanceState, type RewriteVersion } from "./useRewrite";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 const FLAGS: Readonly<Record<"wide", SizeTest>> = { wide: (box, rem) => box.width >= 32 * rem };
 const BTN = "press-solid inline-flex h-6 items-center gap-1 rounded-md px-2 text-caption/[inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent";
@@ -95,7 +96,7 @@ function Corrections({ version, original, wide, onChoose }: { version: RewriteVe
                 <div className="break-words">
                   <span className="mr-1.5 rounded bg-surface-2 px-1 text-caption/[inherit] text-muted">{t(`input-refinement.category.${c.category}` as MessageKey)}</span>
                   {e
-                    ? <><span className="text-subtle line-through">{e.original}</span> → <span className="font-medium">{e.replacement}</span></>
+                    ? <><span className="text-subtle line-through">{e.original}</span> <Icon name="to" size="xs" inline className="text-subtle" /> <span className="font-medium">{e.replacement}</span></>
                     : <span className="text-subtle line-through">{c.original}</span>}
                   {(by !== undefined || c.explanation.trim()) && <>
                     <span className="text-subtle" data-correction-reason-sep="">{t("input-refinement.reasonSep")}</span>
@@ -239,7 +240,7 @@ export function PromptEnhancePanel({ state, hostId, templateLabel, adoptKey, onA
       <div className="float-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-1" data-prompt-enhance-body="">
       {running && (
         <div role="status" className="flex items-center gap-1.5 pt-1 text-sm text-muted" data-testid="prompt-enhance-running">
-          <Loader2 size={13} className="animate-spin text-accent" aria-hidden />
+          <LoaderCircle size={13} className="animate-spin text-accent" aria-hidden />
           <span>{t(count ? "input-refinement.regrouping" : "input-refinement.running")}</span>
           <span className="text-caption/[inherit] text-subtle">· {t("input-refinement.escCancel")}</span>
         </div>

@@ -42,7 +42,7 @@ function OrientationRows() {
   const band = usePortrait((s) => s.prefs.band);
   return (
     <>
-      <SettingRow agents="none" source="local" label={t("orientation.setting")} hint={`${t("orientation.settingHint")} · ${t("orientation.sidebarNote", keyVar("sidebar"))} · ${t(portrait ? "orientation.nowPortrait" : "orientation.nowLandscape")}`} reset={<ResetButton disabled={setting === "auto"} onClick={() => setOrientationSetting("auto")} />}>
+      <SettingRow agents="none" source="local" label={t("orientation.setting")} hint={<span data-orientation-now="">{t(portrait ? "orientation.nowPortrait" : "orientation.nowLandscape")}</span>} info={<>{t("orientation.settingHint")}<br />{t("orientation.sidebarNote", keyVar("sidebar"))}</>} reset={<ResetButton disabled={setting === "auto"} onClick={() => setOrientationSetting("auto")} />}>
         <span data-orientation-setting="" className="contents">
           <Segmented<OrientationSetting>
             label={t("orientation.setting")}
@@ -56,7 +56,7 @@ function OrientationRows() {
           />
         </span>
       </SettingRow>
-      <SettingRow agents="none" source="local" label={t("orientation.position")} hint={t("orientation.positionHint")} reset={<ResetButton disabled={swapped === DEFAULT_PORTRAIT.swapped} onClick={() => setPortraitPrefs(key, { swapped: DEFAULT_PORTRAIT.swapped })} />}>
+      <SettingRow agents="none" source="local" label={t("orientation.position")} info={t("orientation.positionHint")} reset={<ResetButton disabled={swapped === DEFAULT_PORTRAIT.swapped} onClick={() => setPortraitPrefs(key, { swapped: DEFAULT_PORTRAIT.swapped })} />}>
         <span data-orientation-position="" className="contents">
           <Segmented<"top" | "bottom">
             label={t("orientation.position")}
@@ -70,7 +70,7 @@ function OrientationRows() {
         </span>
       </SettingRow>
       {/* P4: the dividers' heights / widths (this window, portrait only) — set by dragging them; reset here. */}
-      <SettingRow agents="none" source="local" label={t("orientation.split")} hint={t("orientation.splitHint")} reset={<ResetButton disabled={split === DEFAULT_PORTRAIT.split && band === undefined} onClick={() => setPortraitPrefs(key, { split: DEFAULT_PORTRAIT.split, band: undefined })} />}>
+      <SettingRow agents="none" source="local" label={t("orientation.split")} info={t("orientation.splitHint")} reset={<ResetButton disabled={split === DEFAULT_PORTRAIT.split && band === undefined} onClick={() => setPortraitPrefs(key, { split: DEFAULT_PORTRAIT.split, band: undefined })} />}>
         <span data-orientation-split="" className="text-ui text-muted tabular-nums">
           {t("orientation.splitValue", { pct: Math.round(split * 100) })}
         </span>
@@ -84,10 +84,10 @@ export function WorkSurfaceSection() {
   const a = useAppearance();
   const foretell = useForetellOn();
   return (
-    <Section  id={settingsAnchorId("work-surface")} title={t("workSurface.title")} hint={t("workSurface.hint")} >
+    <Section  id={settingsAnchorId("work-surface")} title={t("workSurface.title")} info={t("workSurface.hint")} >
       <SettingRow agents="none" source="local"
         label={t("workSurface.material")}
-        hint={t("workSurface.materialHint")}
+        info={t("workSurface.materialHint")}
         reset={<ResetButton disabled={a.cardMaterial === DEFAULT_APPEARANCE.cardMaterial && a.cardOpacity === DEFAULT_APPEARANCE.cardOpacity} onClick={() => setAppearance({ cardMaterial: DEFAULT_APPEARANCE.cardMaterial, cardOpacity: DEFAULT_APPEARANCE.cardOpacity })} />}
       >
         {a.cardMaterial === "acrylic" && <NumberField slider label={t("workSurface.opacity")} value={a.cardOpacity} range={RANGES.cardOpacity} unit="%" onCommit={(v) => v !== null && setAppearance({ cardOpacity: v })} />}
@@ -107,7 +107,7 @@ export function WorkSurfaceSection() {
       </SettingRow>
       <OrientationRows />
 
-      <SettingRow agents="none" source="local" label={t("workSurface.width")} hint={t("workSurface.widthRules")} reset={<ResetButton disabled={a.workspaceWidth === DEFAULT_APPEARANCE.workspaceWidth} onClick={() => setAppearance({ workspaceWidth: DEFAULT_APPEARANCE.workspaceWidth })} />}>
+      <SettingRow agents="none" source="local" label={t("workSurface.width")} info={t("workSurface.widthRules")} reset={<ResetButton disabled={a.workspaceWidth === DEFAULT_APPEARANCE.workspaceWidth} onClick={() => setAppearance({ workspaceWidth: DEFAULT_APPEARANCE.workspaceWidth })} />}>
         <Segmented<WorkspaceWidthMode>
           label={t("workSurface.width")}
           value={a.workspaceWidth}
@@ -120,19 +120,19 @@ export function WorkSurfaceSection() {
         />
       </SettingRow>
       {/* 贴边显示 (owner 2026-10-21, default off): no gaps / margins / outer radii while the panes fill the work area. */}
-      <SettingRow agents="none" source="local" label={t("workSurface.edge")} hint={t("workSurface.edgeHint")} reset={<ResetButton disabled={a.edgeToEdge === DEFAULT_APPEARANCE.edgeToEdge} onClick={() => setAppearance({ edgeToEdge: DEFAULT_APPEARANCE.edgeToEdge })} />}>
+      <SettingRow agents="none" source="local" label={t("workSurface.edge")} info={t("workSurface.edgeHint")} reset={<ResetButton disabled={a.edgeToEdge === DEFAULT_APPEARANCE.edgeToEdge} onClick={() => setAppearance({ edgeToEdge: DEFAULT_APPEARANCE.edgeToEdge })} />}>
         <span data-edge-switch="" className="contents">
           <Toggle label={t("workSurface.edge")} checked={a.edgeToEdge} onChange={(v) => setAppearance({ edgeToEdge: v })} />
         </span>
       </SettingRow>
       {/* 动作预告 (design 006 v1 Q3, owner 2026-10-22: a switch, default on; lib/foretellPref gates lib/foretell). */}
-      <SettingRow agents="none" source="local" label={t("foretell.setting")} hint={t("foretell.settingHint")}>
+      <SettingRow agents="none" source="local" label={t("foretell.setting")} info={t("foretell.settingHint")}>
         <span data-foretell-switch="" className="contents">
           <Toggle label={t("foretell.setting")} checked={foretell} onChange={setForetellOn} />
         </span>
       </SettingRow>
       {/* 拖放落点预览 (owner 2026-10-23): how a drag's drop zone is drawn (components/side/SideDndLayer). */}
-      <SettingRow agents="none" source="local" label={t("workSurface.dropPreview")} hint={t("workSurface.dropPreviewHint")} reset={<ResetButton disabled={a.dropPreview === DEFAULT_APPEARANCE.dropPreview} onClick={() => setAppearance({ dropPreview: DEFAULT_APPEARANCE.dropPreview })} />}>
+      <SettingRow agents="none" source="local" label={t("workSurface.dropPreview")} info={t("workSurface.dropPreviewHint")} reset={<ResetButton disabled={a.dropPreview === DEFAULT_APPEARANCE.dropPreview} onClick={() => setAppearance({ dropPreview: DEFAULT_APPEARANCE.dropPreview })} />}>
         <span data-drop-preview-setting="" className="contents">
           <Segmented<DropPreviewStyle>
             label={t("workSurface.dropPreview")}
@@ -156,7 +156,7 @@ export function ShelfPlacementSection() {
   return (
     <Section  id={settingsAnchorId("shelf-place")} title={t("settings.panel.shelfPlace")}>
       {/* 页面打开位置 (owner 2026-10-21, lib/paneServices): 项目 / 委托 / 服务… as their own Shelf pane (default) or over the column. */}
-      <SettingRow agents="none" source="local" label={t("workSurface.pageOpen")} hint={t("workSurface.pageOpenHint")} reset={<ResetButton disabled={a.pageOpen === DEFAULT_APPEARANCE.pageOpen} onClick={() => setAppearance({ pageOpen: DEFAULT_APPEARANCE.pageOpen })} />}>
+      <SettingRow agents="none" source="local" label={t("workSurface.pageOpen")} info={t("workSurface.pageOpenHint")} reset={<ResetButton disabled={a.pageOpen === DEFAULT_APPEARANCE.pageOpen} onClick={() => setAppearance({ pageOpen: DEFAULT_APPEARANCE.pageOpen })} />}>
         <span data-page-open-setting="" className="contents">
           <Segmented<PageOpenPlace>
             label={t("workSurface.pageOpen")}
@@ -169,7 +169,7 @@ export function ShelfPlacementSection() {
           />
         </span>
       </SettingRow>
-      <SettingRow agents="none" source="local" label={t("workSurface.wsRails")} hint={t("workSurface.wsRailsHint")} reset={<ResetButton disabled={a.wsRailPlacement === DEFAULT_APPEARANCE.wsRailPlacement} onClick={() => setAppearance({ wsRailPlacement: DEFAULT_APPEARANCE.wsRailPlacement })} />}>
+      <SettingRow agents="none" source="local" label={t("workSurface.wsRails")} info={t("workSurface.wsRailsHint")} reset={<ResetButton disabled={a.wsRailPlacement === DEFAULT_APPEARANCE.wsRailPlacement} onClick={() => setAppearance({ wsRailPlacement: DEFAULT_APPEARANCE.wsRailPlacement })} />}>
         <Segmented<WorkspaceRailPlacement>
           label={t("workSurface.wsRails")}
           value={a.wsRailPlacement}
@@ -181,7 +181,7 @@ export function ShelfPlacementSection() {
         />
       </SettingRow>
       {/* Also in each Shelf's ⋯; here it sets every Shelf (and new ones). */}
-      <SettingRow agents="none" source="local" label={t("workSurface.shelfRail")} hint={t("workSurface.shelfRailHint")} reset={<ResetButton disabled={a.shelfRailPlacement === DEFAULT_APPEARANCE.shelfRailPlacement} onClick={() => setShelfRail(DEFAULT_APPEARANCE.shelfRailPlacement)} />}>
+      <SettingRow agents="none" source="local" label={t("workSurface.shelfRail")} info={t("workSurface.shelfRailHint")} reset={<ResetButton disabled={a.shelfRailPlacement === DEFAULT_APPEARANCE.shelfRailPlacement} onClick={() => setShelfRail(DEFAULT_APPEARANCE.shelfRailPlacement)} />}>
         <Segmented<"outer" | "inner">
           label={t("workSurface.shelfRail")}
           value={a.shelfRailPlacement}
@@ -193,7 +193,7 @@ export function ShelfPlacementSection() {
         />
       </SettingRow>
       {/* {{shelf}} Rail 常驻 (owner 2026-10-21, default on): rails stay when a Shelf is closed or empty (components/side/SideArea). */}
-      <SettingRow agents="none" source="local" label={t("workSurface.shelfRailAlways")} hint={t("workSurface.shelfRailAlwaysHint")} reset={<ResetButton disabled={a.shelfRailAlways === DEFAULT_APPEARANCE.shelfRailAlways} onClick={() => setAppearance({ shelfRailAlways: DEFAULT_APPEARANCE.shelfRailAlways })} />}>
+      <SettingRow agents="none" source="local" label={t("workSurface.shelfRailAlways")} info={t("workSurface.shelfRailAlwaysHint")} reset={<ResetButton disabled={a.shelfRailAlways === DEFAULT_APPEARANCE.shelfRailAlways} onClick={() => setAppearance({ shelfRailAlways: DEFAULT_APPEARANCE.shelfRailAlways })} />}>
         <span data-shelf-rail-always="" className="contents">
           <Toggle label={t("workSurface.shelfRailAlways")} checked={a.shelfRailAlways} onChange={(v) => setAppearance({ shelfRailAlways: v })} />
         </span>
@@ -216,7 +216,7 @@ export function ConversationWidthSection() {
     <Section  id={settingsAnchorId("conv-width")} title={t("settings.panel.convWidth")}>
       <SettingRow agents="none" source="local"
         label={t("workSurface.single")}
-        hint={t("workSurface.singleHint")}
+        info={t("workSurface.singleHint")}
         reset={<ResetButton disabled={a.singleWidth === DEFAULT_APPEARANCE.singleWidth && a.singleColumnW === 0} onClick={() => setAppearance({ singleWidth: DEFAULT_APPEARANCE.singleWidth, singleWidthPct: DEFAULT_APPEARANCE.singleWidthPct, singleColumnW: 0 })} />}
       >
         {a.singleWidth === "custom" && <NumberField slider label={t("workSurface.single.custom")} value={a.singleWidthPct} range={RANGES.singleWidthPct} unit="%" step={5} onCommit={(v) => v !== null && setAppearance({ singleWidthPct: v, singleColumnW: 0 })} />}
@@ -260,7 +260,7 @@ export function DeskBrightnessSection() {
   const a = useAppearance();
   return (
     // 桌面亮度 (owner 2026-10-21): the desktop background (and its content when on screen) per state; one row per state.
-    <Section  id={settingsAnchorId("desk")} title={t("workSurface.desk")} hint={t("workSurface.deskHint")}>
+    <Section  id={settingsAnchorId("desk")} title={t("workSurface.desk")} info={t("workSurface.deskHint")}>
       {DESK_KEYS.map((k) => (
         <SettingRow key={k} agents="none" source="local" label={t(`workSurface.desk.${k}`)} reset={<ResetButton disabled={a[k] === DEFAULT_APPEARANCE[k]} onClick={() => setAppearance({ [k]: DEFAULT_APPEARANCE[k] })} />}>
           <span data-desk-brightness={k} className="contents">

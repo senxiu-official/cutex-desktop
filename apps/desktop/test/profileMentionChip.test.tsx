@@ -5,7 +5,7 @@ import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProfileItem } from "../src/shared/ipc";
-import { profileMentionText, profileMentionTokens } from "../src/renderer/src/lib/profileMentions";
+import { profileMentionText, profileMentionTokens } from "@cutex-desktop/cutex-client/mentions";
 import { resetMentionProfileReadsForTest, shortProfileRef } from "../src/renderer/src/lib/profileMentionLabel";
 
 const fx = vi.hoisted(() => ({ lists: new Map<string, { defaultProfile: null; profiles: ProfileItem[] } | null>(), load: vi.fn(), avatarHosts: [] as (string | undefined)[] }));

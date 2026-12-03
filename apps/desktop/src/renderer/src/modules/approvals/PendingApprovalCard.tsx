@@ -24,6 +24,11 @@ import { ApprovalDifferences } from "./ApprovalDifferences";
 import { BrowserClaimPanel } from "./BrowserClaimPanel";
 import { browserOwnerErrorKey as browserErrorKey } from "../../../../shared/browser";
 import { Tag } from "../../components/Tag";
+import { ProjectCreationCard } from "../../components/ProjectCreationCard";
+import { isProjectCreation, readCreationCard } from "../../lib/paProjectCreation";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { projectRolesCard } from "../../lib/paProjectRoles";
+import { ProjectRolesTitle } from "./ProjectRolesTitle";
 
 export function When({ iso }: { iso: string | null | undefined }) {
   const { locale } = useI18n();
@@ -102,7 +107,7 @@ export function Facts({ record, hostId }: { record: ApprovalRecord; hostId: stri
             {target && f.key === "target" ? (
               <dd data-approval-target="" className="flex min-w-0"><Who id={target} name={targetName} hostId={hostId} /></dd>
             ) : (
-              <dd className={`min-w-0 break-words ${f.mono ? "font-mono text-caption/[inherit]" : ""}`}>{f.value}</dd>
+              <dd className={`min-w-0 break-words ${f.mono ? "font-mono text-caption/[inherit]" : ""}`}>{f.checked ? <Icon name="checked" size="sm" inline /> : f.value}</dd>
             )}
           </div>
         );
@@ -144,6 +149,12 @@ export interface Origin {
  * what happens after the decision (cutex approval-decision-notice tells the agent to retry).
  */
 export function PendingCard({ record, origin, variant = "page" }: { record: ApprovalRecord; origin: Origin; variant?: "page" | "inline" }) {
+  // r307 a personal assistant's project creation: its own card (the owner edits the proposal in place).
+  if (isProjectCreation(record) && readCreationCard(record)) return <ProjectCreationCard record={record} hostId={origin.hostId} variant={variant} stale={origin.stale} mark={origin.mark && origin.look ? <HostMark host={origin.look} className="shrink-0" /> : undefined} />;
+  return <GenericPendingCard record={record} origin={origin} variant={variant} />;
+}
+
+function GenericPendingCard({ record, origin, variant }: { record: ApprovalRecord; origin: Origin; variant: "page" | "inline" }) {
   const { t } = useI18n();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<ApprovalDecision | null>(null);
@@ -152,6 +163,10 @@ export function PendingCard({ record, origin, variant = "page" }: { record: Appr
   const grant = grantKind(record);
   const retryRun = unconfirmedRetryRun(record);
   const heading = approvalHeading(record, t);
+  // r318 a personal assistant's project role change: said in words, names as references (lib/paProjectRoles); what
+  // happens to a replaced Director is the line under it. Incomplete details: the generic card.
+  const roles = projectRolesCard(record);
+  const rolesDetail = roles?.operation.kind === "replaceDirector" ? t(`approvals.projectRoles.predecessor.${roles.operation.predecessor}`) : null;
   const openApprovalsPage = useApp((s) => s.openPage);
   // The agent retries itself after the decision (services, agent profiles, browser opens); with
   // approval-decision-notice cutex tells it to.
@@ -203,8 +218,8 @@ export function PendingCard({ record, origin, variant = "page" }: { record: Appr
           <When iso={record.createdAt} />
         </span>
       </div>
-      <h3 data-approval-title className="mt-1.5 text-sm font-medium break-words"><TitleText title={heading.title} record={record} hostId={origin.hostId} /></h3>
-      {heading.detail && <p data-approval-summary className="mt-0.5 text-xs text-subtle break-words">{heading.detail}</p>}
+      <h3 data-approval-title className="mt-1.5 text-sm font-medium break-words">{roles ? <ProjectRolesTitle card={roles} record={record} hostId={origin.hostId} /> : <TitleText title={heading.title} record={record} hostId={origin.hostId} />}</h3>
+      {(roles ? rolesDetail : heading.detail) && <p data-approval-summary className="mt-0.5 text-xs text-subtle break-words">{roles ? rolesDetail : heading.detail}</p>}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
         {variant === "page" ? <Requester record={record} hostId={origin.hostId} sidebar={origin.sidebar} /> : holdLeft === null && <span className="text-xs text-muted">{t("approvals.inline.asks")}</span>}
         {holdLeft !== null && (
@@ -222,7 +237,7 @@ export function PendingCard({ record, origin, variant = "page" }: { record: Appr
         )}
       </div>
       {record.autoDecision && record.matchedRuleId && <p className="mt-1 text-caption/[inherit] text-accent">{t("approvals.rules.autoDecided", { rule: record.matchedRuleId })}</p>}
-      <Facts record={record} hostId={origin.hostId} />
+      {!roles && <Facts record={record} hostId={origin.hostId} />}
       {/* A retry after steps whose outcome is unconfirmed (r295 Z3): which steps to look at before approving. */}
       {retryRun && <UnconfirmedSteps hostId={origin.hostId} runId={retryRun} />}
       {record.kind !== "browser_claim" && record.kind !== "browser_open" && <ApprovalDifferences value={record.details?.differences} />}

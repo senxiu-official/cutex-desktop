@@ -145,7 +145,7 @@ export function loadProfileSnapshot(item: ProfileItem, hostId = focusHostId()): 
   const api = daemonOf(hostId);
   const p = Promise.all([
     api.getProfile(name),
-    kind === "dsh" || kind === "kimi" ? Promise.resolve(null) : api.profileModels(name).catch(() => null),
+    kind === "dsh" || kind === "kimi" || kind === "antigravity" ? Promise.resolve(null) : api.profileModels(name).catch(() => null),
     kind === "chatgpt" ? api.profileAccount(name).catch(() => null) : Promise.resolve(null),
     kind === "apiKey" ? api.quotaConfig(name).catch(() => null) : Promise.resolve(null),
   ])

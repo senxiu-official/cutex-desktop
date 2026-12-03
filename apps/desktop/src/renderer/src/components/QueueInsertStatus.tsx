@@ -4,6 +4,8 @@ import { useI18n } from "../i18n";
 import { useApp } from "../store";
 import { dismissQueueInsert, insertDismissible, insertUnsure, queueInsertLabel, queueInsertFeedbackView, type QueueInsertFeedback } from "../lib/queueInsertFeedback";
 import { InfoMark } from "./InfoMark";
+import { SteerRetryStatus } from "./SteerRetryStatus";
+import { useSteerRetrying } from "../lib/steerRetries";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 
 const TEXT_BUTTON = "shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-xs text-foreground hover:text-accent focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none";
@@ -20,6 +22,8 @@ export function QueueInsertStatus({ feedback, hostId, sessionId, inQueue = false
   const unsure = insertUnsure(feedback);
   const text = [t(queueInsertLabel(feedback)), feedback.reason].filter(Boolean).join(" · ");
   const decide = (choice: "resend" | "delivered" | "forget") => void useApp.getState().queueInsertDecide(feedback.token, choice, sessionId, hostId);
+  const retrying = useSteerRetrying(hostId, sessionId, feedback.item.clientUserMessageId);
+  if (retrying && feedback.state === "requesting") return <SteerRetryStatus hostId={hostId} sessionId={sessionId} inputId={feedback.item.clientUserMessageId} />;
   return (
     <span className={`flex min-w-0 ${unsure ? "max-w-[75%]" : "max-w-[60%]"} shrink items-center gap-1 text-caption ${feedback.state === "rejected" ? "text-danger-text" : unsure ? "text-warn-text" : "text-subtle"}`} data-testid="queue-insert-status" data-state={feedback.state} data-checking={feedback.checking || undefined}>
       <span className="min-w-0 truncate" role="status" aria-live="polite" data-tip={text}>{text}</span>

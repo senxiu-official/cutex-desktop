@@ -50,6 +50,9 @@ importers:
       '@cutex-desktop/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@cutex-desktop/ui-icons':
+        specifier: workspace:*
+        version: link:../../packages/ui-icons
       '@streamdown/cjk':
         specifier: ^1.0.4
         version: 1.0.4(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)(react@19.3.0)(unified@11.0.5)
@@ -185,6 +188,18 @@ importers:
   packages/protocol: {}
 
   packages/service-plugin-host: {}
+
+  packages/ui-icons:
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      lucide-react:
+        specifier: 1.17.0
+        version: 1.17.0(react@19.3.0)
+      react:
+        specifier: ^19.3.0
+        version: 19.3.0
 
 packages:
 

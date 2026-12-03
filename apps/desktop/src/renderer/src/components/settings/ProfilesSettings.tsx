@@ -51,7 +51,7 @@ import { useSettingsShelf } from "../../lib/settingsShelf";
 import { Button, Loading, SettingsGroup } from "./Form";
 import { NewProfileForm } from "./NewProfileForm";
 import { NewProfileVariantsForm } from "./NewProfileVariantsForm";
-import { variantsOn } from "../../lib/profileVariants";
+import { variantsOn } from "@cutex-desktop/cutex-client/models";
 import { noteNewAgentProfile, useKeptNewAgentDraft } from "../../lib/newAgentReturn";
 import { ProfileCard } from "./ProfileCard";
 import { ProfileEditor } from "./ProfileEditor";
@@ -96,7 +96,6 @@ function Card({ item, isDefault, menu, onOpen, onDelete, onModelMenu }: {
     />
   );
 }
-
 
 /** Settings → Profiles, with 「返回新建」 on top while a new-agent draft waits for this host. */
 export function ProfilesPage() {
@@ -289,7 +288,7 @@ function ProfilesBody() {
       model: p.model,
       effort: p.modelReasoningEffort,
       modelName,
-      labels: { current: "✓", effort: t("composer.effortTitle"), effortDefault: t("settings.profile.card.effortDefault"), effortName, latest: t("claudeModels.latestTag"), oneMName: (model: string) => t("claudeModels.oneMName", { model }) },
+      labels: { effort: t("composer.effortTitle"), effortDefault: t("settings.profile.card.effortDefault"), effortName, latest: t("claudeModels.latestTag"), oneMName: (model: string) => t("claudeModels.oneMName", { model }) },
       onPick: (patch) => void savePick(p, patch),
     }));
   };

@@ -41,7 +41,7 @@ export interface AppServerSchemaInfo {
    * surface; `capabilities.features` then lists it (false = unsupported, null = unknown).
    * `dsh-acp-subset` / `kimi-acp-subset`: the DSH / Kimi Code ACP runtimes; structural actions require explicit feature support.
    */
-  protocol: "codex-app-server" | "claude-app-server-subset" | "dsh-acp-subset" | "kimi-acp-subset";
+  protocol: "codex-app-server" | "claude-app-server-subset" | "dsh-acp-subset" | "kimi-acp-subset" | "antigravity-acp-subset";
   majorVersion: number;
   version: string;
   sha256: string;
@@ -98,12 +98,20 @@ export interface SessionBackgroundWork {
 export interface SessionClaudeRuntime {
   release: string;
   pendingRelease: string | null;
+  /** cutex `claude-runtime-display-version` (r309): what to show, e.g. `2.1.331-r64`; `release` stays the identity. */
+  displayVersion?: string | null;
+  pendingDisplayVersion?: string | null;
+  /** With evidence only: the Claude Code CLI (`2.1.331`) and Agent SDK (`0.2.188`) versions. */
+  cliVersion?: string | null;
+  sdkVersion?: string | null;
 }
 
 /** `GET /v2/sessions` `claudeRuntime` (cutex `session-claude-runtime`): the release for new Claude sessions. */
 export interface HostClaudeRuntime {
   /** null: no usable Claude runtime installed. */
   selectedRelease: string | null;
+  /** cutex `claude-runtime-display-version`: the selected release's display version (`2.1.331-r64`). */
+  selectedDisplayVersion?: string | null;
 }
 
 
@@ -117,14 +125,21 @@ export type AvatarMode = "fixed" | "inherit" | null;
 
 /** Display-only avatar set via `cutex/session/metadata/update`. */
 export interface SessionAvatar {
-  kind: "emoji" | "color" | "icon";
+  /** `picture` (cutex `session-avatar-pictures`, r304): an uploaded image kept by cutex; `value` and `version` are its
+   *  SHA-256 (64 lowercase hex), fetched by `GET /v2/sessions/{id}/avatar?version=`. */
+  kind: "emoji" | "color" | "icon" | "picture";
   value: string;
+  /** `picture` only: the image's SHA-256, the same as `value`. */
+  version?: string;
+  /** Desktop only (cutex-client effectiveAvatar), never sent: a picture's legacy avatar, drawn when its image cannot be read. */
+  fallback?: SessionAvatar | null;
   /** Circle colour `#rrggbb` of an `emoji` / `icon` avatar (cutex capability `agent-avatar-color`; a `color` avatar keeps its colour in `value`). */
   color?: string;
 }
 export interface SessionBadge {
   text: string;
-  tint?: "blue" | "green" | "amber" | "pink" | "violet";
+  /** One of the five names, or lowercase `#rrggbb` on a cutex with `agent-badge-tint-hex` (r318). */
+  tint?: "blue" | "green" | "amber" | "pink" | "violet" | `#${string}`;
 }
 /**
  * Who created a session (cutex capability `session-created-by`, r258): fixed at create time; null = not known (sessions
@@ -148,8 +163,8 @@ export interface GuidesPreferences {
 export interface SessionLaunchBinding {
   profileId: string;
   variantId: string;
-  runtime: "codex" | "claude" | "dsh" | "kimi";
-  credential: { source: "stored" | "env" | "chatgptLogin" | "claudeAccount" | "kimiAccount" | "none"; envName?: string | null; version?: number | null; /** r266 Kimi-kind profiles. */ kimiAccountId?: string | null };
+  runtime: "codex" | "claude" | "dsh" | "kimi" | "antigravity";
+  credential: { source: "stored" | "env" | "chatgptLogin" | "claudeAccount" | "kimiAccount" | "antigravitySubscription" | "none"; envName?: string | null; version?: number | null; /** r266 Kimi-kind profiles. */ kimiAccountId?: string | null };
   model: string | null;
   reasoningEffort: string | null;
   runtimePackageVersion?: string | null;
@@ -199,6 +214,10 @@ export interface SessionResource {
   displayNameOverride?: string | null;
   note?: string | null;
   avatar?: SessionAvatar | null;
+  /** session-avatar-pictures, opted-in direct read: the legacy avatar of a picture selection (emoji / color / icon / null). */
+  avatarFallback?: SessionAvatar | null;
+  /** session-avatar-pictures, shared records (metadata RPC results, events, Agent List, Peer, PA settings): the picture; wins over `avatar`. */
+  avatarPicture?: SessionAvatar | null;
   avatarMode?: AvatarMode;
   /** cutex capability session-badge. */
   badge?: SessionBadge | null;
@@ -642,6 +661,23 @@ export interface OwnerNotification {
   safetyBlock?: SafetyBlock;
   /** cutex r296: the 定期任务 that needs re-confirming (`systemKind: assistantTemplateNeedsReview`). */
   templateReview?: TemplateReview;
+  /** A 定期任务 run that could not be submitted (`systemKind: assistantRecurringFailed`). */
+  recurringHealth?: RecurringHealth;
+}
+
+/** Which run of which 定期任务 a recurring-failure notice is about, and why (cutex's cause code). */
+export interface RecurringHealth {
+  /** `failed` (others are kept, shown as the notice text). */
+  event: string;
+  /** Cause code `<step>:<class>` (e.g. `runtimeOnline:transient`); new codes keep coming, unknown ones get the general line. */
+  cause: string;
+  /** `schedule:<scheduleId>`. */
+  sourceKey: string;
+  sourceRevision: number | null;
+  runId: string | null;
+  at: string | null;
+  /** The assistant's session. */
+  session: string | null;
 }
 
 /** cutex r296 personal assistants: a recurring template whose run was refused as stale (its owner notice). */
@@ -910,6 +946,8 @@ export interface UserInputSubmitParams {
   allowHeld?: boolean;
   /** interrupt-send-many-v1, `strategy: "interrupt"` only: the unread owner inputs that go along, before the draft. */
   interruptSend?: InputInterruptSendManyParams;
+  /** mention-grants-v1: grants bound to this message (desktop shared/mentionGrants checks the items). Absent = legacy. */
+  mentionGrants?: { version: 1; items: unknown[] };
 }
 
 /** One page of native turns: pages go newest first, turns within a page oldest first. */
@@ -934,7 +972,23 @@ export interface SessionHistory {
   cutexState?: { latestPlan?: LatestPlan | null; latestTokenUsage?: LatestTokenUsage | null };
 }
 
+/**
+ * owner-attachment-forward-v1: one image of an accepted owner message, a stable reference the owner can give to a
+ * Director to forward. `inputIndex`: zero-based index into the submitted input. The ref is opaque; copying it grants
+ * no access (cutex checks who may forward it).
+ */
+export interface OwnerAttachmentRef {
+  ref: string;
+  mime: string;
+  size: number;
+  inputIndex: number;
+}
+
 export interface UserInputSubmitResult {
+  /** owner-attachment-forward-v1: the message's image references, in input order (absent: none / older cutex). */
+  attachmentRefs?: OwnerAttachmentRef[];
+  /** mention-grants-v1: the grants of a message that carried them. */
+  mentionGrantReceipt?: { messageId: string; state: "pending" | "accepted" | "failed"; grantIds: string[] };
   /** The explicit join was refused; the input is retained as ordinary queued input. */
   joinRefusal?: OwnerJoinRefusal;
   disposition: "started" | "steered" | "queued" | "deduplicated" | "held";

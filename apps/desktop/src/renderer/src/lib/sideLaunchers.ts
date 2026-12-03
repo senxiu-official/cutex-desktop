@@ -16,6 +16,16 @@ export function migrateLauncherPins(raw: unknown): LauncherPins {
   return out;
 }
 
+/**
+ * A launcher renamed (its module's one-time move, e.g. a pane kind that became a Shelf action): the owner's choice for
+ * `from` moves to `to` unless `to` already has one. Returns the same object when there is nothing to move.
+ */
+export function renameLauncherPin(pins: LauncherPins, from: string, to: string): LauncherPins {
+  if (!(from in pins)) return pins;
+  const { [from]: was, ...rest } = pins;
+  return to in rest || was === undefined ? rest : { ...rest, [to]: was };
+}
+
 /** Pinned to the title bar now: the owner's choice, else the component's `launcher.pin` ("never" can't be pinned). */
 export function isPinned(kind: string, pin: LauncherPinDefault, pins: LauncherPins): boolean {
   if (pin === "never") return false;

@@ -2,6 +2,48 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.2.11",
+      "title": "Beautiful World",
+      "date": "2026-12-03",
+      "blocks": [
+        {
+          "kind": "item",
+          "text": "Open a project in one Shelf page for its overview, members, delegations, settings, and collaboration. An automatic Shelf entry can follow the current conversation.",
+          "zh": "在同一 Shelf 项目页查看概览、成员、委托、设置和协作。Shelf 中的自动项目入口可跟随当前会话。",
+          "tw": "在同一 Shelf 專案頁檢視概覽、成員、委託、設定和協作。Shelf 中的自動專案入口可跟隨當前會話。",
+          "hk": "在同一 Shelf 項目頁查看概覽、成員、委託、設定和協作。Shelf 中的自動項目入口可跟隨當前會話。"
+        },
+        {
+          "kind": "item",
+          "text": "Presenter View puts the audience and presenter in separate windows. Choose a display for the audience and use the deck's own presenter page when available.",
+          "zh": "演讲者视图使用独立的观众窗口和演讲者窗口。可指定观众屏幕，并在演示文稿提供时使用其专属演讲者页面。",
+          "tw": "演講者檢視使用獨立的觀眾視窗和演講者視窗。可指定觀眾螢幕，並在簡報提供時使用其專屬演講者頁面。",
+          "hk": "演講者視圖使用獨立的觀眾窗口和演講者窗口。可指定觀眾屏幕，並在演示文稿提供時使用其專屬演講者頁面。"
+        },
+        {
+          "kind": "item",
+          "text": "Customize the desktop with floating bars, per-widget backgrounds and text colors, and cover images up to 4K. Oversized images are reduced to fit where supported.",
+          "zh": "桌面支持悬浮栏、逐个小组件设置背景和文字颜色，以及最高 4K 的封面。支持的入口会自动缩小超出限制的图片。",
+          "tw": "桌面支援懸浮欄、逐個小元件設定背景和文字顏色，以及最高 4K 的封面。支援的入口會自動縮小超出限制的圖片。",
+          "hk": "桌面支持懸浮欄、逐個小組件設定背景和文字顏色，以及最高 4K 的封面。支持的入口會自動縮小超出限制的圖片。"
+        },
+        {
+          "kind": "item",
+          "text": "On compatible hosts, forward image attachments by reference and view forwarded images when access allows. Personal assistants can manage communication permissions and review recent receipts.",
+          "zh": "在兼容主机上，可通过引用转发图片附件，并在有访问权限时查看。个人助理可管理联络权限、查看近期回执。",
+          "tw": "在相容主機上，可通過引用轉發圖片附件，並在有訪問權限時檢視。個人助理可管理聯絡權限、檢視近期回執。",
+          "hk": "在兼容主機上，可通過引用轉發圖片附件，並在有訪問權限時查看。個人助理可管理聯絡權限、查看近期回執。"
+        },
+        {
+          "kind": "item",
+          "text": "Delegations can be filtered for anomalies. Service and job tables adapt to narrower panes, and failed recurring tasks link to their details.",
+          "zh": "委托支持按异常筛选。服务与作业表格会适配较窄的窗格，定期任务失败通知可打开详情。",
+          "tw": "委託支援按異常篩選。服務與作業表格會適配較窄的窗格，定期任務失敗通知可開啟詳情。",
+          "hk": "委託支持按異常篩選。服務與作業表格會適配較窄的窗格，定期任務失敗通知可打開詳情。"
+        }
+      ]
+    },
+    {
       "version": "0.2.10",
       "title": "Beautiful World",
       "date": "2026-11-28",
@@ -9,47 +51,65 @@
         {
           "kind": "item",
           "text": "Edit images attached to a message or opened in the viewer. Crop, rotate, annotate or redact parts of an image. The viewer's controls stay accessible while zoomed in.",
-          "zh": "编辑消息附件或查看器中打开的图片，可裁剪、旋转、标注和遮盖。放大图片时仍可使用查看器工具栏。"
+          "zh": "编辑消息附件或查看器中打开的图片，可裁剪、旋转、标注和遮盖。放大图片时仍可使用查看器工具栏。",
+          "tw": "編輯訊息附件或檢視器中開啟的圖片，可裁剪、旋轉、標註和遮蓋。放大圖片時仍可使用檢視器工具欄。",
+          "hk": "編輯消息附件或查看器中打開的圖片，可裁剪、旋轉、標註和遮蓋。放大圖片時仍可使用查看器工具欄。"
         },
         {
           "kind": "item",
           "text": "Input refinement opens above the composer and keeps the conversation in place. You can choose a template and its model from the refinement button.",
-          "zh": "输入优化浮在输入区上方，不会挪动会话内容。可从输入优化按钮选择模板及其模型。"
+          "zh": "输入优化浮在输入区上方，不会挪动会话内容。可从输入优化按钮选择模板及其模型。",
+          "tw": "輸入最佳化浮在輸入區上方，不會挪動會話內容。可從輸入最佳化按鈕選擇模板及其模型。",
+          "hk": "輸入優化浮在輸入區上方，不會挪動會話內容。可從輸入優化按鈕選擇模板及其模型。"
         },
         {
           "kind": "item",
           "text": "Choose from 16 app icon styles. Luodian (mother-of-pearl) is the default, including in the installer. Download full portrait themes from Appearance when you need them.",
-          "zh": "可在 16 种应用图标间切换，默认使用螺钿，安装包也使用此图标。可在外观中按需下载完整头像主题。"
+          "zh": "可在 16 种应用图标间切换，默认使用螺钿，安装包也使用此图标。可在外观中按需下载完整头像主题。",
+          "tw": "可在 16 種應用圖示間切換，預設使用螺鈿，安裝包也使用此圖示。可在外觀中按需下載完整頭像主題。",
+          "hk": "可在 16 種應用圖標間切換，默認使用螺鈿，安裝包也使用此圖標。可在外觀中按需下載完整頭像主題。"
         },
         {
           "kind": "item",
           "text": "On supported hosts, Artifacts opens to For you. Switch to All, filter by file type or purpose, or star an item to move it into For you.",
-          "zh": "支持此功能的主机上，成果页默认打开「呈阅」。可切换到「全部」，按文件类型和用途筛选，或为条目标星以移入「呈阅」。"
+          "zh": "支持此功能的主机上，成果页默认打开「呈阅」。可切换到「全部」，按文件类型和用途筛选，或为条目标星以移入「呈阅」。",
+          "tw": "支援此功能的主機上，成果頁預設開啟「呈閱」。可切換到「全部」，按檔案型別和用途篩選，或為條目標星以移入「呈閱」。",
+          "hk": "支持此功能的主機上，成果頁默認打開「呈閲」。可切換到「全部」，按文件類型和用途篩選，或為條目標星以移入「呈閲」。"
         },
         {
           "kind": "item",
           "text": "Manage skills by runtime in Runtime configuration. Settings share one host picker, detail pages return to the previous row, and avatar controls are under Appearance. The optional status capsule is managed in Modules and status-row controls are under Conversation → Input.",
-          "zh": "在「运行时配置」中按运行时管理技能。设置共用一个主机选择器，子页返回时回到原来的位置，头像控制集中在「外观」。状态胶囊可在「模块」中启用，状态行设置移到「会话 → 输入」。"
+          "zh": "在「运行时配置」中按运行时管理技能。设置共用一个主机选择器，子页返回时回到原来的位置，头像控制集中在「外观」。状态胶囊可在「模块」中启用，状态行设置移到「会话 → 输入」。",
+          "tw": "在「執行時設定」中按執行時管理技能。設定共用一個主機選擇器，子頁返回時回到原來的位置，頭像控制集中在「外觀」。狀態膠囊可在「模組」中啟用，狀態行設定移到「會話 → 輸入」。",
+          "hk": "在「運行時配置」中按運行時管理技能。設定共用一個主機選擇器，子頁返回時回到原來的位置，頭像控制集中在「外觀」。狀態膠囊可在「模塊」中啓用，狀態行設定移到「會話 → 輸入」。"
         },
         {
           "kind": "item",
           "text": "Project memory changes have their own timeline entry. Next Up explains why Read now is unavailable and clarifies how long a busy host may keep an item waiting.",
-          "zh": "项目记忆的增删改在时间线中单独显示。「接下来」会说明「现在读取」不可用的原因，并明确主机繁忙时最多还要等待多久。"
+          "zh": "项目记忆的增删改在时间线中单独显示。「接下来」会说明「现在读取」不可用的原因，并明确主机繁忙时最多还要等待多久。",
+          "tw": "專案記憶的增刪改在時間線中單獨顯示。「接下來」會說明「現在讀取」不可用的原因，並明確主機繁忙時最多還要等待多久。",
+          "hk": "項目記憶的增刪改在時間線中單獨顯示。「接下來」會説明「現在讀取」不可用的原因，並明確主機繁忙時最多還要等待多久。"
         },
         {
           "kind": "item",
           "text": "Sidebar search combines filters in one menu and links to the full history results. Pin frequently used turn actions. Side chat keeps one streaming reply and shows an excerpt and time for the source message.",
-          "zh": "侧栏搜索将筛选集中在一个菜单中，并可打开完整的历史结果。常用回合操作可以固定。侧边对话只显示一份流式回复，并显示来源消息的摘要与时间。"
+          "zh": "侧栏搜索将筛选集中在一个菜单中，并可打开完整的历史结果。常用回合操作可以固定。侧边对话只显示一份流式回复，并显示来源消息的摘要与时间。",
+          "tw": "側欄搜尋將篩選集中在一個選單中，並可開啟完整的歷史結果。常用回合操作可以固定。側邊對話只顯示一份流式回覆，並顯示來源訊息的摘要與時間。",
+          "hk": "側欄搜索將篩選集中在一個菜單中，並可打開完整的歷史結果。常用回合操作可以固定。側邊對話只顯示一份流式回覆，並顯示來源消息的摘要與時間。"
         },
         {
           "kind": "item",
           "text": "The host picker shows the backend version for each online host. Browser identity sign-out and data clearing apply to the selected host, and services can open in the app again when another host is selected.",
-          "zh": "主机选择器显示每台在线主机的后端版本。浏览器身份的退出登录和清理数据按主机生效。查看另一台主机时，服务也可以在应用内打开。"
+          "zh": "主机选择器显示每台在线主机的后端版本。浏览器身份的退出登录和清理数据按主机生效。查看另一台主机时，服务也可以在应用内打开。",
+          "tw": "主機選擇器顯示每臺線上主機的後端版本。瀏覽器身份的退出登入和清理資料按主機生效。檢視另一臺主機時，服務也可以在應用程式內開啟。",
+          "hk": "主機選擇器顯示每台在線主機的後端版本。瀏覽器身份的退出登入和清理數據按主機生效。查看另一台主機時，服務也可以在應用內打開。"
         },
         {
           "kind": "item",
           "text": "The New agent page groups profiles by provider. On supported hosts, the desktop uses host-backed unread and attention state and shows personal assistant briefs and reminders.",
-          "zh": "新建智能体页面按服务商分组显示配置。在支持的主机上，桌面使用主机同步的未读和待处理状态，并显示个人助理简报与提醒。"
+          "zh": "新建智能体页面按服务商分组显示配置。在支持的主机上，桌面使用主机同步的未读和待处理状态，并显示个人助理简报与提醒。",
+          "tw": "新建智慧體頁面按服務商分組顯示設定。在支援的主機上，桌面使用主機同步的未讀和待處理狀態，並顯示個人助理簡報與提醒。",
+          "hk": "新建智能體頁面按服務商分組顯示配置。在支持的主機上，桌面使用主機同步的未讀和待處理狀態，並顯示個人助理簡報與提醒。"
         }
       ]
     },
@@ -61,7 +121,9 @@
         {
           "kind": "item",
           "text": "Fixed: choosing a project or model on the New agent page had no effect.",
-          "zh": "修复了在新建智能体页面选择项目或模型不生效的问题。"
+          "zh": "修复了在新建智能体页面选择项目或模型不生效的问题。",
+          "tw": "修復了在新建智慧體頁面選擇專案或模型不生效的問題。",
+          "hk": "修復了在新建智能體頁面選擇項目或模型不生效的問題。"
         }
       ]
     },
@@ -73,42 +135,58 @@
         {
           "kind": "item",
           "text": "Adds browser identities with separate logins, history and browser settings. Grants name the identity and signed-in sites; agent tabs keep their separate login environment.",
-          "zh": "新增浏览器身份，分别保留登录状态、历史记录和浏览设置。授权标签页时会说明身份及已登录网站；智能体标签页继续使用独立的登录环境。"
+          "zh": "新增浏览器身份，分别保留登录状态、历史记录和浏览设置。授权标签页时会说明身份及已登录网站；智能体标签页继续使用独立的登录环境。",
+          "tw": "新增瀏覽器身份，分別保留登入狀態、歷史記錄和瀏覽設定。授權分頁時會說明身份及已登入網站；智慧體分頁繼續使用獨立的登入環境。",
+          "hk": "新增瀏覽器身份，分別保留登入狀態、歷史記錄和瀏覽設定。授權標籤頁時會説明身份及已登入網站；智能體標籤頁繼續使用獨立的登入環境。"
         },
         {
           "kind": "item",
           "text": "Adds saved passwords for owner tabs. Windows uses Credential Manager and Windows Hello; Linux requires a supported system keyring, and macOS uses the Keychain. Filling, showing and copying remain controlled by main and owner input.",
-          "zh": "新增自用标签页的密码保存。Windows 使用凭据管理器及 Windows Hello，Linux 需要受支持的系统密钥环，macOS 使用钥匙串；填充、显示和复制由主进程及用户操作控制。"
+          "zh": "新增自用标签页的密码保存。Windows 使用凭据管理器及 Windows Hello，Linux 需要受支持的系统密钥环，macOS 使用钥匙串；填充、显示和复制由主进程及用户操作控制。",
+          "tw": "新增自用分頁的密碼儲存。Windows 使用憑據管理器及 Windows Hello，Linux 需要受支援的系統金鑰環，macOS 使用鑰匙串；填充、顯示和複製由主行程及使用者操作控制。",
+          "hk": "新增自用標籤頁的密碼保存。Windows 使用憑據管理器及 Windows Hello，Linux 需要受支持的系統密鑰環，macOS 使用鑰匙串；填充、顯示和複製由主進程及用戶操作控制。"
         },
         {
           "kind": "item",
           "text": "Adds a background-playback switch for each owner tab and a history keyboard shortcut. Tabs without background playback pause when off screen.",
-          "zh": "每个自用标签页可单独选择后台播放，并提供历史记录快捷键；未启用后台播放的标签页在离开屏幕后暂停。"
+          "zh": "每个自用标签页可单独选择后台播放，并提供历史记录快捷键；未启用后台播放的标签页在离开屏幕后暂停。",
+          "tw": "每個自用分頁可單獨選擇後臺播放，並提供歷史記錄快捷鍵；未啟用後臺播放的分頁在離開屏幕後暫停。",
+          "hk": "每個自用標籤頁可單獨選擇後台播放，並提供歷史記錄快捷鍵；未啓用後台播放的標籤頁在離開屏幕後暫停。"
         },
         {
           "kind": "item",
           "text": "Improves past-task search with time, sender, content-kind and project filters, newest-first results and turn timestamps on hosts that provide the new search capability. Older hosts retain their supported search.",
-          "zh": "支持新搜索能力的主机可按时间、发送者、内容类型和项目筛选历史任务，结果按最新排序并显示回合时间；旧主机继续使用原有搜索能力。"
+          "zh": "支持新搜索能力的主机可按时间、发送者、内容类型和项目筛选历史任务，结果按最新排序并显示回合时间；旧主机继续使用原有搜索能力。",
+          "tw": "支援新搜尋能力的主機可按時間、傳送者、內容型別和專案篩選歷史任務，結果按最新排序並顯示回合時間；舊主機繼續使用原有搜尋能力。",
+          "hk": "支持新搜索能力的主機可按時間、發送者、內容類型和項目篩選歷史任務，結果按最新排序並顯示回合時間；舊主機繼續使用原有搜索能力。"
         },
         {
           "kind": "item",
           "text": "Makes delegation waits, approvals and terminal notices clearer, with links to the relevant result or approval where the host provides them. Updates project controls and activity information on supporting hosts.",
-          "zh": "更清楚地显示委托等待、审批及结束原因，并在主机提供相关信息时直达结果或审批位置；支持的主机还提供项目控制和活动信息。"
+          "zh": "更清楚地显示委托等待、审批及结束原因，并在主机提供相关信息时直达结果或审批位置；支持的主机还提供项目控制和活动信息。",
+          "tw": "更清楚地顯示委託等待、審批及結束原因，並在主機提供相關資訊時直達結果或審批位置；支援的主機還提供專案控制和活動資訊。",
+          "hk": "更清楚地顯示委託等待、審批及結束原因，並在主機提供相關信息時直達結果或審批位置；支持的主機還提供項目控制和活動信息。"
         },
         {
           "kind": "item",
           "text": "Improves conversation rendering, scrolling and updates to reduce visible flicker. Module settings now distinguish a module's source, version and active registration more clearly.",
-          "zh": "改进会话渲染、滚动和更新，减少可见闪动；模块设置更清楚地显示来源、版本和实际加载状态。"
+          "zh": "改进会话渲染、滚动和更新，减少可见闪动；模块设置更清楚地显示来源、版本和实际加载状态。",
+          "tw": "改進會話渲染、滾動和更新，減少可見閃動；模組設定更清楚地顯示來源、版本和實際載入狀態。",
+          "hk": "改進會話渲染、滾動和更新，減少可見閃動；模塊設定更清楚地顯示來源、版本和實際加載狀態。"
         },
         {
           "kind": "item",
           "text": "Provides WhatsApp observation as a separate module, off by default, while retaining service notifications as the general channel for services.",
-          "zh": "WhatsApp 观察作为独立模块提供，默认关闭；服务通知继续作为各项服务的通用通知渠道。"
+          "zh": "WhatsApp 观察作为独立模块提供，默认关闭；服务通知继续作为各项服务的通用通知渠道。",
+          "tw": "WhatsApp 觀察作為獨立模組提供，預設關閉；服務通知繼續作為各項服務的通用通知渠道。",
+          "hk": "WhatsApp 觀察作為獨立模塊提供，默認關閉；服務通知繼續作為各項服務的通用通知渠道。"
         },
         {
           "kind": "item",
           "text": "The matching host and runtime releases have their own upgrade steps and signatures. Existing agents retain their selected runtime. Linux Native requires a capable system bubblewrap and host support for sandbox startup; see Known issues.",
-          "zh": "配套主机和运行时发布各自提供升级步骤与签名。已有智能体保留所选运行时。Linux 原生运行时需要可用的系统 bubblewrap，以及主机支持沙盒启动；详见已知问题。"
+          "zh": "配套主机和运行时发布各自提供升级步骤与签名。已有智能体保留所选运行时。Linux 原生运行时需要可用的系统 bubblewrap，以及主机支持沙盒启动；详见已知问题。",
+          "tw": "配套主機和執行時釋出各自提供升級步驟與簽名。已有智慧體保留所選執行時。Linux 原生執行時需要可用的系統 bubblewrap，以及主機支援沙盒啟動；詳見已知問題。",
+          "hk": "配套主機和運行時發佈各自提供升級步驟與簽名。已有智能體保留所選運行時。Linux 原生運行時需要可用的系統 bubblewrap，以及主機支持沙盒啓動；詳見已知問題。"
         }
       ]
     },
@@ -120,47 +198,65 @@
         {
           "kind": "item",
           "text": "Shows reasoning effort as an explicit level and labels Claude aliases with their model family and reported version. Unsupported or unreported values have clear explanations; older hosts use the available fallback.",
-          "zh": "推理强度显示具体档位，Claude 别名显示模型系列和已报告版本；对不支持、未上报的值给出明确说明，旧版主机使用可用的回退信息。"
+          "zh": "推理强度显示具体档位，Claude 别名显示模型系列和已报告版本；对不支持、未上报的值给出明确说明，旧版主机使用可用的回退信息。",
+          "tw": "推理強度顯示具體檔位，Claude 別名顯示模型系列和已報告版本；對不支援、未上報的值給出明確說明，舊版主機使用可用的回退資訊。",
+          "hk": "推理強度顯示具體檔位，Claude 別名顯示模型系列和已報告版本；對不支持、未上報的值給出明確説明，舊版主機使用可用的回退信息。"
         },
         {
           "kind": "item",
           "text": "Adds a shared Model and context layout across runtimes, with per-field sources and per-model overrides, plus batch model changes with per-agent results.",
-          "zh": "各运行时统一使用「模型与上下文」设置，显示各项来源、支持按模型覆盖，并提供带逐个结果的批量换模型。"
+          "zh": "各运行时统一使用「模型与上下文」设置，显示各项来源、支持按模型覆盖，并提供带逐个结果的批量换模型。",
+          "tw": "各執行時統一使用「模型與上下文」設定，顯示各項來源、支援按模型覆蓋，並提供帶逐個結果的批次換模型。",
+          "hk": "各運行時統一使用「模型與上下文」設定，顯示各項來源、支持按模型覆蓋，並提供帶逐個結果的批量換模型。"
         },
         {
           "kind": "item",
           "text": "Makes Next Up delivery state clearer, including message age, note destinations, blocked retries and uncertain outcomes. Interrupt and send preserves all selected unread owner inputs in order on supported hosts.",
-          "zh": "「接下来」显示消息时间、便条去向、重试受阻和结果未确认的原因；支持的主机上，「打断并发送」按顺序携带选中的全部未读用户输入。"
+          "zh": "「接下来」显示消息时间、便条去向、重试受阻和结果未确认的原因；支持的主机上，「打断并发送」按顺序携带选中的全部未读用户输入。",
+          "tw": "「接下來」顯示訊息時間、便條去向、重試受阻和結果未確認的原因；支援的主機上，「打斷並發送」按順序攜帶選中的全部未讀使用者輸入。",
+          "hk": "「接下來」顯示消息時間、便條去向、重試受阻和結果未確認的原因；支持的主機上，「打斷並發送」按順序攜帶選中的全部未讀用戶輸入。"
         },
         {
           "kind": "item",
           "text": "Adds full Memo details with Markdown, copying and revision-checked status changes. Side chats and notes use the shared Markdown renderer.",
-          "zh": "备忘详情支持完整 Markdown、复制和带版本校验的状态修改；侧聊和便条使用统一的 Markdown 渲染。"
+          "zh": "备忘详情支持完整 Markdown、复制和带版本校验的状态修改；侧聊和便条使用统一的 Markdown 渲染。",
+          "tw": "備忘詳情支援完整 Markdown、複製和帶版本校驗的狀態修改；側聊和便條使用統一的 Markdown 渲染。",
+          "hk": "備忘詳情支持完整 Markdown、複製和帶版本校驗的狀態修改；側聊和便條使用統一的 Markdown 渲染。"
         },
         {
           "kind": "item",
           "text": "Improves agent-list group headings and scrolling, including standalone agents on remote hosts.",
-          "zh": "改进智能体列表分组标题与滚动，并正确显示远端主机的独立智能体。"
+          "zh": "改进智能体列表分组标题与滚动，并正确显示远端主机的独立智能体。",
+          "tw": "改進智慧體列表分組標題與滾動，並正確顯示遠端主機的獨立智慧體。",
+          "hk": "改進智能體列表分組標題與滾動，並正確顯示遠端主機的獨立智能體。"
         },
         {
           "kind": "item",
           "text": "HTML file previews can resolve images, style sheets and scripts from their own folder, with bounded reads and the existing opaque-frame security contract.",
-          "zh": "HTML 文件预览可读取同文件夹中的图片、样式和脚本，保留有界读取及原有不透明框架安全规则。"
+          "zh": "HTML 文件预览可读取同文件夹中的图片、样式和脚本，保留有界读取及原有不透明框架安全规则。",
+          "tw": "HTML 檔案預覽可讀取同文件夾中的圖片、樣式和指令碼，保留有界讀取及原有不透明框架安全規則。",
+          "hk": "HTML 文件預覽可讀取同文件夾中的圖片、樣式和腳本，保留有界讀取及原有不透明框架安全規則。"
         },
         {
           "kind": "item",
           "text": "Keeps service popups in service tabs, preserves request bodies and retains recent service pages. Panels preserve content and retry temporary host errors.",
-          "zh": "服务弹窗在服务页签中打开，保留请求正文和最近服务页面；面板保留内容并重试临时主机错误。"
+          "zh": "服务弹窗在服务页签中打开，保留请求正文和最近服务页面；面板保留内容并重试临时主机错误。",
+          "tw": "服務彈窗在服務分頁中開啟，保留請求正文和最近服務頁面；面板保留內容並重試臨時主機錯誤。",
+          "hk": "服務彈窗在服務頁籤中打開，保留請求正文和最近服務頁面；面板保留內容並重試臨時主機錯誤。"
         },
         {
           "kind": "item",
           "text": "Clarifies delegation waiting, stop and follow-up states; improves approval cards, image rows, tool links, runtime cleanup and update progress.",
-          "zh": "明确委托等待、停止和后续处理状态，并改进审批卡片、图片行、工具链接、运行时清理和更新进度。"
+          "zh": "明确委托等待、停止和后续处理状态，并改进审批卡片、图片行、工具链接、运行时清理和更新进度。",
+          "tw": "明確委託等待、停止和後續處理狀態，並改進審批卡片、圖片行、工具連結、執行時清理和更新進度。",
+          "hk": "明確委託等待、停止和後續處理狀態，並改進審批卡片、圖片行、工具鏈接、運行時清理和更新進度。"
         },
         {
           "kind": "item",
           "text": "Requires the corresponding host capabilities for new actions. Backend 0.2.5 includes Job Service 0.1.3; its saved follow-up disposition is a one-way compatibility boundary for Job Service 0.1.2.",
-          "zh": "新操作依赖对应主机能力；后端 0.2.5 提供 Job Service 0.1.3，其已保存的后续处理结束记录对 Job Service 0.1.2 构成单向兼容边界。"
+          "zh": "新操作依赖对应主机能力；后端 0.2.5 提供 Job Service 0.1.3，其已保存的后续处理结束记录对 Job Service 0.1.2 构成单向兼容边界。",
+          "tw": "新操作依賴對應主機能力；後端 0.2.5 提供 Job Service 0.1.3，其已儲存的後續處理結束記錄對 Job Service 0.1.2 構成單向相容邊界。",
+          "hk": "新操作依賴對應主機能力；後端 0.2.5 提供 Job Service 0.1.3，其已保存的後續處理結束記錄對 Job Service 0.1.2 構成單向兼容邊界。"
         }
       ]
     },
@@ -172,22 +268,30 @@
         {
           "kind": "item",
           "text": "Makes upcoming input handling consistent across message sources. On capable hosts, removing or dismissing input uses an authoritative delivery receipt and refreshes pending state before retrying.",
-          "zh": "统一「接下来」各来源的消息处理；在支持的主机上，移除或不再提示消息使用主机投递回执，并在重试前重新读取待处理状态。"
+          "zh": "统一「接下来」各来源的消息处理；在支持的主机上，移除或不再提示消息使用主机投递回执，并在重试前重新读取待处理状态。",
+          "tw": "統一「接下來」各來源的訊息處理；在支援的主機上，移除或不再提示訊息使用主機投遞迴執，並在重試前重新讀取待處理狀態。",
+          "hk": "統一「接下來」各來源的消息處理；在支持的主機上，移除或不再提示消息使用主機投遞迴執，並在重試前重新讀取待處理狀態。"
         },
         {
           "kind": "item",
           "text": "Opens large HTML files through bounded file windows, preserving readable page content without loading the entire file at once.",
-          "zh": "大型 HTML 文件通过分段文件接口打开，避免一次读取整个文件。"
+          "zh": "大型 HTML 文件通过分段文件接口打开，避免一次读取整个文件。",
+          "tw": "大型 HTML 檔案通過分段檔案介面開啟，避免一次讀取整個檔案。",
+          "hk": "大型 HTML 文件通過分段文件接口打開，避免一次讀取整個文件。"
         },
         {
           "kind": "item",
           "text": "Shows stopped delegations as stopped when their recorded outcome is unknown.",
-          "zh": "已停止的委托即使结果类型未知，也会正确显示为已停止。"
+          "zh": "已停止的委托即使结果类型未知，也会正确显示为已停止。",
+          "tw": "已停止的委託即使結果型別未知，也會正確顯示為已停止。",
+          "hk": "已停止的委託即使結果類型未知，也會正確顯示為已停止。"
         },
         {
           "kind": "item",
           "text": "Host-dependent actions require the matching capability. Existing agents keep their runtime selections.",
-          "zh": "依赖主机的操作需要相应能力支持；已有智能体保留运行时选择。"
+          "zh": "依赖主机的操作需要相应能力支持；已有智能体保留运行时选择。",
+          "tw": "依賴主機的操作需要相應能力支援；已有智慧體保留執行時選擇。",
+          "hk": "依賴主機的操作需要相應能力支持；已有智能體保留運行時選擇。"
         }
       ]
     },
@@ -199,42 +303,56 @@
         {
           "kind": "item",
           "text": "Fixes composer placeholder layout and IME composition handling.",
-          "zh": "修复输入框占位文字的布局及输入法组合输入处理。"
+          "zh": "修复输入框占位文字的布局及输入法组合输入处理。",
+          "tw": "修復輸入框佔位文字的佈局及輸入法組合輸入處理。"
         },
         {
           "kind": "item",
           "text": "Preserves backslashes in Windows file links. Approval cards use localized titles and a clearer two-row header; agent and project chips open their corresponding views.",
-          "zh": "Windows 文件链接保留反斜杠；审批卡使用本地化标题和更清晰的两行标题区，智能体与项目标记可点击打开对应页面。"
+          "zh": "Windows 文件链接保留反斜杠；审批卡使用本地化标题和更清晰的两行标题区，智能体与项目标记可点击打开对应页面。",
+          "tw": "Windows 檔案連結保留反斜槓；審批卡使用本地化標題和更清晰的兩行標題區，智慧體與專案標記可點選開啟對應頁面。",
+          "hk": "Windows 文件鏈接保留反斜槓；審批卡使用本地化標題和更清晰的兩行標題區，智能體與項目標記可點擊打開對應頁面。"
         },
         {
           "kind": "item",
           "text": "Improves notice toast placement and tooltips, and replaces raw send-error codes with readable messages.",
-          "zh": "改进通知浮条的位置与提示，用易懂的说明替代原始发送错误码。"
+          "zh": "改进通知浮条的位置与提示，用易懂的说明替代原始发送错误码。",
+          "tw": "改進通知浮條的位置與提示，用易懂的說明替代原始傳送錯誤碼。",
+          "hk": "改進通知浮條的位置與提示，用易懂的説明替代原始發送錯誤碼。"
         },
         {
           "kind": "item",
           "text": "Reduces flicker in the upcoming-input area and revalidates image previews when their source changes.",
-          "zh": "减少「接下来」区域闪烁，并在图片来源变化时重新验证预览。"
+          "zh": "减少「接下来」区域闪烁，并在图片来源变化时重新验证预览。",
+          "tw": "減少「接下來」區域閃爍，並在圖片來源變化時重新驗證預覽。"
         },
         {
           "kind": "item",
           "text": "Adds right-click actions to appoint or remove a Deputy Director. Fixes Operator delegation routing, revoked access, restart notices and owner member operations.",
-          "zh": "右键菜单可设为或取消副主管；修复 Operator 的委托路由、撤销权限、重启提示及主人成员操作。"
+          "zh": "右键菜单可设为或取消副主管；修复 Operator 的委托路由、撤销权限、重启提示及主人成员操作。",
+          "tw": "右鍵選單可設為或取消副主管；修復 Operator 的委託路由、撤銷權限、重啟提示及主人成員操作。",
+          "hk": "右鍵菜單可設為或取消副主管；修復 Operator 的委託路由、撤銷權限、重啓提示及主人成員操作。"
         },
         {
           "kind": "item",
           "text": "Project memory can be created, edited and deleted on capable hosts, with revision checks and index updates. Project badges use the sidebar's project tile appearance with readable text in each theme.",
-          "zh": "支持的主机上可新建、编辑和删除项目记忆，保存时检查版本并更新索引；项目标记采用侧栏项目图块的样式，并适配各主题下的文字对比度。"
+          "zh": "支持的主机上可新建、编辑和删除项目记忆，保存时检查版本并更新索引；项目标记采用侧栏项目图块的样式，并适配各主题下的文字对比度。",
+          "tw": "支援的主機上可新建、編輯和刪除專案記憶，儲存時檢查版本並更新索引；專案標記採用側欄專案圖塊的樣式，並適配各主題下的文字對比度。",
+          "hk": "支持的主機上可新建、編輯和刪除項目記憶，保存時檢查版本並更新索引；項目標記採用側欄項目圖塊的樣式，並適配各主題下的文字對比度。"
         },
         {
           "kind": "item",
           "text": "Adds dedicated tool views for file changes, web searches and fetched pages.",
-          "zh": "文件改动、网页搜索和网页读取结果使用专门的工具视图。"
+          "zh": "文件改动、网页搜索和网页读取结果使用专门的工具视图。",
+          "tw": "檔案改動、網頁搜尋和網頁讀取結果使用專門的工具檢視。",
+          "hk": "文件改動、網頁搜索和網頁讀取結果使用專門的工具視圖。"
         },
         {
           "kind": "item",
           "text": "Compatibility: new host-dependent features require the corresponding host capability. Existing agents retain their selected runtimes. This desktop update is separate from the cutex 0.2.3 backend and Claude claude-r46 component updates.",
-          "zh": "兼容性：新主机功能需要相应主机能力；已有智能体保留所选运行时。桌面更新与 cutex 0.2.3 后端及 Claude claude-r46 组件更新分别进行。"
+          "zh": "兼容性：新主机功能需要相应主机能力；已有智能体保留所选运行时。桌面更新与 cutex 0.2.3 后端及 Claude claude-r46 组件更新分别进行。",
+          "tw": "相容性：新主機功能需要相應主機能力；已有智慧體保留所選執行時。桌面更新與 cutex 0.2.3 後端及 Claude claude-r46 元件更新分別進行。",
+          "hk": "兼容性：新主機功能需要相應主機能力；已有智能體保留所選運行時。桌面更新與 cutex 0.2.3 後端及 Claude claude-r46 組件更新分別進行。"
         }
       ]
     },
@@ -246,47 +364,65 @@
         {
           "kind": "item",
           "text": "Fixes a crash when opening the tray from its handle (React error #310).",
-          "zh": "修复从把手打开托盘时的崩溃（React 错误 #310）。"
+          "zh": "修复从把手打开托盘时的崩溃（React 错误 #310）。",
+          "tw": "修復從把手開啟托盤時的崩潰（React 錯誤 #310）。",
+          "hk": "修復從把手打開托盤時的崩潰（React 錯誤 #310）。"
         },
         {
           "kind": "item",
           "text": "Streaming replies cause fewer tray renders and layout measurements. Divider drags update only the affected pane; hidden service tiles pause refreshes.",
-          "zh": "流式回复减少托盘的重复渲染和布局测量；拖动分隔线时只更新对应区域，隐藏窗口中的服务卡暂停刷新。"
+          "zh": "流式回复减少托盘的重复渲染和布局测量；拖动分隔线时只更新对应区域，隐藏窗口中的服务卡暂停刷新。",
+          "tw": "流式回覆減少托盤的重複渲染和佈局測量；拖動分隔線時只更新對應區域，隱藏視窗中的服務卡暫停重新整理。",
+          "hk": "流式回覆減少托盤的重複渲染和佈局測量；拖動分隔線時只更新對應區域，隱藏窗口中的服務卡暫停刷新。"
         },
         {
           "kind": "item",
           "text": "Images can be previewed through windowed reads with progress. A persistent image cache has storage controls. Artifacts can be saved to this computer from any host; saved files are never removed automatically.",
-          "zh": "图片预览支持分段读取和进度显示，持久图片缓存可在存储设置中管理。任意主机上的成果均可保存到这台电脑，保存的文件不会自动删除。"
+          "zh": "图片预览支持分段读取和进度显示，持久图片缓存可在存储设置中管理。任意主机上的成果均可保存到这台电脑，保存的文件不会自动删除。",
+          "tw": "圖片預覽支援分段讀取和進度顯示，持久圖片快取可在儲存設定中管理。任意主機上的成果均可儲存到這臺電腦，儲存的檔案不會自動刪除。",
+          "hk": "圖片預覽支持分段讀取和進度顯示，持久圖片緩存可在存儲設定中管理。任意主機上的成果均可保存到這台電腦，保存的文件不會自動刪除。"
         },
         {
           "kind": "item",
           "text": "Adds seven bundled Latin fonts, font previews in the appearance pickers, and a Chinese font pack available through one-click download and verified installation.",
-          "zh": "新增七款随应用提供的西文字体，外观选择器可预览字体；中文字体包支持一键下载并校验安装。"
+          "zh": "新增七款随应用提供的西文字体，外观选择器可预览字体；中文字体包支持一键下载并校验安装。",
+          "tw": "新增七款隨應用提供的西文字型，外觀選擇器可預覽字型；中文字型包支援一鍵下載並校驗安裝。",
+          "hk": "新增七款隨應用提供的西文字體，外觀選擇器可預覽字體；中文字體包支持一鍵下載並校驗安裝。"
         },
         {
           "kind": "item",
           "text": "Browser and service tabs keep playing audio after switching agents, with playing indicators. Agent-held browser tabs keep timers running in the background; background page frame rate is configurable.",
-          "zh": "浏览器和服务标签在切换智能体后继续播放声音，并显示播放标记。智能体持有的浏览器标签可在后台持续运行计时器，后台网页帧率可配置。"
+          "zh": "浏览器和服务标签在切换智能体后继续播放声音，并显示播放标记。智能体持有的浏览器标签可在后台持续运行计时器，后台网页帧率可配置。",
+          "tw": "瀏覽器和服務標籤在切換智慧體後繼續播放聲音，並顯示播放標記。智慧體持有的瀏覽器標籤可在後臺持續執行計時器，後臺網頁幀率可設定。",
+          "hk": "瀏覽器和服務標籤在切換智能體後繼續播放聲音，並顯示播放標記。智能體持有的瀏覽器標籤可在後台持續運行計時器，後台網頁幀率可配置。"
         },
         {
           "kind": "item",
           "text": "Settings use clearer cards, row groups and searchable sub-pages. Sidebar keyboard navigation, desktop widget reflow beside an open Shelf, narrow approval panels, Windows file links and quota countdown layout are improved.",
-          "zh": "设置采用更清晰的卡片、行组和可搜索子页；改进侧栏键盘导航、Shelf 打开时的桌面组件排布、窄审批面板、Windows 文件链接和额度倒计时布局。"
+          "zh": "设置采用更清晰的卡片、行组和可搜索子页；改进侧栏键盘导航、Shelf 打开时的桌面组件排布、窄审批面板、Windows 文件链接和额度倒计时布局。",
+          "tw": "設定採用更清晰的卡片、行組和可搜尋子頁；改進側欄鍵盤導航、Shelf 開啟時的桌面元件排布、窄審批面板、Windows 檔案連結和額度倒計時佈局。",
+          "hk": "設定採用更清晰的卡片、行組和可搜索子頁；改進側欄鍵盤導航、Shelf 打開時的桌面組件排布、窄審批面板、Windows 文件鏈接和額度倒計時佈局。"
         },
         {
           "kind": "item",
           "text": "Memos brings bookmarks together with agent-submitted items on hosts that support owner pins. Hosts with newer capabilities can also expose background apps and Baidu Netdisk browsing and downloads. Token-based SSH connections can use a member's own SSH account.",
-          "zh": "备忘汇集书签；支持 owner pins 的主机还可显示智能体提交的要处理事项。较新主机可提供后台应用、百度网盘浏览与下载；令牌式 SSH 连接可使用成员自己的 SSH 账户。"
+          "zh": "备忘汇集书签；支持 owner pins 的主机还可显示智能体提交的要处理事项。较新主机可提供后台应用、百度网盘浏览与下载；令牌式 SSH 连接可使用成员自己的 SSH 账户。",
+          "tw": "備忘彙集書籤；支援 owner pins 的主機還可顯示智慧體提交的要處理事項。較新主機可提供後臺應用、百度網盤瀏覽與下載；令牌式 SSH 連線可使用成員自己的 SSH 帳戶。",
+          "hk": "備忘彙集書籤；支持 owner pins 的主機還可顯示智能體提交的要處理事項。較新主機可提供後台應用、百度網盤瀏覽與下載；令牌式 SSH 連接可使用成員自己的 SSH 賬户。"
         },
         {
           "kind": "item",
           "text": "Improves queued-message placement, wake countdowns and approval notices when the host supplies the corresponding information. Completes eight additional language catalogs.",
-          "zh": "改进排队消息的位置；主机提供相应信息时，显示更准确的唤醒倒计时和审批通知。补齐另外八种语言的翻译。"
+          "zh": "改进排队消息的位置；主机提供相应信息时，显示更准确的唤醒倒计时和审批通知。补齐另外八种语言的翻译。",
+          "tw": "改進排隊訊息的位置；主機提供相應資訊時，顯示更準確的喚醒倒計時和審批通知。補齊另外八種語言的翻譯。",
+          "hk": "改進排隊消息的位置；主機提供相應信息時，顯示更準確的喚醒倒計時和審批通知。補齊另外八種語言的翻譯。"
         },
         {
           "kind": "item",
           "text": "Compatibility: cutex 0.2.2 and the existing runtime and module releases remain supported. New host-dependent features appear only when the connected host supports them; this desktop release does not update backend or runtime selections.",
-          "zh": "兼容性：继续支持 cutex 0.2.2 及现有运行时和模块发布。新主机功能仅在连接的主机支持时显示；本次桌面更新不更改后端或运行时选择。"
+          "zh": "兼容性：继续支持 cutex 0.2.2 及现有运行时和模块发布。新主机功能仅在连接的主机支持时显示；本次桌面更新不更改后端或运行时选择。",
+          "tw": "相容性：繼續支援 cutex 0.2.2 及現有執行時和模組釋出。新主機功能僅在連線的主機支援時顯示；本次桌面更新不更改後端或執行時選擇。",
+          "hk": "兼容性：繼續支持 cutex 0.2.2 及現有運行時和模塊發佈。新主機功能僅在連接的主機支持時顯示；本次桌面更新不更改後端或運行時選擇。"
         }
       ]
     },
@@ -298,42 +434,58 @@
         {
           "kind": "item",
           "text": "Git status reads for one repository share a request; filesystem identity checks are cached and git work uses a separate worker pool. Slow repositories no longer occupy the workers used by other management requests.",
-          "zh": "同一仓库的 Git 状态读取合并处理；文件系统身份检查使用缓存，Git 工作使用独立线程池。较慢的仓库不会再占用其他管理请求的工作线程。"
+          "zh": "同一仓库的 Git 状态读取合并处理；文件系统身份检查使用缓存，Git 工作使用独立线程池。较慢的仓库不会再占用其他管理请求的工作线程。",
+          "tw": "同一倉庫的 Git 狀態讀取合併處理；檔案系統身份檢查使用快取，Git 工作使用獨立執行緒池。較慢的倉庫不會再佔用其他管理請求的工作執行緒。",
+          "hk": "同一倉庫的 Git 狀態讀取合併處理；文件系統身份檢查使用緩存，Git 工作使用獨立線程池。較慢的倉庫不會再佔用其他管理請求的工作線程。"
         },
         {
           "kind": "item",
           "text": "Agent pickers support searching and keyboard selection across the agents available to the current host or project.",
-          "zh": "智能体选择器支持搜索和键盘选择，可查找当前主机或项目下可用的智能体。"
+          "zh": "智能体选择器支持搜索和键盘选择，可查找当前主机或项目下可用的智能体。",
+          "tw": "智慧體選擇器支援搜尋和鍵盤選擇，可查詢當前主機或專案下可用的智慧體。",
+          "hk": "智能體選擇器支持搜索和鍵盤選擇，可查找當前主機或項目下可用的智能體。"
         },
         {
           "kind": "item",
           "text": "Codex file actions include undo when the selected runtime supports it.",
-          "zh": "所选运行时支持时，Codex 文件操作中可使用撤销。"
+          "zh": "所选运行时支持时，Codex 文件操作中可使用撤销。",
+          "tw": "所選執行時支援時，Codex 檔案操作中可使用撤銷。",
+          "hk": "所選運行時支持時，Codex 文件操作中可使用撤銷。"
         },
         {
           "kind": "item",
           "text": "Per-agent MCP switches control which MCP servers are enabled for that agent.",
-          "zh": "可按智能体控制启用哪些 MCP 服务器。"
+          "zh": "可按智能体控制启用哪些 MCP 服务器。",
+          "tw": "可按智慧體控制啟用哪些 MCP 伺服器。",
+          "hk": "可按智能體控制啓用哪些 MCP 服務器。"
         },
         {
           "kind": "item",
           "text": "Memory instructions can be enabled or disabled per agent, and a quick chat can become a persistent agent. These actions appear only when the connected host supports them.",
-          "zh": "可按智能体启用或停用记忆指令，也可将快速聊天转为持久智能体；仅在连接的主机支持时显示这些操作。"
+          "zh": "可按智能体启用或停用记忆指令，也可将快速聊天转为持久智能体；仅在连接的主机支持时显示这些操作。",
+          "tw": "可按智慧體啟用或停用記憶指令，也可將快速聊天轉為持久智慧體；僅在連線的主機支援時顯示這些操作。",
+          "hk": "可按智能體啓用或停用記憶指令，也可將快速聊天轉為持久智能體；僅在連接的主機支持時顯示這些操作。"
         },
         {
           "kind": "item",
           "text": "Desk pet art format 2 supports scene animation and a book pile. The module includes an original example; custom art is supplied by the user.",
-          "zh": "桌宠画面格式 2 支持场景动画和书堆。模块附带原创示例，自定义画面由用户提供。"
+          "zh": "桌宠画面格式 2 支持场景动画和书堆。模块附带原创示例，自定义画面由用户提供。",
+          "tw": "桌寵畫面格式 2 支援場景動畫和書堆。模組附帶原創示例，自定義畫面由使用者提供。",
+          "hk": "桌寵畫面格式 2 支持場景動畫和書堆。模塊附帶原創示例，自定義畫面由用戶提供。"
         },
         {
           "kind": "item",
           "text": "Desk pet keeps a pending-token balance, avoids duplicate credit after reconnecting, and consumes tokens only while visible. Book capacity and reading speed are configurable.",
-          "zh": "桌宠保存待消耗 token 余额，重连后不重复入账，仅在可见时消耗；每本书的容量和阅读速度均可设置。"
+          "zh": "桌宠保存待消耗 token 余额，重连后不重复入账，仅在可见时消耗；每本书的容量和阅读速度均可设置。",
+          "tw": "桌寵儲存待消耗 token 餘額，重連後不重複入賬，僅在可見時消耗；每本書的容量和閱讀速度均可設定。",
+          "hk": "桌寵保存待消耗 token 餘額，重連後不重複入賬，僅在可見時消耗；每本書的容量和閲讀速度均可設定。"
         },
         {
           "kind": "item",
           "text": "Updates the Codex protocol to 0.167.0 and supports native runtime 0.167.0-r60. Existing agents retain their selected runtime until explicitly upgraded.",
-          "zh": "Codex 协议更新至 0.167.0，支持原生运行时 0.167.0-r60；已有智能体保持所选运行时，直到明确升级。"
+          "zh": "Codex 协议更新至 0.167.0，支持原生运行时 0.167.0-r60；已有智能体保持所选运行时，直到明确升级。",
+          "tw": "Codex 協議更新至 0.167.0，支援原生執行時 0.167.0-r60；已有智慧體保持所選執行時，直到明確升級。",
+          "hk": "Codex 協議更新至 0.167.0，支持原生運行時 0.167.0-r60；已有智能體保持所選運行時，直到明確升級。"
         }
       ]
     },
@@ -345,52 +497,71 @@
         {
           "kind": "item",
           "text": "Remote sidebars display agents progressively and show the last known list during startup synchronization. Archived agents load on demand; hosts outside the current view poll less frequently. A failed session read retains entries already loaded.",
-          "zh": "远程侧栏逐步显示智能体，启动同步期间显示上次列表。归档智能体按需加载，当前视图外的主机降低轮询频率；单个会话读取失败时保留已加载的条目。"
+          "zh": "远程侧栏逐步显示智能体，启动同步期间显示上次列表。归档智能体按需加载，当前视图外的主机降低轮询频率；单个会话读取失败时保留已加载的条目。",
+          "tw": "遠端側欄逐步顯示智慧體，啟動同步期間顯示上次列表。歸檔智慧體按需載入，當前檢視外的主機降低輪詢頻率；單個會話讀取失敗時保留已載入的條目。",
+          "hk": "遠程側欄逐步顯示智能體，啓動同步期間顯示上次列表。歸檔智能體按需加載，當前視圖外的主機降低輪詢頻率；單個會話讀取失敗時保留已加載的條目。"
         },
         {
           "kind": "item",
           "text": "Streaming Markdown aligns headings, code blocks, tables and list spacing to the device-pixel grid at fractional display scales.",
-          "zh": "非整数显示缩放下，流式 Markdown 的标题、代码块、表格和列表间距对齐设备像素网格。"
+          "zh": "非整数显示缩放下，流式 Markdown 的标题、代码块、表格和列表间距对齐设备像素网格。",
+          "tw": "非整數顯示縮放下，流式 Markdown 的標題、程式碼塊、表格和列表間距對齊裝置畫素網格。",
+          "hk": "非整數顯示縮放下，流式 Markdown 的標題、代碼塊、表格和列表間距對齊設備像素網格。"
         },
         {
           "kind": "item",
           "text": "Profile quota cards can show a fresh reading from a linked host when this host has no usable reading; an expired reset is shown as unknown.",
-          "zh": "本机没有可用读数时，Profile 额度卡可显示关联主机的新读数；已过期的重置时间显示为未知。"
+          "zh": "本机没有可用读数时，Profile 额度卡可显示关联主机的新读数；已过期的重置时间显示为未知。",
+          "tw": "本機沒有可用讀數時，Profile 額度卡可顯示關聯主機的新讀數；已過期的重置時間顯示為未知。"
         },
         {
           "kind": "item",
           "text": "The sidebar groups online idle and offline agents separately, keeps active work visible, and lets you choose the name order. Independent agents and quick chats sit alongside project folders. System rows offer a dashed line or grey band; reordering waits until you leave the roster.",
-          "zh": "侧栏分别收起在线空闲与离线智能体，保留正在处理的工作，并可选择名字排序方式。独立智能体和快速会话与项目文件夹并列显示。系统行可选虚线或灰底条；列表等鼠标离开后再重排。"
+          "zh": "侧栏分别收起在线空闲与离线智能体，保留正在处理的工作，并可选择名字排序方式。独立智能体和快速会话与项目文件夹并列显示。系统行可选虚线或灰底条；列表等鼠标离开后再重排。",
+          "tw": "側欄分別收起線上空閒與離線智慧體，保留正在處理的工作，並可選擇名字排序方式。獨立智慧體和快速會話與專案資料夾並列顯示。系統行可選虛線或灰底條；列表等滑鼠離開後再重排。",
+          "hk": "側欄分別收起在線空閒與離線智能體，保留正在處理的工作，並可選擇名字排序方式。獨立智能體和快速會話與項目文件夾並列顯示。系統行可選虛線或灰底條；列表等鼠標離開後再重排。"
         },
         {
           "kind": "item",
           "text": "Type p@ or m@ to insert a profile or model reference. Choices include supported reasoning efforts; references remain explicit in sent messages.",
-          "zh": "输入 p@ 或 m@ 可插入 Profile 或模型引用，并选择支持的思考强度；发送后的消息保留明确的引用文字。"
+          "zh": "输入 p@ 或 m@ 可插入 Profile 或模型引用，并选择支持的思考强度；发送后的消息保留明确的引用文字。",
+          "tw": "輸入 p@ 或 m@ 可插入 Profile 或模型引用，並選擇支援的思考強度；傳送後的訊息保留明確的引用文字。",
+          "hk": "輸入 p@ 或 m@ 可插入 Profile 或模型引用，並選擇支持的思考強度；發送後的消息保留明確的引用文字。"
         },
         {
           "kind": "item",
           "text": "Rename agents without changing their identity; earlier names remain available for lookup on supported hosts.",
-          "zh": "支持的主机允许智能体改名，身份保持不变，原名仍可用于查找。"
+          "zh": "支持的主机允许智能体改名，身份保持不变，原名仍可用于查找。",
+          "tw": "支援的主機允許智慧體改名，身份保持不變，原名仍可用於查詢。",
+          "hk": "支持的主機允許智能體改名，身份保持不變，原名仍可用於查找。"
         },
         {
           "kind": "item",
           "text": "Browser tools share a persistent JavaScript session for inspecting pages and running steps. Browser errors include clearer diagnostics.",
-          "zh": "浏览器工具可在持久的 JavaScript 会话中查看网页和执行步骤；浏览器错误提供更清楚的诊断。"
+          "zh": "浏览器工具可在持久的 JavaScript 会话中查看网页和执行步骤；浏览器错误提供更清楚的诊断。",
+          "tw": "瀏覽器工具可在持久的 JavaScript 會話中檢視網頁和執行步驟；瀏覽器錯誤提供更清楚的診斷。",
+          "hk": "瀏覽器工具可在持久的 JavaScript 會話中查看網頁和執行步驟；瀏覽器錯誤提供更清楚的診斷。"
         },
         {
           "kind": "item",
           "text": "Waiting delegations show what they are waiting for. Message receipts, retry actions, failed-turn notices and runtime upgrade results are clearer.",
-          "zh": "等待中的委托显示正在等待的事件；消息回执、重试操作、失败回合提示和运行时升级结果更清楚。"
+          "zh": "等待中的委托显示正在等待的事件；消息回执、重试操作、失败回合提示和运行时升级结果更清楚。",
+          "tw": "等待中的委託顯示正在等待的事件；訊息回執、重試操作、失敗回合提示和執行時升級結果更清楚。",
+          "hk": "等待中的委託顯示正在等待的事件；消息回執、重試操作、失敗回合提示和運行時升級結果更清楚。"
         },
         {
           "kind": "item",
           "text": "Optional per-user layout memory follows your layout choices across supported hosts. Services can sleep after a chosen idle period and start again when opened through their service link.",
-          "zh": "可选的个人布局记忆可在支持的主机间同步布局选择。服务可在指定的空闲时间后休眠，并在通过服务链接打开时重新启动。"
+          "zh": "可选的个人布局记忆可在支持的主机间同步布局选择。服务可在指定的空闲时间后休眠，并在通过服务链接打开时重新启动。",
+          "tw": "可選的個人佈局記憶可在支援的主機間同步佈局選擇。服務可在指定的空閒時間後休眠，並在通過服務連結開啟時重新啟動。",
+          "hk": "可選的個人佈局記憶可在支持的主機間同步佈局選擇。服務可在指定的空閒時間後休眠，並在通過服務鏈接打開時重新啓動。"
         },
         {
           "kind": "item",
           "text": "Compatibility: pair with cutex 0.2.1 for the new host features. The desktop detects older hosts automatically. Existing agents retain their runtime pins until you explicitly upgrade them.",
-          "zh": "兼容性：新主机功能需要 cutex 0.2.1；桌面会自动识别旧主机。已有智能体继续使用固定的运行时，直到你明确升级。"
+          "zh": "兼容性：新主机功能需要 cutex 0.2.1；桌面会自动识别旧主机。已有智能体继续使用固定的运行时，直到你明确升级。",
+          "tw": "相容性：新主機功能需要 cutex 0.2.1；桌面會自動識別舊主機。已有智慧體繼續使用固定的執行時，直到你明確升級。",
+          "hk": "兼容性：新主機功能需要 cutex 0.2.1；桌面會自動識別舊主機。已有智能體繼續使用固定的運行時，直到你明確升級。"
         }
       ]
     },
@@ -402,47 +573,65 @@
         {
           "kind": "item",
           "text": "Message delivery follows the host's message ledger on newer backends (cutex 0.2.1 and later): sending, queued, delivered and uncertain states come straight from the host. Older backends keep working through the previous path.",
-          "zh": "在较新的后端（cutex 0.2.1 起）上，消息投递状态直接来自主机的消息台账：发送中、排队、已送达、结果不明都以主机为准。旧后端继续走原来的方式，照常可用。"
+          "zh": "在较新的后端（cutex 0.2.1 起）上，消息投递状态直接来自主机的消息台账：发送中、排队、已送达、结果不明都以主机为准。旧后端继续走原来的方式，照常可用。",
+          "tw": "在較新的後端（cutex 0.2.1 起）上，訊息投遞狀態直接來自主機的訊息臺賬：傳送中、排隊、已送達、結果不明都以主機為準。舊後端繼續走原來的方式，照常可用。",
+          "hk": "在較新的後端（cutex 0.2.1 起）上，消息投遞狀態直接來自主機的消息台賬：發送中、排隊、已送達、結果不明都以主機為準。舊後端繼續走原來的方式，照常可用。"
         },
         {
           "kind": "item",
           "text": "Shelf pages open by clearer rules, the Rail scrolls when it holds many pages, and the Rail fits more pages; the add-page button stays after the page list.",
-          "zh": "Shelf 页面的打开位置规则更清楚；Rail 页面多时可以滚动，也能放更多页面；添加页面按钮固定在页面列表之后。"
+          "zh": "Shelf 页面的打开位置规则更清楚；Rail 页面多时可以滚动，也能放更多页面；添加页面按钮固定在页面列表之后。",
+          "tw": "Shelf 頁面的開啟位置規則更清楚；Rail 頁面多時可以滾動，也能放更多頁面；新增頁面按鈕固定在頁面列表之後。",
+          "hk": "Shelf 頁面的打開位置規則更清楚；Rail 頁面多時可以滾動，也能放更多頁面；添加頁面按鈕固定在頁面列表之後。"
         },
         {
           "kind": "item",
           "text": "Projects offer more colours, plus a custom colour.",
-          "zh": "项目颜色选项更多，也可以自定义颜色。"
+          "zh": "项目颜色选项更多，也可以自定义颜色。",
+          "tw": "專案顏色選項更多，也可以自定義顏色。",
+          "hk": "項目顏色選項更多，也可以自定義顏色。"
         },
         {
           "kind": "item",
           "text": "A session whose model is not on its profile's model list shows a warning, and new agents are checked before they are created.",
-          "zh": "会话使用的模型不在该 Profile 的模型清单里时会显示警告；新建智能体前也会先检查模型。"
+          "zh": "会话使用的模型不在该 Profile 的模型清单里时会显示警告；新建智能体前也会先检查模型。",
+          "tw": "會話使用的模型不在該 Profile 的模型清單裡時會顯示警告；新建智慧體前也會先檢查模型。",
+          "hk": "會話使用的模型不在該 Profile 的模型清單裏時會顯示警告；新建智能體前也會先檢查模型。"
         },
         {
           "kind": "item",
           "text": "Interrupt and send on a pending message interrupts the current turn and sends that message once; pending-message actions are grouped in one menu.",
-          "zh": "对待发消息执行打断并发送时，会打断当前回合，并且只发送一次；待发消息操作集中到同一个菜单。"
+          "zh": "对待发消息执行打断并发送时，会打断当前回合，并且只发送一次；待发消息操作集中到同一个菜单。",
+          "tw": "對待發訊息執行打斷並發送時，會打斷當前回合，並且只發送一次；待發訊息操作集中到同一個選單。",
+          "hk": "對待發消息執行打斷並發送時，會打斷當前回合，並且只發送一次；待發消息操作集中到同一個菜單。"
         },
         {
           "kind": "item",
           "text": "Fixes: conversation text no longer jitters at 125% and other fractional display scales; the quota and model panels no longer flash or close while the conversation scrolls; background terminals stay consistent between the chip and the Shelf; delegation rows are shown once; large pages use less memory; an agent's checkbox works across its whole selection column; flyouts no longer cover open menus.",
-          "zh": "修正：125% 等非整数显示缩放下正文不再抖动；会话滚动时额度和模型面板不再闪烁或自动关闭；后台终端在状态标签和 Shelf 中保持一致；委托记录只显示一次；大页面占用内存更少；点击智能体选择列任意位置都能勾选；浮出面板不再盖住已打开的菜单。"
+          "zh": "修正：125% 等非整数显示缩放下正文不再抖动；会话滚动时额度和模型面板不再闪烁或自动关闭；后台终端在状态标签和 Shelf 中保持一致；委托记录只显示一次；大页面占用内存更少；点击智能体选择列任意位置都能勾选；浮出面板不再盖住已打开的菜单。",
+          "tw": "修正：125% 等非整數顯示縮放下正文不再抖動；會話滾動時額度和模型面板不再閃爍或自動關閉；後臺終端機在狀態標籤和 Shelf 中保持一致；委託記錄只顯示一次；大頁面佔用記憶體更少；點選智慧體選擇列任意位置都能勾選；浮出面板不再蓋住已開啟的選單。",
+          "hk": "修正：125% 等非整數顯示縮放下正文不再抖動；會話滾動時額度和模型面板不再閃爍或自動關閉；後台終端在狀態標籤和 Shelf 中保持一致；委託記錄只顯示一次；大頁面佔用內存更少；點擊智能體選擇列任意位置都能勾選；浮出面板不再蓋住已打開的菜單。"
         },
         {
           "kind": "item",
           "text": "Old delivered messages no longer pile up at the bottom of a conversation; delegation status notices show their number and title.",
-          "zh": "旧的已送达消息不再堆在对话底部；委托状态通知用编号和标题显示。"
+          "zh": "旧的已送达消息不再堆在对话底部；委托状态通知用编号和标题显示。",
+          "tw": "舊的已送達訊息不再堆在對話底部；委託狀態通知用編號和標題顯示。",
+          "hk": "舊的已送達消息不再堆在對話底部；委託狀態通知用編號和標題顯示。"
         },
         {
           "kind": "item",
           "text": "Component setup distinguishes saved overrides from discovered paths and shows expandable diagnostics; an optional debug mode keeps bounded local diagnostics.",
-          "zh": "组件配置区分已保存的覆盖项和自动发现的路径，并提供可展开的诊断；可选的调试模式会在本机保留有容量限制的诊断信息。"
+          "zh": "组件配置区分已保存的覆盖项和自动发现的路径，并提供可展开的诊断；可选的调试模式会在本机保留有容量限制的诊断信息。",
+          "tw": "元件設定區分已儲存的覆蓋項和自動發現的路徑，並提供可展開的診斷；可選的除錯模式會在本機保留有容量限制的診斷資訊。",
+          "hk": "組件配置區分已保存的覆蓋項和自動發現的路徑，並提供可展開的診斷；可選的調試模式會在本機保留有容量限制的診斷信息。"
         },
         {
           "kind": "item",
           "text": "Compatibility: the public backend is unchanged in this release. The desktop detects what each host supports and falls back automatically; this update does not install or upgrade the backend or change existing agents' pinned runtimes.",
-          "zh": "兼容性：本次公开版不更新后端。桌面会自动识别每台主机支持的功能并自动回退；此次更新不会安装或升级后端，也不会改变已有智能体固定的运行时。"
+          "zh": "兼容性：本次公开版不更新后端。桌面会自动识别每台主机支持的功能并自动回退；此次更新不会安装或升级后端，也不会改变已有智能体固定的运行时。",
+          "tw": "相容性：本次公開版不更新後端。桌面會自動識別每臺主機支援的功能並自動回退；此次更新不會安裝或升級後端，也不會改變已有智慧體固定的執行時。",
+          "hk": "兼容性：本次公開版不更新後端。桌面會自動識別每台主機支持的功能並自動回退；此次更新不會安裝或升級後端，也不會改變已有智能體固定的運行時。"
         }
       ]
     },
@@ -454,42 +643,56 @@
         {
           "kind": "item",
           "text": "External-agent and project pickers support search and keyboard navigation; long menus scroll more steadily.",
-          "zh": "可见的外部智能体和互通项目支持搜索、键盘选择，长菜单滚动更稳定。"
+          "zh": "可见的外部智能体和互通项目支持搜索、键盘选择，长菜单滚动更稳定。",
+          "tw": "可見的外部智慧體和互通專案支援搜尋、鍵盤選擇，長選單滾動更穩定。",
+          "hk": "可見的外部智能體和互通項目支持搜索、鍵盤選擇，長菜單滾動更穩定。"
         },
         {
           "kind": "item",
           "text": "Fast scrolling through conversation history no longer flashes blank rows.",
-          "zh": "快速翻阅会话历史时不再闪出空白行。"
+          "zh": "快速翻阅会话历史时不再闪出空白行。",
+          "tw": "快速翻閱會話歷史時不再閃出空白行。",
+          "hk": "快速翻閲會話歷史時不再閃出空白行。"
         },
         {
           "kind": "item",
           "text": "A first insert refused by a transient capability check retries once; explicit native refusals and uncertain outcomes are not resent.",
-          "zh": "首次插入若遇到临时能力检查失败，会自动重试一次；明确拒绝或结果不明时不会重发。"
+          "zh": "首次插入若遇到临时能力检查失败，会自动重试一次；明确拒绝或结果不明时不会重发。",
+          "tw": "首次插入若遇到臨時能力檢查失敗，會自動重試一次；明確拒絕或結果不明時不會重發。"
         },
         {
           "kind": "item",
           "text": "Pending tooltips no longer cause continuous animation polling; side windows use their own animation clock.",
-          "zh": "修正待显示提示导致动画不停轮询的问题，侧窗口使用自己的动画时钟。"
+          "zh": "修正待显示提示导致动画不停轮询的问题，侧窗口使用自己的动画时钟。",
+          "tw": "修正待顯示提示導致動畫不停輪詢的問題，側視窗使用自己的動畫時鐘。",
+          "hk": "修正待顯示提示導致動畫不停輪詢的問題，側窗口使用自己的動畫時鐘。"
         },
         {
           "kind": "item",
           "text": "New Profile provider cards use brand icons and the names Codex and Claude; Kimi omits the Moonshot suffix.",
-          "zh": "新建 Profile 的提供商卡片使用品牌图标，显示 Codex、Claude，Kimi 不再附带 Moonshot。"
+          "zh": "新建 Profile 的提供商卡片使用品牌图标，显示 Codex、Claude，Kimi 不再附带 Moonshot。",
+          "tw": "新建 Profile 的提供商卡片使用品牌圖示，顯示 Codex、Claude，Kimi 不再附帶 Moonshot。",
+          "hk": "新建 Profile 的提供商卡片使用品牌圖標，顯示 Codex、Claude，Kimi 不再附帶 Moonshot。"
         },
         {
           "kind": "item",
           "text": "Source-file actions open in a hover submenu with keyboard navigation.",
-          "zh": "来源文件操作改为悬停展开的子菜单，也支持键盘操作。"
+          "zh": "来源文件操作改为悬停展开的子菜单，也支持键盘操作。",
+          "tw": "來原始檔操作改為懸停展開的子選單，也支援鍵盤操作。",
+          "hk": "來源文件操作改為懸停展開的子菜單，也支持鍵盤操作。"
         },
         {
           "kind": "item",
           "text": "Side chat explains rejected input and runtime errors, and keeps the draft editable.",
-          "zh": "侧聊显示具体的输入或运行时错误，失败后草稿仍可编辑，不再只显示 invalid text。"
+          "zh": "侧聊显示具体的输入或运行时错误，失败后草稿仍可编辑，不再只显示 invalid text。",
+          "tw": "側聊顯示具體的輸入或執行時錯誤，失敗後草稿仍可編輯，不再只顯示 invalid text。",
+          "hk": "側聊顯示具體的輸入或運行時錯誤，失敗後草稿仍可編輯，不再只顯示 invalid text。"
         },
         {
           "kind": "item",
           "text": "Avatar theme cards show one portrait per card. Portraits are AI-generated and may be revised in later versions.",
-          "zh": "头像主题卡片每张显示一幅立绘。头像为 AI 生成，未精修，后续版本随时可能更换。"
+          "zh": "头像主题卡片每张显示一幅立绘。头像为 AI 生成，未精修，后续版本随时可能更换。",
+          "tw": "頭像主題卡片每張顯示一幅立繪。頭像為 AI 生成，未精修，後續版本隨時可能更換。"
         },
         {
           "kind": "heading",
@@ -498,22 +701,30 @@
         {
           "kind": "item",
           "text": "Hide the sidebar and peek from its edge; title-bar capsules are clearer over wallpaper, toolbars wrap, and submenus stay inside the window.",
-          "zh": "隐藏侧栏后可从边缘临时查看；顶栏按钮在壁纸上更清楚，工具栏会换行，子菜单不再被裁掉。"
+          "zh": "隐藏侧栏后可从边缘临时查看；顶栏按钮在壁纸上更清楚，工具栏会换行，子菜单不再被裁掉。",
+          "tw": "隱藏側欄後可從邊緣臨時檢視；頂欄按鈕在桌布上更清楚，工具欄會換行，子選單不再被裁掉。",
+          "hk": "隱藏側欄後可從邊緣臨時查看；頂欄按鈕在壁紙上更清楚，工具欄會換行，子菜單不再被裁掉。"
         },
         {
           "kind": "item",
           "text": "Turn diffs open faster in a full-height Shelf page. Delegation details have a Back action, and scrolling up no longer pulls the conversation back down.",
-          "zh": "本轮改动打开更快，使用全高工具页；委托详情增加返回入口，向上翻阅历史时不再被拉回底部。"
+          "zh": "本轮改动打开更快，使用全高工具页；委托详情增加返回入口，向上翻阅历史时不再被拉回底部。",
+          "tw": "本輪改動開啟更快，使用全高工具頁；委託詳情增加返回入口，向上翻閱歷史時不再被拉回底部。",
+          "hk": "本輪改動打開更快，使用全高工具頁；委託詳情增加返回入口，向上翻閲歷史時不再被拉回底部。"
         },
         {
           "kind": "item",
           "text": "Pinned project pages follow the current project, and project handover actions hide when there is nothing to handle.",
-          "zh": "固定的项目视图直接打开当前项目；没有待办事项时，项目交接操作区自动隐藏。"
+          "zh": "固定的项目视图直接打开当前项目；没有待办事项时，项目交接操作区自动隐藏。",
+          "tw": "固定的專案檢視直接開啟當前專案；沒有待辦事項時，專案交接操作區自動隱藏。",
+          "hk": "固定的項目視圖直接打開當前項目；沒有待辦事項時，項目交接操作區自動隱藏。"
         },
         {
           "kind": "item",
           "text": "Fill mode uses the available workspace, code and CJK fonts can be chosen separately, and quota gauges have individual display switches.",
-          "zh": "填满模式可铺满工作区；代码和中文字体可单独选择；每条额度可分别控制显示。"
+          "zh": "填满模式可铺满工作区；代码和中文字体可单独选择；每条额度可分别控制显示。",
+          "tw": "填滿模式可鋪滿工作區；程式碼和中文字型可單獨選擇；每條額度可分別控制顯示。",
+          "hk": "填滿模式可鋪滿工作區；代碼和中文字體可單獨選擇；每條額度可分別控制顯示。"
         },
         {
           "kind": "heading",
@@ -522,12 +733,16 @@
         {
           "kind": "item",
           "text": "The new default avatar pack includes 20 themes and 720 portraits, with different portraits assigned within a project where possible. The images are AI-generated and may be revised in later versions; the package is about 50 MB larger.",
-          "zh": "新版默认头像包含二十套主题、七百二十张立绘，同一项目尽量分配不同头像。AI 生成，未精修，后续版本随时可能更换；安装包约增加五十兆。"
+          "zh": "新版默认头像包含二十套主题、七百二十张立绘，同一项目尽量分配不同头像。AI 生成，未精修，后续版本随时可能更换；安装包约增加五十兆。",
+          "tw": "新版預設頭像包含二十套主題、七百二十張立繪，同一專案儘量分配不同頭像。AI 生成，未精修，後續版本隨時可能更換；安裝包約增加五十兆。",
+          "hk": "新版默認頭像包含二十套主題、七百二十張立繪，同一項目儘量分配不同頭像。AI 生成，未精修，後續版本隨時可能更換；安裝包約增加五十兆。"
         },
         {
           "kind": "item",
           "text": "Multi-window remains experimental and off by default. Extra windows can increase CPU usage; opening three or more windows shows a one-time notice.",
-          "zh": "多窗口仍为默认关闭的实验功能；增加窗口可能提高处理器占用，打开三个及以上窗口时会出现一次提示。"
+          "zh": "多窗口仍为默认关闭的实验功能；增加窗口可能提高处理器占用，打开三个及以上窗口时会出现一次提示。",
+          "tw": "多視窗仍為預設關閉的實驗功能；增加視窗可能提高處理器佔用，開啟三個及以上視窗時會出現一次提示。",
+          "hk": "多窗口仍為默認關閉的實驗功能；增加窗口可能提高處理器佔用，打開三個及以上窗口時會出現一次提示。"
         },
         {
           "kind": "heading",
@@ -536,22 +751,29 @@
         {
           "kind": "item",
           "text": "On hosts with the matching capabilities, use delegation routing approvals, remote file copies, project services, eligible service owners, Kimi accounts, DSH relay addresses and runtime variants. Older hosts keep their supported controls.",
-          "zh": "搭配新版主机及对应能力，可使用委托路由审批、远程文件副本、项目服务、合适的服务负责人、账号管理、中转地址和运行时变体；这些入口需要后端升级至对应版本，旧主机继续显示它支持的功能。"
+          "zh": "搭配新版主机及对应能力，可使用委托路由审批、远程文件副本、项目服务、合适的服务负责人、账号管理、中转地址和运行时变体；这些入口需要后端升级至对应版本，旧主机继续显示它支持的功能。",
+          "tw": "搭配新版主機及對應能力，可使用委託路由審批、遠端檔案副本、專案服務、合適的服務負責人、帳號管理、中轉地址和執行時變體；這些入口需要後端升級至對應版本，舊主機繼續顯示它支援的功能。",
+          "hk": "搭配新版主機及對應能力，可使用委託路由審批、遠程文件副本、項目服務、合適的服務負責人、帳號管理、中轉地址和運行時變體；這些入口需要後端升級至對應版本，舊主機繼續顯示它支持的功能。"
         },
         {
           "kind": "item",
           "text": "DSH and Kimi are labelled experimental. Existing agents keep their pinned runtimes; this desktop package does not upgrade the daemon.",
-          "zh": "两种新增提供商均标为实验功能；已有智能体继续使用固定的运行时，桌面安装包不会升级后端。"
+          "zh": "两种新增提供商均标为实验功能；已有智能体继续使用固定的运行时，桌面安装包不会升级后端。",
+          "tw": "兩種新增提供商均標為實驗功能；已有智慧體繼續使用固定的執行時，桌面安裝包不會升級後端。",
+          "hk": "兩種新增提供商均標為實驗功能；已有智能體繼續使用固定的運行時，桌面安裝包不會升級後端。"
         },
         {
           "kind": "item",
           "text": "Automatic-retry waiting status appears only when the host advertises support.",
-          "zh": "等待自动重试状态需要后端升级至下一版本；旧主机暂不显示。"
+          "zh": "等待自动重试状态需要后端升级至下一版本；旧主机暂不显示。",
+          "tw": "等待自動重試狀態需要後端升級至下一版本；舊主機暫不顯示。"
         },
         {
           "kind": "item",
           "text": "Service and browser pages remember zoom; image menus offer viewing, copying and saving. Remote file copies support progress, cancellation and per-copy retention.",
-          "zh": "服务页和浏览器页会记住缩放比例；图片菜单支持查看、复制和保存；远程副本支持进度、取消和逐份保留。"
+          "zh": "服务页和浏览器页会记住缩放比例；图片菜单支持查看、复制和保存；远程副本支持进度、取消和逐份保留。",
+          "tw": "服務頁和瀏覽器頁會記住縮放比例；圖片選單支援檢視、複製和儲存；遠端副本支援進度、取消和逐份保留。",
+          "hk": "服務頁和瀏覽器頁會記住縮放比例；圖片菜單支持查看、複製和保存；遠程副本支持進度、取消和逐份保留。"
         },
         {
           "kind": "heading",
@@ -560,17 +782,23 @@
         {
           "kind": "item",
           "text": "On supported hosts, review delegation approvals, pause a group, stop descendants, control continuation rounds and budgets, and close stuck agent messages with a recorded reason. Older hosts keep their supported controls.",
-          "zh": "在支持这些能力的主机上，可以复核委托审批、批量暂停、停止后续委托、管理续轮和额度，并带理由关闭卡住的智能体消息。旧主机继续显示它支持的入口。"
+          "zh": "在支持这些能力的主机上，可以复核委托审批、批量暂停、停止后续委托、管理续轮和额度，并带理由关闭卡住的智能体消息。旧主机继续显示它支持的入口。",
+          "tw": "在支援這些能力的主機上，可以複核委託審批、批次暫停、停止後續委託、管理續輪和額度，並帶理由關閉卡住的智慧體訊息。舊主機繼續顯示它支援的入口。",
+          "hk": "在支持這些能力的主機上，可以複核委託審批、批量暫停、停止後續委託、管理續輪和額度，並帶理由關閉卡住的智能體消息。舊主機繼續顯示它支持的入口。"
         },
         {
           "kind": "item",
           "text": "Abandoned or stopped delegations leave project cards after the confirmed state arrives; pending decisions refresh when the host reconnects or the window regains focus.",
-          "zh": "放弃或停止委托后，项目卡片会按确认后的状态更新；主机重连或窗口重新获得焦点时，会重新核对待处理事项。"
+          "zh": "放弃或停止委托后，项目卡片会按确认后的状态更新；主机重连或窗口重新获得焦点时，会重新核对待处理事项。",
+          "tw": "放棄或停止委託後，專案卡片會按確認後的狀態更新；主機重連或視窗重新獲得焦點時，會重新核對待處理事項。",
+          "hk": "放棄或停止委託後，項目卡片會按確認後的狀態更新；主機重連或窗口重新獲得焦點時，會重新核對待處理事項。"
         },
         {
           "kind": "item",
           "text": "Confirmed owner delivery supersedes stale pending rows. Uncertain writes keep their original request identity across reloads instead of being resent automatically.",
-          "zh": "确认送达的主人消息不再被旧的待处理状态盖回；结果不明确的操作在重载后保留原请求身份，不会自动重发。"
+          "zh": "确认送达的主人消息不再被旧的待处理状态盖回；结果不明确的操作在重载后保留原请求身份，不会自动重发。",
+          "tw": "確認送達的主人訊息不再被舊的待處理狀態蓋回；結果不明確的操作在重新載入後保留原請求身份，不會自動重發。",
+          "hk": "確認送達的主人消息不再被舊的待處理狀態蓋回；結果不明確的操作在重載後保留原請求身份，不會自動重發。"
         },
         {
           "kind": "heading",
@@ -579,17 +807,22 @@
         {
           "kind": "item",
           "text": "Short panes keep room for history: the composer is capped, upcoming messages fold to one row, and the composer toolbar wraps instead of clipping.",
-          "zh": "矮窗格会为历史记录留出空间：输入框限制高度，接下来的消息收成一行，输入框工具栏空间不足时换行，不再被裁掉。"
+          "zh": "矮窗格会为历史记录留出空间：输入框限制高度，接下来的消息收成一行，输入框工具栏空间不足时换行，不再被裁掉。",
+          "tw": "矮窗格會為歷史記錄留出空間：輸入框限制高度，接下來的訊息收成一行，輸入框工具欄空間不足時換行，不再被裁掉。",
+          "hk": "矮窗格會為歷史記錄留出空間：輸入框限制高度，接下來的消息收成一行，輸入框工具欄空間不足時換行，不再被裁掉。"
         },
         {
           "kind": "item",
           "text": "Shelf splits collapse only when minimum page heights no longer fit. Dividers beside folded pages remain draggable, Shelf widths stay steady, and the gap beside the sidebar resizes it.",
-          "zh": "工具页拆分只在放不下最小高度时收起；收起页旁的分隔条仍可拖动，工具页开合宽度更稳定，侧栏与会话之间的空隙也能调整侧栏宽度。"
+          "zh": "工具页拆分只在放不下最小高度时收起；收起页旁的分隔条仍可拖动，工具页开合宽度更稳定，侧栏与会话之间的空隙也能调整侧栏宽度。",
+          "tw": "工具頁拆分只在放不下最小高度時收起；收起頁旁的分隔條仍可拖動，工具頁開合寬度更穩定，側欄與會話之間的空隙也能調整側欄寬度。"
         },
         {
           "kind": "item",
           "text": "Conversation scrolling stays anchored while upcoming rows shrink and panes maximise or restore. Project activity keeps a useful share of its page.",
-          "zh": "接下来内容缩短、窗格最大化或还原时，历史滚动位置更稳定；项目动态区域也会保留足够的可用空间。"
+          "zh": "接下来内容缩短、窗格最大化或还原时，历史滚动位置更稳定；项目动态区域也会保留足够的可用空间。",
+          "tw": "接下來內容縮短、窗格最大化或還原時，歷史滾動位置更穩定；專案動態區域也會保留足夠的可用空間。",
+          "hk": "接下來內容縮短、窗格最大化或還原時，歷史滾動位置更穩定；項目動態區域也會保留足夠的可用空間。"
         },
         {
           "kind": "heading",
@@ -598,27 +831,37 @@
         {
           "kind": "item",
           "text": "Sent and historical images reopen more reliably. Claude image input converted to a file path shows its thumbnail and an explicit path-insertion label; missing images keep a clear placeholder.",
-          "zh": "发送后的图片和历史图片重新打开更可靠；Claude 图片转成文件路径插入时，会显示缩略图和路径插入标记，图片失效时保留明确的占位提示。"
+          "zh": "发送后的图片和历史图片重新打开更可靠；Claude 图片转成文件路径插入时，会显示缩略图和路径插入标记，图片失效时保留明确的占位提示。",
+          "tw": "傳送後的圖片和歷史圖片重新開啟更可靠；Claude 圖片轉成檔案路徑插入時，會顯示縮圖和路徑插入標記，圖片失效時保留明確的佔位提示。",
+          "hk": "發送後的圖片和歷史圖片重新打開更可靠；Claude 圖片轉成文件路徑插入時，會顯示縮略圖和路徑插入標記，圖片失效時保留明確的佔位提示。"
         },
         {
           "kind": "item",
           "text": "Dark code highlighting, danger-button contrast, CJK font fallback, portraits, sender names and status-row sizing are more consistent. Runtime settings group native, Claude and DSH versions more clearly.",
-          "zh": "深色代码高亮、危险按钮对比度、中日韩字体回退、头像、发送者名称和状态行高度更一致；运行时设置也更清楚地分组显示原生程序、Claude 和 DSH 版本。"
+          "zh": "深色代码高亮、危险按钮对比度、中日韩字体回退、头像、发送者名称和状态行高度更一致；运行时设置也更清楚地分组显示原生程序、Claude 和 DSH 版本。",
+          "tw": "深色程式碼高亮、危險按鈕對比度、中日韓字型回退、頭像、傳送者名稱和狀態行高度更一致；執行時設定也更清楚地分組顯示原生程式、Claude 和 DSH 版本。",
+          "hk": "深色代碼高亮、危險按鈕對比度、中日韓字體回退、頭像、發送者名稱和狀態行高度更一致；運行時設定也更清楚地分組顯示原生程序、Claude 和 DSH 版本。"
         },
         {
           "kind": "item",
           "text": "Open file viewers can refresh after confirmed file changes while protecting drafts and HTML form state. Artifacts offer link and file-path copying; panel guides and rules controls are easier to reach.",
-          "zh": "打开的文件可在确认变更后自动刷新，同时保护未保存内容和 HTML 表单状态。成果支持复制链接与文件路径，面板引导和规则设置入口也更容易找到。"
+          "zh": "打开的文件可在确认变更后自动刷新，同时保护未保存内容和 HTML 表单状态。成果支持复制链接与文件路径，面板引导和规则设置入口也更容易找到。",
+          "tw": "開啟的檔案可在確認變更後自動重新整理，同時保護未儲存內容和 HTML 表單狀態。成果支援複製連結與檔案路徑，面板引導和規則設定入口也更容易找到。",
+          "hk": "打開的文件可在確認變更後自動刷新，同時保護未保存內容和 HTML 表單狀態。成果支持複製鏈接與文件路徑，面板引導和規則設定入口也更容易找到。"
         },
         {
           "kind": "item",
           "text": "Background reads share bounded host queues and 503 cooldowns while foreground actions remain responsive. SSH hosts can try ordered addresses, with forwarding disabled and host identity checked.",
-          "zh": "后台读取共用有上限的主机队列和 503 等待，前台操作仍可及时响应。SSH 主机可按顺序尝试多个地址，禁用转发，并核对主机身份。"
+          "zh": "后台读取共用有上限的主机队列和 503 等待，前台操作仍可及时响应。SSH 主机可按顺序尝试多个地址，禁用转发，并核对主机身份。",
+          "tw": "後臺讀取共用有上限的主機佇列和 503 等待，前臺操作仍可及時響應。SSH 主機可按順序嘗試多個地址，停用轉發，並核對主機身份。",
+          "hk": "後台讀取共用有上限的主機隊列和 503 等待，前台操作仍可及時響應。SSH 主機可按順序嘗試多個地址，禁用轉發，並核對主機身份。"
         },
         {
           "kind": "item",
           "text": "Fix image submission by uploading attachments before submitting the message.",
-          "zh": "修复图片发送失败的问题：先上传附件，再提交消息。"
+          "zh": "修复图片发送失败的问题：先上传附件，再提交消息。",
+          "tw": "修復圖片傳送失敗的問題：先上傳附件，再提交訊息。",
+          "hk": "修復圖片發送失敗的問題：先上傳附件，再提交消息。"
         },
         {
           "kind": "heading",
@@ -627,17 +870,23 @@
         {
           "kind": "item",
           "text": "Cutex 0.2.0 “Beautiful World” adds workspace groups, Shelf and tray layouts, guided setup, reorganized settings and collaboration controls. Upgrade from 0.1.x without creating new agents or changing their pinned runtimes.",
-          "zh": "本次更新把工作区、Shelf 和托盘的新布局，与入门引导、设置整理和协作改进放在一起。从旧版本升级时，无须重新创建智能体，也不会自动更换已有会话固定使用的运行时。"
+          "zh": "本次更新把工作区、Shelf 和托盘的新布局，与入门引导、设置整理和协作改进放在一起。从旧版本升级时，无须重新创建智能体，也不会自动更换已有会话固定使用的运行时。",
+          "tw": "本次更新把工作區、Shelf 和托盤的新佈局，與入門引導、設定整理和協作改進放在一起。從舊版本升級時，無須重新建立智慧體，也不會自動更換已有會話固定使用的執行時。",
+          "hk": "本次更新把工作區、Shelf 和托盤的新佈局，與入門引導、設定整理和協作改進放在一起。從舊版本升級時，無須重新創建智能體，也不會自動更換已有會話固定使用的運行時。"
         },
         {
           "kind": "item",
           "text": "Event-blob images, agent pause/resume and the Claude Code source choice require matching host and runtime capabilities. Update the desktop and each host separately.",
-          "zh": "图片引用、智能体暂停与继续、Claude 来源选择，需要主机和运行时声明相应能力。桌面应用和各台主机需要分别更新。"
+          "zh": "图片引用、智能体暂停与继续、Claude 来源选择，需要主机和运行时声明相应能力。桌面应用和各台主机需要分别更新。",
+          "tw": "圖片引用、智慧體暫停與繼續、Claude 來源選擇，需要主機和執行時宣告相應能力。桌面應用程式和各臺主機需要分別更新。",
+          "hk": "圖片引用、智能體暫停與繼續、Claude 來源選擇，需要主機和運行時聲明相應能力。桌面應用和各台主機需要分別更新。"
         },
         {
           "kind": "item",
           "text": "Older hosts remain usable. Supported conversations and tools stay available; pause controls and Claude source selection stay unavailable when the host does not advertise them. Existing inline images and older history-media references remain readable. An unavailable image shows a placeholder instead of failing the conversation.",
-          "zh": "旧主机仍可连接，原有会话和工具继续按主机支持的功能使用。主机不支持时，不显示智能体暂停入口，也不能选择新的模型程序来源。旧版内嵌图片和历史图片仍可读取，暂时无法读取的图片显示占位提示，不会让整个会话打不开。"
+          "zh": "旧主机仍可连接，原有会话和工具继续按主机支持的功能使用。主机不支持时，不显示智能体暂停入口，也不能选择新的模型程序来源。旧版内嵌图片和历史图片仍可读取，暂时无法读取的图片显示占位提示，不会让整个会话打不开。",
+          "tw": "舊主機仍可連線，原有會話和工具繼續按主機支援的功能使用。主機不支援時，不顯示智慧體暫停入口，也不能選擇新的模型程式來源。舊版內嵌圖片和歷史圖片仍可讀取，暫時無法讀取的圖片顯示佔位提示，不會讓整個會話打不開。",
+          "hk": "舊主機仍可連接，原有會話和工具繼續按主機支持的功能使用。主機不支持時，不顯示智能體暫停入口，也不能選擇新的模型程序來源。舊版內嵌圖片和歷史圖片仍可讀取，暫時無法讀取的圖片顯示佔位提示，不會讓整個會話打不開。"
         },
         {
           "kind": "heading",
@@ -646,22 +895,30 @@
         {
           "kind": "item",
           "text": "Each conversation remembers its own Shelf, pages, tabs, widths and folded state. Open conversations side by side, project one into a Shelf, or return to a saved workspace from the tray. Larger windows can allow a third conversation column.",
-          "zh": "每个会话会记住自己的工具页、标签、宽度和收起状态。你可以并排打开会话，把另一个会话放进工具页，或从托盘返回原来的工作区。大屏幕可以开启第三列会话。"
+          "zh": "每个会话会记住自己的工具页、标签、宽度和收起状态。你可以并排打开会话，把另一个会话放进工具页，或从托盘返回原来的工作区。大屏幕可以开启第三列会话。",
+          "tw": "每個會話會記住自己的工具頁、標籤、寬度和收起狀態。你可以並排開啟會話，把另一個會話放進工具頁，或從托盤返回原來的工作區。大螢幕可以開啟第三列會話。",
+          "hk": "每個會話會記住自己的工具頁、標籤、寬度和收起狀態。你可以並排打開會話，把另一個會話放進工具頁，或從托盤返回原來的工作區。大屏幕可以開啓第三列會話。"
         },
         {
           "kind": "item",
           "text": "Drag pages, tabs and panes to merge, split or move them. Drop previews show the result before you let go, and layout changes offer Undo. The outline or filled preview choice now applies consistently.",
-          "zh": "拖动页面、标签和窗格，可以合并、拆分或移动。松开鼠标前会预览放置结果，改动后可以撤销。框线或填色的预览选项现在会一致地应用到放置区域。"
+          "zh": "拖动页面、标签和窗格，可以合并、拆分或移动。松开鼠标前会预览放置结果，改动后可以撤销。框线或填色的预览选项现在会一致地应用到放置区域。",
+          "tw": "拖動頁面、標籤和窗格，可以合併、拆分或移動。鬆開滑鼠前會預覽放置結果，改動後可以撤銷。框線或填色的預覽選項現在會一致地套用到放置區域。",
+          "hk": "拖動頁面、標籤和窗格，可以合併、拆分或移動。鬆開鼠標前會預覽放置結果，改動後可以撤銷。框線或填色的預覽選項現在會一致地套用到放置區域。"
         },
         {
           "kind": "item",
           "text": "Conversation headers keep the agent’s status and notifications beside its role, with service links in a compact menu. Panels can be folded, maximised or shown full screen; resizing remains available beside a folded Shelf.",
-          "zh": "会话标题把状态和通知放在角色旁，服务入口收在紧凑的菜单中。面板可以收起、最大化或全屏显示，工具页收起后仍能调整会话宽度。"
+          "zh": "会话标题把状态和通知放在角色旁，服务入口收在紧凑的菜单中。面板可以收起、最大化或全屏显示，工具页收起后仍能调整会话宽度。",
+          "tw": "會話標題把狀態和通知放在角色旁，服務入口收在緊湊的選單中。面板可以收起、最大化或全螢幕顯示，工具頁收起後仍能調整會話寬度。",
+          "hk": "會話標題把狀態和通知放在角色旁，服務入口收在緊湊的菜單中。面板可以收起、最大化或全屏顯示，工具頁收起後仍能調整會話寬度。"
         },
         {
           "kind": "item",
           "text": "The desktop and tray have separate shortcut lists. Drag to pin, unpin or put an item on the desktop; reorder tray pins and optionally use two rows. Home widgets can be added, moved and resized.",
-          "zh": "桌面图标和托盘固定项分开保存。拖动可以固定、取消固定，或把一项放到桌面上；托盘固定项可排序，也可开启两排。主页小组件可以添加、移动和调整大小。"
+          "zh": "桌面图标和托盘固定项分开保存。拖动可以固定、取消固定，或把一项放到桌面上；托盘固定项可排序，也可开启两排。主页小组件可以添加、移动和调整大小。",
+          "tw": "桌面圖示和托盤固定項分開儲存。拖動可以固定、取消固定，或把一項放到桌面上；托盤固定項可排序，也可開啟兩排。主頁小元件可以新增、移動和調整大小。",
+          "hk": "桌面圖標和托盤固定項分開保存。拖動可以固定、取消固定，或把一項放到桌面上；托盤固定項可排序，也可開啓兩排。主頁小組件可以添加、移動和調整大小。"
         },
         {
           "kind": "heading",
@@ -670,27 +927,37 @@
         {
           "kind": "item",
           "text": "The roster, compact sidebar and quick switcher make agents, services, artifacts and pages easier to find. Project view collects members, activity and results. Agent and project badges have clearer editing and wider labels on supported hosts.",
-          "zh": "花名册、窄侧栏和快速切换器，方便查找智能体、服务、成果和页面。项目视图集中显示成员、动态和结果；智能体与项目徽章的编辑入口更清楚，新主机支持更宽的标记。"
+          "zh": "花名册、窄侧栏和快速切换器，方便查找智能体、服务、成果和页面。项目视图集中显示成员、动态和结果；智能体与项目徽章的编辑入口更清楚，新主机支持更宽的标记。",
+          "tw": "花名冊、窄側欄和快速切換器，方便查詢智慧體、服務、成果和頁面。專案檢視集中顯示成員、動態和結果；智慧體與專案徽章的編輯入口更清楚，新主機支援更寬的標記。",
+          "hk": "花名冊、窄側欄和快速切換器，方便查找智能體、服務、成果和頁面。項目視圖集中顯示成員、動態和結果；智能體與項目徽章的編輯入口更清楚，新主機支持更寬的標記。"
         },
         {
           "kind": "item",
           "text": "Projects can show their director and operators, director change notices, pending handovers and start records awaiting review. These controls follow the host’s capabilities and your permissions. The role names remain customisable.",
-          "zh": "项目可以显示主管和副主管、主管变更通知、待交接事项，以及需要复核的启动记录。入口按主机功能和你的权限显示，角色称呼仍可自定义。"
+          "zh": "项目可以显示主管和副主管、主管变更通知、待交接事项，以及需要复核的启动记录。入口按主机功能和你的权限显示，角色称呼仍可自定义。",
+          "tw": "專案可以顯示主管和副主管、主管變更通知、待交接事項，以及需要複核的啟動記錄。入口按主機功能和你的權限顯示，角色稱呼仍可自定義。",
+          "hk": "項目可以顯示主管和副主管、主管變更通知、待交接事項，以及需要複核的啓動記錄。入口按主機功能和你的權限顯示，角色稱呼仍可自定義。"
         },
         {
           "kind": "item",
           "text": "Type @ in the composer to choose an agent or a file. Agent mentions appear as avatar chips, keep the exact agent identity when copied or pasted, and open that agent when clicked, including on another host.",
-          "zh": "在输入框输入 @，可以选择智能体或文件。智能体会显示为头像标签，复制、粘贴后仍指向同一个成员；点击可以打开对应会话，也支持另一台主机上的成员。"
+          "zh": "在输入框输入 @，可以选择智能体或文件。智能体会显示为头像标签，复制、粘贴后仍指向同一个成员；点击可以打开对应会话，也支持另一台主机上的成员。",
+          "tw": "在輸入框輸入 @，可以選擇智慧體或檔案。智慧體會顯示為頭像標籤，複製、粘貼後仍指向同一個成員；點選可以開啟對應會話，也支援另一臺主機上的成員。",
+          "hk": "在輸入框輸入 @，可以選擇智能體或文件。智能體會顯示為頭像標籤，複製、粘貼後仍指向同一個成員；點擊可以打開對應會話，也支持另一台主機上的成員。"
         },
         {
           "kind": "item",
           "text": "Pause an agent to let its current turn finish before it stops starting new turns. Later messages, delegations and reminders wait until you resume it. This is separate from pausing new delegations, which leaves running delegations alone. Requires the matching host capability.",
-          "zh": "暂停智能体时，它会先完成当前这一轮，再停止开始新的一轮。后续消息、委托和提醒排队等待，继续后再处理。这与「暂停新委托」不同，后者不会停止正在执行的委托；智能体暂停需要新版主机。"
+          "zh": "暂停智能体时，它会先完成当前这一轮，再停止开始新的一轮。后续消息、委托和提醒排队等待，继续后再处理。这与「暂停新委托」不同，后者不会停止正在执行的委托；智能体暂停需要新版主机。",
+          "tw": "暫停智慧體時，它會先完成當前這一輪，再停止開始新的一輪。後續訊息、委託和提醒排隊等待，繼續後再處理。這與「暫停新委託」不同，後者不會停止正在執行的委託；智慧體暫停需要新版主機。",
+          "hk": "暫停智能體時，它會先完成當前這一輪，再停止開始新的一輪。後續消息、委託和提醒排隊等待，繼續後再處理。這與「暫停新委託」不同，後者不會停止正在執行的委託；智能體暫停需要新版主機。"
         },
         {
           "kind": "item",
           "text": "Character avatar themes can be mixed, while emoji and initials remain available. A one-time cleanup removes accidentally saved default emoji so those agents follow the chosen avatar style again. Director headwear includes crown and mianguan styles, with agent state still visible.",
-          "zh": "拟人头像主题可以混用，也保留表情和首字头像。升级时会一次性清除以前误保存的默认表情，让这些智能体重新跟随所选头像风格。主管头饰新增王冠和冕旒，工作状态仍显示在头像上。"
+          "zh": "拟人头像主题可以混用，也保留表情和首字头像。升级时会一次性清除以前误保存的默认表情，让这些智能体重新跟随所选头像风格。主管头饰新增王冠和冕旒，工作状态仍显示在头像上。",
+          "tw": "擬人頭像主題可以混用，也保留表情和首字頭像。升級時會一次性清除以前誤儲存的預設表情，讓這些智慧體重新跟隨所選頭像風格。主管頭飾新增王冠和冕旒，工作狀態仍顯示在頭像上。",
+          "hk": "擬人頭像主題可以混用，也保留表情和首字頭像。升級時會一次性清除以前誤保存的默認表情，讓這些智能體重新跟隨所選頭像風格。主管頭飾新增王冠和冕旒，工作狀態仍顯示在頭像上。"
         },
         {
           "kind": "heading",
@@ -699,22 +966,30 @@
         {
           "kind": "item",
           "text": "The composer and Next panel work together. Queue, steer and next-turn delivery are labelled more accurately, including Claude messages with images. Messages already read or cancelled leave the pending list without jumping the layout.",
-          "zh": "输入框和「接下来」面板一起工作。排队、插入和下一轮发送的说明更准确，也能区分带图片的消息。已经读取或取消的消息会离开待处理列表，布局不会因此来回跳动。"
+          "zh": "输入框和「接下来」面板一起工作。排队、插入和下一轮发送的说明更准确，也能区分带图片的消息。已经读取或取消的消息会离开待处理列表，布局不会因此来回跳动。",
+          "tw": "輸入框和「接下來」面板一起工作。排隊、插入和下一輪發送的說明更準確，也能區分帶圖片的訊息。已經讀取或取消的訊息會離開待處理列表，佈局不會因此來回跳動。",
+          "hk": "輸入框和「接下來」面板一起工作。排隊、插入和下一輪發送的説明更準確，也能區分帶圖片的消息。已經讀取或取消的消息會離開待處理列表，佈局不會因此來回跳動。"
         },
         {
           "kind": "item",
           "text": "Large event images use authenticated blob references on supporting hosts instead of being copied repeatedly through the event stream. Lazy loading reserves the image’s space when its dimensions are known. Existing inline images remain supported.",
-          "zh": "新版主机把大图片作为经过授权的引用传递，减少事件中反复复制图片造成的内存和存储占用。延后加载时，会尽量按已知尺寸保留图片位置；旧的内嵌图片格式继续支持。"
+          "zh": "新版主机把大图片作为经过授权的引用传递，减少事件中反复复制图片造成的内存和存储占用。延后加载时，会尽量按已知尺寸保留图片位置；旧的内嵌图片格式继续支持。",
+          "tw": "新版主機把大圖片作為經過授權的引用傳遞，減少事件中反覆複製圖片造成的記憶體和儲存佔用。延後載入時，會盡量按已知尺寸保留圖片位置；舊的內嵌圖片格式繼續支援。",
+          "hk": "新版主機把大圖片作為經過授權的引用傳遞，減少事件中反覆複製圖片造成的內存和存儲佔用。延後加載時，會盡量按已知尺寸保留圖片位置；舊的內嵌圖片格式繼續支持。"
         },
         {
           "kind": "item",
           "text": "Enlarge images in the side pane, zoom or pan them, and copy the image itself. Editing queued messages keeps their image attachments. HTML files can be viewed as an offline page or as source.",
-          "zh": "图片可以在侧边放大、缩放、移动，并复制图片本身。编辑排队消息时会保留图片附件；本地网页文件可以离线查看页面，也可以切换到源码。"
+          "zh": "图片可以在侧边放大、缩放、移动，并复制图片本身。编辑排队消息时会保留图片附件；本地网页文件可以离线查看页面，也可以切换到源码。",
+          "tw": "圖片可以在側邊放大、縮放、移動，並複製圖片本身。編輯排隊訊息時會保留圖片附件；本地網頁檔案可以離線檢視頁面，也可以切換到原始碼。",
+          "hk": "圖片可以在側邊放大、縮放、移動，並複製圖片本身。編輯排隊消息時會保留圖片附件；本地網頁文件可以離線查看頁面，也可以切換到源碼。"
         },
         {
           "kind": "item",
           "text": "Turn actions, notes and bookmarks are easier to reach. Tool rows keep a steadier height as work completes. Tab and Shift+Tab in a terminal are left to the shell for completion.",
-          "zh": "回合操作、笔记和书签更容易找到。工具执行前后的行高更稳定；终端中的制表键与反向制表键交给命令行处理，用于补全。"
+          "zh": "回合操作、笔记和书签更容易找到。工具执行前后的行高更稳定；终端中的制表键与反向制表键交给命令行处理，用于补全。",
+          "tw": "回合操作、筆記和書籤更容易找到。工具執行前後的行高更穩定；終端機中的製表鍵與反向製表鍵交給命令列處理，用於補全。",
+          "hk": "回合操作、筆記和書籤更容易找到。工具執行前後的行高更穩定；終端中的製表鍵與反向製表鍵交給命令行處理，用於補全。"
         },
         {
           "kind": "heading",
@@ -723,17 +998,23 @@
         {
           "kind": "item",
           "text": "New-agent setup can recommend a Profile after you choose a provider. Supported agents can fork into another Profile of the same provider after a preview of the target and prompt-cache sharing.",
-          "zh": "新建智能体时，可以先选择提供方，再获得配置推荐。支持分叉的智能体可以选择同一提供方的另一个配置，确认前会预览目标配置和提示缓存是否共用。"
+          "zh": "新建智能体时，可以先选择提供方，再获得配置推荐。支持分叉的智能体可以选择同一提供方的另一个配置，确认前会预览目标配置和提示缓存是否共用。",
+          "tw": "新建智慧體時，可以先選擇提供方，再獲得設定推薦。支援分叉的智慧體可以選擇同一提供方的另一個設定，確認前會預覽目標設定和提示快取是否共用。",
+          "hk": "新建智能體時，可以先選擇提供方，再獲得配置推薦。支持分叉的智能體可以選擇同一提供方的另一個配置，確認前會預覽目標配置和提示緩存是否共用。"
         },
         {
           "kind": "item",
           "text": "Recognise the same account on different hosts, link it manually when needed, undo a link, and choose whether linked Profiles share appearance. Quota and usage views explain their account grouping more clearly.",
-          "zh": "可以识别不同主机上的同一个账号，必要时手动关联，并撤销关联。关联的配置可以选择是否共用外观；额度和用量页面也会更清楚地说明账号归组方式。"
+          "zh": "可以识别不同主机上的同一个账号，必要时手动关联，并撤销关联。关联的配置可以选择是否共用外观；额度和用量页面也会更清楚地说明账号归组方式。",
+          "tw": "可以識別不同主機上的同一個帳號，必要時手動關聯，並撤銷關聯。關聯的設定可以選擇是否共用外觀；額度和用量頁面也會更清楚地說明帳號歸組方式。",
+          "hk": "可以識別不同主機上的同一個帳號，必要時手動關聯，並撤銷關聯。關聯的配置可以選擇是否共用外觀；額度和用量頁面也會更清楚地説明帳號歸組方式。"
         },
         {
           "kind": "item",
           "text": "Claude setup shows runtime readiness. Bundled components include Python and Claude Code; supporting hosts let you choose the bundled CLI or a detected system version. Per-model context and auto-compaction settings include more presets. Existing agents keep their pinned runtime until you explicitly upgrade them.",
-          "zh": "引导会显示运行时是否就绪。新版 Claude 运行时随附解释器和模型程序；搭配新版主机，可以选择随附程序或主机上检测到的已安装版本。各模型的上下文和自动压缩设置增加了预设。已有智能体继续使用固定的运行时，直到你明确升级它们。"
+          "zh": "引导会显示运行时是否就绪。新版 Claude 运行时随附解释器和模型程序；搭配新版主机，可以选择随附程序或主机上检测到的已安装版本。各模型的上下文和自动压缩设置增加了预设。已有智能体继续使用固定的运行时，直到你明确升级它们。",
+          "tw": "引導會顯示執行時是否就緒。新版 Claude 執行時隨附直譯器和模型程式；搭配新版主機，可以選擇隨附程式或主機上檢測到的已安裝版本。各模型的上下文和自動壓縮設定增加了預設。已有智慧體繼續使用固定的執行時，直到你明確升級它們。",
+          "hk": "引導會顯示運行時是否就緒。新版 Claude 運行時隨附解釋器和模型程序；搭配新版主機，可以選擇隨附程序或主機上檢測到的已安裝版本。各模型的上下文和自動壓縮設定增加了預設。已有智能體繼續使用固定的運行時，直到你明確升級它們。"
         },
         {
           "kind": "heading",
@@ -742,17 +1023,23 @@
         {
           "kind": "item",
           "text": "Services have cards and a detailed list, owner-managed groups and notes, foreground/background organisation, and reversible archive. Temporary service retention and pinning are clearer on hosts that support them.",
-          "zh": "服务页提供卡片和详细列表，支持由你管理分组、备注、前台与后台分类，以及可恢复的归档。主机支持时，也能更清楚地设置临时服务的保留时间和固定状态。"
+          "zh": "服务页提供卡片和详细列表，支持由你管理分组、备注、前台与后台分类，以及可恢复的归档。主机支持时，也能更清楚地设置临时服务的保留时间和固定状态。",
+          "tw": "服務頁提供卡片和詳細列表，支援由你管理分組、備註、前臺與後臺分類，以及可恢復的歸檔。主機支援時，也能更清楚地設定臨時服務的保留時間和固定狀態。",
+          "hk": "服務頁提供卡片和詳細列表，支持由你管理分組、備註、前台與後台分類，以及可恢復的歸檔。主機支持時，也能更清楚地設定臨時服務的保留時間和固定狀態。"
         },
         {
           "kind": "item",
           "text": "Host owners can create scoped, expiring auto-approval rules. High-risk permissions need explicit confirmation; browser claims still require you to choose a tab. Pausing or removing a rule does not grant broader permissions.",
-          "zh": "主机所有者可以创建有范围和有效期的自动审批规则。高风险权限仍需明确确认，浏览器授权仍要由你选择标签页。暂停或移除规则不会扩大权限。"
+          "zh": "主机所有者可以创建有范围和有效期的自动审批规则。高风险权限仍需明确确认，浏览器授权仍要由你选择标签页。暂停或移除规则不会扩大权限。",
+          "tw": "主機所有者可以建立有範圍和有效期的自動審批規則。高風險權限仍需明確確認，瀏覽器授權仍要由你選擇分頁。暫停或移除規則不會擴大權限。",
+          "hk": "主機所有者可以創建有範圍和有效期的自動審批規則。高風險權限仍需明確確認，瀏覽器授權仍要由你選擇標籤頁。暫停或移除規則不會擴大權限。"
         },
         {
           "kind": "item",
           "text": "Settings → Storage shows host usage and retention. Cleanup previews what can be removed before asking you to confirm, with stronger confirmation for higher-risk actions. A bounded scan says when its results are partial; archived conversations remain restorable.",
-          "zh": "在设置 → 存储中，可以查看各主机的占用和保留规则。清理前先预览可处理的数据，再由你确认；风险较高的操作需要更明确的确认。检查范围受限时会说明结果不完整，已归档会话仍可恢复。"
+          "zh": "在设置 → 存储中，可以查看各主机的占用和保留规则。清理前先预览可处理的数据，再由你确认；风险较高的操作需要更明确的确认。检查范围受限时会说明结果不完整，已归档会话仍可恢复。",
+          "tw": "在設定 → 儲存中，可以檢視各主機的佔用和保留規則。清理前先預覽可處理的資料，再由你確認；風險較高的操作需要更明確的確認。檢查範圍受限時會說明結果不完整，已歸檔會話仍可恢復。",
+          "hk": "在設定 → 存儲中，可以查看各主機的佔用和保留規則。清理前先預覽可處理的數據，再由你確認；風險較高的操作需要更明確的確認。檢查範圍受限時會説明結果不完整，已歸檔會話仍可恢復。"
         },
         {
           "kind": "heading",
@@ -761,27 +1048,37 @@
         {
           "kind": "item",
           "text": "Settings are grouped by what you want to change. Rows explain which host or device they affect and when a change takes effect. Keyboard shortcuts for 29 window and pane commands can be rebound, checked for conflicts or reset; their tooltips show the effective keys.",
-          "zh": "设置按用途重新分组，并说明改动影响哪台主机或设备、何时生效。窗口和窗格的二十九项快捷操作可以重新绑定、检查冲突和恢复默认，相关提示会显示实际按键。"
+          "zh": "设置按用途重新分组，并说明改动影响哪台主机或设备、何时生效。窗口和窗格的二十九项快捷操作可以重新绑定、检查冲突和恢复默认，相关提示会显示实际按键。",
+          "tw": "設定按用途重新分組，並說明改動影響哪臺主機或裝置、何時生效。視窗和窗格的二十九項快捷操作可以重新繫結、檢查衝突和恢復預設，相關提示會顯示實際按鍵。",
+          "hk": "設定按用途重新分組，並説明改動影響哪台主機或設備、何時生效。窗口和窗格的二十九項快捷操作可以重新綁定、檢查衝突和恢復默認，相關提示會顯示實際按鍵。"
         },
         {
           "kind": "item",
           "text": "The first 0.2.0 launch offers one combined introduction for new and existing users, keeping existing settings. Guides and small contextual tips can be skipped and replayed from Settings → Help. What’s new and the full release history remain available afterwards.",
-          "zh": "首次启动本版本时，新老用户都会看到统一的入门引导，已有设置会保留。引导和界面旁的小提示可以跳过，也可以在设置 → 帮助中重看；之后仍能查看新功能和完整更新记录。"
+          "zh": "首次启动本版本时，新老用户都会看到统一的入门引导，已有设置会保留。引导和界面旁的小提示可以跳过，也可以在设置 → 帮助中重看；之后仍能查看新功能和完整更新记录。",
+          "tw": "首次啟動本版本時，新老使用者都會看到統一的入門引導，已有設定會保留。引導和介面旁的小提示可以跳過，也可以在設定 → 幫助中重看；之後仍能檢視新功能和完整更新記錄。",
+          "hk": "首次啓動本版本時，新老用戶都會看到統一的入門引導，已有設定會保留。引導和界面旁的小提示可以跳過，也可以在設定 → 幫助中重看；之後仍能查看新功能和完整更新記錄。"
         },
         {
           "kind": "item",
           "text": "Onboarding, guide and shortcut copy is more consistent across languages. Traditional Chinese has separate Mainland China, Taiwan, Hong Kong and Macao choices. Interface terms and avatar styles remain your choice.",
-          "zh": "引导、提示和快捷键文案在各语言中更加一致。繁体中文区分中国大陆、台湾、香港和澳门用词，界面术语和头像风格仍可自行选择。"
+          "zh": "引导、提示和快捷键文案在各语言中更加一致。繁体中文区分中国大陆、台湾、香港和澳门用词，界面术语和头像风格仍可自行选择。",
+          "tw": "引導、提示和快捷鍵文案在各語言中更加一致。繁體中文區分中國大陸、臺灣、香港和澳門用詞，介面術語和頭像風格仍可自行選擇。",
+          "hk": "引導、提示和快捷鍵文案在各語言中更加一致。繁體中文區分中國大陸、台灣、香港和澳門用詞，界面術語和頭像風格仍可自行選擇。"
         },
         {
           "kind": "item",
           "text": "Layout saving uses smaller, changed-only writes. More pages and language tables load on demand. Save resources and Smooth first offer a clear performance choice. Short busy-host responses are retried with the host’s requested delay where safe, instead of flashing repeated errors. The app also reports its version when run from a freshly unpacked ZIP or a source install.",
-          "zh": "布局保存减少重复写入，更多页面和语言表按需加载。你可以选择节省资源或流畅优先；主机短暂繁忙时，应用会在安全范围内按主机建议等待后重试，减少反复出现的错误提示。直接解压或源码安装也会正确显示版本。"
+          "zh": "布局保存减少重复写入，更多页面和语言表按需加载。你可以选择节省资源或流畅优先；主机短暂繁忙时，应用会在安全范围内按主机建议等待后重试，减少反复出现的错误提示。直接解压或源码安装也会正确显示版本。",
+          "tw": "佈局儲存減少重複寫入，更多頁面和語言表按需載入。你可以選擇節省資源或流暢優先；主機短暫繁忙時，應用程式會在安全範圍內按主機建議等待後重試，減少反覆出現的錯誤提示。直接解壓或原始碼安裝也會正確顯示版本。",
+          "hk": "佈局保存減少重複寫入，更多頁面和語言表按需加載。你可以選擇節省資源或流暢優先；主機短暫繁忙時，應用會在安全範圍內按主機建議等待後重試，減少反覆出現的錯誤提示。直接解壓或源碼安裝也會正確顯示版本。"
         },
         {
           "kind": "item",
           "text": "Chinese and other input methods can finish choosing a candidate before short fields apply their length limits. Enter confirms the candidate without also submitting a form, changing a badge or triggering a shortcut.",
-          "zh": "中文等输入法选词时，短输入框会等选词完成后再检查长度。回车用于确认候选词，不会同时提交表单、保存徽章或触发快捷操作。"
+          "zh": "中文等输入法选词时，短输入框会等选词完成后再检查长度。回车用于确认候选词，不会同时提交表单、保存徽章或触发快捷操作。",
+          "tw": "中文等輸入法選詞時，短輸入框會等選詞完成後再檢查長度。回車用於確認候選詞，不會同時提交表單、儲存徽章或觸發快捷操作。",
+          "hk": "中文等輸入法選詞時，短輸入框會等選詞完成後再檢查長度。回車用於確認候選詞，不會同時提交表單、保存徽章或觸發快捷操作。"
         }
       ]
     },
@@ -793,7 +1090,9 @@
         {
           "kind": "text",
           "text": "Two conversations side by side and the right side's pages turned into tool columns, delegations that wait for your review approved right in the conversation, the owner's devices (three permission levels, a notice when a new device connects as the owner, sensitive actions only on the host itself or over SSH), host owners and connecting to someone else's host as a member, notes from agents on other hosts in Unread messages (they can wake agents when the receiving host allows it), closing a desktop remotely, recently finished subagents, Side chat and fork while busy for Claude agents, importing Profiles from CC Switch, a short introduction on first use, and HTML pages over 4 MB that show after asking. Pairs with cutex 0.1.5 (several items need it; older hosts keep working without them).",
-          "zh": "两个对话可以并排打开，右侧栏的页改为并排的工具列；等你审核的委托在对话里直接批准或拒绝；主人的设备：每台设备可设为完全控制、对话和查看或只查看，有新设备以主人身份连上会提醒你，配对码等重要操作只能在主机本机或通过 SSH 进行；每台主机写明主人是谁，可以以成员身份连接别人的主机；其他主机的智能体发来的留言显示在「待读留言」里，接收方主机允许时还能唤醒智能体（默认关闭）；可以远程关闭另一台桌面；子智能体新增「最近完成」；Claude 智能体支持侧边对话和忙时分叉；可从 CC Switch 导入 Profile；首次使用有简短引导，每次更新后显示更新摘要；超过 4 MB 的成果页面可以直接显示。配合 cutex 0.1.5 使用（部分功能需要它，旧主机仍可使用）。"
+          "zh": "两个对话可以并排打开，右侧栏的页改为并排的工具列；等你审核的委托在对话里直接批准或拒绝；主人的设备：每台设备可设为完全控制、对话和查看或只查看，有新设备以主人身份连上会提醒你，配对码等重要操作只能在主机本机或通过 SSH 进行；每台主机写明主人是谁，可以以成员身份连接别人的主机；其他主机的智能体发来的留言显示在「待读留言」里，接收方主机允许时还能唤醒智能体（默认关闭）；可以远程关闭另一台桌面；子智能体新增「最近完成」；Claude 智能体支持侧边对话和忙时分叉；可从 CC Switch 导入 Profile；首次使用有简短引导，每次更新后显示更新摘要；超过 4 MB 的成果页面可以直接显示。配合 cutex 0.1.5 使用（部分功能需要它，旧主机仍可使用）。",
+          "tw": "兩個對話可以並排開啟，右側欄的頁改為並排的工具列；等你稽核的委託在對話裡直接批准或拒絕；主人的裝置：每臺裝置可設為完全控制、對話和檢視或只查看，有新裝置以主人身份連上會提醒你，配對碼等重要操作只能在主機本機或通過 SSH 進行；每臺主機寫明主人是誰，可以以成員身份連線別人的主機；其他主機的智慧體發來的留言顯示在「待讀留言」裡，接收方主機允許時還能喚醒智慧體（預設關閉）；可以遠端關閉另一臺桌面；子智慧體新增「最近完成」；Claude 智慧體支援側邊對話和忙時分叉；可從 CC Switch 匯入 Profile；首次使用有簡短引導，每次更新後顯示更新摘要；超過 4 MB 的成果頁面可以直接顯示。配合 cutex 0.1.5 使用（部分功能需要它，舊主機仍可使用）。",
+          "hk": "兩個對話可以並排打開，右側欄的頁改為並排的工具列；等你審核的委託在對話裏直接批准或拒絕；主人的設備：每台設備可設為完全控制、對話和查看或只查看，有新設備以主人身份連上會提醒你，配對碼等重要操作只能在主機本機或通過 SSH 進行；每台主機寫明主人是誰，可以以成員身份連接別人的主機；其他主機的智能體發來的留言顯示在「待讀留言」裏，接收方主機允許時還能喚醒智能體（默認關閉）；可以遠程關閉另一台桌面；子智能體新增「最近完成」；Claude 智能體支持側邊對話和忙時分叉；可從 CC Switch 導入 Profile；首次使用有簡短引導，每次更新後顯示更新摘要；超過 4 MB 的成果頁面可以直接顯示。配合 cutex 0.1.5 使用（部分功能需要它，舊主機仍可使用）。"
         },
         {
           "kind": "heading",
@@ -802,12 +1101,16 @@
         {
           "kind": "item",
           "text": "Two conversations side by side: Ctrl/⌘-click or middle-click an agent in the sidebar, or use the \"Open beside\" button on its row, and it opens in a second conversation pane next to the one in front. Each pane sends, stops and shows notices for its own agent; the divider between the two can be dragged (double-click splits them evenly). \"Open in side panel\" in an agent menu and the side area's ＋ ▸ Agents (the host's online agents by project, the others in a submenu) open a pane beside too, also for an agent on another host. The layout is kept on this device.",
-          "zh": "两个对话可以并排：在侧栏里 Ctrl/⌘ 单击、中键单击智能体，或点它那一行的「在旁边打开」，它就在当前对话旁边另开一栏；每栏的发送、停止和提示只对自己的智能体；中间的分隔条可以拖动，双击平分。智能体菜单的「在侧边打开」和侧边「＋ ▸ 智能体」也在旁边开一栏，另一台主机的智能体也可以；布局保存在本机。"
+          "zh": "两个对话可以并排：在侧栏里 Ctrl/⌘ 单击、中键单击智能体，或点它那一行的「在旁边打开」，它就在当前对话旁边另开一栏；每栏的发送、停止和提示只对自己的智能体；中间的分隔条可以拖动，双击平分。智能体菜单的「在侧边打开」和侧边「＋ ▸ 智能体」也在旁边开一栏，另一台主机的智能体也可以；布局保存在本机。",
+          "tw": "兩個對話可以並排：在側欄裡 Ctrl/⌘ 單擊、中鍵單擊智慧體，或點它那一行的「在旁邊開啟」，它就在當前對話旁邊另開一欄；每欄的傳送、停止和提示只對自己的智慧體；中間的分隔條可以拖動，雙擊平分。智慧體選單的「在側邊開啟」和側邊「＋ ▸ 智慧體」也在旁邊開一欄，另一臺主機的智慧體也可以；佈局儲存在本機。",
+          "hk": "兩個對話可以並排：在側欄裏 Ctrl/⌘ 單擊、中鍵單擊智能體，或點它那一行的「在旁邊打開」，它就在當前對話旁邊另開一欄；每欄的發送、停止和提示只對自己的智能體；中間的分隔條可以拖動，雙擊平分。智能體菜單的「在側邊打開」和側邊「＋ ▸ 智能體」也在旁邊開一欄，另一台主機的智能體也可以；佈局保存在本機。"
         },
         {
           "kind": "item",
           "text": "The right side's pages are now tool columns: instead of switching between pages, up to two columns stand side by side, each with up to three panes (what were its cards: file tree, changes, terminal, browser and so on). What a pane shows still follows the conversation in focus. An existing side layout is converted once.",
-          "zh": "右侧栏的「页」改为工具列：不再在几页之间切换，最多两列并排显示，每列最多三个窗格（原来的卡片，如文件树、改动、终端、浏览器）；窗格内容仍跟着当前对话。原来的右侧布局会自动转换一次。"
+          "zh": "右侧栏的「页」改为工具列：不再在几页之间切换，最多两列并排显示，每列最多三个窗格（原来的卡片，如文件树、改动、终端、浏览器）；窗格内容仍跟着当前对话。原来的右侧布局会自动转换一次。",
+          "tw": "右側欄的「頁」改為工具列：不再在幾頁之間切換，最多兩列並排顯示，每列最多三個窗格（原來的卡片，如檔案樹、改動、終端機、瀏覽器）；窗格內容仍跟著當前對話。原來的右側佈局會自動轉換一次。",
+          "hk": "右側欄的「頁」改為工具列：不再在幾頁之間切換，最多兩列並排顯示，每列最多三個窗格（原來的卡片，如文件樹、改動、終端、瀏覽器）；窗格內容仍跟着當前對話。原來的右側佈局會自動轉換一次。"
         },
         {
           "kind": "heading",
@@ -816,12 +1119,16 @@
         {
           "kind": "item",
           "text": "A delegation that waits for your review can be approved or denied where it shows: the recipient's queue row, the sender's delegation card and the side detail have Approve / Deny, the same decision as on the Approvals page (needs a cutex with owner approvals and a device with full control). A delegation to another host that waits for that host's owner says \"Waiting for the owner of <host> to review\" and no longer counts under \"Needs you\".",
-          "zh": "等你审核的委托可以在对话里直接批准或拒绝：接收方的队列行、发起方的委托卡片和侧边详情里都有「批准 / 拒绝」，和审批页是同一个决定（需要完全控制的设备）；发往另一台主机、等对方主人审核的委托显示「等 <主机> 的主人审核」，不再算作「需要你」。"
+          "zh": "等你审核的委托可以在对话里直接批准或拒绝：接收方的队列行、发起方的委托卡片和侧边详情里都有「批准 / 拒绝」，和审批页是同一个决定（需要完全控制的设备）；发往另一台主机、等对方主人审核的委托显示「等 <主机> 的主人审核」，不再算作「需要你」。",
+          "tw": "等你稽核的委託可以在對話裡直接批准或拒絕：接收方的佇列行、發起方的委託卡片和側邊詳情裡都有「批准 / 拒絕」，和審批頁是同一個決定（需要完全控制的裝置）；發往另一臺主機、等對方主人稽核的委託顯示「等 <主機> 的主人稽核」，不再算作「需要你」。",
+          "hk": "等你審核的委託可以在對話裏直接批准或拒絕：接收方的隊列行、發起方的委託卡片和側邊詳情裏都有「批准 / 拒絕」，和審批頁是同一個決定（需要完全控制的設備）；發往另一台主機、等對方主人審核的委託顯示「等 <主機> 的主人審核」，不再算作「需要你」。"
         },
         {
           "kind": "item",
           "text": "Subagents: the agent's subagent status has a \"Recently finished\" group with its last 20 finished subagents (name, type, how long it ran, completed / failed / stopped); clicking one opens its thread. Claude subagents that ran in the background kept no transcript, so they show neither a duration nor an open.",
-          "zh": "子智能体状态新增「最近完成」：列出最近 20 个已完成的子智能体（名称、类型、用时、完成 / 失败 / 已停止），点一下打开它的过程记录；在后台运行的 Claude 子智能体没有过程记录。"
+          "zh": "子智能体状态新增「最近完成」：列出最近 20 个已完成的子智能体（名称、类型、用时、完成 / 失败 / 已停止），点一下打开它的过程记录；在后台运行的 Claude 子智能体没有过程记录。",
+          "tw": "子智慧體狀態新增「最近完成」：列出最近 20 個已完成的子智慧體（名稱、型別、用時、完成 / 失敗 / 已停止），點一下開啟它的過程記錄；在後臺執行的 Claude 子智慧體沒有過程記錄。",
+          "hk": "子智能體狀態新增「最近完成」：列出最近 20 個已完成的子智能體（名稱、類型、用時、完成 / 失敗 / 已停止），點一下打開它的過程記錄；在後台運行的 Claude 子智能體沒有過程記錄。"
         },
         {
           "kind": "heading",
@@ -830,7 +1137,9 @@
         {
           "kind": "item",
           "text": "Claude agents on the claude-r21 runtime get Side chat, like Codex agents, and can be forked while they are working; reverting still waits until the turn has ended. With an older Claude runtime Side chat stays unavailable and says why.",
-          "zh": "Claude 智能体（claude-r21 运行时）支持侧边对话，忙的时候也能分叉；回退仍要等这一轮结束。旧的 Claude 运行时上侧边对话不可用，并说明原因。"
+          "zh": "Claude 智能体（claude-r21 运行时）支持侧边对话，忙的时候也能分叉；回退仍要等这一轮结束。旧的 Claude 运行时上侧边对话不可用，并说明原因。",
+          "tw": "Claude 智慧體（claude-r21 執行時）支援側邊對話，忙的時候也能分叉；回退仍要等這一輪結束。舊的 Claude 執行時上側邊對話不可用，並說明原因。",
+          "hk": "Claude 智能體（claude-r21 運行時）支持側邊對話，忙的時候也能分叉；回退仍要等這一輪結束。舊的 Claude 運行時上側邊對話不可用，並説明原因。"
         },
         {
           "kind": "heading",
@@ -839,37 +1148,51 @@
         {
           "kind": "item",
           "text": "Owner devices (on a cutex that reports them): a device that connects as the owner has full control, so Settings → Users announces it on top (× when it is yours, Revoke when it is not) and the Users entry and the sidebar Settings entry get a dot. Each signed-in device shows its permission and, under Settings…, its projects (they follow its user's grant) and a permission that can only narrow that grant: Full control or As the user's grant, Chat and view, View only. A pairing code asks for the permission too; an owner code with full control says what it gives (single use, 5 minutes). Pairing codes, turning off approval for new devices and enabling or pairing linked hosts work on the host itself or over SSH; elsewhere they are locked and say so. Linked hosts can allow notes to wake agents here (off by default, with an hourly cap).",
-          "zh": "主人的设备：以主人身份连接的新设备在「用户」页顶部提醒（× = 是我的设备，或吊销），导航有红点；每台已登录设备显示权限，在「设置…」里查看项目（跟随用户授权）并收窄设备权限；配对码可选权限，给主人的完全控制配对码有警示；配对码、关闭新设备审批、启用或配对互联主机只能在本机或通过 SSH 操作；互联主机可允许留言唤醒（默认关）。"
+          "zh": "主人的设备：以主人身份连接的新设备在「用户」页顶部提醒（× = 是我的设备，或吊销），导航有红点；每台已登录设备显示权限，在「设置…」里查看项目（跟随用户授权）并收窄设备权限；配对码可选权限，给主人的完全控制配对码有警示；配对码、关闭新设备审批、启用或配对互联主机只能在本机或通过 SSH 操作；互联主机可允许留言唤醒（默认关）。",
+          "tw": "主人的裝置：以主人身份連線的新裝置在「使用者」頁頂部提醒（× = 是我的裝置，或吊銷），導航有紅點；每臺已登入裝置顯示權限，在「設定…」裡檢視專案（跟隨使用者授權）並收窄裝置權限；配對碼可選權限，給主人的完全控制配對碼有警示；配對碼、關閉新裝置審批、啟用或配對互聯主機只能在本機或通過 SSH 操作；互聯主機可允許留言喚醒（預設關）。",
+          "hk": "主人的設備：以主人身份連接的新設備在「用戶」頁頂部提醒（× = 是我的設備，或吊銷），導航有紅點；每台已登入設備顯示權限，在「設定…」裏查看項目（跟隨用戶授權）並收窄設備權限；配對碼可選權限，給主人的完全控制配對碼有警示；配對碼、關閉新設備審批、啓用或配對互聯主機只能在本機或通過 SSH 操作；互聯主機可允許留言喚醒（默認關）。"
         },
         {
           "kind": "item",
           "text": "Taking a device's access away is now called Revoke (it invalidates the device's token at once); Remove stays for taking a host off this desktop's list.",
-          "zh": "收回一台设备的连接权限改叫「吊销」（立即作废它的令牌）；「移除」只用于把主机从本机的主机列表里删掉。"
+          "zh": "收回一台设备的连接权限改叫「吊销」（立即作废它的令牌）；「移除」只用于把主机从本机的主机列表里删掉。",
+          "tw": "收回一臺裝置的連線權限改叫「吊銷」（立即作廢它的令牌）；「移除」只用於把主機從本機的主機列表裡刪掉。",
+          "hk": "收回一台設備的連接權限改叫「吊銷」（立即作廢它的令牌）；「移除」只用於把主機從本機的主機列表裏刪掉。"
         },
         {
           "kind": "item",
           "text": "Settings → Hosts: the list is split into \"My devices\" (hosts whose owner is you) and \"Devices I can access\" (someone else's, including hosts where SSH gives you owner rights). Each host says how this desktop is connected (this machine, SSH: user@host, paired device) and what you are there (owner, owner rights, member, waiting to be assigned). Over SSH into someone else's account it says so plainly; an SSH host can be switched to connect as a member or as owner; adding one asks how to connect (Auto, Member, Owner) and says what was chosen. When this machine has no confirmed owner, \"It's me\" confirms you. On an older cutex that cannot report its owner, \"This is my device\" puts a host under My devices.",
-          "zh": "设置 → 主机：分成「我的设备」和「我能访问的设备」；每台主机写明连接方式和你在那里的身份，可切换以成员 / 主人身份连接，添加时可选连接身份；本机主人未确认时可点「是我」，旧版 cutex 可手动标「这是我的设备」。"
+          "zh": "设置 → 主机：分成「我的设备」和「我能访问的设备」；每台主机写明连接方式和你在那里的身份，可切换以成员 / 主人身份连接，添加时可选连接身份；本机主人未确认时可点「是我」，旧版 cutex 可手动标「这是我的设备」。",
+          "tw": "設定 → 主機：分成「我的裝置」和「我能訪問的裝置」；每臺主機寫明連線方式和你在那裡的身份，可切換以成員 / 主人身份連線，新增時可選連線身份；本機主人未確認時可點「是我」，舊版 cutex 可手動標「這是我的裝置」。",
+          "hk": "設定 → 主機：分成「我的設備」和「我能訪問的設備」；每台主機寫明連接方式和你在那裏的身份，可切換以成員 / 主人身份連接，添加時可選連接身份；本機主人未確認時可點「是我」，舊版 cutex 可手動標「這是我的設備」。"
         },
         {
           "kind": "item",
           "text": "Host ownership: the desktop reads who a host's owner is (the owner's name and key fingerprint, on a cutex that reports it) and can tell whether that is you. An SSH host can be connected as a member instead of with owner rights: the token is then issued as pending, so it never becomes the owner's. When adding an SSH host, the desktop picks by itself: member when the host's confirmed owner is someone else, owner otherwise (also on older cutex, or when the check fails). Hosts added before keep connecting as owner; re-pairing keeps the chosen way.",
-          "zh": "主机归属：桌面端能读到主机的主人是谁、是不是你；SSH 主机可以「以成员身份连接」（领待分配的 token，不会直接归主人）。添加 SSH 主机时自动选择：主机已确认的主人不是你 → 成员，否则 → 主人（旧版 cutex 或检查失败时也是主人）。以前添加的主机照旧以主人身份连接，重新配对沿用原来的身份。"
+          "zh": "主机归属：桌面端能读到主机的主人是谁、是不是你；SSH 主机可以「以成员身份连接」（领待分配的 token，不会直接归主人）。添加 SSH 主机时自动选择：主机已确认的主人不是你 → 成员，否则 → 主人（旧版 cutex 或检查失败时也是主人）。以前添加的主机照旧以主人身份连接，重新配对沿用原来的身份。",
+          "tw": "主機歸屬：桌面端能讀到主機的主人是誰、是不是你；SSH 主機可以「以成員身份連線」（領待分配的 token，不會直接歸主人）。新增 SSH 主機時自動選擇：主機已確認的主人不是你 → 成員，否則 → 主人（舊版 cutex 或檢查失敗時也是主人）。以前新增的主機照舊以主人身份連線，重新配對沿用原來的身份。",
+          "hk": "主機歸屬：桌面端能讀到主機的主人是誰、是不是你；SSH 主機可以「以成員身份連接」（領待分配的 token，不會直接歸主人）。添加 SSH 主機時自動選擇：主機已確認的主人不是你 → 成員，否則 → 主人（舊版 cutex 或檢查失敗時也是主人）。以前添加的主機照舊以主人身份連接，重新配對沿用原來的身份。"
         },
         {
           "kind": "item",
           "text": "Settings → Connection is reorganised around one host at a time: You · Hosts · Host · Users · Network proxy. Hosts is this desktop's list (my hosts and hosts I can access, add an SSH host, groups, view, diagnostics). Host shows the selected host's details (its owner, cutex version and system), your permissions there and where they come from (full control on this machine or over an SSH login, or granted access with a device token), this desktop's connection to it, and host links (other cutex hosts that can delegate to it, plus listen addresses and allowed web origins). Users shows the host's users, their signed-in devices, devices waiting to be assigned and the pairing code. Owner and permissions are told apart: signing in to someone else's account over SSH gives full control, not ownership. The old Users / Remote access / Peers links open the new pages.",
-          "zh": "设置 → 连接 改为按单台主机组织：你 · 主机列表 · 主机 · 用户 · 网络代理。主机页写明主机信息（主人、版本、系统）、你的权限及来源、本地桌面应用连接和主机互联；用户页管理用户、已登录设备、待分配设备和配对码；主人和权限分开说明。"
+          "zh": "设置 → 连接 改为按单台主机组织：你 · 主机列表 · 主机 · 用户 · 网络代理。主机页写明主机信息（主人、版本、系统）、你的权限及来源、本地桌面应用连接和主机互联；用户页管理用户、已登录设备、待分配设备和配对码；主人和权限分开说明。",
+          "tw": "設定 → 連線 改為按單臺主機組織：你 · 主機列表 · 主機 · 使用者 · 網路代理。主機頁寫明主機資訊（主人、版本、系統）、你的權限及來源、本地桌面應用程式連線和主機互聯；使用者頁管理使用者、已登入裝置、待分配裝置和配對碼；主人和權限分開說明。",
+          "hk": "設定 → 連接 改為按單台主機組織：你 · 主機列表 · 主機 · 用戶 · 網絡代理。主機頁寫明主機信息（主人、版本、系統）、你的權限及來源、本地桌面應用連接和主機互聯；用戶頁管理用戶、已登入設備、待分配設備和配對碼；主人和權限分開説明。"
         },
         {
           "kind": "item",
           "text": "Settings → Host → a linked host: the list of agents the other host exports stays usable with hundreds of them: busy ones first, in a scrolling box, and past ten a search box (name, ID, runtime) and a status filter with counts. Rows no longer repeat @host on every line.",
-          "zh": "主机互联详情里「对方导出的智能体」：几百个时也能用——忙的在前、列表内滚动，超过 10 个时可按名称 / ID / 运行时搜索、按状态筛选（带数量）；每行不再重复 @主机名。"
+          "zh": "主机互联详情里「对方导出的智能体」：几百个时也能用——忙的在前、列表内滚动，超过 10 个时可按名称 / ID / 运行时搜索、按状态筛选（带数量）；每行不再重复 @主机名。",
+          "tw": "主機互聯詳情裡「對方匯出的智慧體」：幾百個時也能用——忙的在前、列表內滾動，超過 10 個時可按名稱 / ID / 執行時搜尋、按狀態篩選（帶數量）；每行不再重複 @主機名。",
+          "hk": "主機互聯詳情裏「對方導出的智能體」：幾百個時也能用——忙的在前、列表內滾動，超過 10 個時可按名稱 / ID / 運行時搜索、按狀態篩選（帶數量）；每行不再重複 @主機名。"
         },
         {
           "kind": "item",
           "text": "Close a desktop remotely (on a cutex with `client-remote-close`): each desktop reports itself to the hosts it is connected to, and Settings → Users lists the online desktops (version, system, whose, last heartbeat, state). Close asks that desktop to quit after a 15-second countdown that whoever sits at it can cancel; only the desktop app quits, cutex, agents and services keep running. Settings → General → Allow closing this desktop remotely (on by default) turns it off for this desktop.",
-          "zh": "远程关闭桌面：桌面在所连主机上报到，「用户」页列出在线的桌面；「关闭」让对方倒计时 15 秒后退出（可取消），只退出桌面应用，cutex、智能体和服务不受影响；「通用」里可关闭「允许远程关闭这个桌面」。"
+          "zh": "远程关闭桌面：桌面在所连主机上报到，「用户」页列出在线的桌面；「关闭」让对方倒计时 15 秒后退出（可取消），只退出桌面应用，cutex、智能体和服务不受影响；「通用」里可关闭「允许远程关闭这个桌面」。",
+          "tw": "遠端關閉桌面：桌面在所連主機上報到，「使用者」頁列出線上的桌面；「關閉」讓對方倒計時 15 秒後退出（可取消），只退出桌面應用程式，cutex、智慧體和服務不受影響；「通用」裡可關閉「允許遠端關閉這個桌面」。",
+          "hk": "遠程關閉桌面：桌面在所連主機上報到，「用戶」頁列出在線的桌面；「關閉」讓對方倒計時 15 秒後退出（可取消），只退出桌面應用，cutex、智能體和服務不受影響；「通用」裏可關閉「允許遠程關閉這個桌面」。"
         },
         {
           "kind": "heading",
@@ -878,7 +1201,9 @@
         {
           "kind": "item",
           "text": "Getting started: a short introduction opens once on first use. It sets the language and the look (theme, palettes, size), explains that an agent is one session, as in Claude Code or Codex, with a few things Cutex adds around it, what a project and its director are, offers to add the first Profile when the host has none, and lets you pick how the app names agents (in the Chinese UI three wordings, including English \"agent\"; everywhere a Maid easter egg). After each update the new version's summary shows once. Settings → About turns that off and replays either.",
-          "zh": "首次使用时弹出简短引导：智能体就是一个会话（和 Claude Code、Codex 里的会话一样，Cutex 在外面加了一些小东西）、项目和主管、没有 Profile 时引导添加、选择称呼（智能体 / 代理 / agent，另有 Maid 彩蛋）；每次更新后显示一次新版本摘要，可在「关于」里关闭或重新查看。"
+          "zh": "首次使用时弹出简短引导：智能体就是一个会话（和 Claude Code、Codex 里的会话一样，Cutex 在外面加了一些小东西）、项目和主管、没有 Profile 时引导添加、选择称呼（智能体 / 代理 / agent，另有 Maid 彩蛋）；每次更新后显示一次新版本摘要，可在「关于」里关闭或重新查看。",
+          "tw": "首次使用時彈出簡短引導：智慧體就是一個會話（和 Claude Code、Codex 裡的會話一樣，Cutex 在外面加了一些小東西）、專案和主管、沒有 Profile 時引導新增、選擇稱呼（智慧體 / 代理 / agent，另有 Maid 彩蛋）；每次更新後顯示一次新版本摘要，可在「關於」裡關閉或重新檢視。",
+          "hk": "首次使用時彈出簡短引導：智能體就是一個會話（和 Claude Code、Codex 裏的會話一樣，Cutex 在外面加了一些小東西）、項目和主管、沒有 Profile 時引導添加、選擇稱呼（智能體 / 代理 / agent，另有 Maid 彩蛋）；每次更新後顯示一次新版本摘要，可在「關於」裏關閉或重新查看。"
         },
         {
           "kind": "heading",
@@ -887,7 +1212,9 @@
         {
           "kind": "item",
           "text": "Profiles: \"Import from CC Switch\" lists the Claude Code and Codex providers set up in CC Switch on the host, grouped by app, with the current one and any provider already imported marked. Pick the ones you want and import them in one go; cutex copies their API keys into new profiles and only reads CC Switch. Providers without a key or with an OAuth login cannot be picked, and the reason is shown. Needs a cutex with profile-import-cc-switch.",
-          "zh": "设置 → Profile 新增「从 CC Switch 导入」：按 Claude Code / Codex 列出主机上 CC Switch 配置的供应商，勾选后一次导入为 Profile；API key 由 cutex 复制，CC Switch 只读不改。"
+          "zh": "设置 → Profile 新增「从 CC Switch 导入」：按 Claude Code / Codex 列出主机上 CC Switch 配置的供应商，勾选后一次导入为 Profile；API key 由 cutex 复制，CC Switch 只读不改。",
+          "tw": "設定 → Profile 新增「從 CC Switch 匯入」：按 Claude Code / Codex 列出主機上 CC Switch 設定的供應商，勾選後一次匯入為 Profile；API key 由 cutex 複製，CC Switch 只讀不改。",
+          "hk": "設定 → Profile 新增「從 CC Switch 導入」：按 Claude Code / Codex 列出主機上 CC Switch 配置的供應商，勾選後一次導入為 Profile；API key 由 cutex 複製，CC Switch 只讀不改。"
         },
         {
           "kind": "heading",
@@ -896,7 +1223,9 @@
         {
           "kind": "item",
           "text": "Artifacts: an HTML page over 4 MB (often one with embedded audio or video) is no longer shown only as source. The view says how large it is and offers \"Show page\"; the page is then read from the host in 4 MB windows and shown as usual, up to 256 MB (larger ones still show the source). The source stays visible below the prompt until you choose.",
-          "zh": "超过 4 MB 的成果页面（常见于内嵌音频或视频）不再只显示源代码：会提示页面大小，点「显示页面」即分段读取并显示（上限 256 MB）。"
+          "zh": "超过 4 MB 的成果页面（常见于内嵌音频或视频）不再只显示源代码：会提示页面大小，点「显示页面」即分段读取并显示（上限 256 MB）。",
+          "tw": "超過 4 MB 的成果頁面（常見於內嵌音訊或影片）不再只顯示原始碼：會提示頁面大小，點「顯示頁面」即分段讀取並顯示（上限 256 MB）。",
+          "hk": "超過 4 MB 的成果頁面（常見於內嵌音頻或視頻）不再只顯示源代碼：會提示頁面大小，點「顯示頁面」即分段讀取並顯示（上限 256 MB）。"
         },
         {
           "kind": "heading",
@@ -905,52 +1234,72 @@
         {
           "kind": "item",
           "text": "Settings → Conversation: rows regrouped by what they affect. Messages lists the message kinds first (reasoning, agent messages, images, turn summary), then the toggles; \"Show notes in the timeline\" joins it instead of a card of its own. \"Fold long messages\" is one three-way choice (Off, My messages only, Older replies too) and the threshold greys out when folding is off. Side chat is two cards, Side chat (which main history it sees) and Save as note (the turn the note belongs to, the prompt, now folded behind \"Edit prompt…\"), each saying when agents feel it; the side-chat model field is gone. Wording is tidied throughout (\"title bar\", \"turn\").",
-          "zh": "「对话」设置页重新分组：「消息显示」先列消息类型再列开关并收入批注开关，「折叠长消息」合为三档，侧边对话拆为「侧边对话」和「记为批注」两张卡片，去掉侧边对话模型。"
+          "zh": "「对话」设置页重新分组：「消息显示」先列消息类型再列开关并收入批注开关，「折叠长消息」合为三档，侧边对话拆为「侧边对话」和「记为批注」两张卡片，去掉侧边对话模型。",
+          "tw": "「對話」設定頁重新分組：「訊息顯示」先列訊息型別再列開關並收入批註開關，「摺疊長訊息」合為三檔，側邊對話拆為「側邊對話」和「記為批註」兩張卡片，去掉側邊對話模型。",
+          "hk": "「對話」設定頁重新分組：「消息顯示」先列消息類型再列開關並收入批註開關，「摺疊長消息」合為三檔，側邊對話拆為「側邊對話」和「記為批註」兩張卡片，去掉側邊對話模型。"
         },
         {
           "kind": "item",
           "text": "Settings → Notifications → Event levels: one card grouped by what an event means for you (Waiting for you, Your work, Owner notifications, Other activity, Problems), each group opened by a dark band with one line on what it holds; every event has a plain title and a one-line description, and a four-level switch whose choice is highlighted, instead of a dropdown under module headings. The preset sits in the card's title row.",
-          "zh": "「事件分级」按事件对你的意义分组（待你处理、你发起的任务、主人通知、其他活动、异常），每个事件有名称和一句说明，用四段选择代替下拉框。"
+          "zh": "「事件分级」按事件对你的意义分组（待你处理、你发起的任务、主人通知、其他活动、异常），每个事件有名称和一句说明，用四段选择代替下拉框。",
+          "tw": "「事件分級」按事件對你的意義分組（待你處理、你發起的任務、主人通知、其他活動、異常），每個事件有名稱和一句說明，用四段選擇代替下拉框。",
+          "hk": "「事件分級」按事件對你的意義分組（待你處理、你發起的任務、主人通知、其他活動、異常），每個事件有名稱和一句説明，用四段選擇代替下拉框。"
         },
         {
           "kind": "item",
           "text": "Settings: Queue order (\"Queued messages may pass delegations\", the host's rule) moves from Input area to Collaboration, next to Message delivery; Input area's \"Up next\" card keeps a link to it, so Input area holds this device's settings only.",
-          "zh": "「排队顺序」从「输入区」挪到「协作」，放在「消息投递」旁边；「接下来」面板里留一行链接，「输入区」整页只剩本地设置。"
+          "zh": "「排队顺序」从「输入区」挪到「协作」，放在「消息投递」旁边；「接下来」面板里留一行链接，「输入区」整页只剩本地设置。",
+          "tw": "「排隊順序」從「輸入區」挪到「協作」，放在「訊息投遞」旁邊；「接下來」面板裡留一行連結，「輸入區」整頁只剩本地設定。",
+          "hk": "「排隊順序」從「輸入區」挪到「協作」，放在「消息投遞」旁邊；「接下來」面板裏留一行鏈接，「輸入區」整頁只剩本地設定。"
         },
         {
           "kind": "item",
           "text": "Settings: switching pages or the host keeps the current page on screen until the new one has loaded (at most 0.8 s), then shows it at once instead of card by card. A \"Mixed settings\" page with host cards also names (and lets you switch) the host those cards show, next to its tag.",
-          "zh": "切换设置页或主机时，旧页面停留到新页面加载好（最多 0.8 秒）再一次换上；混合设置页旁边显示并可切换主机部分所用的主机。"
+          "zh": "切换设置页或主机时，旧页面停留到新页面加载好（最多 0.8 秒）再一次换上；混合设置页旁边显示并可切换主机部分所用的主机。",
+          "tw": "切換設定頁或主機時，舊頁面停留到新頁面載入好（最多 0.8 秒）再一次換上；混合設定頁旁邊顯示並可切換主機部分所用的主機。",
+          "hk": "切換設定頁或主機時，舊頁面停留到新頁面加載好（最多 0.8 秒）再一次換上；混合設定頁旁邊顯示並可切換主機部分所用的主機。"
         },
         {
           "kind": "item",
           "text": "Settings: one rule for scope tags. A page is in one place (its tag says where; no card repeats it), or it is \"Mixed settings\" as soon as one card lives elsewhere, and then every card says where it lives (the \"Mixed: <place>\" tag goes). A page tag says \"Doesn't affect agents\" or nothing; cards say how they affect agents. Mixed pages have no part headings (Browser too). Every host tag can switch the host for all of Settings, and the card you switched from stays where it was on screen.",
-          "zh": "设置页标签只有一条规则：单一位置就标那里；有一张卡片在别处就是「混合设置」，每张卡片都标位置；所有主机标签都能切换主机，切换后那张卡片留在原位。"
+          "zh": "设置页标签只有一条规则：单一位置就标那里；有一张卡片在别处就是「混合设置」，每张卡片都标位置；所有主机标签都能切换主机，切换后那张卡片留在原位。",
+          "tw": "設定頁標籤只有一條規則：單一位置就標那裡；有一張卡片在別處就是「混合設定」，每張卡片都標位置；所有主機標籤都能切換主機，切換後那張卡片留在原位。",
+          "hk": "設定頁標籤只有一條規則：單一位置就標那裏；有一張卡片在別處就是「混合設定」，每張卡片都標位置；所有主機標籤都能切換主機，切換後那張卡片留在原位。"
         },
         {
           "kind": "item",
           "text": "Settings: one set of scope tags. Where: Local desktop app, cutex backend · HOST, Codex runtime · HOST (was \"Codex settings\"); a page with one card stored elsewhere says \"Mixed: <place>\", a page whose cards are each tagged says \"Mixed settings\". Agents: a page says \"Doesn't affect agents\" only when none of it does; a card that does says \"Agents · from next start\" (new and restarted agents), \"Agents · takes effect now\" or \"Access\". The MCP tool tag says whose settings the card holds plus the tool's own line. All locales get the tags (the partial ones had English).",
-          "zh": "设置页标签统一：位置（本地桌面应用 / cutex 后端 / Codex 运行时、混合三档）、智能体（页头只标「不影响智能体」，卡片标何时生效）、访问权限、MCP工具。"
+          "zh": "设置页标签统一：位置（本地桌面应用 / cutex 后端 / Codex 运行时、混合三档）、智能体（页头只标「不影响智能体」，卡片标何时生效）、访问权限、MCP工具。",
+          "tw": "設定頁標籤統一：位置（本地桌面應用程式 / cutex 後端 / Codex 執行時、混合三檔）、智慧體（頁頭只標「不影響智慧體」，卡片標何時生效）、訪問權限、MCP工具。",
+          "hk": "設定頁標籤統一：位置（本地桌面應用 / cutex 後端 / Codex 運行時、混合三檔）、智能體（頁頭只標「不影響智能體」，卡片標何時生效）、訪問權限、MCP工具。"
         },
         {
           "kind": "item",
           "text": "Settings: a card's tags (where it is stored, whether agents feel it) sit on their own line under its description, like the page header; the title line keeps only the title and the \"changed only\" switch. New tag \"MCP tool\" on cards about a tool agents call (Owner notifications: owner_notify); clicking it names the tool.",
-          "zh": "卡片的标签移到说明下面单独一行；新增「MCP工具」标签，点开显示工具名（主人通知：owner_notify）。"
+          "zh": "卡片的标签移到说明下面单独一行；新增「MCP工具」标签，点开显示工具名（主人通知：owner_notify）。",
+          "tw": "卡片的標籤移到說明下面單獨一行；新增「MCP工具」標籤，點開顯示工具名（主人通知：owner_notify）。",
+          "hk": "卡片的標籤移到説明下面單獨一行；新增「MCP工具」標籤，點開顯示工具名（主人通知：owner_notify）。"
         },
         {
           "kind": "item",
           "text": "Settings: option lists no longer mark one choice \"(default)\" (owner notifications' audience, cross-project access, hidden browser targets, side component homes); a changed row shows its modified mark and Restore default instead, like every other row. Owner notifications says it is the agents' MCP tool owner_notify and is tagged as affecting newly started agents (who gets the tool).",
-          "zh": "选项里不再写「（默认）」，改过的行照常显示改过标记和恢复默认；「主人通知」注明是智能体调用的 MCP 工具 owner_notify，并标「新启动的智能体」。"
+          "zh": "选项里不再写「（默认）」，改过的行照常显示改过标记和恢复默认；「主人通知」注明是智能体调用的 MCP 工具 owner_notify，并标「新启动的智能体」。",
+          "tw": "選項裡不再寫「（預設）」，改過的行照常顯示改過標記和恢復預設；「主人通知」註明是智慧體呼叫的 MCP 工具 owner_notify，並標「新啟動的智慧體」。",
+          "hk": "選項裏不再寫「（默認）」，改過的行照常顯示改過標記和恢復默認；「主人通知」註明是智能體調用的 MCP 工具 owner_notify，並標「新啓動的智能體」。"
         },
         {
           "kind": "item",
           "text": "Settings: settings that stay on this device are tagged \"Local desktop app\" (was \"This device\"), next to \"cutex backend · HOST\" for the host's. A page with both kinds, such as Notifications, has no \"This device + host\" tag in its header any more; its cards carry their own tags. Notifications: the page hint says what it sets, and the event table is called Event levels.",
-          "zh": "只存在本机的设置改标「本地桌面应用」；混合页面顶部不再显示「本设备 + 主机」；「通知」页的事件表改名「事件分级」。"
+          "zh": "只存在本机的设置改标「本地桌面应用」；混合页面顶部不再显示「本设备 + 主机」；「通知」页的事件表改名「事件分级」。",
+          "tw": "只存在本機的設定改標「本地桌面應用程式」；混合頁面頂部不再顯示「本裝置 + 主機」；「通知」頁的事件表改名「事件分級」。",
+          "hk": "只存在本機的設定改標「本地桌面應用」；混合頁面頂部不再顯示「本設備 + 主機」；「通知」頁的事件表改名「事件分級」。"
         },
         {
           "kind": "item",
           "text": "Settings → Notifications: like the other pages, no part headings; each card carries its own tag (Local on Alert switches, \"cutex backend · HOST\" with the host picker on the host's cards). Alert switches (permission, its switches and the tests) come first, then the host's rules: Notification methods (how each level reaches you), owner notifications, and Notification levels (which level each event gets) last, all rows shown; each says what it adjusts. Agent messages read as what the agent said (\"Agent says “Inform”\") instead of looking like a level. The empty Outbound column, the second \"changed only\" switch, the Changed tags and the Delivery row that only pointed up are gone; an unavailable alert window says so instead of showing a greyed switch. Per-project notifications and per-agent mute / force are hidden until they get their own pages, and the default bell level for new agents (off / on / important) is gone from the page; what is stored still applies.",
-          "zh": "「通知」页去掉「这台设备」「主机的通知规则」两个大标题，每张卡片自己标位置；先放「提醒开关」，再放主机规则：通知方式、主人通知，最后是通知等级；按项目通知、单个智能体和「新智能体的提醒」暂时不在页面上。"
+          "zh": "「通知」页去掉「这台设备」「主机的通知规则」两个大标题，每张卡片自己标位置；先放「提醒开关」，再放主机规则：通知方式、主人通知，最后是通知等级；按项目通知、单个智能体和「新智能体的提醒」暂时不在页面上。",
+          "tw": "「通知」頁去掉「這臺裝置」「主機的通知規則」兩個大標題，每張卡片自己標位置；先放「提醒開關」，再放主機規則：通知方式、主人通知，最後是通知等級；按專案通知、單個智慧體和「新智慧體的提醒」暫時不在頁面上。",
+          "hk": "「通知」頁去掉「這台設備」「主機的通知規則」兩個大標題，每張卡片自己標位置；先放「提醒開關」，再放主機規則：通知方式、主人通知，最後是通知等級；按項目通知、單個智能體和「新智能體的提醒」暫時不在頁面上。"
         },
         {
           "kind": "heading",
@@ -959,7 +1308,9 @@
         {
           "kind": "item",
           "text": "Module contract 1.17: `pane.kind` and `services.panes.open` (docs/desktop-modules.md §24); the side agent card of 1.16 is a conversation pane now.",
-          "zh": "模块契约 1.17：新增窗格种类插槽和打开窗格的服务（`pane.kind`、`services.panes.open`）；1.16 的侧边智能体卡片现在是对话窗格。"
+          "zh": "模块契约 1.17：新增窗格种类插槽和打开窗格的服务（`pane.kind`、`services.panes.open`）；1.16 的侧边智能体卡片现在是对话窗格。",
+          "tw": "模組契約 1.17：新增窗格種類插槽和開啟窗格的服務（`pane.kind`、`services.panes.open`）；1.16 的側邊智慧體卡片現在是對話窗格。",
+          "hk": "模塊契約 1.17：新增窗格種類插槽和打開窗格的服務（`pane.kind`、`services.panes.open`）；1.16 的側邊智能體卡片現在是對話窗格。"
         },
         {
           "kind": "heading",
@@ -968,12 +1319,16 @@
         {
           "kind": "item",
           "text": "An agent's messages to you and stopped commands now work when the agent lives on another host than the one the window shows (for example a laptop's desktop showing a server's agent): the card with Got it / Reply or \"Grant once\" / \"Don't grant\" is drawn, View and the \"Needs you\" row jump to it, and the decision goes to the agent's host. Before, the card was missing (\"this message is not in the loaded history\") and its buttons would have asked the wrong host.",
-          "zh": "在一台电脑上看另一台主机的智能体时，它的消息卡片和被拦下命令的「批准一次 / 不批准」现在会正常显示，决定也会发到智能体所在的主机；之前卡片不显示（提示「不在已加载的历史里」）。"
+          "zh": "在一台电脑上看另一台主机的智能体时，它的消息卡片和被拦下命令的「批准一次 / 不批准」现在会正常显示，决定也会发到智能体所在的主机；之前卡片不显示（提示「不在已加载的历史里」）。",
+          "tw": "在一臺電腦上看另一臺主機的智慧體時，它的訊息卡片和被攔下命令的「批准一次 / 不批准」現在會正常顯示，決定也會發到智慧體所在的主機；之前卡片不顯示（提示「不在已載入的歷史裡」）。",
+          "hk": "在一台電腦上看另一台主機的智能體時，它的消息卡片和被攔下命令的「批准一次 / 不批准」現在會正常顯示，決定也會發到智能體所在的主機；之前卡片不顯示（提示「不在已加載的歷史裏」）。"
         },
         {
           "kind": "item",
           "text": "Unread messages: on a cutex with admission order, notes another agent left (they do not start a turn) show in the recipient's Unread messages again. A note from an agent on another host shows as name@host with an \"another host\" tag; paths and ids in it refer to that host.",
-          "zh": "「待读留言」：在支持排队顺序的 cutex 上，其他智能体留下的留言（不会开始新的一轮）重新显示在接收方的「待读留言」里；另一台主机的智能体发来的留言显示为「名称@主机」并标「另一台主机」，留言里的路径和 id 指那台主机。"
+          "zh": "「待读留言」：在支持排队顺序的 cutex 上，其他智能体留下的留言（不会开始新的一轮）重新显示在接收方的「待读留言」里；另一台主机的智能体发来的留言显示为「名称@主机」并标「另一台主机」，留言里的路径和 id 指那台主机。",
+          "tw": "「待讀留言」：在支援排隊順序的 cutex 上，其他智慧體留下的留言（不會開始新的一輪）重新顯示在接收方的「待讀留言」裡；另一臺主機的智慧體發來的留言顯示為「名稱@主機」並標「另一臺主機」，留言裡的路徑和 id 指那臺主機。",
+          "hk": "「待讀留言」：在支持排隊順序的 cutex 上，其他智能體留下的留言（不會開始新的一輪）重新顯示在接收方的「待讀留言」裏；另一台主機的智能體發來的留言顯示為「名稱@主機」並標「另一台主機」，留言裏的路徑和 id 指那台主機。"
         }
       ]
     },
@@ -985,7 +1340,9 @@
         {
           "kind": "text",
           "text": "Agents that wait for you are easy to answer (a status row above the input, approval cards in the conversation), Claude agents get Claude Code's own permission modes, skills, settings and subagent transcripts, agent browser tabs work in the background, plus a Network proxy page, signed module packs, theme palettes and Settings reorganised to follow the window. Pairs with cutex 0.1.4 (several items need it; older hosts keep working without them).",
-          "zh": "等你回复的消息和审批直接出现在对话里；Claude 智能体支持 Claude Code 的权限模式、技能、设置和子智能体过程；智能体的浏览器标签可在后台操作；新增网络代理设置、签名模块包和主题配色；设置页按窗口布局重新整理。配合 cutex 0.1.4 使用（部分功能需要它，旧主机仍可使用）。"
+          "zh": "等你回复的消息和审批直接出现在对话里；Claude 智能体支持 Claude Code 的权限模式、技能、设置和子智能体过程；智能体的浏览器标签可在后台操作；新增网络代理设置、签名模块包和主题配色；设置页按窗口布局重新整理。配合 cutex 0.1.4 使用（部分功能需要它，旧主机仍可使用）。",
+          "tw": "等你回覆的訊息和審批直接出現在對話裡；Claude 智慧體支援 Claude Code 的權限模式、技能、設定和子智慧體過程；智慧體的瀏覽器標籤可在後臺操作；新增網路代理設定、簽名模組包和主題配色；設定頁按窗口布局重新整理。配合 cutex 0.1.4 使用（部分功能需要它，舊主機仍可使用）。",
+          "hk": "等你回覆的消息和審批直接出現在對話裏；Claude 智能體支持 Claude Code 的權限模式、技能、設定和子智能體過程；智能體的瀏覽器標籤可在後台操作；新增網絡代理設定、簽名模塊包和主題配色；設定頁按窗口布局重新整理。配合 cutex 0.1.4 使用（部分功能需要它，舊主機仍可使用）。"
         },
         {
           "kind": "heading",
@@ -994,32 +1351,44 @@
         {
           "kind": "item",
           "text": "Messages waiting for you: when the open agent has messages waiting for you (it asked for a reply, wants you to see something, or a command is stopped for approval), the status row above the input starts with \"Awaits your reply\" / \"Needs you\", the message's first line and its age. Clicking it scrolls to the message card, loading older history when the card is further back, and focuses its Reply; \"Reply\" on the row opens the card's reply box right there; with several, \"+N\" lists them. The open agent's \"Awaits … reply\" status in the sidebar jumps to the message as well. Sending an ordinary message to the agent still does not answer the request.",
-          "zh": "有等你回复的消息时，输入框上方的状态行显示「等你回复」、消息第一行和时间，点一下跳到那张卡片（需要时加载更早的历史），也可以直接点「回复」；侧栏里的「等…回复」状态同样可以跳转。"
+          "zh": "有等你回复的消息时，输入框上方的状态行显示「等你回复」、消息第一行和时间，点一下跳到那张卡片（需要时加载更早的历史），也可以直接点「回复」；侧栏里的「等…回复」状态同样可以跳转。",
+          "tw": "有等你回覆的訊息時，輸入框上方的狀態行顯示「等你回覆」、訊息第一行和時間，點一下跳到那張卡片（需要時載入更早的歷史），也可以直接點「回覆」；側欄裡的「等…回覆」狀態同樣可以跳轉。",
+          "hk": "有等你回覆的消息時，輸入框上方的狀態行顯示「等你回覆」、消息第一行和時間，點一下跳到那張卡片（需要時加載更早的歷史），也可以直接點「回覆」；側欄裏的「等…回覆」狀態同樣可以跳轉。"
         },
         {
           "kind": "item",
           "text": "Side agent view: an agent opened in the side area shows its messages to you (owner-notify cards) with Got it / Reply, like the main area; before, an agent showing \"Awaits your reply\" had nothing to answer there. Scrolling up while older history loads stays on the turn you were reading instead of jumping to the thread's first turns.",
-          "zh": "侧边打开的智能体也会显示发给你的消息卡片（可「知道了」/「回复」）；向上翻加载更早历史时停在正在看的位置。"
+          "zh": "侧边打开的智能体也会显示发给你的消息卡片（可「知道了」/「回复」）；向上翻加载更早历史时停在正在看的位置。",
+          "tw": "側邊開啟的智慧體也會顯示發給你的訊息卡片（可「知道了」/「回覆」）；向上翻載入更早歷史時停在正在看的位置。",
+          "hk": "側邊打開的智能體也會顯示發給你的消息卡片（可「知道了」/「回覆」）；向上翻加載更早歷史時停在正在看的位置。"
         },
         {
           "kind": "item",
           "text": "Conversation search: a Search button at the conversation's top-left corner (or Ctrl+F / ⌘F) searches the open agent's messages and replies and jumps to the turn of a hit, paging older history in when needed. Works for Claude agents and Codex agents on native 0.160+ (cutex `thread-search-occurrences`); the button is hidden on older cutex.",
-          "zh": "对话内搜索：点对话左上角的「搜索」或按 Ctrl+F / ⌘F，跳到命中的回合。"
+          "zh": "对话内搜索：点对话左上角的「搜索」或按 Ctrl+F / ⌘F，跳到命中的回合。",
+          "tw": "對話內搜尋：點對話左上角的「搜尋」或按 Ctrl+F / ⌘F，跳到命中的回合。",
+          "hk": "對話內搜索：點對話左上角的「搜索」或按 Ctrl+F / ⌘F，跳到命中的回合。"
         },
         {
           "kind": "item",
           "text": "Interrupted turns: a turn that was stopped or cut off by a runtime restart says \"Interrupted\" under its last row, live and after a reload; before, a reply cut off mid-sentence ended with nothing under it. Restarting the runtime while an agent works no longer leaves the turn and its tool call spinning forever (the turn reads \"Stopped\", the tool call \"Interrupted\"), also with older Claude runtimes that never report the cut-off turn: a turn still showing as running is settled when the agent's next turn starts, when its runtime goes offline or is replaced, and when its history is read back.",
-          "zh": "被打断的回合末尾显示「已中断」；运行中重启运行时后，回合和工具调用不再一直转圈。"
+          "zh": "被打断的回合末尾显示「已中断」；运行中重启运行时后，回合和工具调用不再一直转圈。",
+          "tw": "被打斷的回合末尾顯示「已中斷」；執行中重啟執行時後，回合和工具呼叫不再一直轉圈。",
+          "hk": "被打斷的回合末尾顯示「已中斷」；運行中重啓運行時後，回合和工具調用不再一直轉圈。"
         },
         {
           "kind": "item",
           "text": "Start runtime no longer looks like nothing happened. While cutex starts the runtime, the agent menu shows \"Starting runtime…\" (not clickable twice), the title bar's ⏻ spins and the conversation says it is starting (after 30 s, that it is still starting and where to look). A failed start, also an answer that is not online, stays on the conversation as \"Starting the runtime failed: …\" besides the dialog; the conversation's own Start link no longer swallows errors.",
-          "zh": "启动运行时有进度和失败原因，不再“没反应”。"
+          "zh": "启动运行时有进度和失败原因，不再“没反应”。",
+          "tw": "啟動執行時有進度和失敗原因，不再“沒反應”。",
+          "hk": "啓動運行時有進度和失敗原因，不再“沒反應”。"
         },
         {
           "kind": "item",
           "text": "Composer model and effort: the effort menu offers only the levels the current model advertises; when it has none, or the model list does not name the current model, the menu says so instead of offering guessed levels the runtime then rejects. For an offline agent the model, effort and permission chips show \"—\" instead of a loading \"…\", and the menus say the agent must be running to read or change them. A refused change, or a change to an offline agent, shows as a notice (\"The setting was not applied: …\") instead of a \"Failed to load from host\" box over the conversation.",
-          "zh": "推理强度菜单只列当前模型支持的档位；离线智能体的模型和推理强度显示「—」并说明需要先启动运行时；设置未生效时显示提示，不再弹错误框。"
+          "zh": "推理强度菜单只列当前模型支持的档位；离线智能体的模型和推理强度显示「—」并说明需要先启动运行时；设置未生效时显示提示，不再弹错误框。",
+          "tw": "推理強度菜單隻列當前模型支援的檔位；離線智慧體的模型和推理強度顯示「—」並說明需要先啟動執行時；設定未生效時顯示提示，不再彈錯誤框。",
+          "hk": "推理強度菜單隻列當前模型支持的檔位；離線智能體的模型和推理強度顯示「—」並説明需要先啓動運行時；設定未生效時顯示提示，不再彈錯誤框。"
         },
         {
           "kind": "heading",
@@ -1028,32 +1397,44 @@
         {
           "kind": "item",
           "text": "Claude permission modes: New agent, quick chat and a Claude agent's composer show Claude Code's own permission modes (Ask first / Accept edits / Plan / Auto / Full access) instead of the Codex presets. A new agent starts in the chosen mode (default Full access as before); in the composer the mode can change during a running turn, with a note on which tools the agent's write / command switches allow (a mode never enables a disabled tool). The same menu lists the workspace's persistent \"always allow\" rules (add / remove), approval cards offer \"Always allow in this project\" with the rule shown, and a Claude plan card offers Claude's choices: implement with edits auto-accepted, implement with manual approvals, keep full access / auto, or keep planning with feedback. A Claude quick chat no longer sends Codex-only permission fields, which cutex refused (`unsupported_launch_option`). Needs cutex `claude-launch-permission-mode` / `claude-permission-rules`; older hosts keep the previous UI.",
-          "zh": "Claude 智能体在新建、快速对话和输入框里都可以选择 Claude Code 的权限模式（运行中也能改），并管理本项目的「始终允许」规则；计划卡片提供 Claude 的执行选项。"
+          "zh": "Claude 智能体在新建、快速对话和输入框里都可以选择 Claude Code 的权限模式（运行中也能改），并管理本项目的「始终允许」规则；计划卡片提供 Claude 的执行选项。",
+          "tw": "Claude 智慧體在新建、快速對話和輸入框裡都可以選擇 Claude Code 的權限模式（執行中也能改），並管理本專案的「始終允許」規則；計劃卡片提供 Claude 的執行選項。",
+          "hk": "Claude 智能體在新建、快速對話和輸入框裏都可以選擇 Claude Code 的權限模式（運行中也能改），並管理本項目的「始終允許」規則；計劃卡片提供 Claude 的執行選項。"
         },
         {
           "kind": "item",
           "text": "Claude Code's own settings (cutex `claude-code-sources`): Profile → Behaviour gains \"Read the project's Claude Code settings\" (CLAUDE.md and the workspace's `.claude/` rules, subagents, commands, skills, hooks, permissions; project hooks do not run while \"Allow commands\" is off), \"Read the account's user settings\" (the Claude account's folder, not `~/.claude`) and \"claude.ai connectors\" (off by default); all apply at each agent's next start. A Claude agent's permission menu lists the settings sources and MCP servers it actually has, and says when a restart is needed.",
-          "zh": "Claude Profile 可读取 Claude Code 项目和账号设置，权限菜单显示智能体实际使用的设置来源和 MCP 服务器。"
+          "zh": "Claude Profile 可读取 Claude Code 项目和账号设置，权限菜单显示智能体实际使用的设置来源和 MCP 服务器。",
+          "tw": "Claude Profile 可讀取 Claude Code 專案和帳號設定，權限選單顯示智慧體實際使用的設定來源和 MCP 伺服器。",
+          "hk": "Claude Profile 可讀取 Claude Code 項目和帳號設定，權限菜單顯示智能體實際使用的設定來源和 MCP 服務器。"
         },
         {
           "kind": "item",
           "text": "Claude agents (cutex `claude-session-skills`, `claude-rewind-files`; Claude runtime with `fastMode` / `modelObservation`): the skill picker (`/`, Reference skill) lists the skills the agent actually loads (project `.agents/skills` / `.claude/skills`, the account's `cutex-skills`, the host's `~/.cutex/claude-skills`) and sends them as skill inputs; replies get \"Revert to here, with files\", which also restores files from Claude Code's checkpoints; the Fast toggle works on Opus 4.8 / Opus 5 models; the model chip shows the model that actually answered (e.g. `opus` → `opus-5-5`).",
-          "zh": "Claude 智能体：技能选择器、回退时同时恢复文件、Fast 模式、实际响应模型徽标。"
+          "zh": "Claude 智能体：技能选择器、回退时同时恢复文件、Fast 模式、实际响应模型徽标。",
+          "tw": "Claude 智慧體：技能選擇器、回退時同時恢復檔案、Fast 模式、實際響應模型徽標。",
+          "hk": "Claude 智能體：技能選擇器、回退時同時恢復文件、Fast 模式、實際響應模型徽標。"
         },
         {
           "kind": "item",
           "text": "Import from ~/.claude/skills… (cutex `claude-skills-import`, owner), in a Claude agent's skills flyout and in a Claude Profile's Behaviour section (Shared skills): lists the skills of a folder on the agent's host (default that host user's `~/.claude/skills`; remote hosts work the same), shows which already exist and which cannot be imported (symlinks out of the folder, too large), and copies the chosen ones into the host's shared `~/.cutex/claude-skills` (a skill of the same name is skipped unless you choose to replace it).",
-          "zh": "从主机的 Claude 技能目录导入技能到共享目录（同名已存在时跳过，可选覆盖）。"
+          "zh": "从主机的 Claude 技能目录导入技能到共享目录（同名已存在时跳过，可选覆盖）。",
+          "tw": "從主機的 Claude 技能目錄匯入技能到共享目錄（同名已存在時跳過，可選覆蓋）。",
+          "hk": "從主機的 Claude 技能目錄導入技能到共享目錄（同名已存在時跳過，可選覆蓋）。"
         },
         {
           "kind": "item",
           "text": "Claude subagents can be opened: the Spawned card of an Agent / Task call and the Subagents rows open the subagent's transcript (its messages, thinking and tool calls) as a read-only right-side card, live while it runs and still there after a restart (cutex `claude-subagent-transcripts`; an older cutex re-reads every 5 s). Needs a Claude runtime with `subagentTranscripts`; older ones keep status-only rows.",
-          "zh": "Claude 智能体的子智能体可以打开查看过程（只读的右侧卡片，运行中实时更新，重启后仍在）。"
+          "zh": "Claude 智能体的子智能体可以打开查看过程（只读的右侧卡片，运行中实时更新，重启后仍在）。",
+          "tw": "Claude 智慧體的子智慧體可以開啟檢視過程（只讀的右側卡片，執行中即時更新，重啟後仍在）。",
+          "hk": "Claude 智能體的子智能體可以打開查看過程（只讀的右側卡片，運行中實時更新，重啓後仍在）。"
         },
         {
           "kind": "item",
           "text": "Claude Profile models: the model list no longer shows Context and Auto-compact columns of bare \"—\". Claude Code decides auto-compaction itself, so there is no Auto-compact column; the Context column appears with a cutex that reports the Claude runtime's nominal context windows (1M / 200K; aliases show \"varies\", since an alias resolves per account). The header names the source (\"Claude runtime reference list · date\") and says that only display names can be changed. The Effort row offers only the levels the selected model has (none for e.g. Haiku 4.5, with a note) and labels the unset choice \"Model default\".",
-          "zh": "Claude Profile 的模型列表不再显示整列「—」，推理强度只列所选模型支持的档位。"
+          "zh": "Claude Profile 的模型列表不再显示整列「—」，推理强度只列所选模型支持的档位。",
+          "tw": "Claude Profile 的模型列表不再顯示整列「—」，推理強度只列所選模型支援的檔位。",
+          "hk": "Claude Profile 的模型列表不再顯示整列「—」，推理強度只列所選模型支持的檔位。"
         },
         {
           "kind": "heading",
@@ -1062,22 +1443,30 @@
         {
           "kind": "item",
           "text": "Owner approvals show up where the agent asked: when an agent's cutex tool call needs your approval (a managed or persistent service, an agent on an approval-gated Profile, a workflow plan, …), its conversation shows the decision card in the dock above the input, with the same facts, warning, note and Deny / Approve as the Approvals page plus a link there, and the tool call gets a line: waiting for your approval → you approved / you denied. The alert for a new approval opens the agent instead of the Approvals page. With an older cutex whose service approvals never reached the live stream, the desktop reads the approval from the tool result and alerts anyway. \"Persistent service\" and \"Static folder\" (a static service folder outside the agent's workspace) approvals get their own labels, facts and approve buttons that name the grant.",
-          "zh": "智能体的工具调用需要你批准时，对话里直接出现审批卡片，工具调用下标出状态。"
+          "zh": "智能体的工具调用需要你批准时，对话里直接出现审批卡片，工具调用下标出状态。",
+          "tw": "智慧體的工具呼叫需要你批准時，對話裡直接出現審批卡片，工具呼叫下標出狀態。",
+          "hk": "智能體的工具調用需要你批准時，對話裏直接出現審批卡片，工具調用下標出狀態。"
         },
         {
           "kind": "item",
           "text": "With a cutex that holds the agent's call for your decision (`approval-wait`), the approval card shows a countdown (\"Waiting for your decision · 1:42 left\") and comes first: approve before it runs out and the agent's call simply goes on, with no retry and no message. When the hold runs out (or the agent's turn ended) the card leaves the conversation; the request stays on Approvals, which shows the same countdown.",
-          "zh": "审批卡片显示倒计时：在倒计时内批准，智能体的这次调用直接继续；超时后请求留在审批页。"
+          "zh": "审批卡片显示倒计时：在倒计时内批准，智能体的这次调用直接继续；超时后请求留在审批页。",
+          "tw": "審批卡片顯示倒計時：在倒計時內批准，智慧體的這次呼叫直接繼續；超時後請求留在審批頁。",
+          "hk": "審批卡片顯示倒計時：在倒計時內批准，智能體的這次調用直接繼續；超時後請求留在審批頁。"
         },
         {
           "kind": "item",
           "text": "With a cutex that records who decided (`approval-decided-by`), Approve / Deny on the Approvals page and in the conversation send where (page or conversation card) and how (mouse, touch or keyboard) the decision was made, plus this desktop's version and computer name; every decision made here also leaves one line in the local error log, so an unexpected decision can be traced to the desktop and button that made it.",
-          "zh": "审批决定会记录在哪台电脑、哪个界面、用什么方式做出，便于追查意外的拒绝或批准。"
+          "zh": "审批决定会记录在哪台电脑、哪个界面、用什么方式做出，便于追查意外的拒绝或批准。",
+          "tw": "審批決定會記錄在哪臺電腦、哪個介面、用什麼方式做出，便於追查意外的拒絕或批准。",
+          "hk": "審批決定會記錄在哪台電腦、哪個界面、用什麼方式做出，便於追查意外的拒絕或批准。"
         },
         {
           "kind": "item",
           "text": "Network access and extra writable folders of a running agent can be changed from the composer's permission menu (workspace-write / \"Auto\" agents): a network switch and the folder list with \"Add folder…\" (picked on the agent's host). The change applies from the agent's next turn and is kept when it goes offline / online, relaunches or the host restarts. Picking a folder that contains the host's `~/.cutex` (for example your home folder) asks first (\"This makes ~/.cutex (including Profiles and tokens) writable for this agent\", Cancel / Add anyway), here, in New agent → Advanced and in the new-thread defaults; such a folder already in the list carries a small warning mark. Needs cutex `session-sandbox-extras`; on older hosts, Claude agents and full-access / read-only agents the menu shows only the current values.",
-          "zh": "运行中的智能体可以在权限菜单里开关联网、增删额外可写目录，下一轮生效并一直保留；添加包含主机 ~/.cutex 的目录前会先提示。"
+          "zh": "运行中的智能体可以在权限菜单里开关联网、增删额外可写目录，下一轮生效并一直保留；添加包含主机 ~/.cutex 的目录前会先提示。",
+          "tw": "執行中的智慧體可以在權限選單裡開關聯網、增刪額外可寫目錄，下一輪生效並一直保留；新增包含主機 ~/.cutex 的目錄前會先提示。",
+          "hk": "運行中的智能體可以在權限菜單裏開關聯網、增刪額外可寫目錄，下一輪生效並一直保留；添加包含主機 ~/.cutex 的目錄前會先提示。"
         },
         {
           "kind": "heading",
@@ -1086,17 +1475,21 @@
         {
           "kind": "item",
           "text": "Network proxy (cutex `proxy-modes`): a new page, Settings → Network proxy, split into This device and Host, sets this desktop's update proxy and the cutex proxy of the host picked in Settings side by side; they are two separate settings, never synced. Update proxy (this desktop): Follow system (default; Windows / macOS system proxy incl. PAC, Linux desktop settings) / No proxy / Manual URL (http, https, socks5; a Basic `user:password@` login is kept with safeStorage and never shown again). It applies only to the updater and the programs a source update runs (git / pnpm get the proxy without credentials), never to calls from the desktop to cutex. Host proxy (cutex): Follow system (shows what the host detected: environment or Windows settings; no PAC, enter it manually) / No proxy / Manual with a bypass list; 127.0.0.1 / localhost / ::1 are always direct; a paired device sees it read-only. Switching from Manual to another mode and back shows the last address again (with its saved login), also after the page was closed in between. Older cutex: the host card says cutex needs an upgrade.",
-          "zh": "新增「网络代理」设置页：本机更新代理与主机代理并排设置，互不同步；从「手动」切走再切回时之前的地址还在。"
+          "zh": "新增「网络代理」设置页：本机更新代理与主机代理并排设置，互不同步；从「手动」切走再切回时之前的地址还在。",
+          "tw": "新增「網路代理」設定頁：本機更新代理與主機代理並排設定，互不同步；從「手動」切走再切回時之前的地址還在。",
+          "hk": "新增「網絡代理」設定頁：本機更新代理與主機代理並排設定，互不同步；從「手動」切走再切回時之前的地址還在。"
         },
         {
           "kind": "item",
           "text": "Profile proxy (cutex `profile-proxy`): the Profile editor has a Proxy card (Inherit host / No proxy / Manual) with what is in effect; it saves on its own and is hidden on older hosts. The Profile overview card has a Proxy line with the mode, the address (password hidden) and what is in effect; clicking it scrolls to the proxy section.",
-          "zh": "Profile 可单独设置代理；概览卡片新增「代理」一行，显示模式、地址和当前生效情况。"
+          "zh": "Profile 可单独设置代理；概览卡片新增「代理」一行，显示模式、地址和当前生效情况。",
+          "tw": "Profile 可單獨設定代理；概覽卡片新增「代理」一行，顯示模式、地址和當前生效情況。"
         },
         {
           "kind": "item",
           "text": "Requests to cutex (the local host, SSH tunnels) never go through a proxy: the desktop adds 127.0.0.1 / localhost / ::1 to NO_PROXY at start. An answer that looks like a proxy's (407 / 502 / 504 without cutex's error shape, or proxy headers) says \"a proxy may be in the way\", and \"management API unreachable\" names the reason (e.g. ECONNREFUSED).",
-          "zh": "发往主机的请求不走代理；像是代理返回的错误会提示可能有代理挡在中间。"
+          "zh": "发往主机的请求不走代理；像是代理返回的错误会提示可能有代理挡在中间。",
+          "tw": "發往主機的請求不走代理；像是代理返回的錯誤會提示可能有代理擋在中間。"
         },
         {
           "kind": "heading",
@@ -1105,12 +1498,15 @@
         {
           "kind": "item",
           "text": "Tabs an agent opens run in the background, so several agents can click, type and take screenshots in their own tabs at the same time while the app is minimized, hidden or showing something else. The tab's card shows a live thumbnail and a Bring to front button; bring it to the front to watch or take over, and send it back with the background button. Switching waits for the agent's current action to finish and reloads the same page. Tabs you opened yourself and shared with an agent still need to be visible for the agent to click or type.",
-          "zh": "智能体自己打开的标签页可在后台操作，多个智能体可同时使用浏览器，卡片上有实时缩略图和「切到前台」按钮。"
+          "zh": "智能体自己打开的标签页可在后台操作，多个智能体可同时使用浏览器，卡片上有实时缩略图和「切到前台」按钮。",
+          "tw": "智慧體自己開啟的分頁可在後臺操作，多個智慧體可同時使用瀏覽器，卡片上有即時縮圖和「切到前臺」按鈕。",
+          "hk": "智能體自己打開的標籤頁可在後台操作，多個智能體可同時使用瀏覽器，卡片上有實時縮略圖和「切到前台」按鈕。"
         },
         {
           "kind": "item",
           "text": "An agent's `browser_act` scroll no longer reports \"outcome unknown\" when the page did scroll: the desktop waits briefly for the receipt and for the scroll to settle, and a same-page URL change during the scroll no longer loses the result. With a cutex that supports it, the result also says how far the page moved and whether it reached the end.",
-          "zh": "浏览器滚动实际已执行时不再误报「结果未知」，并可返回滚动距离和是否已到底。"
+          "zh": "浏览器滚动实际已执行时不再误报「结果未知」，并可返回滚动距离和是否已到底。",
+          "tw": "瀏覽器滾動實際已執行時不再誤報「結果未知」，並可返回滾動距離和是否已到底。"
         },
         {
           "kind": "heading",
@@ -1119,12 +1515,15 @@
         {
           "kind": "item",
           "text": "Profile looks follow the host: with a cutex that stores them (`profile-avatar`), a Profile's picture, opening portrait, opening greeting and avatar themes are saved on the host, so every computer that connects to it shows the same (before, a picture set on one computer was missing on the others), and the Picture and opening card no longer says Local. The first time this desktop sees such a host, pictures and openings it kept for that host's Profiles are uploaded where the host has none yet and then removed from this computer; with an older cutex everything stays on this computer.",
-          "zh": "Profile 头像、开场图、开场白和头像主题保存在主机上，每台连接这台主机的电脑看到的都一样；本机已有的设置会在第一次连接时自动上传。"
+          "zh": "Profile 头像、开场图、开场白和头像主题保存在主机上，每台连接这台主机的电脑看到的都一样；本机已有的设置会在第一次连接时自动上传。",
+          "tw": "Profile 頭像、開場圖、開場白和頭像主題儲存在主機上，每臺連線這臺主機的電腦看到的都一樣；本機已有的設定會在第一次連線時自動上傳。",
+          "hk": "Profile 頭像、開場圖、開場白和頭像主題保存在主機上，每台連接這台主機的電腦看到的都一樣；本機已有的設定會在第一次連接時自動上傳。"
         },
         {
           "kind": "item",
           "text": "Avatar themes are a row of toggles, one per theme with a few of its emoji: tick several and an agent without its own avatar gets its default emoji from all of them, the same on every computer (at least one stays ticked; All ticks every theme; Restore default goes back to the model family's themes). Emoji avatars show more of the Profile colour (55 % instead of 30 %), so it is recognisable in the dark theme too.",
-          "zh": "头像主题改为多选按钮；表情头像的底色更接近 Profile 颜色。"
+          "zh": "头像主题改为多选按钮；表情头像的底色更接近 Profile 颜色。",
+          "tw": "頭像主題改為多選按鈕；表情頭像的底色更接近 Profile 顏色。"
         },
         {
           "kind": "heading",
@@ -1133,7 +1532,9 @@
         {
           "kind": "item",
           "text": "An online idle agent folds into \"N idle\" only after 30 minutes without conversation activity; one that just finished a turn stays a full row and moves into the fold by itself later. The Director, pinned agents, agents that want you, the open agent and fresh agents follow the same rules as before. The activity time behind this, the ordering by recency and the \"5m\" labels come from real conversation activity only (turns, messages, tool calls, file changes): a runtime start, stop, restart or reconnect, and renaming or changing an agent's Profile or settings, no longer make it look recently active.",
-          "zh": "侧栏只把空闲满 30 分钟的在线智能体收进「N 个空闲」；活动时间只算真实对话，运行时重启或重连不再刷新它。"
+          "zh": "侧栏只把空闲满 30 分钟的在线智能体收进「N 个空闲」；活动时间只算真实对话，运行时重启或重连不再刷新它。",
+          "tw": "側欄只把空閒滿 30 分鐘的線上智慧體收進「N 個空閒」；活動時間只算真實對話，執行時重啟或重連不再重新整理它。",
+          "hk": "側欄只把空閒滿 30 分鐘的在線智能體收進「N 個空閒」；活動時間只算真實對話，運行時重啓或重連不再刷新它。"
         },
         {
           "kind": "heading",
@@ -1142,42 +1543,58 @@
         {
           "kind": "item",
           "text": "Settings pages follow the window from left to right: Left sidebar, Conversation, Input area, Status and Right side & margins. Conversation keeps the header and how messages show, with long conversations and long messages in one card. Input area has sending, the \"Up next\" panel, what sits right above the input (the \"Needs you\" strip) and the bottom bar below it, each saying where it is on screen, plus Queue order: \"Queued messages may pass delegations\" is the host's setting, so it has its own card with a host picker. Status holds where each status item shows (status row or capsule) and the capsule card, and other modules can add their own cards there. Conversation sides is now Right side & margins and also holds what happens when an agent publishes an artifact and the bookmark ribbon; Where components open lists only the ones you changed until Show all.",
-          "zh": "设置页按窗口从左到右排列：左侧栏、对话、输入区、状态、右侧栏与留白；主机的排队设置单独成卡「排队顺序」，成果和书签条设置在「右侧栏与留白」。"
+          "zh": "设置页按窗口从左到右排列：左侧栏、对话、输入区、状态、右侧栏与留白；主机的排队设置单独成卡「排队顺序」，成果和书签条设置在「右侧栏与留白」。",
+          "tw": "設定頁按視窗從左到右排列：左側欄、對話、輸入區、狀態、右側欄與留白；主機的排隊設定單獨成卡「排隊順序」，成果和書籤條設定在「右側欄與留白」。",
+          "hk": "設定頁按窗口從左到右排列：左側欄、對話、輸入區、狀態、右側欄與留白；主機的排隊設定單獨成卡「排隊順序」，成果和書籤條設定在「右側欄與留白」。"
         },
         {
           "kind": "item",
           "text": "Settings → Sidebar & header is now Left sidebar, in four cards: Projects (with Reset order as a button), Agent rows, Style and Hover preview. Each row has a short description and the choices explain themselves on hover; the hover delay is disabled while hover preview is off. Project separation and Project header tint are now one setting, Project color (Icon only, Line under the icon, Left rail, Tinted block, Header band); a header band with the tint off becomes Line under the icon, which looked the same.",
-          "zh": "「侧栏与顶栏」改为「左侧栏」，分成四张卡；「项目分隔」和「项目标题着色」合并为「项目颜色」。"
+          "zh": "「侧栏与顶栏」改为「左侧栏」，分成四张卡；「项目分隔」和「项目标题着色」合并为「项目颜色」。",
+          "tw": "「側欄與頂欄」改為「左側欄」，分成四張卡；「專案分隔」和「專案標題著色」合併為「專案顏色」。",
+          "hk": "「側欄與頂欄」改為「左側欄」，分成四張卡；「項目分隔」和「項目標題着色」合併為「項目顏色」。"
         },
         {
           "kind": "item",
           "text": "Adjust in main window: the left sidebar's settings open in a small panel right beside the sidebar, so each change shows where it happens; Settings → Input area opens its panel right above the input (the status row stays visible), and Settings → Right side & margins opens one beside the right column (opening the column if it was closed). Open the left sidebar panel from its settings page (or that page's search result), or with Adjust left sidebar… in a project or section header's right-click menu and on the sidebar's empty area. The panels have the same rows, modified marks, Restore default and filter as the settings page, hold this device's settings only, close with ×, Esc or their entry again and stay open while you use the window.",
-          "zh": "在主界面调整：左侧栏、输入区和右侧栏的设置可以在主界面旁的小面板里改，改了马上看得到。"
+          "zh": "在主界面调整：左侧栏、输入区和右侧栏的设置可以在主界面旁的小面板里改，改了马上看得到。",
+          "tw": "在主介面調整：左側欄、輸入區和右側欄的設定可以在主介面旁的小面板裡改，改了馬上看得到。",
+          "hk": "在主界面調整：左側欄、輸入區和右側欄的設定可以在主界面旁的小面板裏改，改了馬上看得到。"
         },
         {
           "kind": "item",
           "text": "Settings page headers: every page says what it is for in one line, then shows scope tags: where the settings live (\"This computer\", \"cutex backend · HOST\", \"Codex settings · X\", or \"This device + host\" on a page with two parts) and, on reviewed pages, whether agents feel them (\"Doesn't affect agents\", \"Newly started agents\", \"Running agents · now\", \"Affects access\"). Click a tag for a short explanation; with several hosts the host half of \"cutex backend · HOST\" opens the host list. A section or card whose scope differs from its page shows its own tag, and the page's tag says that such a card is the exception. The header is the same height on every page, with or without an Adjust in main window button. General is split into Language (with Date format and Number format shown as planned, not working yet), Terminology (formerly Terms: one row per role for the current language only, labelled in two languages) and Window; the close-window hint only appears when there is no tray.",
-          "zh": "设置页页头统一为一句说明加范围标签（存在哪里、是否影响智能体，点开有解释），各页高度一致；通用页拆成语言、术语、窗口三块。"
+          "zh": "设置页页头统一为一句说明加范围标签（存在哪里、是否影响智能体，点开有解释），各页高度一致；通用页拆成语言、术语、窗口三块。",
+          "tw": "設定頁頁頭統一為一句說明加範圍標籤（存在哪裡、是否影響智慧體，點開有解釋），各頁高度一致；通用頁拆成語言、術語、視窗三塊。",
+          "hk": "設定頁頁頭統一為一句説明加範圍標籤（存在哪裏、是否影響智能體，點開有解釋），各頁高度一致；通用頁拆成語言、術語、窗口三塊。"
         },
         {
           "kind": "item",
           "text": "Settings show what you changed: a modified setting gets a small blue diamond on the card's left edge, and \"Reset to default\" appears after its label when you hover or tab into the row. The reset column on the right is gone, so every card has the same narrow margin on both sides. A card with changed settings offers \"Only what you changed (n)\" to hide the rest. The rows of Left sidebar show the same marks.",
-          "zh": "改过的设置在卡片左边框上显示小菱形，悬停时出现「恢复默认」；卡片可只看改过的设置。"
+          "zh": "改过的设置在卡片左边框上显示小菱形，悬停时出现「恢复默认」；卡片可只看改过的设置。",
+          "tw": "改過的設定在卡片左邊框上顯示小菱形，懸停時出現「恢復預設」；卡片可只看改過的設定。",
+          "hk": "改過的設定在卡片左邊框上顯示小菱形，懸停時出現「恢復默認」；卡片可只看改過的設定。"
         },
         {
           "kind": "item",
           "text": "Settings previews share one \"Live preview\" band at the bottom of the card. Terminology shows pieces of the real UI (new agent entry, online count, director badge, subagents, parent agent, waiting for the owner) instead of a grey sentence; hovering or focusing a row turns its word blue in the preview, and the band's \"Mark terms\" switch marks them all. The font preview on Appearance uses the same band.",
-          "zh": "设置页的预览统一成卡片底部的「实时预览」栏；术语预览改成界面片段，可一键标出全部术语。"
+          "zh": "设置页的预览统一成卡片底部的「实时预览」栏；术语预览改成界面片段，可一键标出全部术语。",
+          "tw": "設定頁的預覽統一成卡片底部的「即時預覽」欄；術語預覽改成介面片段，可一鍵標出全部術語。",
+          "hk": "設定頁的預覽統一成卡片底部的「實時預覽」欄；術語預覽改成界面片段，可一鍵標出全部術語。"
         },
         {
           "kind": "item",
           "text": "Input area hints are shorter: Sending says only what Enter does while an agent works (queue it until the turn ends, or steer it in before the next tool call), with a link to Keyboard shortcuts for the other keys; the \"Up next\" panel's Opening hints are one line for either choice, so the rows below no longer jump; switches say what they turn on instead of listing what on and off do.",
-          "zh": "输入区的说明更短：「发送方式」只写智能体工作时按回车会怎样，「展开方式」的说明缩成一行，开关直接说明打开后的效果。"
+          "zh": "输入区的说明更短：「发送方式」只写智能体工作时按回车会怎样，「展开方式」的说明缩成一行，开关直接说明打开后的效果。",
+          "tw": "輸入區的說明更短：「傳送方式」只寫智慧體工作時按回車會怎樣，「展開方式」的說明縮成一行，開關直接說明開啟後的效果。",
+          "hk": "輸入區的説明更短：「發送方式」只寫智能體工作時按回車會怎樣，「展開方式」的説明縮成一行，開關直接説明打開後的效果。"
         },
         {
           "kind": "item",
           "text": "Settings fixes: the bookmarks card (\"show a ribbon beside bookmarked turns\") was registered but never shown; now it is. Peers shows its page hint. Hooks that are untrusted or modified show their switch off (\"Runs once trusted\"), since they do not run. The right-pane option reads \"Collapse right pane\" in Chinese, and the rollback hint says the old release is kept on the host, not on this computer.",
-          "zh": "设置页修复：书签设置终于能看到，未信任的钩子显示为关闭，并修正几处文案。"
+          "zh": "设置页修复：书签设置终于能看到，未信任的钩子显示为关闭，并修正几处文案。",
+          "tw": "設定頁修復：書籤設定終於能看到，未信任的鉤子顯示為關閉，並修正幾處文案。",
+          "hk": "設定頁修復：書籤設定終於能看到，未信任的鈎子顯示為關閉，並修正幾處文案。"
         },
         {
           "kind": "heading",
@@ -1186,22 +1603,30 @@
         {
           "kind": "item",
           "text": "Theme palettes: Appearance has a palette for the light theme (Plain, Rice Paper, Mist) and one for the dark theme (Graphite, Smoke, Dusk, Tea, Sandalwood, Ink), picked from colour swatches. Rice Paper is a warm off-white; Smoke, Dusk and Tea are charcoals from a touch to fully warm, Sandalwood leans red-brown and Ink is true black. Both rows are always shown, and following the system switches between your two picks. The defaults are today's look.",
-          "zh": "主题配色：浅色可选素白、宣纸、晨雾，深色可选石墨、烟灰、暮色、茶色、檀木、浓墨；跟随系统时自动切换。"
+          "zh": "主题配色：浅色可选素白、宣纸、晨雾，深色可选石墨、烟灰、暮色、茶色、檀木、浓墨；跟随系统时自动切换。",
+          "tw": "主題配色：淺色可選素白、宣紙、晨霧，深色可選石墨、菸灰、暮色、茶色、檀木、濃墨；跟隨系統時自動切換。",
+          "hk": "主題配色：淺色可選素白、宣紙、晨霧，深色可選石墨、煙灰、暮色、茶色、檀木、濃墨；跟隨系統時自動切換。"
         },
         {
           "kind": "item",
           "text": "The window opens in your theme's colour: with a palette such as Rice Paper or Dusk (or a forced light or dark theme) it no longer flashes white or grey before the app draws, and the Windows caption buttons follow palette changes too. Launcher art is marked Legacy; it will be redone.",
-          "zh": "窗口启动时直接用当前主题和配色的底色，不再先闪一下；Windows 标题栏按钮也跟随配色。启动页立绘标为旧版。"
+          "zh": "窗口启动时直接用当前主题和配色的底色，不再先闪一下；Windows 标题栏按钮也跟随配色。启动页立绘标为旧版。",
+          "tw": "視窗啟動時直接用當前主題和配色的底色，不再先閃一下；Windows 標題欄按鈕也跟隨配色。啟動頁立繪標為舊版。",
+          "hk": "窗口啓動時直接用當前主題和配色的底色，不再先閃一下；Windows 標題欄按鈕也跟隨配色。啓動頁立繪標為舊版。"
         },
         {
           "kind": "item",
           "text": "Fonts: the font pickers are fields you can type into; the list opens on focus, filters as you type, and a font name that is not listed can be used as typed (replacing the \"Custom…\" entry). The Fonts card reads as three parts, Interface, Conversation and Code, each listing its CJK font first, then the non-CJK font (and size), followed by its own live preview; Code gets its own CJK font row, which only offers \"Same as interface\" for now. Appearance is regrouped into Colors, Fonts, Layout (now with Zoom) and Icons & avatars, with plainer descriptions.",
-          "zh": "字体改成可输入、可筛选的下拉框；字体卡分成界面、对话、代码三段，各有实时预览；外观分区重排为颜色、字体、布局、图标与头像。"
+          "zh": "字体改成可输入、可筛选的下拉框；字体卡分成界面、对话、代码三段，各有实时预览；外观分区重排为颜色、字体、布局、图标与头像。",
+          "tw": "字型改成可輸入、可篩選的下拉框；字型卡分成介面、對話、程式碼三段，各有即時預覽；外觀分割槽重排為顏色、字型、佈局、圖示與頭像。",
+          "hk": "字體改成可輸入、可篩選的下拉框；字體卡分成界面、對話、代碼三段，各有實時預覽；外觀分區重排為顏色、字體、佈局、圖標與頭像。"
         },
         {
           "kind": "item",
           "text": "Dragging the Zoom slider no longer rescales the window under your pointer; the zoom applies when you let go. Conversation width is one row: Fixed (with its slider) or Full width.",
-          "zh": "拖动界面缩放时松手才生效；对话区宽度合成一行（固定宽度或全宽）。"
+          "zh": "拖动界面缩放时松手才生效；对话区宽度合成一行（固定宽度或全宽）。",
+          "tw": "拖動介面縮放時鬆手才生效；對話區寬度合成一行（固定寬度或全寬）。",
+          "hk": "拖動界面縮放時鬆手才生效；對話區寬度合成一行（固定寬度或全寬）。"
         },
         {
           "kind": "heading",
@@ -1210,12 +1635,16 @@
         {
           "kind": "item",
           "text": "Default role words follow one case rule: \"director\" is lower case mid-sentence like \"agent\" and \"owner\" (sentence starts and labels still capitalise it). The same for the French, Spanish, Portuguese, Italian and Russian defaults; German keeps its capitalised nouns. A word you set yourself is unchanged. The English default \"sub-agent\" is now \"subagent\" (a custom agent word still gets \"sub-\" in front), and the parent agent default is translated in Russian, French, Spanish, Portuguese, Italian, German and Japanese instead of showing the English words.",
-          "zh": "默认角色词统一大小写；英文去掉子智能体一词中的连字符；7 种语言补上父智能体的译名。"
+          "zh": "默认角色词统一大小写；英文去掉子智能体一词中的连字符；7 种语言补上父智能体的译名。",
+          "tw": "預設角色詞統一大小寫；英文去掉子智慧體一詞中的連字元；7 種語言補上父智慧體的譯名。",
+          "hk": "默認角色詞統一大小寫；英文去掉子智能體一詞中的連字符；7 種語言補上父智能體的譯名。"
         },
         {
           "kind": "item",
           "text": "Chinese UI wording: steering has one name everywhere (the word for \"cut in\" rather than \"insert\"), and its hints say when the message arrives: before the next tool call, without interrupting; interrupt and steer is now interrupt and send. Side chat has a plainer name (\"side conversation\"), and the conversation it branches from is consistently the main conversation, also in annotations. The status row and the bottom bar get their own names instead of sharing one.",
-          "zh": "中文界面把「插入」统一为「插话」，「打断并插入」改为「打断并发送」；「侧聊」改名「侧边对话」，「主聊天」统一为「主对话」；状态行和底栏各有自己的名字。"
+          "zh": "中文界面把「插入」统一为「插话」，「打断并插入」改为「打断并发送」；「侧聊」改名「侧边对话」，「主聊天」统一为「主对话」；状态行和底栏各有自己的名字。",
+          "tw": "中文介面把「插入」統一為「插話」，「打斷並插入」改為「打斷並發送」；「側聊」改名「側邊對話」，「主聊天」統一為「主對話」；狀態行和底欄各有自己的名字。",
+          "hk": "中文界面把「插入」統一為「插話」，「打斷並插入」改為「打斷並發送」；「側聊」改名「側邊對話」，「主聊天」統一為「主對話」；狀態行和底欄各有自己的名字。"
         },
         {
           "kind": "heading",
@@ -1224,7 +1653,9 @@
         {
           "kind": "item",
           "text": "Settings → Modules can download newer versions of first-party modules as signed module packs, without a new app release. The app checks the module index when you open the page (or click Check for updates) and downloads only when you choose Download / Update; nothing is downloaded automatically. A pack is accepted only when its index is signed with the Cutex release key and every file matches its signed hash; it is stored per version, checked again at every start, and replaces the built-in copy only while it is newer and compatible with this app. If a pack cannot be loaded, the built-in copy is used and the reason is shown; an older version is installed only after you confirm the downgrade. In this release every module stays built in; Claude Science is the first module also published as a pack.",
-          "zh": "「模块」设置页可以单独下载第一方模块的新版本（发布密钥签名的模块包），只在你点「下载」或「更新」时下载；加载失败时自动退回内置版本。"
+          "zh": "「模块」设置页可以单独下载第一方模块的新版本（发布密钥签名的模块包），只在你点「下载」或「更新」时下载；加载失败时自动退回内置版本。",
+          "tw": "「模組」設定頁可以單獨下載第一方模組的新版本（釋出金鑰簽名的模組包），只在你點「下載」或「更新」時下載；載入失敗時自動退回內建版本。",
+          "hk": "「模塊」設定頁可以單獨下載第一方模塊的新版本（發佈密鑰簽名的模塊包），只在你點「下載」或「更新」時下載；加載失敗時自動退回內置版本。"
         },
         {
           "kind": "heading",
@@ -1233,12 +1664,16 @@
         {
           "kind": "item",
           "text": "Settings → About gets \"Changelog\" next to Known issues, with this desktop's own release history, shipped with the app (works offline), in your language where an entry has both; the installed version opens first and versions newer than the last one you looked at are marked New. The GitHub copies of the changelog and the known issues are a secondary \"View on GitHub\" link. About, Updates & diagnostics and Host backend updates lead with the current version, where it stands and the one action that fits; hashes, sequences, sources and channels moved under \"Details\". The two Project cards are merged into one on About. Host backend updates shows what the installed cutex release brought when this desktop saw its notes while it was on offer.",
-          "zh": "「关于」新增「更新记录」；三个版本页先显示当前版本和状态，技术细节收进「详细信息」。"
+          "zh": "「关于」新增「更新记录」；三个版本页先显示当前版本和状态，技术细节收进「详细信息」。",
+          "tw": "「關於」新增「更新記錄」；三個版本頁先顯示當前版本和狀態，技術細節收進「詳細資訊」。",
+          "hk": "「關於」新增「更新記錄」；三個版本頁先顯示當前版本和狀態，技術細節收進「詳細信息」。"
         },
         {
           "kind": "item",
           "text": "Self-update (source installs): an update whose pull was cut short, for example because the disk filled up while git was writing the new files, no longer leaves every later update refused with \"source checkout has uncommitted changes\". The next update recognises the half-written pull, discards exactly those files, notes it in update.log and pulls again; any other edit in the checkout is still refused and left alone. A pull that fails because git could not write files says to check the free disk space.",
-          "zh": "自更新拉取中途失败（如磁盘满）后，下次更新会丢弃半写入的文件并重试，其他本地改动仍会拒绝更新。"
+          "zh": "自更新拉取中途失败（如磁盘满）后，下次更新会丢弃半写入的文件并重试，其他本地改动仍会拒绝更新。",
+          "tw": "自更新拉取中途失敗（如磁碟滿）後，下次更新會丟棄半寫入的檔案並重試，其他本地改動仍會拒絕更新。",
+          "hk": "自更新拉取中途失敗（如磁盤滿）後，下次更新會丟棄半寫入的文件並重試，其他本地改動仍會拒絕更新。"
         },
         {
           "kind": "heading",
@@ -1247,12 +1682,15 @@
         {
           "kind": "item",
           "text": "New agent / quick launch: an error or notice at the top of the composer (e.g. a create error `unsupported_profile: …`) no longer runs under the provider portraits or title; the art shrinks above it.",
-          "zh": "新建智能体页的错误提示不再和立绘、标题重叠。"
+          "zh": "新建智能体页的错误提示不再和立绘、标题重叠。",
+          "tw": "新建智慧體頁的錯誤提示不再和立繪、標題重疊。",
+          "hk": "新建智能體頁的錯誤提示不再和立繪、標題重疊。"
         },
         {
           "kind": "item",
           "text": "Usage → Model: model names that differ only in case (`GLM-5.3` / `glm-5.3`, from an older cutex or across hosts) add up in one series.",
-          "zh": "用量按模型：仅大小写不同的模型名合并为一项。"
+          "zh": "用量按模型：仅大小写不同的模型名合并为一项。",
+          "tw": "用量按模型：僅大小寫不同的模型名合併為一項。"
         }
       ]
     },
@@ -1264,7 +1702,9 @@
         {
           "kind": "text",
           "text": "In-app browser networking and shared-tab controls, \"Auto\" decided by Codex's automatic reviewer, Windows sandbox setup in one click, and copying a Profile to another host. Pairs with cutex 0.1.2 (several items need it; older hosts keep working without them).",
-          "zh": "内置浏览器可以正常使用（HTTPS、局域网地址、和智能体共用标签、下载与网站权限）；「自动」改由 Codex 自动审批员决定；Windows 沙箱一键设置；Profile 可复制到其他主机。配合 cutex 0.1.2 使用。"
+          "zh": "内置浏览器可以正常使用（HTTPS、局域网地址、和智能体共用标签、下载与网站权限）；「自动」改由 Codex 自动审批员决定；Windows 沙箱一键设置；Profile 可复制到其他主机。配合 cutex 0.1.2 使用。",
+          "tw": "內建瀏覽器可以正常使用（HTTPS、區域網地址、和智慧體共用標籤、下載與網站權限）；「自動」改由 Codex 自動審批員決定；Windows 沙箱一鍵設定；Profile 可複製到其他主機。配合 cutex 0.1.2 使用。",
+          "hk": "內置瀏覽器可以正常使用（HTTPS、局域網地址、和智能體共用標籤、下載與網站權限）；「自動」改由 Codex 自動審批員決定；Windows 沙箱一鍵設定；Profile 可複製到其他主機。配合 cutex 0.1.2 使用。"
         },
         {
           "kind": "heading",
@@ -1273,57 +1713,79 @@
         {
           "kind": "item",
           "text": "HTTPS pages load again. Electron 44 reports a successful certificate check as `net::OK`, which the browser session did not accept, so every https:// page failed with `ERR_FAILED`. An invalid certificate is still refused.",
-          "zh": "内置浏览器的 HTTPS 网页可以正常打开了。"
+          "zh": "内置浏览器的 HTTPS 网页可以正常打开了。",
+          "tw": "內建瀏覽器的 HTTPS 網頁可以正常打開了。",
+          "hk": "內置瀏覽器的 HTTPS 網頁可以正常打開了。"
         },
         {
           "kind": "item",
           "text": "A LAN or tailnet address you type in the address bar (192.168.x.x, 10.x, 100.64.0.0/10, `nas.local`, a tailnet DNS name) now opens directly — also with websites turned off. It is admitted for that tab and origin only: other pages, other tabs and agents still can't reach it or any other LAN / local address, and link-local / reserved addresses (169.254.x.x) and cutex control ports never open.",
-          "zh": "地址栏输入的局域网 / tailnet 地址直接打开，仅限该标签与该来源。"
+          "zh": "地址栏输入的局域网 / tailnet 地址直接打开，仅限该标签与该来源。",
+          "tw": "位址列輸入的區域網 / tailnet 地址直接開啟，僅限該標籤與該來源。",
+          "hk": "地址欄輸入的局域網 / tailnet 地址直接打開，僅限該標籤與該來源。"
         },
         {
           "kind": "item",
           "text": "Security: pages can no longer reach arbitrary ports on this computer. A local address (localhost / 127.0.0.1 / [::1]) is reachable only in the tab where you (or the agent's browser tool) opened it, and only from that page itself; the hosts' management, message-bus and browser-proxy ports never open.",
-          "zh": "网页不能再访问本机任意端口；本机地址只在你自己打开它的标签里、由该页面自身访问。"
+          "zh": "网页不能再访问本机任意端口；本机地址只在你自己打开它的标签里、由该页面自身访问。",
+          "tw": "網頁不能再訪問本機任意埠；本機地址只在你自己開啟它的標籤裡、由該頁面自身訪問。",
+          "hk": "網頁不能再訪問本機任意端口；本機地址只在你自己打開它的標籤裏、由該頁面自身訪問。"
         },
         {
           "kind": "item",
           "text": "A refused address says which of four things stopped it — websites turned off (with a \"Turn on websites\" button that also retries), the internet proxy not ready (\"Retry\"), a LAN / tailnet / local address a page tried to reach on its own, or a cutex control port.",
-          "zh": "内嵌浏览器被拦时说明具体原因，只给真正能解决问题的按钮。"
+          "zh": "内嵌浏览器被拦时说明具体原因，只给真正能解决问题的按钮。",
+          "tw": "內嵌瀏覽器被攔時說明具體原因，只給真正能解決問題的按鈕。",
+          "hk": "內嵌瀏覽器被攔時説明具體原因，只給真正能解決問題的按鈕。"
         },
         {
           "kind": "item",
           "text": "Shared tab: your clicks, scrolling and reading no longer pause the agent. Its typing / clicking waits only while you are typing (about 1 s after your last key), and anything it saw before you touched the page must be looked at again first. With the window minimised the agent can still read the page; actions need the tab visible. An agent click that pulled focus into the page hands it back to where you were typing. \"Pause agent\" is its own button (the grant stays); \"Resume\" resumes the same agent's lease with one click.",
-          "zh": "共享标签：只有你正在打字时智能体才等待；暂停与撤销分开，继续一键恢复。"
+          "zh": "共享标签：只有你正在打字时智能体才等待；暂停与撤销分开，继续一键恢复。",
+          "tw": "共享標籤：只有你正在打字時智慧體才等待；暫停與撤銷分開，繼續一鍵恢復。",
+          "hk": "共享標籤：只有你正在打字時智能體才等待；暫停與撤銷分開，繼續一鍵恢復。"
         },
         {
           "kind": "item",
           "text": "Links and forms that open a new window (`target=_blank`, `window.open`, also POST forms such as \"pay\" or \"sign in with…\" buttons) open as a new tab in the same login pool after your click, with the full address and form data; a page opening windows on its own is blocked with a notice. A click by the agent opens the tab too.",
-          "zh": "新窗口改为同一登录池里的新标签（含 POST 表单）。"
+          "zh": "新窗口改为同一登录池里的新标签（含 POST 表单）。",
+          "tw": "新視窗改為同一登入池裡的新標籤（含 POST 表單）。",
+          "hk": "新窗口改為同一登入池裏的新標籤（含 POST 表單）。"
         },
         {
           "kind": "item",
           "text": "Downloads you start open a save dialog (they were always cancelled before). A download by an agent working in a shared tab opens the same dialog, titled with the agent's name, only while the window is visible; a page downloading on its own is blocked with a notice.",
-          "zh": "你点的下载会弹出保存窗口；智能体的下载也要你选位置。"
+          "zh": "你点的下载会弹出保存窗口；智能体的下载也要你选位置。",
+          "tw": "你點的下載會彈出儲存視窗；智慧體的下載也要你選位置。",
+          "hk": "你點的下載會彈出保存窗口；智能體的下載也要你選位置。"
         },
         {
           "kind": "item",
           "text": "A page's own site can ask for the camera, microphone, location, notifications and similar; you answer in a native dialog (agents and pages can't click it), and \"Remember\" keeps the choice for that exact origin and login pool — Settings → Browser → Site permissions forgets it. Cross-site frames, plain-http LAN pages, device access (USB / serial / HID / Bluetooth), screen sharing and fullscreen stay off.",
-          "zh": "网站可请求摄像头、麦克风等，由你按网站授权。"
+          "zh": "网站可请求摄像头、麦克风等，由你按网站授权。",
+          "tw": "網站可請求攝影機、麥克風等，由你按網站授權。",
+          "hk": "網站可請求攝像頭、麥克風等，由你按網站授權。"
         },
         {
           "kind": "item",
           "text": "With cutex 0.1.2 (`browser-refusal-reasons`, `browser-popup-grant`) agents get the precise reason a page was refused, each with its own next step, and a tab the agent's own click opened is handed to it under the original tab's grant (pause / revoke as usual). Older hosts keep the generic answer and leave such tabs to you.",
-          "zh": "新版 cutex 主机：智能体得到具体拒绝原因；它点开的新标签沿用原授权。"
+          "zh": "新版 cutex 主机：智能体得到具体拒绝原因；它点开的新标签沿用原授权。",
+          "tw": "新版 cutex 主機：智慧體得到具體拒絕原因；它點開的新標籤沿用原授權。",
+          "hk": "新版 cutex 主機：智能體得到具體拒絕原因；它點開的新標籤沿用原授權。"
         },
         {
           "kind": "item",
           "text": "In-app browser site permissions no longer hang a page. The owner's answer is a native dialog, which only rises with the Cutex window: when the window was behind another app (or the request came from a script / an agent while you were elsewhere) the dialog stayed out of sight, `getUserMedia` / `Notification.requestPermission()` waited forever, and every later prompt queued behind it. Now the browser card shows a line while its dialog is open (and how it ended when you were not asked), a window that is not in front flashes; an unanswered dialog closes after 2 minutes as a block that is not remembered (the next request asks again and is no longer stuck behind it); leaving or closing the page closes its dialog; a hidden / minimized window denies with that line instead of silently. New QA `scripts/qa-browser-permissions-electron.mjs` drives the real permission modules on the owner and agent partitions and answers the real native dialog through the OS (camera + notifications: deny, allow, \"Remember\", remembered, forget).",
-          "zh": "网页权限请求不再卡住：窗口不在前台时会提示，2 分钟未回答按阻止处理（不记住）。"
+          "zh": "网页权限请求不再卡住：窗口不在前台时会提示，2 分钟未回答按阻止处理（不记住）。",
+          "tw": "網頁權限請求不再卡住：視窗不在前臺時會提示，2 分鐘未回答按阻止處理（不記住）。",
+          "hk": "網頁權限請求不再卡住：窗口不在前台時會提示，2 分鐘未回答按阻止處理（不記住）。"
         },
         {
           "kind": "item",
           "text": "In-app browser: handing a tab to an agent now says why the grant ended instead of a bare \"Control was revoked\", e.g. the window or card is not visible (minimized, or on Windows fully covered by another window) or the host refused it. Agents only have `browser_*` tools when their profile has \"Browser tools\" on, they were started after that, and their runtime's facade advertises the browser tool contract.",
-          "zh": "交给智能体失败时会显示具体原因（例如窗口不可见）。"
+          "zh": "交给智能体失败时会显示具体原因（例如窗口不可见）。",
+          "tw": "交給智慧體失敗時會顯示具體原因（例如視窗不可見）。",
+          "hk": "交給智能體失敗時會顯示具體原因（例如窗口不可見）。"
         },
         {
           "kind": "heading",
@@ -1332,37 +1794,46 @@
         {
           "kind": "item",
           "text": "\"Auto\" now uses Codex's automatic reviewer: escalations (writes outside the workspace, network when it is off, commands that ask to leave the sandbox) are decided by the reviewer instead of asking you. New agents and quick chats in Auto start with it (cutex `launch-approvals-reviewer`; on an older cutex the desktop sets it right after creation). A workspace thread whose approvals still go to you shows as Custom — click Auto to switch it. Read only keeps asking you.",
-          "zh": "「自动」改用 Codex 自动审批员：越界操作由审批员决定，不再询问你。"
+          "zh": "「自动」改用 Codex 自动审批员：越界操作由审批员决定，不再询问你。",
+          "tw": "「自動」改用 Codex 自動審批員：越界操作由審批員決定，不再詢問你。"
         },
         {
           "kind": "item",
           "text": "\"Auto\" means network on wherever you pick it: the new-agent page and a pending quick chat now turn network on like switching a running thread already did. The network toggle can still turn it off.",
-          "zh": "「自动」在所有入口都开启联网。"
+          "zh": "「自动」在所有入口都开启联网。",
+          "tw": "「自動」在所有入口都開啟聯網。",
+          "hk": "「自動」在所有入口都開啓聯網。"
         },
         {
           "kind": "item",
           "text": "The reviewer's decisions show on the tool row it reviewed: \"Approved by the auto-reviewer · low risk\" or \"Declined by the auto-reviewer · high risk — <reason>\" (click for the full reason), a declined command reads \"Not run (declined)\" instead of a bare failure, and a review without a tool row (network access) gets a line of its own.",
-          "zh": "工具行显示自动审批员的决定和理由。"
+          "zh": "工具行显示自动审批员的决定和理由。",
+          "tw": "工具行顯示自動審批員的決定和理由。"
         },
         {
           "kind": "item",
           "text": "The composer's permission chip tells what is in effect beyond the mode name: hover it, or open the menu, for who decides escalations (the reviewer / you / never asks), network on or off, and the extra writable directories, plus a named permission profile if one is active.",
-          "zh": "权限按钮显示实际生效的审批方式、联网与额外可写目录。"
+          "zh": "权限按钮显示实际生效的审批方式、联网与额外可写目录。",
+          "tw": "權限按鈕顯示實際生效的審批方式、聯網與額外可寫目錄。"
         },
         {
           "kind": "item",
           "text": "Approval and question cards say who is asking: \"Codex sandbox\" (the native sandbox; in Auto the reviewer answers these instead), \"cutex\" (managed services, the browser, Profiles, workflows — always yours to decide, whatever the mode), \"Model question\" (the model's question tool, not a permission) and \"MCP server\". Hover for what it means.",
-          "zh": "审批卡片标明来源。"
+          "zh": "审批卡片标明来源。",
+          "tw": "審批卡片標明來源。"
         },
         {
           "kind": "item",
           "text": "A Claude tool call that a Claude Code safety check stopped no longer reads \"Failed\": its row says \"Stopped by a safety check\" with the check's reason, and a folded work group counts it as stopped.",
-          "zh": "被安全检查拦下的工具调用不再显示为失败。"
+          "zh": "被安全检查拦下的工具调用不再显示为失败。",
+          "tw": "被安全檢查攔下的工具呼叫不再顯示為失敗。",
+          "hk": "被安全檢查攔下的工具調用不再顯示為失敗。"
         },
         {
           "kind": "item",
           "text": "Windows hosts: when an agent has no Windows sandbox, its permission menu says \"Windows sandbox not ready: plain commands ask too\" and explains why every command asks in Auto / Read only; one click sets up the sandbox that needs no administrator rights (takes effect after the agent goes offline and online again). Settings → New agent defaults → Windows sandbox shows and sets it for new agents. The elevated sandbox stays a step on that host (`/setup-default-sandbox`). Needs cutex 0.1.2 (`windows-sandbox-readiness`).",
-          "zh": "Windows 沙箱就绪提示与一键设置。"
+          "zh": "Windows 沙箱就绪提示与一键设置。",
+          "tw": "Windows 沙箱就緒提示與一鍵設定。"
         },
         {
           "kind": "heading",
@@ -1371,32 +1842,42 @@
         {
           "kind": "item",
           "text": "Copy a Profile to another host (cutex 0.1.2 `profile-transfer` on both hosts): a Profile card's menu gains \"Copy to another host…\". One dialog: target host, new name (never overwrites), and the credential row of the Profile's kind — an API key is copied too unless unticked, a ChatGPT login is never copied (log in again on the target), a Claude Profile uses the target's Claude account with the same name, else its default account. The settings and the key go from host to host inside the desktop's main process only, never to the window or the error log.",
-          "zh": "Profile 可复制到其他主机（设置 + 可选 API key；ChatGPT 需在目标主机重新登录）。"
+          "zh": "Profile 可复制到其他主机（设置 + 可选 API key；ChatGPT 需在目标主机重新登录）。",
+          "tw": "Profile 可複製到其他主機（設定 + 可選 API key；ChatGPT 需在目標主機重新登入）。"
         },
         {
           "kind": "item",
           "text": "Kimi Code membership plan (cutex `kimi-code-plan`): api.kimi.com / api.kimi.ai count as Kimi Code's own API (China / international, Kimi logo; `k3` models too), the quota picker lists the new `kimi_code_plan` reader and the mapping mode `used_ratio`; a quota window named `month` shows as This month.",
-          "zh": "Kimi Code 会员套餐：额度读取，月度窗口显示为「本月」。"
+          "zh": "Kimi Code 会员套餐：额度读取，月度窗口显示为「本月」。",
+          "tw": "Kimi Code 會員套餐：額度讀取，月度視窗顯示為「本月」。",
+          "hk": "Kimi Code 會員套餐：額度讀取，月度窗口顯示為「本月」。"
         },
         {
           "kind": "item",
           "text": "SSH hosts typed as `user@host[:port]` (not only `~/.ssh/config` aliases) ask for a key passphrase, password / one-time code or an unknown host key (with its fingerprint) in a dialog instead of failing; answers go only to ssh and are never saved.",
-          "zh": "SSH 主机需要口令、密码或确认新主机密钥时会弹窗询问。"
+          "zh": "SSH 主机需要口令、密码或确认新主机密钥时会弹窗询问。",
+          "tw": "SSH 主機需要口令、密碼或確認新主機金鑰時會彈窗詢問。",
+          "hk": "SSH 主機需要口令、密碼或確認新主機密鑰時會彈窗詢問。"
         },
         {
           "kind": "item",
           "text": "Sidebar pins: a pinned agent is always a full row — never folded into \"N idle\", the Running rows or Offline N, and still listed under a collapsed project — with a 📌 after its name; pinned quick chats sort first. Agents are no longer bookmarked (pin them instead; existing agent bookmarks stay under All bookmarks).",
-          "zh": "置顶的智能体始终整行显示并带 📌；智能体改用置顶，不再加书签。"
+          "zh": "置顶的智能体始终整行显示并带 📌；智能体改用置顶，不再加书签。",
+          "tw": "置頂的智慧體始終整行顯示並帶 📌；智慧體改用置頂，不再加書籤。",
+          "hk": "置頂的智能體始終整行顯示並帶 📌；智能體改用置頂，不再加書籤。"
         },
         {
           "kind": "item",
           "text": "Sidebar: a collapsed \"N idle\" no longer opens by itself, also while a host reconnects; an idle agent with a finished turn you have not seen stays in the fold as an avatar with a ✓ and the header counts it (\"› 3 idle · 2 done\"). The project menu's \"Don't fold online idle\" moved under Sidebar display ›.",
-          "zh": "收起的「N 个空闲」不再自己展开。"
+          "zh": "收起的「N 个空闲」不再自己展开。",
+          "tw": "收起的「N 個空閒」不再自己展開。"
         },
         {
           "kind": "item",
           "text": "Agent menu regrouped: view actions (Pin, Mark as read) · open / copy · change the agent (Rename, Edit info, Fork, Pause delegations…) · runtime (Stop / Restart runtime) · Archive / More.",
-          "zh": "智能体菜单按用途分组。"
+          "zh": "智能体菜单按用途分组。",
+          "tw": "智慧體選單按用途分組。",
+          "hk": "智能體菜單按用途分組。"
         },
         {
           "kind": "heading",
@@ -1405,32 +1886,44 @@
         {
           "kind": "item",
           "text": "File and artifact previews show **PDF** (pages, zoom, page jump, selectable text) and **DOCX** (converted to sanitised HTML); other office formats and files over 10 MiB get a clear \"can't preview here\" card with type and size.",
-          "zh": "预览 PDF / DOCX；其他办公文档和超过 10 MiB 的文件显示说明卡片。"
+          "zh": "预览 PDF / DOCX；其他办公文档和超过 10 MiB 的文件显示说明卡片。",
+          "tw": "預覽 PDF / DOCX；其他辦公文件和超過 10 MiB 的檔案顯示說明卡片。",
+          "hk": "預覽 PDF / DOCX；其他辦公文檔和超過 10 MiB 的文件顯示説明卡片。"
         },
         {
           "kind": "item",
           "text": "Artifact view: one row of tabs — Preview · Source code · Origin · Compare. Source code appears for Markdown, HTML and CSV / TSV; Markdown renders with the chat renderer (no raw HTML or scripts).",
-          "zh": "成果视图合并为一行标签：预览 · 源代码 · 出处 · 对比。"
+          "zh": "成果视图合并为一行标签：预览 · 源代码 · 出处 · 对比。",
+          "tw": "成果檢視合併為一行標籤：預覽 · 原始碼 · 出處 · 對比。",
+          "hk": "成果視圖合併為一行標籤：預覽 · 源代碼 · 出處 · 對比。"
         },
         {
           "kind": "item",
           "text": "HTML, PDF and image artifacts published under a label name preview again (an older cutex stored them as `text/plain` / `application/octet-stream`); existing artifacts are fixed without a migration.",
-          "zh": "以名称发布的 HTML / PDF / 图片成果可以正常预览了。"
+          "zh": "以名称发布的 HTML / PDF / 图片成果可以正常预览了。",
+          "tw": "以名稱釋出的 HTML / PDF / 圖片成果可以正常預覽了。",
+          "hk": "以名稱發佈的 HTML / PDF / 圖片成果可以正常預覽了。"
         },
         {
           "kind": "item",
           "text": "The Files tree updates by itself after an agent edits files, and the workspace watch re-opens after a host reconnect; expanded folders and the selection stay.",
-          "zh": "智能体改动文件后，文件树自动刷新。"
+          "zh": "智能体改动文件后，文件树自动刷新。",
+          "tw": "智慧體改動檔案後，檔案樹自動重新整理。",
+          "hk": "智能體改動文件後，文件樹自動刷新。"
         },
         {
           "kind": "item",
           "text": "Terminal colours are readable in both themes (a 16-colour ANSI palette per light / dark theme, switching live).",
-          "zh": "终端配色在浅色、深色主题下都清楚可读。"
+          "zh": "终端配色在浅色、深色主题下都清楚可读。",
+          "tw": "終端機配色在淺色、深色主題下都清楚可讀。",
+          "hk": "終端配色在淺色、深色主題下都清楚可讀。"
         },
         {
           "kind": "item",
           "text": "Static services (files cutex serves) no longer offer Stop / Restart / Logs, which cutex refused with `not_supervised`; they can be opened or deleted.",
-          "zh": "静态服务不再显示停止 / 重启。"
+          "zh": "静态服务不再显示停止 / 重启。",
+          "tw": "靜態服務不再顯示停止 / 重啟。",
+          "hk": "靜態服務不再顯示停止 / 重啓。"
         },
         {
           "kind": "heading",
@@ -1439,32 +1932,42 @@
         {
           "kind": "item",
           "text": "Host backend updates: a finished update becomes a short \"Updated to …\" note you can dismiss (the steps stay in Update history), and the run card, the note and Update history say what new agents get — a new native runtime x → y only when the release brings one, else a new runtime package (from cutex's own record with cutex 0.1.2 `upgrade-run-native`).",
-          "zh": "后端更新完成后变为可关闭的提示，并说明新智能体得到的运行时。"
+          "zh": "后端更新完成后变为可关闭的提示，并说明新智能体得到的运行时。",
+          "tw": "後端更新完成後變為可關閉的提示，並說明新智慧體得到的執行時。",
+          "hk": "後端更新完成後變為可關閉的提示，並説明新智能體得到的運行時。"
         },
         {
           "kind": "item",
           "text": "Settings cards no longer turn into empty bars after a page updates several of them at once (seen on Host backend updates right after a cutex update); a card whose content fails to render shows the error and a Retry button. The same layout risk is gone from Profile cards, the sidebar footer, the new-agent page, the conversation opening and Peers → exported projects.",
-          "zh": "设置卡片不再变成空白条；出错时显示原因和「重试」。"
+          "zh": "设置卡片不再变成空白条；出错时显示原因和「重试」。",
+          "tw": "設定卡片不再變成空白條；出錯時顯示原因和「重試」。"
         },
         {
           "kind": "item",
           "text": "Settings → About → Known issues also reads the list published on the project's `release` branch, fetched through the same proxy settings as updates and kept for offline use; entries hide on versions that fixed them.",
-          "zh": "已知问题会从 GitHub 的 release 分支获取最新列表。"
+          "zh": "已知问题会从 GitHub 的 release 分支获取最新列表。",
+          "tw": "已知問題會從 GitHub 的 release 分支獲取最新列表。"
         },
         {
           "kind": "item",
           "text": "Updates & diagnostics: release (binary) installs only offer check intervals of an hour or longer, matching the hourly limit of background checks.",
-          "zh": "发布包安装的检查间隔最短为一小时，与后台检查的每小时上限一致。"
+          "zh": "发布包安装的检查间隔最短为一小时，与后台检查的每小时上限一致。",
+          "tw": "釋出包安裝的檢查間隔最短為一小時，與後臺檢查的每小時上限一致。",
+          "hk": "發佈包安裝的檢查間隔最短為一小時，與後台檢查的每小時上限一致。"
         },
         {
           "kind": "item",
           "text": "Launcher artwork can be imported at runtime: Settings → Appearance → Launcher artwork \"Import from folder…\" / \"Clear\" (PNG files with the launcher's exact names, ≤ 10 MiB each); release builds, which bundle no artwork, can show it now.",
-          "zh": "启动页立绘可在设置 → 外观里从文件夹导入。"
+          "zh": "启动页立绘可在设置 → 外观里从文件夹导入。",
+          "tw": "啟動頁立繪可在設定 → 外觀裡從資料夾匯入。",
+          "hk": "啓動頁立繪可在設定 → 外觀裏從文件夾導入。"
         },
         {
           "kind": "item",
           "text": "Fix: a right-click / \"⋯\" menu no longer closes by itself while an agent streams.",
-          "zh": "智能体输出时右键菜单不再自己关闭。"
+          "zh": "智能体输出时右键菜单不再自己关闭。",
+          "tw": "智慧體輸出時右鍵選單不再自己關閉。",
+          "hk": "智能體輸出時右鍵菜單不再自己關閉。"
         }
       ]
     },
@@ -1476,77 +1979,100 @@
         {
           "kind": "text",
           "text": "Optional backend components can be installed from the app. Pairs with cutex 0.1.1.",
-          "zh": "可选的后端组件（Job Service、Claude 运行时）可以在应用里安装。配合 cutex 0.1.1 使用。"
+          "zh": "可选的后端组件（Job Service、Claude 运行时）可以在应用里安装。配合 cutex 0.1.1 使用。",
+          "tw": "可選的後端元件（Job Service、Claude 執行時）可以在應用裡安裝。配合 cutex 0.1.1 使用。",
+          "hk": "可選的後端組件（Job Service、Claude 運行時）可以在應用裏安裝。配合 cutex 0.1.1 使用。"
         },
         {
           "kind": "item",
           "text": "Install card for optional cutex components: the **Jobs** page offers the Job Service (Linux hosts), and Claude Profiles, Claude accounts and the new-agent page offer the Claude runtime. The card shows the install progress and, when the host still needs something from you (Python, the Claude Code CLI, a Claude login), the steps to do on that host. Needs cutex 0.1.1+ on a managed install; older hosts show \"update cutex first\".",
-          "zh": "可选组件的安装卡片。"
+          "zh": "可选组件的安装卡片。",
+          "tw": "可選元件的安裝卡片。",
+          "hk": "可選組件的安裝卡片。"
         },
         {
           "kind": "item",
           "text": "The ⚙ Settings dot in the sidebar also lights up when a host has a cutex update available, so you notice it without opening Settings → Host backend updates.",
-          "zh": "主机有 cutex 更新时，侧栏「设置」上出现小圆点。"
+          "zh": "主机有 cutex 更新时，侧栏「设置」上出现小圆点。",
+          "tw": "主機有 cutex 更新時，側欄「設定」上出現小圓點。"
         },
         {
           "kind": "item",
           "text": "While the model request of a running turn is retried, the turn and its sidebar row show \"Reconnecting n/5 · HTTP 524 · host\" (attempt, HTTP status, provider host).",
-          "zh": "模型请求重试时显示重连进度。"
+          "zh": "模型请求重试时显示重连进度。",
+          "tw": "模型請求重試時顯示重連進度。"
         },
         {
           "kind": "item",
           "text": "Help & docs (identity menu) works on installs from the release packages: each package carries `docs/QUICKSTART.md` and opens it; an app outside its release folder opens the published copy.",
-          "zh": "帮助与文档在发布包安装上也能打开。"
+          "zh": "帮助与文档在发布包安装上也能打开。",
+          "tw": "幫助與文件在釋出包安裝上也能開啟。",
+          "hk": "幫助與文檔在發佈包安裝上也能打開。"
         },
         {
           "kind": "item",
           "text": "Each package also carries the `skills/cutex-docs` manual for your own coding agent (AGENT-INSTALL §13).",
-          "zh": "每个发布包还附带 `skills/cutex-docs` 手册，供你自己的编码智能体使用。"
+          "zh": "每个发布包还附带 `skills/cutex-docs` 手册，供你自己的编码智能体使用。",
+          "tw": "每個釋出包還附帶 `skills/cutex-docs` 手冊，供你自己的編碼智慧體使用。",
+          "hk": "每個發佈包還附帶 `skills/cutex-docs` 手冊，供你自己的編碼智能體使用。"
         },
         {
           "kind": "item",
           "text": "Pairing a Windows cutex host over SSH (e.g. from a Mac) finds `cutex.exe` under `%LOCALAPPDATA%\\cutex\\bin`.",
-          "zh": "通过 SSH 配对 Windows 主机时，能在默认安装位置找到 cutex。"
+          "zh": "通过 SSH 配对 Windows 主机时，能在默认安装位置找到 cutex。",
+          "tw": "通過 SSH 配對 Windows 主機時，能在預設安裝位置找到 cutex。",
+          "hk": "通過 SSH 配對 Windows 主機時，能在默認安裝位置找到 cutex。"
         },
         {
           "kind": "item",
           "text": "Claude agents with full access: when Claude Code's safety check blocks a command, the agent is told to do it another way or stop and explain, and a \"Needs you\" card lets you **Approve once** (that exact call, once, within 30 minutes) or **Don't approve**. Needs cutex 0.1.1 (`claude-safety-grants`).",
-          "zh": "完全访问的 Claude 智能体遇到安全检查时，由你决定是否批准一次。"
+          "zh": "完全访问的 Claude 智能体遇到安全检查时，由你决定是否批准一次。",
+          "tw": "完全訪問的 Claude 智慧體遇到安全檢查時，由你決定是否批准一次。",
+          "hk": "完全訪問的 Claude 智能體遇到安全檢查時，由你決定是否批准一次。"
         },
         {
           "kind": "item",
           "text": "Settings → Conversation: the \"Up next\" panel above the composer can stay expanded instead of folding on its own.",
-          "zh": "「接下来」面板可设为始终展开。"
+          "zh": "「接下来」面板可设为始终展开。",
+          "tw": "「接下來」面板可設為始終展開。"
         },
         {
           "kind": "item",
           "text": "A delegation result that an older cutex stored twice shows as one row.",
-          "zh": "委托结果重复的旧记录合并成一行显示。"
+          "zh": "委托结果重复的旧记录合并成一行显示。",
+          "tw": "委託結果重複的舊記錄合併成一行顯示。"
         },
         {
           "kind": "item",
           "text": "Paired hosts show each person's name and avatar, refreshed when they change (cutex 0.1.1 on both hosts).",
-          "zh": "互联主机显示对方主人的名字和头像。"
+          "zh": "互联主机显示对方主人的名字和头像。",
+          "tw": "互聯主機顯示對方主人的名字和頭像。"
         },
         {
           "kind": "item",
           "text": "NCI remote jobs (Gadi) are usable with cutex 0.1.1 on Linux hosts; see the ANU guide.",
-          "zh": "NCI 远程作业可用。"
+          "zh": "NCI 远程作业可用。",
+          "tw": "NCI 遠端作業可用。",
+          "hk": "NCI 遠程作業可用。"
         },
         {
           "kind": "item",
           "text": "Switching an agent to \"Auto\" keeps the extra writable directories it already had (it used to clear them, so their approvals came back); the mode's hint no longer claims it asks before network access.",
-          "zh": "切换到「自动」不再清空已放行的目录。"
+          "zh": "切换到「自动」不再清空已放行的目录。",
+          "tw": "切換到「自動」不再清空已放行的目錄。"
         },
         {
           "kind": "item",
           "text": "A project name with Chinese (or other non-ASCII) letters gets its own id: two names that differ only in those letters (say \"ABC\" followed by two different Chinese words) no longer clash as `abc`.",
-          "zh": "中文项目名不再因 ID 相同而冲突。"
+          "zh": "中文项目名不再因 ID 相同而冲突。",
+          "tw": "中文專案名不再因 ID 相同而衝突。",
+          "hk": "中文項目名不再因 ID 相同而衝突。"
         },
         {
           "kind": "item",
           "text": "Settings → About lists the known issues and links to the project, changelog and install guide.",
-          "zh": "「设置 → 关于」列出已知问题。"
+          "zh": "「设置 → 关于」列出已知问题。",
+          "tw": "「設定 → 關於」列出已知問題。"
         }
       ]
     },
@@ -1558,37 +2084,49 @@
         {
           "kind": "text",
           "text": "The first release with downloadable, signed desktop packages.",
-          "zh": "第一个提供签名安装包的桌面端版本。"
+          "zh": "第一个提供签名安装包的桌面端版本。",
+          "tw": "第一個提供簽名安裝包的桌面端版本。"
         },
         {
           "kind": "item",
           "text": "One-click updates for installs from the release packages (Linux, Windows, macOS): the app checks the latest GitHub release, downloads it, verifies its minisign signature and SHA-256 inside the app, then switches and restarts.",
-          "zh": "发布包安装的桌面端可以在应用里一键更新。"
+          "zh": "发布包安装的桌面端可以在应用里一键更新。",
+          "tw": "釋出包安裝的桌面端可以在應用裡一鍵更新。",
+          "hk": "發佈包安裝的桌面端可以在應用裏一鍵更新。"
         },
         {
           "kind": "item",
           "text": "Updates use the computer's proxy settings, like Chrome (proxies that ask for a user name and password are not supported yet).",
-          "zh": "更新走系统代理设置。"
+          "zh": "更新走系统代理设置。",
+          "tw": "更新走系統代理設定。"
         },
         {
           "kind": "item",
           "text": "Profiles: change a profile's default model (and reasoning effort) right on the overview card. For Claude profiles this needs a later cutex (0.1.1+); with cutex 0.1.0 only Codex profiles offer it.",
-          "zh": "可以在 Profile 概览卡片上直接修改默认模型和推理强度（Claude Profile 需要 cutex 0.1.1 或更新）。"
+          "zh": "可以在 Profile 概览卡片上直接修改默认模型和推理强度（Claude Profile 需要 cutex 0.1.1 或更新）。",
+          "tw": "可以在 Profile 概覽卡片上直接修改預設模型和推理強度（Claude Profile 需要 cutex 0.1.1 或更新）。",
+          "hk": "可以在 Profile 概覽卡片上直接修改默認模型和推理強度（Claude Profile 需要 cutex 0.1.1 或更新）。"
         },
         {
           "kind": "item",
           "text": "Settings → Updates & diagnostics: links to the three repositories.",
-          "zh": "「更新与诊断」里有三个仓库的链接。"
+          "zh": "「更新与诊断」里有三个仓库的链接。",
+          "tw": "「更新與診斷」裡有三個倉庫的連結。",
+          "hk": "「更新與診斷」裏有三個倉庫的鏈接。"
         },
         {
           "kind": "item",
           "text": "Install guide: section B installs from the signed release binaries; the Claude Science and NCI modules are documented for everyone who can use them, not only ANU.",
-          "zh": "安装指南：B 节改为从签名发布包安装；Claude Science 和 NCI 模块的说明面向所有能用的人。"
+          "zh": "安装指南：B 节改为从签名发布包安装；Claude Science 和 NCI 模块的说明面向所有能用的人。",
+          "tw": "安裝指南：B 節改為從簽名釋出包安裝；Claude Science 和 NCI 模組的說明面向所有能用的人。",
+          "hk": "安裝指南：B 節改為從簽名發佈包安裝；Claude Science 和 NCI 模塊的説明面向所有能用的人。"
         },
         {
           "kind": "text",
           "text": "0.1.0 had no desktop packages: install 0.1.1 from the release page or build from source.",
-          "zh": "桌面端 0.1.0 没有安装包：请从发布页安装 0.1.1，或从源码构建。"
+          "zh": "桌面端 0.1.0 没有安装包：请从发布页安装 0.1.1，或从源码构建。",
+          "tw": "桌面端 0.1.0 沒有安裝包：請從釋出頁安裝 0.1.1，或從原始碼構建。",
+          "hk": "桌面端 0.1.0 沒有安裝包：請從發佈頁安裝 0.1.1，或從源碼構建。"
         }
       ]
     },
@@ -1600,47 +2138,63 @@
         {
           "kind": "text",
           "text": "The first public release of Cutex desktop.",
-          "zh": "第一个公开版本。"
+          "zh": "第一个公开版本。",
+          "tw": "第一個公開版本。"
         },
         {
           "kind": "text",
           "text": "It needs a cutex daemon that has Management v2. Older daemons still work: features they lack show a \"needs upgrade\" notice instead of failing.",
-          "zh": "需要带 Management v2 的 cutex 守护进程；旧版仍可使用，缺少的功能会提示“需要升级”而不是报错。"
+          "zh": "需要带 Management v2 的 cutex 守护进程；旧版仍可使用，缺少的功能会提示“需要升级”而不是报错。",
+          "tw": "需要帶 Management v2 的 cutex 守護行程；舊版仍可使用，缺少的功能會提示“需要升級”而不是報錯。",
+          "hk": "需要帶 Management v2 的 cutex 守護進程；舊版仍可使用，缺少的功能會提示“需要升級”而不是報錯。"
         },
         {
           "kind": "item",
           "text": "Persistent agents with live timelines. You can queue, steer, interrupt, fork and revert turns. Agents can delegate work to each other and ask you questions.",
-          "zh": "常驻智能体与实时时间线：可以排队、插入、打断、分叉和回退回合；智能体之间可以委托工作，也可以向你提问。"
+          "zh": "常驻智能体与实时时间线：可以排队、插入、打断、分叉和回退回合；智能体之间可以委托工作，也可以向你提问。",
+          "tw": "常駐智慧體與即時時間線：可以排隊、插入、打斷、分叉和回退回合；智慧體之間可以委託工作，也可以向你提問。",
+          "hk": "常駐智能體與實時時間線：可以排隊、插入、打斷、分叉和回退回合；智能體之間可以委託工作，也可以向你提問。"
         },
         {
           "kind": "item",
           "text": "Projects, and several hosts over SSH with automatic pairing. You can view all hosts at once. Users and devices let you share a host.",
-          "zh": "项目，以及通过 SSH 自动配对的多台主机，可以同时查看所有主机；用户与设备让你共享一台主机。"
+          "zh": "项目，以及通过 SSH 自动配对的多台主机，可以同时查看所有主机；用户与设备让你共享一台主机。",
+          "tw": "專案，以及通過 SSH 自動配對的多臺主機，可以同時檢視所有主機；使用者與裝置讓你共享一臺主機。",
+          "hk": "項目，以及通過 SSH 自動配對的多台主機，可以同時查看所有主機；用戶與設備讓你共享一台主機。"
         },
         {
           "kind": "item",
           "text": "Profiles for ChatGPT, Claude and OpenAI-compatible APIs, with quota and plan where the provider reports them.",
-          "zh": "支持 ChatGPT、Claude 和 OpenAI 兼容 API 的 Profile，显示服务商提供的额度与套餐。"
+          "zh": "支持 ChatGPT、Claude 和 OpenAI 兼容 API 的 Profile，显示服务商提供的额度与套餐。",
+          "tw": "支援 ChatGPT、Claude 和 OpenAI 相容 API 的 Profile，顯示服務商提供的額度與套餐。",
+          "hk": "支持 ChatGPT、Claude 和 OpenAI 兼容 API 的 Profile，顯示服務商提供的額度與套餐。"
         },
         {
           "kind": "item",
           "text": "Usage and cost across all hosts, merged by Profile. Claude Code, Codex and ZCode usage directories can be added.",
-          "zh": "汇总所有主机的用量与费用，按 Profile 合并；可以添加 Claude Code、Codex 和 ZCode 的用量目录。"
+          "zh": "汇总所有主机的用量与费用，按 Profile 合并；可以添加 Claude Code、Codex 和 ZCode 的用量目录。",
+          "tw": "彙總所有主機的用量與費用，按 Profile 合併；可以新增 Claude Code、Codex 和 ZCode 的用量目錄。",
+          "hk": "彙總所有主機的用量與費用，按 Profile 合併；可以添加 Claude Code、Codex 和 ZCode 的用量目錄。"
         },
         {
           "kind": "item",
           "text": "Modules: files, diffs, terminal, artifacts, services, in-app browser, side chat, notes, bookmarks, alarms, workflows. Each can be turned off. Plugins are off by default.",
-          "zh": "模块：文件、差异、终端、成果、服务、内置浏览器、侧聊、批注、书签、闹钟、工作流，均可关闭；插件默认关闭。"
+          "zh": "模块：文件、差异、终端、成果、服务、内置浏览器、侧聊、批注、书签、闹钟、工作流，均可关闭；插件默认关闭。",
+          "tw": "模組：檔案、差異、終端機、成果、服務、內建瀏覽器、側聊、批註、書籤、鬧鐘、工作流，均可關閉；外掛預設關閉。",
+          "hk": "模塊：文件、差異、終端、成果、服務、內置瀏覽器、側聊、批註、書籤、鬧鐘、工作流，均可關閉；插件默認關閉。"
         },
         {
           "kind": "item",
           "text": "Self-updating portable installs on Windows, Linux and macOS (macOS as a front end only).",
-          "zh": "在 Windows、Linux 和 macOS 上可自我更新的便携安装（macOS 仅作前端）。"
+          "zh": "在 Windows、Linux 和 macOS 上可自我更新的便携安装（macOS 仅作前端）。",
+          "tw": "在 Windows、Linux 和 macOS 上可自我更新的便攜安裝（macOS 僅作前端）。"
         },
         {
           "kind": "item",
           "text": "Chinese and English UI, plus AI translations into other languages.",
-          "zh": "中文和英文界面，另有其他语言的 AI 翻译。"
+          "zh": "中文和英文界面，另有其他语言的 AI 翻译。",
+          "tw": "中文和英文介面，另有其他語言的 AI 翻譯。",
+          "hk": "中文和英文界面，另有其他語言的 AI 翻譯。"
         }
       ]
     }

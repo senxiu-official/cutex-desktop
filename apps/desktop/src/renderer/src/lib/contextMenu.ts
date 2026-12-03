@@ -18,6 +18,10 @@ export interface MenuAction {
   icon?: ReactNode;
   /** Right-aligned hint, e.g. a shortcut or "·" for planned. */
   hint?: string;
+  /** The current choice among its siblings: a check (SVG) at the right, before `hint` (batch 2: was a typed ✓). */
+  checked?: boolean;
+  /** Needs the owner: a warning icon before `hint` (a nav entry's 「N」 that asks for attention). */
+  attention?: boolean;
   danger?: boolean;
   disabled?: boolean;
   /** Tooltip of the row, e.g. why it is disabled right now. */

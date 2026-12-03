@@ -14,6 +14,7 @@ import { contextMenu } from "../lib/contextMenu";
 import { refActionEntries, useHasRefActions } from "../lib/refActions";
 import { mainPageRef } from "../lib/refs";
 import { useApp } from "../store";
+import { pageHeadOf } from "../lib/pageHeads";
 
 const NO_DRAG = "[app-region:no-drag]";
 
@@ -63,10 +64,12 @@ function Crumbs({ entry, params }: { entry: AppSlotEntry<"main.page">; params: P
   );
 }
 
-/** Breadcrumb of the open page (nothing while its module is off / loading). */
+/** Breadcrumb of the open page (nothing while its module is off / loading), or the page's own head (lib/pageHeads). */
 export function PageTitle() {
   const open = useOpenPage();
   if (!open?.entry) return null;
+  const Head = pageHeadOf(open.entry.item.id);
+  if (Head) return <ItemBoundary moduleId={open.entry.moduleId} resetKey={open.entry.item.id}><Head params={open.params} where="window" /></ItemBoundary>;
   return <PageCrumbs entry={open.entry} params={open.params} />;
 }
 

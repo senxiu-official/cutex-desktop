@@ -24,7 +24,7 @@ vi.mock("../src/renderer/src/components/PaneHost", () => ({ PaneHost: () => null
 vi.mock("../src/renderer/src/components/ChipTray", () => ({ DesktopBackground: () => null, TrayFrame: ({ children }: { children: ReactNode }) => children }));
 vi.mock("../src/renderer/src/components/side/SideInstanceLayer", () => ({ SideInstanceLayer: () => null }));
 vi.mock("../src/renderer/src/components/SettingsShelf", () => ({ SettingsShelf: () => null }));
-vi.mock("../src/renderer/src/components/WindowControls", () => ({ LinuxControls: () => null, CaptionSpace: () => null }));
+vi.mock("../src/renderer/src/components/WindowControls", () => ({ WindowButtons: () => null }));
 const replaced = vi.hoisted(() => [] as { window: string; paneId: string }[]);
 vi.mock("../src/renderer/src/lib/workspaces", async () => {
   const { currentWindow } = await import("../src/renderer/src/lib/windowScope");

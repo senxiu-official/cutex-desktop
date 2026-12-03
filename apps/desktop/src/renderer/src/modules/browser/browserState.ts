@@ -10,7 +10,10 @@ export const browserKindForUrl = (url: string) => url.startsWith("cutex:service/
 export const isBrowserKind = (kind: string) => kind === BROWSER_TAB || kind === SERVICE_TAB;
 export const MAX_BROWSER_URL = 2000;
 export const MAX_BROWSER_INPUT = 8000;
-export type BrowserParams = { url: string; pendingOpen?: string; tabKey?: string; agentOpened?: true; ownerTab?: true; linked?: string; browserIdentityId?: string };
+export type BrowserParams = { url: string; pendingOpen?: string; tabKey?: string; agentOpened?: true; ownerTab?: true; linked?: string; browserIdentityId?: string;
+  /** r308: an agent's open in an owner identity (main's intent `pool: "owner"`): a visible owner-pool page, never the
+   *  background carrier, mounted with `pendingOpen` only. */
+  ownerPool?: true };
 /** front: an agent tab the owner brought into the card's webview (otherwise agent tabs run in main's
  * background carrier). Only meaningful with agentOpened; never selects a cookie pool. */
 /** linked: a service tab opened from its agent's conversation header (lib/serviceLink): that agent's session id —
@@ -18,7 +21,18 @@ export type BrowserParams = { url: string; pendingOpen?: string; tabKey?: string
 export type BrowserState = { url: string; title: string; tabKey: string; pendingOpen?: string; agentOpened?: true; newOwner?: true; front?: true; linked?: string;
   /** 浏览器身份 a new owner tab asks main for (＋▾, 用其他身份打开…); absent = the switcher's current one. A request only:
    *  the tab's real identity is main's (its view). Dropped once main has reserved the tab; never restored. */
-  newIdentity?: string };
+  newIdentity?: string;
+  /** r308: an owner tab opened in an agent's identity (its own `ag-…` key, or 智能体共用（旧）): main mounts it with that
+   *  identity (`open(…, { agentIdentity })`). A request only, re-checked by main. */
+  agentIdentity?: string;
+  /** r308: see BrowserParams.ownerPool (kept while the open is pending; main's view decides afterwards). */
+  ownerPool?: true;
+  /** Owner 2026-12-02: an owner-identity tab main carries in its background carrier for the agent that holds it (main's
+   *  view says carrier "background"). Mounts as background until 「显示到前台」; dropped once the page is in front again. */
+  carried?: true };
+
+/** r308: an agent-identity key the owner may open a tab in (its own `ag-<32 hex>`, or the old shared pool). */
+export const isOwnerAgentIdentity = (v: unknown): v is string => typeof v === "string" && (v === "legacy-agent" || /^ag-[a-f0-9]{32}$/.test(v));
 
 /** A linked agent's session id as kept in params / state (a bounded plain token), else null. */
 export function browserLinked(raw: unknown): string | null {
@@ -168,7 +182,7 @@ export function parseBrowserParams(raw: Json): BrowserParams | null {
     if (typeof raw.pendingOpen !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/.test(raw.pendingOpen) || !isBrowserTabKey(raw.tabKey)) return null;
     // This is a correlation hint only. Main must find the same live, trusted relay open intent;
     // arbitrary launcher/ref params cannot allocate an agent partition or a lease.
-    return { url, pendingOpen: raw.pendingOpen, tabKey: raw.tabKey };
+    return { url, pendingOpen: raw.pendingOpen, tabKey: raw.tabKey, ...(raw.ownerPool === true ? { ownerPool: true as const } : {}) };
   }
   if (raw.agentOpened === true) {
     // A same-pool owner popup has main-persisted provenance but no agent lease.
@@ -183,12 +197,14 @@ export function parseBrowserParams(raw: Json): BrowserParams | null {
   }
   // Only a service tab can be linked to an agent (its conversation header opened it).
   const linked = url.startsWith("cutex:service/") ? browserLinked(raw.linked) : null;
-  const identity = isBrowserIdentityId(raw.browserIdentityId) ? { browserIdentityId: raw.browserIdentityId } : {};
+  const identity = isBrowserIdentityId(raw.browserIdentityId) || isOwnerAgentIdentity(raw.browserIdentityId) ? { browserIdentityId: raw.browserIdentityId as string } : {};
   return linked ? { url, linked, ...identity } : { url, ...identity };
 }
 
 export function initBrowser(params: BrowserParams, previous: BrowserState | null): BrowserState {
-  if (params.pendingOpen && isBrowserTabKey(params.tabKey)) return { url: params.url, title: "", tabKey: params.tabKey, pendingOpen: params.pendingOpen, agentOpened: true };
+  if (params.pendingOpen && isBrowserTabKey(params.tabKey)) return params.ownerPool
+    ? { url: params.url, title: "", tabKey: params.tabKey, pendingOpen: params.pendingOpen, ownerPool: true }
+    : { url: params.url, title: "", tabKey: params.tabKey, pendingOpen: params.pendingOpen, agentOpened: true };
   if (params.agentOpened && isBrowserTabKey(params.tabKey)) return { url: params.url, title: "", tabKey: params.tabKey, agentOpened: true };
   if (params.ownerTab && isBrowserTabKey(params.tabKey)) return { url: params.url, title: "", tabKey: params.tabKey };
   return { url: params.url, title: previous?.url === params.url ? browserTitle(previous.title) : "",
@@ -206,7 +222,8 @@ export function restoreBrowser(raw: Json, version: number): BrowserState | null 
   const params = parseBrowserParams(raw);
   const linked = params?.url.startsWith("cutex:service/") ? browserLinked(raw.linked) : null;
   return params ? { url: params.url, title: browserTitle(raw.title), tabKey: isBrowserTabKey(raw.tabKey) ? raw.tabKey : crypto.randomUUID(),
-    ...(raw.agentOpened === true ? { agentOpened: true as const, ...(raw.front === true ? { front: true as const } : {}) } : {}), ...(linked ? { linked } : {}) } : null;
+    ...(raw.agentOpened === true ? { agentOpened: true as const, ...(raw.front === true ? { front: true as const } : {}) } : {}), ...(linked ? { linked } : {}),
+    ...(isOwnerAgentIdentity(raw.agentIdentity) ? { agentIdentity: raw.agentIdentity } : {}) } : null;
 }
 
 export function browserRef(state: BrowserState): { key: string; title: string; params: { url: string } } | null {

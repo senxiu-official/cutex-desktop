@@ -18,7 +18,7 @@ export const approvalsClaimZhCN = {
   "approvals.claim.granted": "已交给 {name}",
   "approvals.claim.goConversation": "到该{{agent}}的会话页里授予",
   "approvals.claim.approve": "允许所选标签页",
-  "approvals.claim.more": "还有 {n} 个浏览器请求",
+  "approvals.claim.more": "还有 {n} 个待你批准",
   "approvals.claim.restarted": "应用重启后，之前交给{{agent}}的标签控制都会结束，{{agent}}需要重新请求。",
 } as const;
 export const approvalsClaimEn: Record<keyof typeof approvalsClaimZhCN, string> = {
@@ -40,6 +40,6 @@ export const approvalsClaimEn: Record<keyof typeof approvalsClaimZhCN, string> =
   "approvals.claim.granted": "Handed to {name}",
   "approvals.claim.goConversation": "Grant in the {{agent}}'s conversation",
   "approvals.claim.approve": "Allow the selected tab",
-  "approvals.claim.more": "{n} more browser requests",
+  "approvals.claim.more": "{n} more waiting for you",
   "approvals.claim.restarted": "After an app restart every tab handed to an {{agent}} is taken back; the {{agent}} has to ask again.",
 };

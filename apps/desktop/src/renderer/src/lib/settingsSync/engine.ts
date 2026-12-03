@@ -8,7 +8,7 @@ import type { MemoryHost, UserLayout, LayoutWritten } from "@cutex-desktop/cutex
 import type { HomeResult } from "../../../../shared/home";
 import type { LayoutHost } from "../userLayoutModel";
 import type { SyncCategory, SyncContext } from "./registry";
-import { allOps, applySyncOps, changedOps, differingKeys, docValues, emptySyncDoc, readSyncDoc, sectionOf, toApply, type SyncDoc, type SyncOp, type SyncValues } from "./model";
+import { applySyncOps, changedOps, docValues, emptySyncDoc, lackingKeys, latestT, readSyncDoc, sectionOf, type SyncDoc, type SyncOp, type SyncValues } from "./model";
 
 export const SETTINGS_SYNC_KEY = "cutex-desktop.settingsSync.v1";
 
@@ -96,6 +96,18 @@ export function createSettingsSync(deps: {
   const persist = () => { try { deps.storage.setItem(SETTINGS_SYNC_KEY, JSON.stringify(stored)); } catch (e) { state.setState({ error: String(e) }); } };
   const safeRead = (c: SyncCategory): SyncValues => { try { return c.read(ctx()); } catch { return {}; } };
   const syncedOf = (e: Entry | undefined): SyncValues | null => (e ? docValues(applySyncOps(e.confirmed, e.ops)) : null);
+  /** The synced fields this device does not hold, by the category's own comparison. */
+  const lacking = (c: SyncCategory, local: SyncValues, synced: SyncValues): string[] => {
+    try { return c.lacking ? c.lacking(local, synced, ctx()) : lackingKeys(local, synced); } catch { return lackingKeys(local, synced); }
+  };
+  /** …of those, the fields this device has a value for (a field only the synced side has is not a conflict). */
+  const conflicting = (c: SyncCategory, local: SyncValues, synced: SyncValues) => lacking(c, local, synced).filter((k) => k in local);
+  /** Every field of this device's values as ops later than anything stored, so an explicit push always wins. */
+  const pushOps = (values: SyncValues, e: Entry | undefined): SyncOp[] => {
+    const t = Math.max(tick(), latestT(e ? applySyncOps(e.confirmed, e.ops) : emptySyncDoc()) + 1);
+    lastT = t;
+    return Object.entries(values).map(([key, v]) => ({ key, v, t }));
+  };
 
   function status(): SyncStatus {
     if (!memoryHost) return "noHost";
@@ -116,9 +128,9 @@ export function createSettingsSync(deps: {
       const e = d?.[c.id];
       const local = safeRead(c);
       const synced = syncedOf(e);
-      const differs = !!synced && Object.keys(toApply(local, synced)).length > 0;
+      const differs = !!synced && lacking(c, local, synced).length > 0;
       views[c.id] = { on: isOn(c), adopted: !!e?.adopted, synced, local, differs };
-      if (isOn(c) && e && !e.adopted && differingKeys(local, synced ?? {}).length > 0) ask.push(c.id);
+      if (isOn(c) && e && !e.adopted && conflicting(c, local, synced ?? {}).length > 0) ask.push(c.id);
       pending += e?.ops.length ?? 0;
     }
     for (const c of deps.categories()) if (c.kind === "layout") views[c.id] = { on: isOn(c), adopted: isOn(c), synced: null, local: {}, differs: false };
@@ -131,7 +143,7 @@ export function createSettingsSync(deps: {
 
   /** Take synced values onto this device without them counting as this device's edits. */
   function take(c: SyncCategory, e: Entry, values: SyncValues) {
-    const want = toApply(safeRead(c), values);
+    const want = Object.fromEntries(lacking(c, safeRead(c), values).filter((k) => k in values).map((k) => [k, values[k]!]));
     if (Object.keys(want).length) {
       applying = true;
       try { c.write(want, ctx()); } catch { /* a value this device cannot use stays as it is */ } finally { applying = false; }
@@ -160,11 +172,11 @@ export function createSettingsSync(deps: {
         const synced = docValues(e.confirmed);
         if (Object.keys(synced).length === 0) {
           // Nothing synced yet: this device's values start it.
-          e.ops.push(...allOps(local, tick()));
+          e.ops.push(...pushOps(local, e));
           e.adopted = true; e.seen = local;
-        } else if (differingKeys(local, synced).length === 0) {
+        } else if (conflicting(c, local, synced).length === 0) {
           // The same as the synced values: follow them, and add what only this device has.
-          e.ops.push(...allOps(Object.fromEntries(Object.entries(local).filter(([k]) => !(k in synced))), tick()));
+          e.ops.push(...pushOps(Object.fromEntries(Object.entries(local).filter(([k]) => !(k in synced))), e));
           e.adopted = true;
           take(c, e, synced);
         }
@@ -264,7 +276,7 @@ export function createSettingsSync(deps: {
     if (!c || !d) return;
     const local = safeRead(c);
     const e = d[id] ??= { docKey: "", revision: 0, confirmed: emptySyncDoc(), ops: [], adopted: false, seen: local };
-    e.ops.push(...allOps(local, tick()));
+    e.ops.push(...pushOps(local, e));
     e.seen = local;
     if (isOn(c)) e.adopted = true;
     persist(); publish(); void refresh();

@@ -11,7 +11,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "archive.page": "Archive",
   "archive.archiveEmpty": "No archived {{agents}}",
   "archive.archiveHint": "Archived {{agents}} are always offline; view their history (read-only) or restore them",
-  "archive.deleteEmpty": "Delete empty {{agents}} / work instead of archiving",
+  "archive.deleteEmpty": "Delete empty {{agents}} / quick chats instead of archiving",
   "archive.deleteEmptyHint": "Ones without any turns are deleted rather than archived",
   "archive.archiveHintDelete": "Archived {{agents}} are always offline; view their history (read-only), restore or delete them",
   // ---- archived agent: list rows, banner, read-only history (2026-10-09) ----

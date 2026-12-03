@@ -776,6 +776,12 @@
                       "maxLength": 8192,
                       "format": "browser-url",
                       "pattern": "^(https?://[^\\s]+|about:blank)$"
+                    },
+                    "identity": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
                     }
                   },
                   "required": [
@@ -1427,6 +1433,43 @@
                             "minLength": 1,
                             "maxLength": 256,
                             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                          },
+                          "identity": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "const": "owner"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 40
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "enum": [
+                                      "own",
+                                      "once"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -1483,6 +1526,43 @@
                           "minLength": 1,
                           "maxLength": 256,
                           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                        },
+                        "identity": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "const": "owner"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "enum": [
+                                    "own",
+                                    "once"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -1543,6 +1623,43 @@
                           "minLength": 1,
                           "maxLength": 256,
                           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                        },
+                        "identity": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "const": "owner"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "enum": [
+                                    "own",
+                                    "once"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -1557,6 +1674,66 @@
                   "required": [
                     "kind",
                     "tab"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "identities.list"
+                    },
+                    "identities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                          },
+                          "kind": {
+                            "enum": [
+                              "owner",
+                              "own",
+                              "once"
+                            ]
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "confirmSends": {
+                            "type": "boolean"
+                          },
+                          "signedInSites": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 253,
+                              "pattern": "^\\.?[A-Za-z0-9.-]+$"
+                            },
+                            "maxItems": 50
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "name",
+                          "confirmSends"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 66
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "identities"
                   ],
                   "additionalProperties": false
                 }

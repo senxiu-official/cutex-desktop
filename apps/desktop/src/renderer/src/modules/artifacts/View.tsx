@@ -6,7 +6,7 @@
 // picker opens the other identity as its own tab (pinned and latest are different tabs); an old
 // pinned version says so with a 「看最新」 banner. Never falls back from a missing version to the latest.
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowLeftRight, Copy, ExternalLink, History, Loader2, Play, RefreshCw } from "lucide-react";
+import { TriangleAlert, ArrowLeftRight, Copy, ExternalLink, History, LoaderCircle, Play, RefreshCw } from "lucide-react";
 import { artifactRef, parseArtifactRef, type ArtifactContent, type ArtifactDetail, type ArtifactDiff, type ArtifactVersion } from "../../../../shared/artifactStore";
 import { ARTIFACT_PAGE_MAX_BYTES, ARTIFACT_PAGE_PROMPT_BYTES } from "../../../../shared/frames";
 import { DocumentPreview } from "../../components/DocumentPreview";
@@ -424,7 +424,7 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
   if (detail === undefined)
     return (
       <p className="flex items-center gap-1.5 p-3 text-xs text-subtle">
-        <Loader2 size={12} className="animate-spin" />
+        <LoaderCircle size={12} className="animate-spin" />
         {t("artifacts.loading")}
       </p>
     );
@@ -473,7 +473,7 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
       )}
       {!version ? (
         <div className="flex items-start gap-1.5 p-3 text-xs text-danger">
-          <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+          <TriangleAlert size={13} className="mt-0.5 shrink-0" />
           {t("artifacts.versionGone", { n: parts.version === "latest" ? a.latestVersion : parts.version })}
         </div>
       ) : (

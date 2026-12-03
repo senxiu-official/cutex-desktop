@@ -1,6 +1,6 @@
 // What a thread's permission mode actually grants (composer permission menu footer).
 import { useI18n } from "../i18n";
-import { effectivePermissionLines, type EffectivePermissions } from "../lib/permissionModes";
+import { effectivePermissionLines, type EffectivePermissions } from "@cutex-desktop/cutex-client/permissions";
 
 /** `editable`: network / extra directories are shown as controls below (LiveSandboxExtras), not as lines. */
 export function PermissionDetail({ effective, editable }: { effective: EffectivePermissions; editable?: boolean }) {

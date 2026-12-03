@@ -232,9 +232,13 @@ describe("side, width, maximise", () => {
     expect(settingsShelfWidth(SETTINGS_SHELF_DEFAULT_W, 1400)).toBe(760);
     expect(settingsShelfWidth(5000, 1400)).toBe(1400 - SETTINGS_SHELF_ROW_KEEP);
     expect(settingsShelfWidth(100, 1400)).toBe(SETTINGS_SHELF_MIN_W);
-    // A row too small for both (1000 − 420 = 580 < 640): the card keeps its minimum, the conversation gets
-    // the rest (its own narrow rules); not maximised behind the owner's back.
-    expect(settingsShelfWidth(760, 1000)).toBe(SETTINGS_SHELF_MIN_W);
+    // A row too small for both (1000 − 420 = 580 < 640): the card gives way so the conversation keeps 420
+    // (audit 2026-12-01), down to the squeezed floor; below that the conversation gets the rest (its own narrow
+    // rules); not maximised behind the owner's back.
+    expect(settingsShelfWidth(760, 1000)).toBe(1000 - SETTINGS_SHELF_ROW_KEEP);
+    expect(settingsShelfWidth(760, 800)).toBe(shelfLib.SETTINGS_SHELF_SQUEEZE_W);
+    expect(settingsShelfWidth(760, 640)).toBe(shelfLib.SETTINGS_SHELF_SQUEEZE_W);
+    expect(settingsShelfWidth(760, 639)).toBe(639);
     // Never wider than the row itself.
     expect(settingsShelfWidth(760, 500)).toBe(500);
     act(() => useApp.getState().openSettings("general"));
@@ -401,7 +405,9 @@ describe("the category nav merged into the card (owner 2026-10-21)", () => {
     expect(layout(760, 1400, true)).toEqual({ card: 760, nav: SETTINGS_NAV_NAMED_W, named: true });
     // At the minimum the names stay.
     expect(layout(640, 1400, true)).toEqual({ card: 640, nav: SETTINGS_NAV_NAMED_W, named: true });
-    expect(layout(760, 900, true)).toEqual({ card: 640, nav: SETTINGS_NAV_NAMED_W, named: true });
+    expect(layout(760, 1060, true)).toEqual({ card: 640, nav: SETTINGS_NAV_NAMED_W, named: true });
+    // A row that cannot hold the minimum and a conversation: the card gives way and folds to its icons.
+    expect(layout(760, 900, true)).toEqual({ card: 480, nav: SETTINGS_NAV_ICONS_W, named: false });
     // A row narrower than that: the card takes the row, icons only.
     expect(layout(760, 500, true)).toEqual({ card: 500, nav: SETTINGS_NAV_ICONS_W, named: false });
     expect(layout(900, 2000, false)).toEqual({ card: 900, nav: SETTINGS_NAV_ICONS_W, named: false });

@@ -13,7 +13,7 @@ import {
   toInteraction,
   type InteractionModel,
 } from "../src/renderer/src/lib/interactions";
-import { permissionModeOf, permissionPatch } from "../src/renderer/src/lib/permissionModes";
+import { permissionModeOf, permissionPatch } from "@cutex-desktop/cutex-client/permissions";
 
 type Approval = Extract<InteractionModel, { kind: "approval" }>;
 

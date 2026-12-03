@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { launchFromForm, sanitizeLaunch, type LaunchForm } from "../src/shared/launch";
-import { LAUNCH_FOR_MODE, effectivePermissionLines, effectivePermissions, isAutoReviewer, permissionModeOf, permissionModeOfLaunch, permissionPatch, reviewerForCreate } from "../src/renderer/src/lib/permissionModes";
+import { LAUNCH_FOR_MODE, effectivePermissionLines, effectivePermissions, isAutoReviewer, permissionModeOf, permissionModeOfLaunch, permissionPatch, reviewerForCreate } from "@cutex-desktop/cutex-client/permissions";
 
 const ws = (reviewer?: string) => ({ approvalPolicy: "on-request", ...(reviewer ? { approvalsReviewer: reviewer } : {}), sandboxPolicy: { type: "workspaceWrite" } }) as never;
 

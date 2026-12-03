@@ -12,7 +12,7 @@ vi.mock("../src/renderer/src/bridge", () => {
   const api = new Proxy({}, { get: (_t, m) => (m === "then" ? undefined : () => Promise.resolve(null)) });
   return { api, apiFor: () => api, bridge: { api, apiFor: () => api, on: () => () => {}, browser: { identities: ids.bridge } }, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m };
 });
-vi.mock("../src/renderer/src/lib/stopIdle", () => ({ hostLabel: (id: string) => ({ local: "SAMPLEHOSTA", "ssh-samplehostb": "samplehostb" } as Record<string, string>)[id] ?? id }));
+vi.mock("../src/renderer/src/lib/stopIdle", () => ({ hostLabel: (id: string) => ({ local: "WORKSTATION", "ssh-remote": "remote" } as Record<string, string>)[id] ?? id }));
 vi.mock("../src/renderer/src/modules/browser/BrowserSettings", () => ({ BrowserSitePermissionSettings: () => null }));
 vi.mock("../src/renderer/src/modules/browser/identityMenus", () => ({ openIdentityHistory: () => {}, openIdentityPage: () => {}, openIdentityPasswords: () => {} }));
 
@@ -24,13 +24,14 @@ import { BrowserIdentitySubPage } from "../src/renderer/src/modules/browser/Iden
 
 const ID = "1a2b3c4d";
 const MB = 1024 * 1024;
-const view: BrowserIdentityView = { id: ID, name: "工作", color: "teal", initial: "工", isDefault: false, createdAt: 0, updatedAt: 0, revision: 1, hosts: ["local", "ssh-samplehostb"], openTabs: 2 };
+const view: BrowserIdentityView = { id: ID, name: "工作", color: "teal", initial: "工", isDefault: false, createdAt: 0, updatedAt: 0, revision: 1, hosts: ["local", "ssh-remote"], openTabs: 2,
+  access: { assistants: "none", chosen: [], directors: false, confirmSends: true } };
 const STORAGE: BrowserIdentityStorage[] = [
   { hostId: "local", siteDataBytes: 13 * MB, cacheBytes: 173 * MB },
-  { hostId: "ssh-samplehostb", siteDataBytes: 4 * MB, cacheBytes: 38 * MB },
+  { hostId: "ssh-remote", siteDataBytes: 4 * MB, cacheBytes: 38 * MB },
   { hostId: "ssh-b79c33a8", siteDataBytes: 21 * MB, cacheBytes: null, removedHost: true },
 ];
-const SITES: Record<string, string[]> = { local: [".outlook.office.com"], "ssh-samplehostb": [".github.com"], "ssh-b79c33a8": [] };
+const SITES: Record<string, string[]> = { local: [".outlook.office.com"], "ssh-remote": [".github.com"], "ssh-b79c33a8": [] };
 
 let root: Root | null = null, container: HTMLDivElement;
 const fake = {
@@ -68,9 +69,9 @@ afterEach(() => {
 
 describe("浏览器身份 per host", () => {
   it("lists each configured host with 退出登录 and a removed host's leftover as 「已移除的主机」 with 清除", () => {
-    expect($("[data-identity-storage=local]")?.textContent).toContain("SAMPLEHOSTA");
+    expect($("[data-identity-storage=local]")?.textContent).toContain("WORKSTATION");
     expect(buttonIn("[data-identity-storage=local]", "退出登录…")).not.toBeNull();
-    expect(buttonIn("[data-identity-storage=ssh-samplehostb]", "退出登录…")).not.toBeNull();
+    expect(buttonIn("[data-identity-storage=ssh-remote]", "退出登录…")).not.toBeNull();
     const leftover = $("[data-identity-storage=ssh-b79c33a8]")!;
     expect(leftover.hasAttribute("data-removed-host")).toBe(true);
     expect(leftover.textContent).toContain("已移除的主机");
@@ -83,11 +84,11 @@ describe("浏览器身份 per host", () => {
   });
 
   it("退出登录 on one host names the host and signs out there only", async () => {
-    await click(buttonIn("[data-identity-storage=ssh-samplehostb]", "退出登录…"));
-    expect($("[data-identity-confirm-text]")?.textContent).toBe("退出「工作」在 samplehostb 上的登录？会关掉它在 samplehostb 上的标签，清掉它在 samplehostb 上的 Cookie、网站数据和缓存。其他主机上的登录和这个身份的网站权限都留着。");
-    expect($("[role=dialog] h2")?.textContent).toBe("退出登录 · 工作 · samplehostb");
+    await click(buttonIn("[data-identity-storage=ssh-remote]", "退出登录…"));
+    expect($("[data-identity-confirm-text]")?.textContent).toBe("退出「工作」在 remote 上的登录？会关掉它在 remote 上的标签，清掉它在 remote 上的 Cookie、网站数据和缓存。其他主机上的登录和这个身份的网站权限都留着。");
+    expect($("[role=dialog] h2")?.textContent).toBe("退出登录 · 工作 · remote");
     await click($("[data-identity-confirm=signOutHost]"));
-    expect(fake.signOutHost).toHaveBeenCalledWith(ID, "ssh-samplehostb");
+    expect(fake.signOutHost).toHaveBeenCalledWith(ID, "ssh-remote");
     expect(fake.signOut).not.toHaveBeenCalled();
     expect($("[role=dialog]")).toBeNull();
   });
@@ -102,26 +103,26 @@ describe("浏览器身份 per host", () => {
   it("清除浏览数据… defaults to 所有主机, offers only configured hosts, and sends the chosen host", async () => {
     await click(buttonIn("[data-identity-page]", "清除浏览数据…"));
     const choices = [...document.querySelectorAll("[data-identity-clear-host]")].map((b) => b.textContent);
-    expect(choices).toEqual(["所有主机", "SAMPLEHOSTA", "samplehostb"]);
+    expect(choices).toEqual(["所有主机", "WORKSTATION", "remote"]);
     expect($("[data-identity-clear-host=all]")?.getAttribute("aria-checked")).toBe("true");
     await click($("[data-identity-clear-do]"));
     expect(fake.clearData).toHaveBeenLastCalledWith(expect.objectContaining({ identityId: ID, hostId: "all" }));
 
     await click(buttonIn("[data-identity-page]", "清除浏览数据…"));
-    await click($("[data-identity-clear-host=ssh-samplehostb]"));
-    expect($("[data-identity-clear-scope-host]")?.textContent).toBe("只清 samplehostb 上的数据，其他主机不受影响");
+    await click($("[data-identity-clear-host=ssh-remote]"));
+    expect($("[data-identity-clear-scope-host]")?.textContent).toBe("只清 remote 上的数据，其他主机不受影响");
     // 只清这些网站… lists that host's sites only; one picked → its origin goes with the chosen host.
     await click($("[data-identity-clear-dialog] [role=checkbox][aria-label='只清这些网站…']"));
     expect($("[data-identity-clear-dialog]")?.textContent).toContain("github.com");
     expect($("[data-identity-clear-dialog]")?.textContent).not.toContain("outlook.office.com");
     await click($("[data-identity-clear-dialog] [role=checkbox][aria-label='.github.com']"));
     await click($("[data-identity-clear-do]"));
-    expect(fake.clearData).toHaveBeenLastCalledWith(expect.objectContaining({ identityId: ID, hostId: "ssh-samplehostb", origins: ["https://github.com"] }));
+    expect(fake.clearData).toHaveBeenLastCalledWith(expect.objectContaining({ identityId: ID, hostId: "ssh-remote", origins: ["https://github.com"] }));
 
     await click(buttonIn("[data-identity-page]", "清除浏览数据…"));
-    await click($("[data-identity-clear-host=ssh-samplehostb]"));
+    await click($("[data-identity-clear-host=ssh-remote]"));
     await click($("[data-identity-clear-do]"));
-    expect(fake.clearData).toHaveBeenLastCalledWith(expect.objectContaining({ identityId: ID, hostId: "ssh-samplehostb", types: ["siteData", "cache"] }));
+    expect(fake.clearData).toHaveBeenLastCalledWith(expect.objectContaining({ identityId: ID, hostId: "ssh-remote", types: ["siteData", "cache"] }));
     expect(fake.clearData.mock.lastCall?.[0]).not.toHaveProperty("origins");
   });
 });

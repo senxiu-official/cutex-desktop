@@ -329,7 +329,7 @@ describe("AllProjects", () => {
     expect([...host.querySelectorAll("[data-host-chip]")].map((x) => x.textContent).sort()).toEqual(["EVA", "workstation"]);
     expect(host.querySelector("[data-projects-figures]")?.textContent).toContain("2 个项目");
     await click(host.querySelector('[data-projects-open="ws:beta"]'));
-    expect(fx.open).toHaveBeenCalledWith("beta", undefined, "ws");
+    expect(fx.open).toHaveBeenCalledWith("beta", "overview", "ws");
   });
 
   it("marks the online total partial when a project's figures are unknown", async () => {

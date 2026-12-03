@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { SidebarSnapshot } from "../src/shared/ipc";
-import { agentMentionCandidates, agentMentionInsert, type MentionHost } from "../src/renderer/src/lib/composerAgentMentions";
+import { agentMentionCandidates, agentMentionInsert, type MentionHost } from "@cutex-desktop/cutex-client/mentions";
 
 const session = (id: string, name: string, status = "online", extra = {}) => ({ cutexSessionId: id, displayName: name, runtime: { status }, visible: true, lifecycle: "active", ...extra }) as SessionResource;
 function host(id: string, sessions: SessionResource[], projects: Record<string,string>, connected = true): MentionHost {
@@ -50,7 +50,7 @@ describe("agentMentionInsert", () => {
 describe("owner 2026-11-09: recent mentions, project names, quick chats", () => {
   const withProjects = () => {
     const source = hosts();
-    source[0]!.sidebar!.active.push(session("cutex.ag-b", "Bea"), session("cutex.ag-chat", "Fix the build", "online", { registrationClass: "local_only" }));
+    (source[0]!.sidebar!.active as unknown[]).push(session("cutex.ag-b", "Bea"), session("cutex.ag-chat", "Fix the build", "online", { registrationClass: "local_only" }));
     (source[0]!.sidebar as { projects: unknown }).projects = { projects: [{ project_id: "other", presentation: { display_name: "Kestrel Studio" } }] };
     return source;
   };

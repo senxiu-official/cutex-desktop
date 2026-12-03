@@ -1,7 +1,7 @@
 import type { BrowserCursorView, BrowserCursorPreferences } from "./browserCursor";
 import type { BrowserCarrierFrameRate, BrowserCarrierPreferences } from "./browserCarrier";
 import type { HostTag, HostTaggedEvent, HOST_TAGGED_EVENTS } from "./ipc";
-import type { BrowserClaimAutoReason, BrowserClaimMode } from "./browserClaim";
+import type { BrowserClaimAuditReason, BrowserClaimAutoReason } from "./browserClaim";
 
 // Both app typechecks include this file. Adding a tagged event without enrolling it in
 // preload/mock filtering is a compile error (satisfies alone only checks membership).
@@ -51,21 +51,44 @@ export interface BrowserLeaseView { leaseId: string; sessionId: string; agentNam
   /** Main granted a browser_claim without the owner's click (local page / allowed until restart / profile always). */
   auto?: BrowserClaimAutoReason }
 /** Per-profile 「浏览器控制」 as main stores it (desktop-local, host + profile). */
-export interface BrowserClaimPolicyView { mode: BrowserClaimMode; stored: BrowserClaimMode | null; defaultMode: BrowserClaimMode }
 /** 「本次运行内一直允许」: main-process memory only, gone at app restart. */
-export interface BrowserClaimAllowView { sessionId: string; agentName: string; origin: string; since: string }
 /** One automatic claim grant (main's in-memory audit log of this run). */
-export interface BrowserClaimAuditView { at: string; sessionId: string; agentName: string; approvalId: string; reason: BrowserClaimAutoReason; origin: string; title: string }
+/** approvalId: "" for a direct claim (browser-identities-v1: no approval). */
+export interface BrowserClaimAuditView { at: string; sessionId: string; agentName: string; approvalId: string; reason: BrowserClaimAuditReason; origin: string; title: string }
+/** The browser identity a tab runs in (r308). owner: an owner identity (or 「智能体共用（旧）」, id legacy-agent) — id and
+ *  name; own: the agent's own identity — id = its key, name = the agent's name; once: one-time — the agent's name. */
+export interface BrowserTabIdentityView { kind: "owner" | "own" | "once"; id?: string; name: string }
+/** An agent's recognised send / submit in an owner identity with 「发送/提交前问我」, held for the owner (r308). */
+export interface BrowserSendConfirmView {
+  confirmId: string; tabKey: string; sessionId: string; agentName: string; identityId: string; identityName: string;
+  action: "click" | "press";
+  /** The control's accessible name (≤ 120 code points) or a fixed word ("submit"). */
+  label: string;
+  /** The pressed keys of a press ("Enter", "Ctrl+Enter"). */
+  key?: string;
+  /** ms epoch; after it the agent's retry needs the owner's allow within 2 minutes or the card closes. */
+  expiresAt: number;
+}
+export type BrowserSendConfirmOutcome = "allowed" | "denied" | "expired" | "cancelled";
+/** A non-GET request of an owner-identity tab within 2 s after an agent action main did not hold (never body or query). */
+export interface BrowserSendAuditView { at: string; sessionId: string; agentName: string; identityName: string; origin: string; path: string; method: string }
 export interface BrowserAgentView { sessionId: string; name: string }
 export interface BrowserGrantTarget { guestId: string; pageGeneration: number }
-export interface BrowserHostSettings { agentOpenApproval: "off" | "ask" }
+/** identitiesV1: browser-identities-v1 is negotiated with this host (direct claims; no claim card, no agentOpenApproval). */
+export interface BrowserHostSettings { agentOpenApproval: "off" | "ask"; identitiesV1: boolean }
 export interface BrowserIdempotencyClearResult { deleted: number; outcomeUnknown: number; abandonedForwarded: number; scope: "session" | "all"; warning: string }
 /** carrier "background": an agent-pool tab main renders off screen (agents act on it while the card
  * or window is hidden); main refuses it for owner tabs. Omitted: the visible webview path. */
 export interface BrowserMountIdentity { pendingOpen?: string; agentOpened?: true; carrier?: "background";
   /** 浏览器身份 of a new owner tab (shared/browserIdentity); absent = the default identity. Ignored for agent pools. */
-  browserIdentityId?: string }
-export interface BrowserOpenIntent { requestId: string; hostId: string; epoch: string; tabKey: string; cutexSessionId: string; url: string; remainingMs: number }
+  browserIdentityId?: string;
+  /** An owner-driven tab in an agent-class identity (「替它登录」 / opening 「智能体共用（旧）」): legacy-agent or an ag- key
+   *  the tab key was reserved for (reserveOwnerTab). */
+  agentIdentity?: string }
+/** pool / identity (r308): an agent's open into an owner identity is an owner-pool tab (no agentOpened flag). Owner
+ *  2026-12-02: its card asks for main's background carrier, which runs in that identity's partition. */
+export interface BrowserOpenIntent { requestId: string; hostId: string; epoch: string; tabKey: string; cutexSessionId: string; url: string; remainingMs: number;
+  pool?: "owner" | "agent"; identity?: BrowserTabIdentityView }
 export type BrowserOpenRefusal = "lease_limit" | "scope_invalid" | "scope_unsupported" | "target_closed" | "stale_connection" | "browser_disabled" | "invalid_request";
 /** Owner-only history projection; no filesystem path, arbitrary RPC or agent access. */
 export interface BrowserTurnShot { id: string; turnId: string; createdAt: string; width: number; height: number; mimeType: "image/png" | "image/jpeg" }
@@ -82,12 +105,16 @@ export const BROWSER_ZOOM_BOUNDS = { min: 0.33, max: 3 } as const;
 /** Owner UI only. Product agent tools and leases belong to I3. */
 export const BROWSER_CHANNEL = "cutex-desktop:browser";
 export type BrowserTabStatus = "pending" | "attached" | "unmounted" | "crashed" | "closed";
-export type BrowserOwnerNoticeKind = "certificate" | "download" | "popup";
-/** url: display-safe. detail: certificate = SHA-256 fingerprint (hex), download = suggested file name. */
+export type BrowserOwnerNoticeKind = "certificate" | "download" | "popup" | "show";
+/** url: display-safe. detail: certificate = SHA-256 fingerprint (hex), download = suggested file name, show = the agent's name. */
 export interface BrowserOwnerNoticeView { id: string; kind: BrowserOwnerNoticeKind; url: string; detail?: string }
 export interface BrowserTabView {
   /** 浏览器身份 of an owner tab (shared/browserIdentity); absent = the default identity (and for agent pools). */
   browserIdentityId?: string;
+  /** Agent-class identity of an agent-pool tab: legacy-agent, an ag- key or a once- key (r308). */
+  agentIdentity?: string;
+  /** The tab's identity for its label (r308): 「小爱 · 工作邮箱」 with the driving agent from `lease`. */
+  identity?: BrowserTabIdentityView;
   /** The main-owned WhatsApp service is attached to this owner tab. */
   whatsAppWatch?: { enabled: boolean };
   /** Main retains the exact refused URL; the app may redeem this one-use owner retry. Null clears it. */
@@ -135,6 +162,14 @@ export interface BrowserTabView {
   /** Main-observed media of the page (Chromium's own media / audio events, never the page's word); absent = silent,
    * nothing playing and not muted. Owner 2026-11-10: a tab that plays stays alive in the background. */
   media?: BrowserMediaView;
+  /** 演讲者视图: "available" = an owner tab whose page offers `window.progressReview` (main's fixed probe after load);
+   *  "active" = this tab's page is in the audience window now; "returning" = the presentation ended, the card takes the page back;
+   *  "page" = the deck's own presenter page (or the audience window only): this tab stays live, a second page is the audience. */
+  presenter?: "available" | "active" | "returning" | "page";
+  /** presenter "page": the audience window's display went away; it waits hidden for the owner's 「重新显示」. */
+  presenterDisplayLost?: true;
+  /** presenter "page": the deck's presenter page is in its own window (R10), not in this tab. */
+  presenterWindow?: true;
 }
 export interface BrowserMediaView { playing: boolean; audible: boolean; muted: boolean }
 /** held: the app window is minimized / hidden; the native dialog rises when the owner restores it (same 2 min deadline). */
@@ -148,6 +183,8 @@ export interface BrowserTabMount {
   recovery?: "browser_identity_recovered";
   /** An owner tab's 浏览器身份 (absent = default); its partition is browserIdentityPartition(this, hostId). */
   browserIdentityId?: string;
+  /** An agent-pool tab's identity key; its partition is browserAgentPartition(this, hostId) (absent: legacy-agent). */
+  agentIdentity?: string;
   /** One-use main-issued about:blank admission envelope; never persisted. Empty for a background carrier. */
   src: string;
   /** Main created an offscreen carrier for this agent tab: the renderer creates no webview. */
@@ -155,7 +192,7 @@ export interface BrowserTabMount {
 }
 /** Main opens an owner tab for a claim: the renderer shows it (held) in the requesting agent's lane. */
 export interface BrowserClaimOpenIntent { tabKey: string; url: string; sessionId: string }
-export type BrowserEvent = HostTag & BrowserTabView & { kind: "changed" | "new-tab" | "diagnostic" | "reveal" | "agent-open" | "agent-open-cancel" | "agent-open-confirm" | "claim-open" | "claim-granted" | "blocked" | "thumbnail" | "pressed" | "history"; newTabUrl?: string;
+export type BrowserEvent = HostTag & BrowserTabView & { kind: "changed" | "new-tab" | "diagnostic" | "reveal" | "agent-open" | "agent-open-cancel" | "agent-open-confirm" | "claim-open" | "claim-granted" | "send-confirm" | "send-confirm-ended" | "blocked" | "thumbnail" | "pressed" | "history"; newTabUrl?: string;
   /** history: the owner pressed Ctrl+H in this owner-identity page (main only sends it for owner tabs). */
   /** pressed: the owner pressed the mouse in this tab's page (never the agent's own dispatch); the renderer takes it as a press in its pane (design 017). */
   /** thumbnail: a bounded data:image/jpeg of a background agent tab (at most ~1 per second, MAX_BROWSER_THUMBNAIL_URL_LENGTH). */
@@ -168,7 +205,9 @@ export type BrowserEvent = HostTag & BrowserTabView & { kind: "changed" | "new-t
   newTabGranted?: true;
   /** blocked: what main stopped without the owner's action (shown once as a notice). */
   blocked?: "popup" | "download" | "download-hidden" | "permission-waiting" | "permission-held" | "permission-hidden" | "permission-timeout"; newTabKey?: string; popupDiscardReason?: string; openIntent?: BrowserOpenIntent; openRequestId?: string;
-  claimOpen?: BrowserClaimOpenIntent; claimGrant?: { agentName: string; reason: BrowserClaimAutoReason } };
+  claimOpen?: BrowserClaimOpenIntent; claimGrant?: { agentName: string; reason: BrowserClaimAutoReason };
+  /** send-confirm: the held action (card in this tab); send-confirm-ended: its outcome. */
+  sendConfirm?: BrowserSendConfirmView | { confirmId: string; outcome: BrowserSendConfirmOutcome } };
 /** Completion of a one-use owner UI mount, not an agent target identifier. */
 export interface BrowserAttachReceipt { src: string; webContentsId: number }
 export interface WhatsAppWatchView {
@@ -197,6 +236,10 @@ export type BrowserRequest =
   | { op: "desktopLoopbackChallenge"; tabKey: string; url: string }
   | { op: "sitePermissions"; forget?: BrowserSitePermissionForget }
   | { op: "reserveOwnerTab"; browserIdentityId?: string }
+  | { op: "sendConfirms" }
+  | { op: "sendConfirmCrop"; confirmId: string }
+  | { op: "sendConfirmAnswer"; confirmId: string; allow: boolean }
+  | { op: "sendAudit" }
   | { op: "list" }
   | { op: "turnShots"; sessionId: string; turnId: string }
   | { op: "turnShot"; id: string }
@@ -204,11 +247,8 @@ export type BrowserRequest =
   | { op: "agents" }
   | { op: "settings"; agentOpenApproval?: "off" | "ask" }
   | { op: "profileTools"; profile: string; enabled?: boolean; surface?: BrowserToolSurface }
-  | { op: "grantAgent"; tabKey: string; sessionId: string; settings: BrowserControlSettings; approvalId?: string; expected: BrowserGrantTarget; remember?: true }
+  | { op: "grantAgent"; tabKey: string; sessionId: string; settings: BrowserControlSettings; approvalId?: string; expected: BrowserGrantTarget }
   | { op: "claimOpen"; approvalId: string; settings: BrowserControlSettings }
-  | { op: "claimPolicy"; profile: string; mode?: BrowserClaimMode | null }
-  | { op: "claimAllows" }
-  | { op: "claimAllowRevoke"; sessionId: string; origin?: string }
   | { op: "claimAudit" }
   | { op: "holdReady"; tabKey: string; leaseId: string; held: boolean }
   | { op: "releaseLease"; tabKey: string; leaseId: string; owner?: true }
@@ -224,6 +264,8 @@ export type BrowserRequest =
   | { op: "pauseMedia"; tabKey: string }
   | { op: "rememberView" | "restoreView" | "viewMemory"; tabKey: string }
   | { op: "back" | "forward" | "reload" | "stop" | "toBackground"; tabKey: string }
+  /** 演讲者视图 (docs/design/presenter-view.md): owner tabs whose page offers `progressReview`. */
+  | { op: "presenterStart" | "presenterEnd" | "presenterFocus"; tabKey: string }
   | { op: "close"; tabKey: string; unmount?: boolean };
 /** Service view cache (viewMemory): the page process's private memory in MB (null: unknown) and the machine's memory state. */
 export interface BrowserViewMemory { pid: number | null; privateMB: number | null; pressure: boolean }
@@ -238,8 +280,16 @@ export interface HostBrowserBridge {
   dismissLoginWarning(tabKey: string, origin: string): Promise<void>;
   /** Fresh owner identity; exact target is retained transiently in main, URL here is display-safe. */
   openOwnerCopy(tabKey: string): Promise<{ tabKey: string; url: string }>;
-  /** Main allocates a fresh tab key. Without a browserIdentityId it uses the selected owner identity. */
+  /** Main allocates a fresh tab key. Without a browserIdentityId it uses the selected owner identity. legacy-agent or an
+   *  agent's ag- key (its own host only): an owner-driven tab in that identity (open it with `agentIdentity`). */
   reserveOwnerTab(browserIdentityId?: string): Promise<{ tabKey: string }>;
+  /** Open send confirmations of this host (after a renderer reload). */
+  sendConfirms(): Promise<BrowserSendConfirmView[]>;
+  /** A crop of the held control, when main has one. */
+  sendConfirmCrop(confirmId: string): Promise<BrowserImage | null>;
+  /** allow needs a fresh native owner gesture on the app window (`owner_gesture_required` otherwise); refuse needs none. */
+  sendConfirmAnswer(confirmId: string, allow: boolean): Promise<void>;
+  sendAudit(): Promise<BrowserSendAuditView[]>;
   list(): Promise<BrowserTabView[]>;
   turnShots(sessionId: string, turnId: string): Promise<BrowserTurnShot[]>;
   turnShot(id: string): Promise<BrowserImage>;
@@ -253,17 +303,12 @@ export interface HostBrowserBridge {
   clearIdempotency(cutexSessionId?: string): Promise<BrowserIdempotencyClearResult>;
   /** surface: cutex design 059 tool surface; returned only by hosts with browser-tool-surface-v1. */
   profileTools(profile: string, enabled?: boolean, surface?: BrowserToolSurface): Promise<BrowserProfileTools>;
-  /** remember (claims only): after the grant, main allows this agent the tab's origin until app restart. */
-  grantAgent(tabKey: string, sessionId: string, settings: BrowserControlSettings, approvalId: string | undefined, expected: BrowserGrantTarget, options?: { remember?: boolean }): Promise<void>;
+  grantAgent(tabKey: string, sessionId: string, settings: BrowserControlSettings, approvalId: string | undefined, expected: BrowserGrantTarget): Promise<void>;
   /** Owner click: main opens the claim's own local urlHint (or the agent's service) in an owner tab and grants it. */
   claimOpen(approvalId: string, settings: BrowserControlSettings): Promise<void>;
-  /** Per-profile 「浏览器控制」; mode null = back to the default. Desktop-local, enforced by main. */
-  claimPolicy(profile: string, mode?: BrowserClaimMode | null): Promise<BrowserClaimPolicyView>;
-  claimAllows(): Promise<BrowserClaimAllowView[]>;
-  claimAllowRevoke(sessionId: string, origin?: string): Promise<void>;
   claimAudit(): Promise<BrowserClaimAuditView[]>;
   holdReady(tabKey: string, leaseId: string, held: boolean): Promise<void>;
-  /** owner: the owner's 停止并撤销授予 (also ends that agent's 一直允许 for the tab's origin). */
+  /** owner: the owner's 停止并撤销授予. */
   releaseLease(tabKey: string, leaseId: string, owner?: boolean): Promise<void>;
   /** One click, same agent + lease: no second confirmation (the grant itself was confirmed). */
   resumeLease(tabKey: string, leaseId: string, settings: BrowserControlSettings): Promise<void>;
@@ -280,6 +325,12 @@ export interface HostBrowserBridge {
   setMuted(tabKey: string, muted: boolean): Promise<void>;
   /** The owner's 停止 in 正在播放: main pauses the page's audio / video elements (a fixed main-owned script). */
   pauseMedia(tabKey: string): Promise<void>;
+  /** 演讲者视图: the page moves to its audience window and the presenter window opens (view.presenter "available"). */
+  presenterStart(tabKey: string): Promise<void>;
+  /** Ends the presentation: the page comes back to this tab. */
+  presenterEnd(tabKey: string): Promise<void>;
+  /** Brings the presenter window forward. */
+  presenterFocus(tabKey: string): Promise<void>;
   /** Service view cache: main remembers where this service page is (top-level scroll) before the card lets it go. */
   rememberView(tabKey: string): Promise<void>;
   /** Service view cache: back to the remembered place after the page loaded again at the same address. */
@@ -318,7 +369,7 @@ export interface BrowserBridge {
 }
 
 /** Fixed UI keys only; no page/daemon message is ever an owner-facing fallback. */
-export type BrowserOwnerErrorKey = "browser.error.invalid" | "browser.error.unsupported" | "browser.error.permission" | "browser.error.loopbackOnly" | "browser.error.disabled" | "browser.error.unavailable" | "browser.error.revoked" | "browser.error.desktopRestarted" | "browser.error.hidden" | "browser.error.paused" | "browser.error.scope" | "browser.error.stale" | "browser.error.deadline" | "browser.error.cancelled" | "browser.error.unknownOutcome" | "browser.error.conflict" | "browser.error.notRetained" | "browser.error.approvalRequired" | "browser.error.approvalDenied" | "browser.error.leaseLimit" | "browser.error.busy" | "browser.error.capacity" | "browser.error.tooLarge" | "browser.error.identityUnavailable" | "browser.error.identityRecovered" | "browser.error.serviceUnavailable" | "browser.error.serviceReclaimed" | "browser.error.serviceStopped" | "browser.error.serviceManuallyStopped" | "browser.error.serviceWakeFailed" | "browser.error.serviceNotFound" | "browser.error.serviceStartFailed" | "browser.error.serviceCrashLooped" | "browser.error.serviceChanged" | "browser.error.upstreamUnreachable" | "browser.error.staticNotFound" | "browser.externalUnavailable" | "browser.refusal.externalOff" | "browser.refusal.proxyUnavailable" | "browser.refusal.privateAddress" | "browser.refusal.reservedAddress" | "browser.refusal.protectedEndpoint" | "browser.refusal.remoteLoopback" | "browser.serviceProxyRequired" | "browser.noHost" | "browser.unavailable" | "browser.navigationFailed" | "browser.serviceAuthFailed" | "browser.invalidReceipt" | "browser.error.unknown";
+export type BrowserOwnerErrorKey = "browser.error.invalid" | "browser.error.unsupported" | "browser.error.permission" | "browser.error.loopbackOnly" | "browser.error.disabled" | "browser.error.unavailable" | "browser.error.revoked" | "browser.error.turnEnded" | "browser.error.desktopRestarted" | "browser.error.hidden" | "browser.error.paused" | "browser.error.scope" | "browser.error.stale" | "browser.error.deadline" | "browser.error.cancelled" | "browser.error.unknownOutcome" | "browser.error.conflict" | "browser.error.notRetained" | "browser.error.approvalRequired" | "browser.error.approvalDenied" | "browser.error.leaseLimit" | "browser.error.busy" | "browser.error.capacity" | "browser.error.tooLarge" | "browser.error.identityUnavailable" | "browser.error.identityRecovered" | "browser.error.identityNotAllowed" | "browser.error.identityUnknown" | "browser.error.identityAmbiguous" | "browser.error.noMatchingTab" | "browser.error.serviceUnavailable" | "browser.error.serviceReclaimed" | "browser.error.serviceStopped" | "browser.error.serviceManuallyStopped" | "browser.error.serviceWakeFailed" | "browser.error.serviceNotFound" | "browser.error.serviceStartFailed" | "browser.error.serviceCrashLooped" | "browser.error.serviceChanged" | "browser.error.upstreamUnreachable" | "browser.error.staticNotFound" | "browser.externalUnavailable" | "browser.refusal.externalOff" | "browser.refusal.proxyUnavailable" | "browser.refusal.privateAddress" | "browser.refusal.reservedAddress" | "browser.refusal.protectedEndpoint" | "browser.refusal.remoteLoopback" | "browser.serviceProxyRequired" | "browser.noHost" | "browser.unavailable" | "browser.navigationFailed" | "browser.serviceAuthFailed" | "browser.invalidReceipt" | "browser.error.unknown";
 /** The one owner action that actually fixes a refusal (none: explain only). */
 export type BrowserRefusalAction = "enableExternal" | "allowDesktopLoopback" | "retry" | "reload" | null;
 /**
@@ -341,7 +392,9 @@ export function browserOwnerErrorKey(error: unknown): BrowserOwnerErrorKey {
     case "loopback_only": return "browser.error.loopbackOnly";
     case "browser_disabled": case "module_disabled": return "browser.error.disabled";
     case "browser_unavailable": case "transport_error": case "script_runtime_unavailable": case "kernel_lost": return "browser.error.unavailable";
-    case "lease_revoked": case "lease_expired": case "browser_session_revoked": case "lease_ended_turn_end": return "browser.error.revoked";
+    case "lease_revoked": case "lease_expired": case "browser_session_revoked": return "browser.error.revoked";
+    // An older cutex still ends every grant when the agent's turn ends (from owner 2026-12-02 grants last across turns).
+    case "lease_ended_turn_end": return "browser.error.turnEnded";
     case "lease_ended_desktop_restarted": return "browser.error.desktopRestarted";
     case "target_hidden": return "browser.error.hidden";
     case "owner_paused": case "agent_paused": return "browser.error.paused";
@@ -360,6 +413,10 @@ export function browserOwnerErrorKey(error: unknown): BrowserOwnerErrorKey {
     case "message_too_large": return "browser.error.tooLarge";
     case "browser_identity_unavailable": case "invalid_browser_identity": return "browser.error.identityUnavailable";
     case "browser_identity_recovered": return "browser.error.identityRecovered";
+    case "identity_not_allowed": return "browser.error.identityNotAllowed";
+    case "identity_unknown": return "browser.error.identityUnknown";
+    case "identity_ambiguous": return "browser.error.identityAmbiguous";
+    case "no_matching_tab": return "browser.error.noMatchingTab";
     // Service tabs: cutex's codes from the lease / view-ticket routes and the proxy's x-cutex-service-error header.
     case "service_unavailable": case "services_store_unavailable": case "services_supervisor_unavailable": case "proxy_busy": return "browser.error.serviceUnavailable";
     case "service_reclaimed": return "browser.error.serviceReclaimed";

@@ -5,13 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hostKey } from "../src/renderer/src/lib/hostKeys";
 
-const fx = vi.hoisted(() => ({ rows: [] as unknown[], signals: new Map(), needs: new Map(), marks: {}, dismissals: {} as Record<string, { fp: string; at: number }> }));
+const fx = vi.hoisted(() => ({ rows: [] as unknown[], signals: new Map(), needs: new Map(), marks: {}, dismissals: {} as Record<string, { fp: string; at: number }>, features: {} as Record<string, string[]> }));
 vi.mock("../src/renderer/src/lib/scopedSidebarView", () => ({
   useScopedSidebar: () => ({ model: {}, scope: { focus: "local" } }),
   useScopedAttention: () => fx,
 }));
 vi.mock("../src/renderer/src/lib/turnUnread", () => ({ turnMarksOn: () => ({}) }));
-vi.mock("../src/renderer/src/lib/hostLists", () => ({ useOutOfScopeAttention: () => 3 }));
+vi.mock("../src/renderer/src/lib/hostLists", () => ({ useOutOfScopeAttention: () => 3, useHostsWithFeature: (hosts: readonly string[], f: string) => hosts.filter((h) => fx.features[h]?.includes(f)).join("\n") }));
 vi.mock("../src/renderer/src/lib/needsYouDismiss", async (orig) => ({ ...(await orig<object>()), useDismissals: () => fx.dismissals, pruneStoredDismissals: () => {} }));
 
 const { useNeedsYouView, needReason } = await import("../src/renderer/src/lib/needsYouView");

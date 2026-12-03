@@ -11,6 +11,39 @@ export function scopeFor(sidebar: SidebarSnapshot | null, sessionId: string | nu
   return session?.cwd ? { kind: "session", id: sessionId } : null;
 }
 
+/** An agent's workspace scope and its absolute root (`scopeFor` + `rootFor`). */
+export interface AgentWorkspace { scope: WorkspaceScope | null; root: string | null }
+const NO_WORKSPACE: AgentWorkspace = { scope: null, root: null };
+// Every tool row, turn summary and file link of a long timeline asks for the same agent's workspace on each
+// store change (perf 2026-12-01): each sidebar snapshot answers each agent once.
+const workspaces = new WeakMap<SidebarSnapshot, Map<string, AgentWorkspace>>();
+
+/** `scopeFor` and its `rootFor`, computed once per sidebar snapshot and agent. */
+export function workspaceOf(sidebar: SidebarSnapshot | null, sessionId: string | null): AgentWorkspace {
+  if (!sidebar || !sessionId) return NO_WORKSPACE;
+  let byAgent = workspaces.get(sidebar);
+  if (!byAgent) workspaces.set(sidebar, (byAgent = new Map()));
+  let found = byAgent.get(sessionId);
+  if (!found) {
+    const scope = scopeFor(sidebar, sessionId);
+    found = scope ? { scope, root: rootFor(sidebar, scope) } : NO_WORKSPACE;
+    byAgent.set(sessionId, found);
+  }
+  return found;
+}
+
+/** A string that changes exactly when the workspace does (a store selector's stable result). */
+export function workspaceKey(workspace: AgentWorkspace): string {
+  return workspace.scope ? JSON.stringify([workspace.scope.kind, workspace.scope.id, workspace.root]) : "";
+}
+
+/** The inverse of `workspaceKey`. */
+export function parseWorkspaceKey(key: string): AgentWorkspace {
+  if (!key) return NO_WORKSPACE;
+  const [kind, id, root] = JSON.parse(key) as [WorkspaceScope["kind"], string, string | null];
+  return { scope: { kind, id }, root };
+}
+
 export function scopeKey(scope: WorkspaceScope): string {
   return `${scope.kind}:${scope.id}`;
 }

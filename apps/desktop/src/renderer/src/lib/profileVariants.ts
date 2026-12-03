@@ -5,39 +5,21 @@
 // flow previews it from the preset (`ProfilePreset.runtimeCompatibility`, when cutex sends it) or, until then, from
 // `previewCompatibility` — the contract's table (r265-profile-variants.md §2) for the first screen only. After the
 // create the profile's own answer decides which variants are added; a mismatch is reported, never papered over.
-import { PROFILE_RUNTIME_VARIANTS_FEATURE, variantBaseUrl, type CompatibilityStatus, type ProfileRuntimeVariant, type RuntimeCompatibility, type VariantAddRequest, type VariantDefaults, type VariantRuntime } from "../../../shared/profileVariants";
+import { variantBaseUrl, type CompatibilityStatus, type ProfileRuntimeVariant, type RuntimeCompatibility, type VariantAddRequest, type VariantDefaults, type VariantRuntime } from "../../../shared/profileVariants";
 import type { CredentialSourcePatch } from "../../../shared/profileVariants";
 import type { ProfileCreateBody, ProfileCreateKind, ProfileItem, ProfilePreset } from "../../../shared/ipc";
 import type { MessageKey } from "../i18n";
 import { urlHost } from "./profilePresets";
-import { DSH_DEFAULT_MODEL, dshEffortOf } from "./dshModels";
+import { DSH_DEFAULT_MODEL, dshEffortOf, VARIANT_ORDER, variantsOf } from "@cutex-desktop/cutex-client/models";
 import { DSH_NOT_RECOMMENDED } from "./dshNotice";
 
-export { PROFILE_RUNTIME_VARIANTS_FEATURE };
 
 /** The host reports variants: the new forms; otherwise the old ones stay. */
-export function variantsOn(features: ReadonlySet<string>): boolean {
-  return features.has(PROFILE_RUNTIME_VARIANTS_FEATURE);
-}
+/** Owner 2026-12-01: the Codex runtime reads 「Codex」 (the program is cute-codex; components/CodexInfoTip says so). */
+export const RUNTIME_LABEL: Record<VariantRuntime, string> = { codex: "Codex", claude: "Claude", dsh: "DSH", kimi: "Kimi", antigravity: "Gemini" };
 
-export const RUNTIME_LABEL: Record<VariantRuntime, string> = { codex: "cute-codex", claude: "Claude", dsh: "DSH", kimi: "Kimi" };
-
-/** Display order of the runtime rows. */
-const ORDER: readonly VariantRuntime[] = ["codex", "dsh", "kimi", "claude"];
-
-/** The profile's variants as cutex lists them, primary first; null on an older host. */
-export function variantsOf(p: Pick<ProfileItem, "runtimeVariants"> | null | undefined): ProfileRuntimeVariant[] | null {
-  const list = p?.runtimeVariants;
-  if (!Array.isArray(list) || !list.length) return null;
-  return [...list].sort((a, b) => Number(b.primary) - Number(a.primary) || ORDER.indexOf(a.runtime) - ORDER.indexOf(b.runtime));
-}
-
-/** The variant new agents get when none is picked. */
-export function defaultVariantOf(p: Pick<ProfileItem, "runtimeVariants" | "defaultVariant"> | null | undefined): ProfileRuntimeVariant | null {
-  const list = variantsOf(p);
-  if (!list) return null;
-  return list.find((v) => v.id === p?.defaultVariant) ?? list.find((v) => v.primary) ?? list[0]!;
-}
+/** Display order of the runtime rows (cutex-client models/profileVariants). */
+const ORDER = VARIANT_ORDER as readonly VariantRuntime[];
 
 /**
  * The reasoning level a new agent on this variant gets without a pick: the variant's default, else the default of
@@ -76,6 +58,8 @@ const REASONS: Record<string, MessageKey> = {
   envCredentialDshOnly: "variants.reason.envCredentialDshOnly",
   providerNotKimiNative: "variants.reason.providerNotKimiNative",
   kimiAccountKimiOnly: "variants.reason.kimiAccountKimiOnly",
+  antigravitySubscriptionOnly: "variants.reason.antigravitySubscriptionOnly",
+  antigravitySubscriptionRequired: "variants.reason.antigravitySubscriptionRequired",
 };
 
 /** Why a runtime is not offered, in our words (unknown codes: a generic line with the code). */
@@ -101,7 +85,8 @@ export function statusKey(status: CompatibilityStatus): MessageKey {
 // ---------- the new-profile flow ----------
 
 /** `kimi`: a Kimi-kind Profile whose credential is a Kimi account (cutex kimi-runtime-profiles, r266). */
-export type NewProfileProvider = "chatgpt" | "claude" | "apiKey" | "kimi";
+/** `antigravity`: an Antigravity-kind Profile on the host's own Google sign-in (cutex antigravity-runtime-profiles, r308). */
+export type NewProfileProvider = "chatgpt" | "claude" | "apiKey" | "kimi" | "antigravity";
 
 export interface NewProfileDraft {
   provider: NewProfileProvider;
@@ -146,7 +131,7 @@ export function isKimiNative(preset: ProfilePreset | null, baseUrl: string): boo
 }
 
 /** The matrix before the profile exists (see the header): the preset's own rows when cutex sends them. */
-export function previewCompatibility(d: Pick<NewProfileDraft, "provider" | "envName" | "baseUrl">, preset: ProfilePreset | null, opts: { dshInstalled: boolean; claudeInstalled: boolean; kimiProfiles?: boolean; kimiInstalled?: boolean; relayRuntimes?: boolean }): RuntimeCompatibility[] {
+export function previewCompatibility(d: Pick<NewProfileDraft, "provider" | "envName" | "baseUrl">, preset: ProfilePreset | null, opts: { dshInstalled: boolean; claudeInstalled: boolean; kimiProfiles?: boolean; kimiInstalled?: boolean; relayRuntimes?: boolean; antigravityProfiles?: boolean; antigravityInstalled?: boolean }): RuntimeCompatibility[] {
   const fromHost = preset?.runtimeCompatibility;
   // New hosts decide by provider; official-host fallback remains for old hosts without the relay capability.
   const provider = (preset?.providerId || preset?.id || "").trim().toLowerCase();
@@ -155,7 +140,9 @@ export function previewCompatibility(d: Pick<NewProfileDraft, "provider" | "envN
   const row = (runtime: VariantRuntime, status: CompatibilityStatus, reason: string | null = null): RuntimeCompatibility => ({ runtime, status, reason, variantPresent: false });
   const kimiOk = opts.kimiInstalled ? "supported" : "componentNotInstalled";
   let rows: RuntimeCompatibility[];
-  if (d.provider === "kimi") rows = [row("codex", "unsupported", "kimiAccountKimiOnly"), row("dsh", "unsupported", "kimiAccountKimiOnly"), row("claude", "unsupported", "kimiAccountKimiOnly"), row("kimi", kimiOk)];
+  const agyOnly = "antigravitySubscriptionOnly";
+  if (d.provider === "antigravity") rows = [row("codex", "unsupported", agyOnly), row("dsh", "unsupported", agyOnly), row("claude", "unsupported", agyOnly), ...(opts.kimiProfiles ? [row("kimi", "unsupported", agyOnly)] : []), row("antigravity", opts.antigravityInstalled ? "supported" : "componentNotInstalled")];
+  else if (d.provider === "kimi") rows = [row("codex", "unsupported", "kimiAccountKimiOnly"), row("dsh", "unsupported", "kimiAccountKimiOnly"), row("claude", "unsupported", "kimiAccountKimiOnly"), row("kimi", kimiOk)];
   else if (d.provider === "apiKey" && Array.isArray(fromHost) && fromHost.length) rows = fromHost.map((r) => ({ ...r, variantPresent: false }));
   else if (d.provider === "chatgpt") rows = [row("codex", "supported"), row("dsh", "unsupported", "chatgptLoginCodexOnly"), row("claude", "unsupported", "chatgptLoginCodexOnly")];
   else if (d.provider === "claude") rows = [row("codex", "unsupported", "claudeCredentialClaudeOnly"), row("dsh", "unsupported", "claudeCredentialClaudeOnly"), row("claude", opts.claudeInstalled ? "supported" : "componentNotInstalled")];
@@ -168,6 +155,9 @@ export function previewCompatibility(d: Pick<NewProfileDraft, "provider" | "envN
     rows = [...rows, reason ? row("kimi", "unsupported", reason) : kimi ? row("kimi", kimiOk) : row("kimi", "unsupported", "providerNotKimiNative")];
   }
   if (!opts.kimiProfiles) rows = rows.filter((r) => r.runtime !== "kimi");
+  // r308: Gemini runs only on the host's Google sign-in (an Antigravity Profile); shown greyed for the other providers.
+  if (opts.antigravityProfiles && !rows.some((r) => r.runtime === "antigravity")) rows = [...rows, row("antigravity", "unsupported", "antigravitySubscriptionRequired")];
+  if (!opts.antigravityProfiles) rows = rows.filter((r) => r.runtime !== "antigravity");
   // A key read from a host variable is a DSH-profile source only (contract §3).
   if (d.envName !== null) rows = rows.map((r) => ((r.runtime === "codex" || r.runtime === "kimi") && r.status !== "unsupported" ? { ...r, status: "unsupported", reason: "envCredentialDshOnly" } : r));
   return rows.sort((a, b) => ORDER.indexOf(a.runtime) - ORDER.indexOf(b.runtime));
@@ -180,11 +170,11 @@ export function previewCompatibility(d: Pick<NewProfileDraft, "provider" | "envN
  */
 export function initialRuntimes(rows: readonly RuntimeCompatibility[]): VariantRuntime[] {
   const ok = rows.filter((r) => r.status === "supported").map((r) => r.runtime);
-  const withoutAcp = ok.filter((r) => r !== "dsh" && r !== "kimi");
+  const withoutAcp = ok.filter((r) => r !== "dsh" && r !== "kimi" && r !== "antigravity");
   if (withoutAcp.length) return withoutAcp;
   if (ok.length) return ok.slice(0, 1);
   const only = rows.filter((r) => r.status !== "unsupported");
-  return only.length === 1 && only[0]!.runtime === "kimi" ? ["kimi"] : [];
+  return only.length === 1 && (only[0]!.runtime === "kimi" || only[0]!.runtime === "antigravity") ? [only[0]!.runtime] : [];
 }
 
 /**
@@ -260,7 +250,8 @@ export function newProfilePlan(d: NewProfileDraft, base: { name: string; preset?
   if (d.provider === "kimi") {
     if (!d.kimiAccount) return { error: "kimiAccountMissing" };
     (kind = "kimi"), (primary = "kimi");
-  } else if (d.provider === "claude") (kind = "claude"), (primary = "claude");
+  } else if (d.provider === "antigravity") (kind = "antigravity"), (primary = "antigravity");
+  else if (d.provider === "claude") (kind = "claude"), (primary = "claude");
   else if (d.provider === "chatgpt") (kind = "chatgpt"), (primary = "codex");
   // Kimi API credentials are a Codex API-key profile with a Kimi secondary variant (not a DSH profile).
   else if (runtimes.includes("codex") || runtimes.includes("kimi")) (kind = "apiKey"), (primary = "codex");
@@ -288,7 +279,8 @@ export function newProfilePlan(d: NewProfileDraft, base: { name: string; preset?
   }
   if (kind === "claude" && base.claudeAccount) create.claudeAccount = base.claudeAccount;
   if (kind === "kimi") create.kimiAccount = d.kimiAccount!;
-  const kimiPrimary = kind === "kimi" ? trimmedDefaults(d.defaults.kimi) : undefined;
+  // Kimi / Antigravity: the Profile has no model fields; the primary variant's defaults are PATCHed after the create.
+  const kimiPrimary = kind === "kimi" ? trimmedDefaults(d.defaults.kimi) : kind === "antigravity" ? trimmedDefaults(d.defaults.antigravity) : undefined;
   const addVariants = runtimes.filter((r) => r !== primary).map((runtime) => {
     const defaults = trimmedDefaults(d.defaults[runtime]);
     // DSH: the model the form showed (lib/dshModels), not whatever cutex's own default name is.
@@ -298,5 +290,5 @@ export function newProfilePlan(d: NewProfileDraft, base: { name: string; preset?
     return defaults ? { runtime, defaults } : { runtime };
   });
   const wanted = plannedDefault(runtimes);
-  return { plan: { create, addVariants, defaultVariant: wanted && wanted !== primary ? wanted : null, color: d.color, ...(kimiPrimary ? { primaryDefaults: { variantId: "kimi", defaults: kimiPrimary } } : {}) } };
+  return { plan: { create, addVariants, defaultVariant: wanted && wanted !== primary ? wanted : null, color: d.color, ...(kimiPrimary ? { primaryDefaults: { variantId: kind === "antigravity" ? "antigravity" : "kimi", defaults: kimiPrimary } } : {}) } };
 }

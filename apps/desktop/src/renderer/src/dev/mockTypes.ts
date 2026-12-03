@@ -29,6 +29,11 @@ export interface MockCore {
   emitCutex(sessionIds: string | readonly string[], method: string, params: Record<string, unknown>): void;
   /** A cutex notification on the host feed only (session "cutex.host"). */
   emitHost(method: string, params: Record<string, unknown>): void;
+  /**
+   * `?readstate&pa=r305` (dev/mockAttention): `read` gives the 个人助理 requests waiting for the owner, which the local
+   * host files as 需要你 items of the assistant's agent; `changed` says those of one agent changed.
+   */
+  readonly paAttention: { source(read: () => readonly { sessionId: string; assistantId: string; requestId: string; at: string }[]): void; changed(sessionId: string): void };
   /** A native (app-server) notification on a session's stream and the host feed. */
   nativeEvent(sessionId: string, method: string, params: unknown): void;
   /** The session's current cutex `runtimeGeneration` (advanced by each runtime start after a stop). */
@@ -121,5 +126,5 @@ export type MockAdmissionEntry = (Extract<import("@cutex-desktop/protocol").Admi
 export interface MockProfileRef {
   id: string;
   name: string;
-  cliKind: "codex" | "claude" | "dsh" | "kimi";
+  cliKind: "codex" | "claude" | "dsh" | "kimi" | "antigravity";
 }

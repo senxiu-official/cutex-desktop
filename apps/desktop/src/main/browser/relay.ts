@@ -18,6 +18,8 @@ export interface BrowserRelayOptions {
   execute(command: RelayCommand, context: RelayExecutionContext): Promise<BrowserOperationResult>;
   /** The host reads a failed result's error.detail (browser-error-detail-v1). */
   errorDetail?(): boolean;
+  /** Capabilities this desktop repeats at registration; only ones the host itself lists (an older host refuses the field). */
+  capabilities?(): readonly string[];
   localLeases(): readonly RelayLease[];
   /** Must synchronously close local admission before any async provider cleanup. */
   revokeLocal(leaseId: string, reason: RelayErrorCode): void;
@@ -43,6 +45,7 @@ export class BrowserRelay {
   #inflight = 0;
   #disposed = false;
   #lastGeneration?: string;
+  #negotiated: readonly string[] = [];
   #ownerActivity = false;
   #mono: () => number;
   #wall: () => number;
@@ -51,6 +54,8 @@ export class BrowserRelay {
     this.#options = options; this.#mono = options.monotonicNow ?? (() => performance.now()); this.#wall = options.wallNow ?? Date.now;
     for (const value of [options.reconnectDelayMs ?? 1000, options.requestTimeoutMs ?? 5000]) if (!Number.isFinite(value) || value < 1 || value > 30_000) throw new BrowserRelayError("invalid_request");
   }
+  /** Whether the current registration repeated this capability (both sides speak it on this connection). */
+  negotiated(capability: string): boolean { return !!this.#connection && this.#negotiated.includes(capability); }
   binding(): RelayBinding | undefined { const b = this.#connection?.binding; return b ? { deviceId: b.deviceId, hostId: b.hostId, providerId: b.providerId, executor: b.executor, connectionGeneration: b.connectionGeneration } : undefined; }
   get online(): boolean { return this.#connection?.online === true; }
   /** Main-native owner activity only. No page/model timestamp or renderer heartbeat. */
@@ -114,7 +119,10 @@ export class BrowserRelay {
     if (this.#wanted) { this.#retry = setTimeout(() => { this.#retry = undefined; void this.start().catch(() => {}); }, this.#options.reconnectDelayMs ?? 1000); this.#retry.unref?.(); }
   }
   private async open(epoch: number, abort: AbortController): Promise<void> {
-    const registration = parseRelayRegistration(await this.http("POST", "/v2/browser/devices/register", { deviceId: this.#options.deviceId, hostId: this.#options.hostId, providerId: "browser", executor: "inApp" }, undefined, abort.signal), this.#options);
+    const capabilities = [...new Set(this.#options.capabilities?.() ?? [])].slice(0, 16);
+    const registration = parseRelayRegistration(await this.http("POST", "/v2/browser/devices/register", { deviceId: this.#options.deviceId, hostId: this.#options.hostId, providerId: "browser", executor: "inApp",
+      ...(capabilities.length ? { capabilities } : {}) }, undefined, abort.signal), this.#options);
+    this.#negotiated = capabilities;
     if (abort.signal.aborted || epoch !== this.#epoch) throw new BrowserRelayError("stale_connection");
     if (registration.connectionGeneration === this.#lastGeneration) throw new BrowserRelayError("invalid_result"); this.#lastGeneration = registration.connectionGeneration;
     let ready!: () => void, rejectReady!: (error: unknown) => void;

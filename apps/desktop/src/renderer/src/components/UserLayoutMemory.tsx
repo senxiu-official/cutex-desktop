@@ -3,6 +3,7 @@ import { useOwnerDocument } from "../lib/ownerContext";
 import { useI18n } from "../i18n";
 import { layoutStore } from "../lib/userLayout";
 import { chooseMemoryHost, useLayoutView } from "../lib/userLayoutSync";
+import { LAYOUT_PENDING_NOTICE_MS, layoutStatusKey } from "../lib/userLayoutView";
 import { useHostAccess } from "../lib/hostAccess";
 import { useHostScope } from "../lib/useHostScope";
 import { lastKnownSidebar } from "../lib/scopedSidebarView";
@@ -32,9 +33,19 @@ export function UserLayoutOfflineItems() {
 export function UserLayoutStatus() {
   const { t } = useI18n();
   const s = useLayoutView();
+  // Since when writes have been waiting; a re-render once they have waited long enough (lib/userLayoutView).
+  const waiting = s.pending > 0;
+  const [since, setSince] = useState<number | null>(null);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!waiting) { setSince(null); return; }
+    setSince((v) => v ?? Date.now());
+    const timer = setTimeout(() => tick((n) => n + 1), LAYOUT_PENDING_NOTICE_MS + 50);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   const open = () => import("../store").then(({ useApp }) => useApp.getState().openSettings("sidebar"));
-  if (!s.memoryHost || s.status === "synced" && !s.pending && !s.error) return null;
-  const key = s.status === "missing" ? "layoutMemory.missing" : s.status === "unsupported" ? "layoutMemory.unsupported" : "layoutMemory.offline";
+  const key = layoutStatusKey(s, waiting && since !== null ? Date.now() - since : 0);
+  if (!key || !s.memoryHost) return null;
   return <button className="block w-full px-3 py-1.5 text-left text-caption leading-snug text-muted hover:text-foreground" onClick={() => void open()} title={s.error ?? undefined}>{t(key, { host: s.memoryHost.label })}</button>;
 }
 

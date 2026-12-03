@@ -11,8 +11,10 @@
 // 额外目录 are still edited on one host, picked in place (the edit host).
 import { useSettingsCard } from "../../lib/settingsDrafts";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowRight, ArrowRightLeft, Info, X } from "lucide-react";
-import type { UsagePrices, UsageReport, UsageSourceFilter } from "../../../../shared/ipc";
+import { TriangleAlert, ArrowRight, ArrowRightLeft, Info, X } from "lucide-react";
+import type { UsageDimension, UsagePrices, UsageReport, UsageSourceFilter } from "../../../../shared/ipc";
+import { clearUsageScope, useUsageScope, type UsageScope } from "../../lib/usageScope";
+import { scopeQuery, scopeReport } from "./scope";
 import { USAGE_SOURCES_FEATURE, type UsageSourcesView } from "../../../../shared/usageSources";
 import { useI18n, type MessageKey } from "../../i18n";
 import { AddButton, ArmedRemove, Button, ErrorNote, IconButton, Loading, PlannedCard, RefreshButton, Segmented, Section, Select, SettingsGroup } from "../../components/settings/Form";
@@ -711,8 +713,11 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
   const host = useTargetHostId();
   const scopeKey = view ? `*${view.targets.map((x) => x.hostId).join(",")}` : host;
   const load = (q: Parameters<typeof api.usage>[0]): Promise<LedgerData> => (view ? loadHostsUsage(view.targets, q).then((parts) => ({ parts })) : api.usage(q).then((single) => ({ single })));
-  const mainQuery = { from: days[0], to: days.at(-1), groupBy: split === "total" ? ["day" as const] : ["day" as const, ...(split === "host" ? [] : [split])], ...(source ? { source } : {}) };
-  const prevQuery = { from: isoDay(new Date(Date.now() - (2 * range - 1) * 86_400_000)), to: isoDay(new Date(Date.now() - range * 86_400_000)), groupBy: ["day" as const], ...(source ? { source } : {}) };
+  // One project / agent (lib/usageScope, this host only): its dimension asked for too, its rows kept (./scope).
+  const scopeAll = useUsageScope((s) => s.scope);
+  const scope = !view && scopeAll?.hostId === host ? scopeAll : null;
+  const mainQuery = scopeQuery({ from: days[0], to: days.at(-1), groupBy: split === "total" ? ["day" as const] : ["day" as const, ...(split === "host" ? [] : [split])], ...(source ? { source } : {}) }, scope);
+  const prevQuery = scopeQuery({ from: isoDay(new Date(Date.now() - (2 * range - 1) * 86_400_000)), to: isoDay(new Date(Date.now() - range * 86_400_000)), groupBy: ["day" as const] as UsageDimension[], ...(source ? { source } : {}) }, scope);
   const modelQuery = { from: days[0], to: days.at(-1), groupBy: ["model" as const], ...(source ? { source } : {}) };
   const main = useCached(`${scopeKey}|${JSON.stringify(mainQuery)}`, () => load(mainQuery), version + refresh);
   const prevData = useCached(`${scopeKey}|${JSON.stringify(prevQuery)}`, () => load(prevQuery).catch(() => null), version + refresh).data ?? null;
@@ -734,8 +739,12 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
   const merged = useMemo(() => (mainParts ? merge(mainParts, split === "profile") : null), [mainParts, merge, split]);
   const prevMerged = useMemo(() => (prevData && "parts" in prevData ? merge(prevData.parts, false) : null), [prevData, merge]);
   // undefined = loading, null = no ledger (one host: this cutex; all hosts: none of them).
-  const report: UsageReport | null | undefined = !main.data ? undefined : "single" in main.data ? main.data.single : (merged?.report ?? null);
-  const previous = prevData ? ("single" in prevData ? prevData.single : (prevMerged?.report ?? null)) : null;
+  const single = main.data && "single" in main.data ? main.data.single : null;
+  const scoped = useMemo(() => (single ? scopeReport(single, scope) : single), [single, scope]);
+  const report: UsageReport | null | undefined = !main.data ? undefined : "single" in main.data ? scoped : (merged?.report ?? null);
+  const prevSingle = prevData && "single" in prevData ? prevData.single : null;
+  const prevScoped = useMemo(() => (prevSingle ? scopeReport(prevSingle, scope) : null), [prevSingle, scope]);
+  const previous = prevData ? ("single" in prevData ? prevScoped : (prevMerged?.report ?? null)) : null;
   // All hosts failed: their errors stand in for the one error.
   const error = main.error ?? (mainParts && !merged && mainParts.some((p) => p.error) ? mainParts.filter((p) => p.error).map((p) => `${p.label}: ${p.error}`).join("\n") : null);
   // Models used in this range that the price table does not know: their API value counts as 0.
@@ -822,6 +831,7 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
       {/* The toolbar wraps under the title when the page is narrow (「全部主机」 adds a split). */}
       <Section title={t("usage.ledger")} actions={
           <div role="toolbar" className="flex flex-wrap justify-end gap-2">
+            {scope && <ScopeChip scope={scope} />}
             {hasSources && sourceOptions.length > 2 && <Select width="w-36" value={sourceFilter} options={sourceOptions} onChange={setSource} label={t("usage.sources.filter")} />}
             <Segmented value={split} options={splits.map((s) => ({ value: s, label: t(`usage.by.${s}` as MessageKey) }))} onChange={setSplit} />
             <Segmented value={String(range)} options={RANGES.map((r) => ({ value: String(r), label: t("usage.days", { n: r }) }))} onChange={(v) => setRange(Number(v))} />
@@ -838,7 +848,7 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
             <Breakdown report={shown ?? report} split={split} metric={shownMetric} focus={focus} onFocus={setFocus} providers={seriesProviders} modelIds={named?.ids ?? null} entities={seriesEntities} />
             {unpriced.length > 0 && (
               <div className="mb-1.5 flex items-center gap-1.5 text-xs text-warn">
-                <AlertTriangle size={12} className="shrink-0" />
+                <TriangleAlert size={12} className="shrink-0" />
                 {(() => {
                   const line = t("usage.unpriced", { n: unpriced.length, names: unpriced.map((id) => (unpricedTo.has(id) ? `${modelName(id)} → ${modelName(unpricedTo.get(id)!)}` : modelName(id))).join(listSep(locale)) });
                   return <span className="min-w-0 truncate" title={line} data-usage-unpriced="">{line}</span>;
@@ -892,12 +902,26 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
   );
 }
 
+/** The project / agent the ledger is narrowed to, removable (lib/usageScope). */
+function ScopeChip({ scope }: { scope: UsageScope }) {
+  const { t } = useI18n();
+  const label = t(scope.kind === "project" ? "usage.scope.project" : "usage.scope.agent", { name: scope.name });
+  return (
+    <span className="flex h-7 max-w-56 items-center gap-1 rounded-full border border-accent/40 bg-accent/10 pr-1 pl-2.5 text-xs text-accent" data-usage-scope={scope.kind}>
+      <span className="min-w-0 truncate" title={label}>{label}</span>
+      <button type="button" onClick={clearUsageScope} className="press-icon grid size-5 shrink-0 place-items-center rounded-full hover:bg-accent/15" title={t("usage.scope.clear")} aria-label={t("usage.scope.clear")}>
+        <X size={12} />
+      </button>
+    </span>
+  );
+}
+
 /** 「全部主机」: hosts whose API value is in a currency the view could not convert (left out of every cost). */
 function UnconvertedNote({ notes, currency }: { notes: CurrencyNote[]; currency: string | undefined }) {
   const { t, locale } = useI18n();
   return (
     <div className="mb-3 flex items-start gap-1.5 text-xs text-warn">
-      <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+      <TriangleAlert size={12} className="mt-0.5 shrink-0" />
       <span>{t("usage.all.unconverted", { hosts: notes.map((n) => t("usage.all.hostAmount", { host: n.label, amount: formatMoney(n.cost, n.currency) })).join(listSep(locale)), currency: currency ?? "—" })}</span>
     </div>
   );
@@ -1224,5 +1248,8 @@ function AllHostsEditing({ providers, view }: { providers: ProfileProviders; vie
 
 export function UsagePage() {
   const all = useAllHostsTarget();
+  // Opened for one project / agent (lib/usageScope): that host's ledger alone, whatever the page's host choice.
+  const scope = useUsageScope((s) => s.scope);
+  if (scope) return <TargetHostContext.Provider value={scope.hostId}><OneHostUsage /></TargetHostContext.Provider>;
   return all ? <AllHostsUsage all={all} /> : <OneHostUsage />;
 }

@@ -16,7 +16,7 @@ export const STACK_SHARE = 0.6;
 /** A 文件夹 / 系统行 header of the 花名册, in list order. Positions are in the list's content (scroll 0). */
 export interface EdgeHeader {
   id: string;
-  /** 系统行 (未分组, 独立智能体, 工作 / 快速会话, 更早的项目): kept before 文件夹 when not all fit. */
+  /** 系统行 (未分组, 独立智能体, 工作 / 快速对话, 更早的项目): kept before 文件夹 when not all fit. */
   system: boolean;
   /** Top of its group (= the header's natural top) and the header's height. */
   top: number;
@@ -124,6 +124,67 @@ export function edgeKeys(header: Pick<EdgeHeader, "top" | "height">, slot: Pick<
   const at = [0, maxScroll, ...[s1, s2].filter((s) => s > 0 && s < maxScroll)].sort((a, b) => a - b).filter((s, i, a) => i === 0 || s !== a[i - 1]);
   const keys = at.map((s) => ({ offset: s / maxScroll, y: y(s) }));
   return keys.every((k) => k.y === 0) ? null : keys;
+}
+
+/** Scroll px over which the band's edge line (and a 项目 title's cover) fades in or out. */
+export const BAND_FADE_PX = 6;
+
+/** Keyframes at the given scroll positions (those inside [0, maxScroll], once each), or null when `opacity` is 0 at all of them. */
+function scrollKeys<T extends object>(points: number[], maxScroll: number, opacity: (s: number) => number, extra: (s: number) => T = () => ({}) as T): ({ offset: number; opacity: number } & T)[] | null {
+  const at = [0, maxScroll, ...points].filter((s) => s >= 0 && s <= maxScroll).sort((a, b) => a - b).filter((s, i, a) => i === 0 || s !== a[i - 1]);
+  const keys = at.map((s) => ({ offset: s / maxScroll, opacity: Math.round(Math.min(1, Math.max(0, opacity(s))) * 1000) / 1000, ...extra(s) }));
+  return keys.every((k) => k.opacity === 0) ? null : keys;
+}
+
+/** 0 → 1 over `fade` px of scroll from `from`. */
+const rampUp = (s: number, from: number, fade: number) => Math.min(1, Math.max(0, (s - from) / fade));
+
+/** A stacking title's scroll positions: below s1 it sits in the bottom stack, above s2 in the top stack (edgeKeys). */
+function stuckRange(header: Pick<EdgeHeader, "top" | "height">, slot: Pick<StackSlot, "top" | "bottom">, listHeight: number): [number, number] {
+  const s1 = header.top + header.height + slot.bottom - listHeight;
+  return [s1, Math.max(s1, header.top - slot.top)];
+}
+
+/** One stacking title for lineKeys: its geometry and its slot. */
+export interface LineTitle {
+  header: Pick<EdgeHeader, "top" | "height">;
+  slot: Pick<StackSlot, "top" | "bottom">;
+}
+
+/**
+ * The hairline on the stuck band's edge (owner 2026-12-03 「无缝的黑条」). Every 文件夹 / 系统行 title always has the band's
+ * colour (edge to edge, square), so the stacked titles read as one band; only its edge toward the rows has a line: under
+ * the lowest title of the top stack, over the highest of the bottom stack — never between two stuck titles. As
+ * keyframes over the scroll range: `opacity` and `y` (the line's place in the title: 0 = its top edge, height − 1 = its
+ * bottom edge; it moves only where it is hidden). `prev` / `next`: the stacking titles before / after it (the one that
+ * takes over the edge); `covers`: scroll ranges in which one of its group's 项目 titles is stuck right under it (that
+ * title's cover draws the line instead). Fades over `fade` px. null = no line ever.
+ */
+export function lineKeys(title: LineTitle, prev: LineTitle | null, next: LineTitle | null, listHeight: number, maxScroll: number, covers: readonly [number, number][] = [], fade = BAND_FADE_PX): { offset: number; opacity: number; y: number }[] | null {
+  if (maxScroll <= 0) return null;
+  const [s1, s2] = stuckRange(title.header, title.slot, listHeight);
+  const p1 = prev ? stuckRange(prev.header, prev.slot, listHeight)[0] : null;
+  const n2 = next ? stuckRange(next.header, next.slot, listHeight)[1] : null;
+  const covered = (s: number) => Math.max(0, ...covers.map(([a, b]) => (b - a < fade ? 0 : Math.min(rampUp(s, a, fade), 1 - rampUp(s, b - fade, fade)))));
+  const top = (s: number) => rampUp(s, s2, fade) * (n2 === null ? 1 : 1 - rampUp(s, n2, fade)) * (1 - covered(s));
+  const bottom = (s: number) => rampUp(-s, -s1, fade) * (p1 === null ? 1 : 1 - rampUp(-s, -p1, fade));
+  const points = [s1 - fade, s1, s2, s2 + fade, ...(p1 === null ? [] : [p1 - fade, p1]), ...(n2 === null ? [] : [n2, n2 + fade]), ...covers.flatMap(([a, b]) => [a, a + fade, b - fade, b])];
+  const bottomEdge = title.header.height - 1;
+  return scrollKeys(points, maxScroll, (s) => top(s) + bottom(s), (s) => ({ y: s >= s2 && s > s1 ? bottomEdge : 0 }));
+}
+
+/**
+ * A 项目 title's cover (owner 2026-12-02: like the folders' band, shown only while it is stuck) as opacity keyframes
+ * over the scroll range. The title CSS-sticks at `stickTop` inside its own block: it leaves its place at
+ * s0 = top − stickTop, and from then on it stays off its place (stuck, then pushed up by its block's end). `room`: how
+ * far its block lets it move (the block's content height less the title's); 0 or less (a folded project) = it never
+ * leaves its place. 0 at rest, 1 once BAND_FADE_PX past s0. null = never stuck. Measured by RosterStick, run on the
+ * list's ScrollTimeline like the folders' bands (no CSS container query: settingsCard's guard, 26d3f9c75).
+ */
+export function coverKeys(top: number, stickTop: number, room: number, maxScroll: number, fade = BAND_FADE_PX): { offset: number; opacity: number }[] | null {
+  if (maxScroll <= 0 || room <= 0) return null;
+  const s0 = top - stickTop;
+  return scrollKeys([s0, s0 + fade], maxScroll, (s) => rampUp(s, s0, fade));
 }
 
 /** Where a 花名册 group's header is now: moved to the top stack, to the bottom stack, or in its place. */

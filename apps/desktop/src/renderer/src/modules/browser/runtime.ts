@@ -12,11 +12,13 @@ import type { BrowserEvent } from "../../../../shared/browser";
 import { browserSitePermissionList } from "./sitePermissionText";
 import { openClaimTab } from "./claimOpen";
 import { inBrowserTabWindow, openPopupTab, pressBrowserTab, revealBrowserTab } from "./popupOpen";
+import { setBrowserTabRevealer } from "./showTab";
 import { browserThumbnails } from "./thumbnails";
 import { watchBrowserMedia } from "./media";
 import { identityBridge, watchBrowserIdentities } from "./identities";
 import { watchPasswordUi } from "./passwordUi";
 import { openIdentityHistory } from "./identityMenus";
+import { forgetSendConfirms, handleSendConfirmEvent } from "./sendConfirms";
 import { DEFAULT_BROWSER_IDENTITY_ID } from "../../../../shared/browserIdentity";
 
 /** A preview intentionally has no browser bridge, hence no real webview or website requests. */
@@ -49,11 +51,21 @@ export async function startBrowser(context: ModuleContext): Promise<void> {
   const offMedia = watchBrowserMedia();
   const offIdentities = watchBrowserIdentities();
   const offPasswords = watchPasswordUi();
-  const offHosts = watchBrowserHosts((hostId, epoch) => opens.invalidateHost(hostId, epoch));
+  // A host gone or reconnected: its send cards are dropped (a card of it mounting reads them again, sendConfirms.ts).
+  const offHosts = watchBrowserHosts((hostId, epoch) => { opens.invalidateHost(hostId, epoch); forgetSendConfirms(hostId); });
   const offBrowser = browser.subscribe((event) => {
     if (context.signal.aborted || !browserHostCurrent(event.hostId, event.epoch)) return;
     // Rejected popup diagnostics are for developers, not owner-facing tab state or notifications.
     if (event.kind === "diagnostic") return;
+    // r308 发送、提交前问我: the card goes into its tab; a short notice says an agent waits for the owner.
+    if ((event as { kind: string }).kind === "send-confirm") {
+      if (handleSendConfirmEvent(event)) {
+        const name = (event as { sendConfirm?: { agentName?: unknown } }).sendConfirm?.agentName;
+        context.services.ui.notice(translate("browser.send.waiting", { agent: browserTitle(typeof name === "string" ? name : "") }));
+      }
+      return;
+    }
+    if (handleSendConfirmEvent(event)) return;
     // Something main stopped on its own (popup / download without your action): say it once.
     if (event.kind === "blocked") {
       const agent = browserTitle(event.lease?.agentName ?? "");
@@ -92,7 +104,9 @@ export async function startBrowser(context: ModuleContext): Promise<void> {
       if (event.newTabAgent) context.services.ui.notice(translate(event.newTabGranted ? "browser.newTab.agentGranted" : "browser.newTab.agent", { name: browserTitle(event.lease?.agentName ?? "") }));
     }
   });
-  off = () => { offMedia(); offIdentities(); offPasswords(); offHosts(); offBrowser(); };
+  // 「显示这个标签」 (showTab.ts): the same reveal as main's `reveal`, from the owner's click.
+  const offShow = setBrowserTabRevealer((hostId, tabKey) => !!inBrowserTabWindow(hostId, tabKey, () => revealBrowserTab({ hostId, tabKey }, context.services.side)));
+  off = () => { offMedia(); offIdentities(); offPasswords(); offHosts(); offBrowser(); offShow(); };
   browserActivation.complete(activation);
 }
 

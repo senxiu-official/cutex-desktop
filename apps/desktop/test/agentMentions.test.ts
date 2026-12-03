@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentMentionMarkdown, agentMentionTokens, parseAgentMentionHref, parseAgentMention } from "../src/renderer/src/lib/agentMentions";
+import { agentMentionMarkdown, agentMentionTokens, parseAgentMentionHref, parseAgentMention } from "@cutex-desktop/cutex-client/mentions";
 
 const id = "cutex.00000000-0000-4000-8000-000000000001";
 describe("agent mention wire format", () => {

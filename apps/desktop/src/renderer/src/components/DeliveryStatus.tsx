@@ -5,6 +5,7 @@ import { useI18n, type MessageKey } from "../i18n";
 import { useApp } from "../store";
 import { bridge } from "../bridge";
 import { useNow } from "../lib/time";
+import { useProjectPauseBlock } from "../lib/projectPause";
 
 export function DeliveryStatus({ delivery, sessionId, hostId, askTitle, leaseRecovery = true }: { delivery: SessionDelivery; sessionId: string; hostId?: string; askTitle?: string; leaseRecovery?: boolean }) {
   const { t } = useI18n();
@@ -17,6 +18,7 @@ export function DeliveryStatus({ delivery, sessionId, hostId, askTitle, leaseRec
   const leaseSince = !disconnected && delivery.lease ? Date.parse(delivery.lease.since) : NaN;
   const now = useNow(Number.isFinite(heldUntil) || Number.isFinite(leaseSince));
   const paused = delivery.state === "held" && (delivery.reason === "paused" || delivery.reason === "stopHold");
+  const blocked = useProjectPauseBlock(hostId ?? "local", sessionId);
   const resume = async () => {
     setPending(true);
     try { await useApp.getState().resumePaused(sessionId, hostId); }
@@ -47,7 +49,7 @@ export function DeliveryStatus({ delivery, sessionId, hostId, askTitle, leaseRec
         (queue.meta.countdown is the ride-along wait-insert countdown; owner 2026-11-28 read it as a mode change). */}
     {Number.isFinite(heldUntil) && <span className="shrink-0 tabular-nums" data-testid="delivery-countdown" data-tip={t("inputLedger.delivery.held.deadlineHint")}>· {t("inputLedger.delivery.held.deadline", { n: Math.max(0, Math.ceil((heldUntil - now) / 1000)) })}</span>}
     {leaseMinutes !== null && !fromDelivery && <span className="shrink-0 tabular-nums" data-testid="delivery-lease-elapsed">{t("inputLedger.leaseElapsed", { n: leaseMinutes })}</span>}
-    {paused && <button type="button" className="h-5 shrink-0 rounded px-1 hover:bg-surface-2" disabled={pending} onClick={() => void resume()}>{t("paused.resume")}</button>}
+    {paused && <button type="button" className="h-5 shrink-0 rounded px-1 hover:bg-surface-2 disabled:opacity-50" disabled={pending || !!blocked} data-tip={blocked ?? undefined} onClick={() => void resume()}>{t("paused.resume")}</button>}
     {label.leaseStale && leaseRecovery && <><span className="text-warn-text">{t("inputLedger.leaseStale")}</span><button type="button" disabled={pending} className={`h-5 shrink-0 rounded px-1 ${armed ? "bg-danger/10 text-danger-text" : "hover:bg-surface-2"}`} onBlur={() => setArmed(false)} onClick={() => void release()} data-tip={t("inputLedger.releaseHint")}>{t(armed ? "inputLedger.releaseAgain" : "inputLedger.release")}</button></>}
   </span>;
 }

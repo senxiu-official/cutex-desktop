@@ -8,10 +8,20 @@ import type { ContinuationApprovalRead, UpgradeApprovalRead } from "../../../../
 import type { AskDisposeOutcome, AskDisposeResult } from "../../../../shared/ownerDispositions";
 
 
+/** `?bubbles` (owner 2026-11-30): ASK texts as cutex renders them, and Lead revises ask-run twice (v2, v3). */
+const BUBBLES = typeof location !== "undefined" && new URLSearchParams(location.search).has("bubbles");
 const CONT_LEGACY = typeof location !== "undefined" && new URLSearchParams(location.search).get("contallow") === "legacy";
+/** delegation-continuation-stall-v1 host (default with `?askcont`): paused (stall / quota) instead of the fixed cap;
+ *  `&contstall=0`: an compatible host that still has the 32-run / 24 h cap (自动继续已到期). Other scenes keep the compatible host. */
+const CONT_STALL = !CONT_LEGACY && typeof location !== "undefined" && new URLSearchParams(location.search).has("askcont")
+  && new URLSearchParams(location.search).get("contstall") !== "0";
 const ROUTING_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("routingReviews");
 /** `?receipts=off`: a host without peer-delivery-receipts-v1 (records without `crossHost`, today's display). */
 const RECEIPTS = typeof location === "undefined" || new URLSearchParams(location.search).get("receipts") !== "off";
+/** `?projectpause` (dev/mockBridge): project cutex-desktop is paused after the turn; 恢复项目 resumes it. */
+const PROJECT_PAUSE = typeof location !== "undefined" && new URLSearchParams(location.search).has("projectpause");
+/** `?projectpause=owner` / `=redacted`: who paused it (default: the Director Eva). */
+const PROJECT_PAUSE_BY = typeof location !== "undefined" ? new URLSearchParams(location.search).get("projectpause") : null;
 const digest = `sha256:${"a".repeat(64)}`;
 const records = new Map<string, UpgradeApprovalRead>();
 function routingRows(seed: AskSummary): AskSummary[] {
@@ -36,21 +46,22 @@ function routingRows(seed: AskSummary): AskSummary[] {
       reviewRef: ref, reviewRefs: [ref], reviewDenialReason: row.state === "denied" ? "本次委托范围不符合当前项目安排。" : null };
   });
 }
-/** 允许继续 on the card (`?askcont`) and the approvals page: an updated host (delegation-continuation-approval-v1) by default.
+/** 允许继续 on the card (`?askcont`) and the approvals page: an compatible host (delegation-continuation-approval-v1) by default.
  *  `?contallow=`: busy / paused / generation (cutex's blocked reason), unknown (the first answer is lost; 核对结果 finds
  *  the receipt), changed (the first decision meets approval_changed), legacy (an older host: no reasons, no approvals). */
 function continuationAllowApi(base: Partial<DaemonApi>, asks: AskSummary[], core: MockCore): Partial<DaemonApi> {
   const mode = typeof location !== "undefined" ? new URLSearchParams(location.search).get("contallow") : null;
   const legacy = mode === "legacy";
-  const limited = (id: string) => asks.find((a) => a.askId === id && !a.closed && a.continuationWait?.state === "limited") ?? null;
+  const stopped = (a: AskSummary) => a.continuationWait?.state === "limited" || a.continuationWait?.state === "paused";
+  const limited = (id: string) => asks.find((a) => a.askId === id && !a.closed && stopped(a)) ?? null;
   const receipts = new Map<string, NonNullable<UpgradeResult["receipt"]>>();
   const approvalRevision = new Map<string, number>();
   let changedOnce = mode === "changed";
   const approvalOf = (a: AskSummary): ContinuationApprovalRead => {
     const revision = approvalRevision.get(a.askId) ?? 1;
     return { id: `cap-${a.askId}`, delegationId: a.askId, projectId: a.projectId ?? null, revision, digest: (revision.toString(16) + a.askId.length.toString(16)).padStart(64, "a"),
-      authorityEpoch: 1, reason: a.target === "d-akari" ? "elapsed" : "rounds", requestedAt: a.updatedAt,
-      briefPreview: `${a.title}。完成后简短汇报。`, progressPreview: a.target === "d-akari" ? null : "第 32 轮：上游 CI 仍有 2 个任务排队，已记录最新的失败日志。",
+      authorityEpoch: 1, reason: a.continuationWait?.state === "paused" ? (a.continuationWait.pauseReason === "quota" ? "quota" : "stall") : a.target === "d-akari" ? "elapsed" : "rounds", requestedAt: a.updatedAt,
+      briefPreview: `${a.title}。完成后简短汇报。`, progressPreview: a.target === "d-akari" ? null : a.continuationWait?.state === "paused" ? "上游 CI 仍有 2 个任务排队；最近几次唤醒都只是重新查看，没有新结果。" : "第 32 轮：上游 CI 仍有 2 个任务排队，已记录最新的失败日志。",
       allowedActions: { approve: true, deny: true } };
   };
   const blockedOf = (a: AskSummary): string | null => mode === "busy" ? "handlerBusy" : mode === "paused" ? "projectPaused"
@@ -77,13 +88,15 @@ function continuationAllowApi(base: Partial<DaemonApi>, asks: AskSummary[], core
       if (!a) return null;
       if (legacy) return { nodeHostId: "HOST-A", allowed: a.target !== "d-akari", expectedRevision: a.revision, projectPaused: false, blockedReason: null, approval: null, limit: null };
       const blocked = blockedOf(a), approval = approvalOf(a);
+      const r = approval.reason;
       return { nodeHostId: "HOST-A", allowed: !blocked, expectedRevision: a.revision, projectPaused: mode === "paused", blockedReason: blocked,
         approval: { id: approval.id, revision: approval.revision, digest: approval.digest, authorityEpoch: approval.authorityEpoch, allowedActions: approval.allowedActions },
-        limit: { reason: approval.reason, maxRounds: 32, maxElapsedSeconds: 86_400 } };
+        limit: r === "rounds" || r === "elapsed" ? { reason: r, maxRounds: 32, maxElapsedSeconds: 86_400 } : null,
+        stall: r === "stall" ? { emptyWakes: 8, threshold: 8 } : r === "quota" ? { emptyWakes: 2, threshold: 8 } : null };
     },
     async delegationContinuationApprovals(projectId) {
       if (legacy) return [];
-      return asks.filter((a) => !a.closed && a.continuationWait?.state === "limited" && (a.projectId ?? null) === projectId).map(approvalOf);
+      return asks.filter((a) => !a.closed && stopped(a) && (a.projectId ?? null) === projectId).map(approvalOf);
     },
     async delegationContinuationDecision(_projectId, request) {
       const a = limited(request.delegationId);
@@ -335,6 +348,12 @@ const asks: AskSummary[] = [
   // Sidebar v2: needs-you in other projects (mockBridge ifm-ema / demo).
   ask("ask-figures", "重画 EMA 的 3 张图", ["ifm-figures", "ifm-ema-figures"], "answered", { owner: true, projectId: "ifm-ema", ago: 2200, attempt: ended(2100, 1300), answerId: "ans-fig", answerPreview: "三张图重画完了，在 figures/ema_v2/。", review: "awaitingAcceptance" }),
   ask("ask-demo", "demo 第二轮的样本量", ["demo-dir", "demo-director-r2"], "running", { owner: true, projectId: "demo", ago: 900, ran: 700, ownerQuestions: 1, openQuestions: 1, ...held({ reason: "waitingForInput" }) }),
+  // The project page 委托 tab (2026-12-03): the tree snapshot seed()'s family as records (same ids), so the preview nests them.
+  ask("root", "重做委托树面板的外观", ALDEN, "running", { ago: 4000, ran: 3900 }),
+  ask("child", "审计间距、字号和圆角", ALDEN, "running", { ago: 3500, ran: 3400 }),
+  ask("grandchild", "补齐深浅色截图", MIKA, "running", { ago: 3000, ran: 2900 }),
+  ask("deep", "深色主题下重拍确认对话框", MIKA, "answered", { ago: 2800, attempt: ended(2700, 2500), answerId: "ans-deep", answerPreview: "重拍了 4 张。", closed: "completed", closedAt: iso(2400) }),
+  ask("failed", "对比旧版 Shelf 的页头", HELPER, "failed", { ago: 2600, attempt: ended(2500, 2400) }),
   ask("ask-accepted", "核对 r207 的回滚脚本", ALDEN, "answered", { ago: 9000, attempt: ended(8900, 8000), answerId: "ans-a", answerPreview: "回滚脚本可用，已在 dev home 演练。", review: "accepted", closed: "accepted", closedAt: iso(7900) }),
   ask("ask-changes", "整理 i18n 缺的 key", MIKA, "answered", { ago: 8000, attempt: ended(7900, 7600), answerId: "ans-c", answerPreview: "缺 14 个 en key，已补。", review: "changesRequested", closed: "completed", closedAt: iso(7500) }),
   ask("ask-abandoned", "试试把 tray 图标换成 SVG", SORA, "interrupted", { ago: 12000, attempt: ended(11900, 11800, { interruptReason: "stopped" }), closed: "abandoned", closedAt: iso(11700) }),
@@ -434,11 +453,12 @@ if (typeof location !== "undefined" && new URLSearchParams(location.search).has(
     ask("ask-cont-children", "汇总三个子委托的评测", SORA, "running", { ago: 5000, attempts: 1, attempt: yielded(1, 1200), continuationWait: cw("waiting", "children", 1200, null) }),
     ask("ask-cont-jobs", "等编译作业结束再打包", ALDEN, "running", { ago: 4000, attempts: 2, attempt: yielded(2, 900), continuationWait: cw("waiting", "jobs", 900, null) }),
     ask("ask-cont-ready", "继续整理迁移日志", REI, "running", { ago: 6000, attempts: 4, attempt: yielded(4, 60), continuationWait: cw("ready", "after", 1500, null) }),
-    ask("ask-cont-limited", "轮询上游 CI 直到变绿", ["kai", "Kai"], "running", { ago: 86000, attempts: 12, attempt: yielded(12, 3000), continuationWait: cw("limited", "after", 3000, null) }),
+    // A stall host (default) pauses instead (owner 2026-11-28): 8 wakes without progress / usage low; `?contstall=0`: the old cap.
+    ask("ask-cont-limited", "轮询上游 CI 直到变绿", ["kai", "Kai"], "running", { ago: 86000, attempts: 12, attempt: yielded(12, 3000), continuationWait: CONT_STALL ? { ...cw("paused", "after", 3000, null), pauseReason: "stall" } : cw("limited", "after", 3000, null) }),
     // Owner 2026-11-25 (remote #47c47e): auto-continue expired and the handler is offline: 先让 Akari 上线.
-    ask("ask-cont-limited-off", "每小时复查一次发布队列", ["d-akari", "Akari"], "running", { ago: 90000, attempts: 24, attempt: yielded(24, 4000), continuationWait: cw("limited", "after", 4000, null) }),
-    // updated: a project-less delegation (the approvals page reads the host's project-less list).
-    ask("ask-cont-noproj", "整理本周的会议纪要", ["kai", "Kai"], "running", { projectId: null, owner: true, ago: 87000, attempts: 32, attempt: yielded(32, 3500), continuationWait: cw("limited", "after", 3500, null) }),
+    ask("ask-cont-limited-off", "每小时复查一次发布队列", ["d-akari", "Akari"], "running", { ago: 90000, attempts: 24, attempt: yielded(24, 4000), continuationWait: CONT_STALL ? { ...cw("paused", "after", 4000, null), pauseReason: "quota" } : cw("limited", "after", 4000, null) }),
+    // compatible: a project-less delegation (the approvals page reads the host's project-less list).
+    ask("ask-cont-noproj", "整理本周的会议纪要", ["kai", "Kai"], "running", { projectId: null, owner: true, ago: 87000, attempts: 32, attempt: yielded(32, 3500), continuationWait: CONT_STALL ? { ...cw("paused", "after", 3500, null), pauseReason: "stall" } : cw("limited", "after", 3500, null) }),
     // Owner 2026-11-25: past its time and not continued (with / without the host's reason), and a wait beyond 24 h.
     ask("ask-cont-overdue", "额度恢复后继续整理评测", SORA, "running", { ago: 7000, attempts: 2, attempt: yielded(2, 2400), continuationWait: { ...cw("waiting", "after", 2400, -6 * 60), blockedReason: "quota" } }),
     ask("ask-cont-overdue-bare", "定时复查部署状态", ALDEN, "running", { ago: 8000, attempts: 3, attempt: yielded(3, 3600), continuationWait: cw("waiting", "after", 3600, -2 * 60) }),
@@ -490,12 +510,29 @@ function delegateCall(id: string, a: AskSummary): Record<string, unknown> {
   };
 }
 
+/** The ASK text as asks/render.rs ask_text_at writes it (header, attempt note, Brief:, closing instructions). */
+const renderedAsk = (a: AskSummary, attempt: number) => [
+  `[delegation ${a.askId} · attempt ${attempt}] from Lead (Mika / gpt) · Director of your project`,
+  ...(attempt > 1 ? [`Attempt ${attempt} of this delegation; attempt ${attempt - 1} was interrupted.`] : []),
+  `Brief:\n${BRIEFS[a.askId] ?? a.title}`,
+  "---",
+  "Your final message in this turn is returned to Lead as the result, unless you declare continuation or call delegation_await for this turn; make it self-contained.",
+].join("\n");
+/** A revision Lead sends to ask-run's handler (asks/tools.rs: header, text, footer). */
+const revisionTell = (id: string, rev: string, text: string, supersedes?: string) => {
+  const body = [`[delegation ask-run · revision ${rev}${supersedes ? ` (supersedes ${supersedes})` : ""}] from Lead`, text, `(Confirm you applied it: delegation_progress(delegation="ask-run", ack="${rev}", text="…").)`].join("\n");
+  return {
+    type: "functionCallOutput", id, name: "external_event", namespace: "external",
+    output: JSON.stringify({ source: { kind: "agent", id: "lead" }, type: "message", text: `Message Type: MESSAGE\nSender: Lead (lead)\nPayload:\n${body}` }),
+    externalInputView: { schema: "cutex.agent-message.v1", data: { senderId: "lead", senderName: "Lead", deliveryMode: "passive", deliveryKind: "note", senderRuntime: "codex", body } },
+  };
+};
 const askEvent = (id: string, a: AskSummary, attempt: number) => ({
   type: "functionCallOutput",
   id,
   name: "external_event",
   namespace: "external",
-  output: JSON.stringify({ source: { kind: "agent", id: "lead" }, type: "ASK", text: `[delegation ${a.askId} · attempt ${attempt}] from Lead\n\n${BRIEFS[a.askId] ?? a.title}` }),
+  output: JSON.stringify({ source: { kind: "agent", id: "lead" }, type: "ASK", text: BUBBLES ? renderedAsk(a, attempt) : `[delegation ${a.askId} · attempt ${attempt}] from Lead\n\n${BRIEFS[a.askId] ?? a.title}` }),
   externalInputView: { schema: "cutex.delegation-ask.v1", data: { askId: a.askId, attempt, requester: { kind: "agent", cutexSessionId: "lead", name: "Lead" }, title: a.title, gated: false } },
 });
 
@@ -669,6 +706,7 @@ function helperThread() {
           items: [
             askEvent("hx2", a("ask-run"), 2),
             { type: "commandExecution", id: "hc3", command: "rg -n dispatch_queue_flush src", status: "completed", exitCode: 0, durationMs: 300 },
+            ...(BUBBLES ? [revisionTell("hr2", "v2", "三处里 queue 面板那处先不动，另开一条委托。"), revisionTell("hr3", "v3", "测试只跑 user_input 和 flush 两组就够，不用跑整个 management::v2。", "v2")] : []),
             { type: "fileChange", id: "hf1", status: "completed", changes: [{ path: "src/management/v2/server.rs" }] },
             { type: "commandExecution", id: "hc4", command: "cargo test --lib management::v2::user_input", status: stage >= 1 ? "completed" : "inProgress", exitCode: stage >= 1 ? 0 : undefined, aggregatedOutput: "test user_input::flush_respects_revision ... ok" },
             ...(stage >= 1 ? [{ type: "agentMessage", id: "ha2", text: ANSWERS["ask-run"] }] : []),
@@ -721,7 +759,7 @@ function update(askId: string, patch: Partial<AskSummary>, missed = false) {
   if (!before.closed && d.closed) emitAsk(parties(d), "cutex/ask/closed", { askId, outcome: d.closed, revision: d.revision });
 }
 
-// cutex updated short-id lookup (`asks-short-id-lookup-v1`; `?shortidlookup=off` = an older host: the list read). Besides the
+// cutex compatible short-id lookup (`asks-short-id-lookup-v1`; `?shortidlookup=off` = an older host: the list read). Besides the
 // loaded rows it finds archived delegations the list never returns: one at #9e17c0, and 24 sharing #a1b2c3 (more than
 // a page: `hasMore`, 「结果太多，输入更长的编号」).
 const SHORT_ID_OFF = typeof location !== "undefined" && new URLSearchParams(location.search).get("shortidlookup") === "off";
@@ -910,10 +948,47 @@ function withRunControl(api: UpgradePreviewApi) {
   };
 }
 
+/**
+ * `?projectpause`: the owner's pause of cutex-desktop (all, after the turn) is made through the run control itself,
+ * and a resume that takes effect drops the project's entry from its members' `pauseReasons` (cutex's projection).
+ */
+function withProjectPause(api: ReturnType<typeof withRunControl>, core: MockCore) {
+  const PROJECT = "desktop";
+  let paused: Promise<unknown> | null = null;
+  const ready = () => (paused ??= api.projectBatchControl(PROJECT, { kind: "pause", actionId: "mock-project-pause", expectedEpoch: 1, mode: "afterTurn", scope: "all" }));
+  return {
+    ...api,
+    async projectBatchRunControl(projectId: string) {
+      await ready();
+      const control = await api.projectBatchRunControl(projectId);
+      // Who paused it (cutex's requestedBy): the Director Eva, or the owner with `?projectpause=owner`.
+      if (projectId !== PROJECT || !control.pauseId) return control;
+      const requestedBy = PROJECT_PAUSE_BY === "owner"
+        ? { kind: "owner" as const, hostId: null, sessionId: null, name: null, redacted: false }
+        : { kind: "agent" as const, hostId: "local", sessionId: "eva", name: "Eva", redacted: PROJECT_PAUSE_BY === "redacted" };
+      return { ...control, requestedBy: requestedBy.redacted ? { ...requestedBy, hostId: null, sessionId: null, name: null } : requestedBy, requestedAt: control.requestedAt ?? new Date(Date.now() - 4 * 60_000).toISOString() };
+    },
+    async projectBatchControl(projectId: string, action: Parameters<typeof api.projectBatchControl>[1]) {
+      await ready();
+      const out = await api.projectBatchControl(projectId, action);
+      // settling: the seeded remote member's receipt is pending; this host's members already go on.
+      if (action.kind === "resume" && (out.outcome === "done" || out.outcome === "settling")) {
+        for (const r of core.projectRecords().active) {
+          const reasons = (r as { pauseReasons?: { kind?: string; projectId?: string }[] }).pauseReasons;
+          if (!reasons?.some((x) => x.kind === "project" && x.projectId === projectId)) continue;
+          Object.assign(r, { pauseReasons: reasons.filter((x) => !(x.kind === "project" && x.projectId === projectId)), revision: r.revision + 1 });
+        }
+      }
+      return out;
+    },
+  };
+}
+
 export const mock: ModuleMock = {
-  features: { new: [...(RECEIPTS ? ["peer-delivery-receipts-v1"] : []), "owner-ask-disposition-v1", "ask-stop-settlement-v1", "stop-answer-admission-v1", "delegation-tree-stop-v1", "delegation-routing-v1", "project-run-control-v1", "delegation-continuation-v1", ...(CONT_LEGACY ? [] : ["delegation-continuation-approval-v1"]), "agent-activity-v1", "agent-archive-kind-v1", ...(SHORT_ID_OFF ? [] : ["asks-short-id-lookup-v1"]), ...(ROUTING_SCENE ? ["delegation-review-refs"] : [])] },
+  features: { new: [...(RECEIPTS ? ["peer-delivery-receipts-v1"] : []), "owner-ask-disposition-v1", "ask-stop-settlement-v1", "stop-answer-admission-v1", "delegation-tree-stop-v1", "delegation-routing-v1", "project-run-control-v1", "delegation-continuation-v1", ...(CONT_LEGACY ? [] : ["delegation-continuation-approval-v1"]), ...(CONT_STALL ? ["delegation-continuation-stall-v1"] : []), "agent-activity-v1", "agent-archive-kind-v1", ...(SHORT_ID_OFF ? [] : ["asks-short-id-lookup-v1"]), ...(ROUTING_SCENE ? ["delegation-review-refs"] : [])] },
   api: (core) => {
-    const base = { ...mockDelegationApi(), ...(!core.legacy ? withRunControl(createUpgradeMock("local")) : {}) };
+    const control = withRunControl(createUpgradeMock("local"));
+    const base = { ...mockDelegationApi(), ...(!core.legacy ? (PROJECT_PAUSE ? withProjectPause(control, core) : control) : {}) };
     const withAllow = continuationAllowApi(base, asks, core);
     return ROUTING_SCENE ? routingMockApi(withAllow, asks, core) : withAllow;
   },
@@ -1054,7 +1129,8 @@ function seed(hostId: string, projectId: string, caller: UpgradeSnapshot["caller
       }),
       node("limited", "夜间长跑：回放 30 轮滚动", {
         execution: "interrupted", revision: 2, resumeEvidence: { kind: "restartRecovery" },
-        continuation: { state: "limited", roundNumber: 32, maxRounds: 32, maxElapsedSeconds: 86400,
+        continuation: CONT_STALL ? { state: "paused", roundNumber: 41, emptyWakes: 8, stallThreshold: 8, legacyLimitMigratedAt: null,
+          waitingFor: null, nextWakeAt: null, limitReason: "stall", revision: 1 } : { state: "limited", roundNumber: 32, maxRounds: 32, maxElapsedSeconds: 86400,
           waitingFor: null, nextWakeAt: null, limitReason: "max_rounds", revision: 1 },
         allowedActions: { ...nodeActions(stop), resumeContinuation: caller.isOwner },
       }),

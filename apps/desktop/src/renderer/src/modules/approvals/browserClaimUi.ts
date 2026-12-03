@@ -73,8 +73,7 @@ export class BrowserClaimController {
       const current = (await this.tabs(scope)).find(tab => sameTab(tab, original));
       if (!current || this.attempt !== token || !this.valid(scope)) return false;
       const api = this.deps.browser(scope.hostId), target = { guestId: current.guestId, pageGeneration: current.pageGeneration };
-      if (options.remember) await api.grantAgent(current.tabKey, scope.approval.requesterCutexSessionId, settings, scope.approval.approvalId, target, { remember: true });
-      else await api.grantAgent(current.tabKey, scope.approval.requesterCutexSessionId, settings, scope.approval.approvalId, target);
+      await api.grantAgent(current.tabKey, scope.approval.requesterCutexSessionId, settings, scope.approval.approvalId, target);
       return true;
     } finally { if (this.attempt === token) this.attempt = undefined; }
   }

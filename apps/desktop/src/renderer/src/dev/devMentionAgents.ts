@@ -1,5 +1,5 @@
 import type { MockCore } from "./mockTypes";
-import { agentMentionMarkdown } from "../lib/agentMentions";
+import { agentMentionMarkdown } from "@cutex-desktop/cutex-client/mentions";
 const query = typeof location === "undefined" ? new URLSearchParams() : new URLSearchParams(location.search);
 if (typeof location !== "undefined") new URLSearchParams((location.hash ?? "").replace(/^#\??/, "")).forEach((v,k)=>query.set(k,v));
 export const MENTION_AGENTS_SCENE = query.has("mentionAgents");

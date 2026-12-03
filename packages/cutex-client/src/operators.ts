@@ -56,6 +56,8 @@ export interface OperatorProjectWorkspace {
   lifecycle?: string;
   project_revision?: number;
   workspace_root?: string | null;
+  /** project-member-settings-v1: the Director may turn Ultrafast on for members (absent = false). */
+  allow_director_ultrafast?: boolean;
 }
 
 export interface OperatorRoster {

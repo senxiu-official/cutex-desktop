@@ -10,8 +10,13 @@ import { Segmented } from "../../components/settings/Form";
 import type { PaAssistant, PaRequest } from "../../../../shared/personalAssistants";
 import { requestGroup, type RequestGroup } from "../../lib/personalAssistants";
 import { formatAbsolute } from "../../lib/time";
-import { RequestCard, RequestStateTag } from "./RequestCard";
-import { projectName, rowKey, sessionName, type PaHost } from "./paHooks";
+import { RequestCard, RequestMarker } from "./RequestCard";
+import { RequestStatusTag, ResultBits } from "./RequestResults";
+import { rowKey, type PaHost } from "./paHooks";
+import { AgentName, ProjectName } from "./PaMentions";
+import { tNodes } from "../../lib/textNodes";
+import { EntityMention } from "../../components/EntityIcon";
+import { Fragment, type ReactNode } from "react";
 
 export interface RequestRowData {
   hostId: string;
@@ -29,22 +34,24 @@ const atText = (iso: string) => {
 /** One request row; opened, its confirmation card under it. */
 export function RequestRow({ hostId, assistant, request, host, expanded, onToggle, showHost, showAssistant, readOnly }: { hostId: string; assistant: PaAssistant; request: PaRequest; host: PaHost | undefined; expanded: boolean; onToggle(): void; showHost: boolean; showAssistant: boolean; readOnly: boolean }) {
   const { t } = useI18n();
-  const director = sessionName(host, request.director.sessionId) ?? t("personal-assistants.card.vacant");
+  const director: ReactNode = request.director.sessionId ? <AgentName host={host} sessionId={request.director.sessionId} /> : t("personal-assistants.card.vacant");
+  const via = showAssistant ? tNodes(t, "personal-assistants.projectTab.via", { name: assistant.sessionId ? <EntityMention entity={{ kind: "agent", id: assistant.sessionId, name: assistant.config.name }}>{assistant.config.name}</EntityMention> : assistant.config.name }) : null;
   const marks = [
     request.occurrence ? t("personal-assistants.requests.occurrence", { at: atText(request.occurrence.scheduledAt) }) : null,
     request.dueAt && !request.occurrence ? t("personal-assistants.requests.due", { at: atText(request.dueAt) }) : null,
   ];
-  const meta = [projectName(host, request.projectId), showHost && host ? host.label : null, director, showAssistant ? t("personal-assistants.projectTab.via", { name: assistant.config.name }) : null, ...marks].filter(Boolean).join(" · ");
+  const meta = ([<ProjectName key="p" host={host} hostId={hostId} projectId={request.projectId} />, showHost && host ? host.label : null, director, via, ...marks] as ReactNode[]).filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && " · "}{part}</Fragment>);
   return (
     <li className="border-b border-border/60 last:border-b-0" data-pa-request-row={request.id}>
       <button type="button" className="press flex w-full min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left hover:bg-surface-2/60" aria-expanded={expanded} onClick={onToggle}>
         <span className="mt-0.5 shrink-0 text-subtle">{expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
-        <span className="mt-px shrink-0"><RequestStateTag state={request.state} /></span>
+        <span className="mt-px flex shrink-0 items-center gap-1"><RequestStatusTag hostId={hostId} request={request} /><RequestMarker hostId={hostId} request={request} /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-ui/[inherit]">
             {request.occurrence && <Repeat size={12} className="mr-1 inline text-subtle" aria-hidden data-pa-occurrence="" />}
             {request.outcome}
           </span>
+          <ResultBits hostId={hostId} request={request} line />
           <span className="block truncate text-caption/[inherit] text-subtle">{meta}</span>
         </span>
       </button>

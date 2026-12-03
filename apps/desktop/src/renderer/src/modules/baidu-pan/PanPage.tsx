@@ -6,7 +6,7 @@
 // dialog for this machine, the in-app folder browser for a remote host, else a typed path).
 // No upload, delete, rename or share. The feed and the login poll stop when the page is not on screen.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronRight, Copy, Download, ExternalLink, File, Folder, FolderOpen, HardDrive, Loader2, LogIn, Pause, Play, RefreshCw, Search, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, Copy, Download, ExternalLink, File, Folder, FolderOpen, HardDrive, LoaderCircle, LogIn, Pause, Play, RefreshCw, Search, X } from "lucide-react";
 import { BAIDU_PAN_FEATURE, PAN_SEARCH_MAX, panActive, type PanDownload, type PanFile } from "../../../../shared/baiduPan";
 import { LOCAL_HOST_ID, REMOTE_FEATURES } from "../../../../shared/hosts";
 import { api } from "../../bridge";
@@ -120,7 +120,7 @@ function Account({ conn }: { conn: HostPan["connection"] }) {
 
 const Loading = () => {
   const { t } = useI18n();
-  return <div className="flex items-center gap-2 px-3 py-4 text-subtle"><Loader2 size={14} className="animate-spin" aria-hidden />{t("baidu-pan.loading")}</div>;
+  return <div className="flex items-center gap-2 px-3 py-4 text-subtle"><LoaderCircle size={14} className="animate-spin" aria-hidden />{t("baidu-pan.loading")}</div>;
 };
 
 function Problem({ text, retry }: { text: string; retry?: () => void }) {
@@ -207,7 +207,7 @@ function Login({ hostId, live }: { hostId: string; live: boolean }) {
           <li>{t("baidu-pan.login.step3")}</li>
         </ol>
         <div className="flex items-center gap-2 text-meta text-subtle">
-          <Loader2 size={13} className="animate-spin" aria-hidden />
+          <LoaderCircle size={13} className="animate-spin" aria-hidden />
           <span>{t("baidu-pan.login.waiting")}</span>
           {left !== null && <span className="tabular-nums">· {t("baidu-pan.login.expiresIn", { time: fmtEta(left) })}</span>}
         </div>

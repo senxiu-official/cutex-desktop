@@ -1,8 +1,8 @@
 import { featuresOf, useApp } from "../../store";
 import { DebugErrorDetails } from "../../components/DebugErrorDetails";
 import { isImeComposing } from "../../lib/ime";
-import { useEffect, useMemo, useRef } from "react";
-import { ArrowUp, CornerUpLeft, Loader2, MessageSquareQuote, StickyNote, Square, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, CornerUpLeft, LoaderCircle, MessageSquareQuote, StickyNote, Square, X } from "lucide-react";
 import { Markdown } from "../../components/Markdown";
 import { AgentMarkdownScope } from "../../components/AgentMarkdownScope";
 import { InteractionDock } from "../../components/InteractionDock";
@@ -14,13 +14,14 @@ import { services } from "../app";
 import { useModulePref, useModuleStatuses } from "../react";
 import { SIDE_MESSAGE_LIMIT } from "../../../../shared/sideChat";
 import { sideErrorText } from "./errors";
-import { quoteLines, sideError, sideTimeline, splitQuoted, SUMMARY_PROMPT } from "./model";
-import { interruptSide, loadSide, respondSide, sendSide, setSideDraft, setSideQuote, sideKey, summarizeSide, useSides } from "./state";
+import { quoteLines, sideError, sideStopKind, sideTimeline, splitQuoted, SUMMARY_PROMPT } from "./model";
+import { closeSideChat, interruptSide, loadSide, respondSide, sendSide, setSideDraft, setSideQuote, sideKey, summarizeSide, useSides } from "./state";
 import { useSourceTurn, useTurnLabel } from "./hooks";
 import { reasoningText } from "../../lib/reasoning";
 import { shortTime, turnRef } from "../../lib/refs";
 import { btn } from "../../components/Button";
 import { SelectionActions } from "../../components/SelectionActions";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 /** Replies use the conversation renderer (components/Markdown: math, highlighted code, CJK, file / cutex links). */
 export function SideEntry({ entry }: { entry: TimelineEntry }) {
@@ -53,9 +54,21 @@ export function SideChatBody({ hostId: host, sessionId, chatId, revealed, visibl
   useEffect(() => { if (visible && revealed) input.current?.focus(); }, [visible, revealed, !!view]);
   const following = useRef(true);
   useEffect(() => { if (following.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; }, [view?.chat.revision]);
+  // A stop that answered but left the side chat running: the control turns into 结束 (the host had nothing to stop).
+  const [stopTried, setStopTried] = useState<string | null>(null);
+  const status = view?.chat.status, activeTurnId = view?.chat.activeTurnId ?? null;
+  useEffect(() => { if (status !== "running") setStopTried(null); }, [status]);
   if (!view) return <p className="p-4 text-sm text-muted">{t("side-chat.loading")}</p>;
   const { chat, summary } = view;
   const busy = chat.status === "running";
+  const stopKind = sideStopKind(chat, stopTried !== null && stopTried === (activeTurnId ?? ""));
+  const stop = async () => {
+    if (stopKind === "end") { await closeSideChat(host, sessionId, chatId); return; }
+    const turn = chat.activeTurnId ?? "";
+    await interruptSide(host, chatId);
+    const after = useSides.getState().views[sideKey(host, chatId)]?.chat;
+    if (after?.status === "running" && (after.activeTurnId ?? "") === turn) setStopTried(turn);
+  };
   const generating = !!summary && ["requesting", "generating", "saving"].includes(summary.status);
   const ready = (chat.status === "ready" || (!!view.pendingMessage && chat.status === "running")) && !view.sending && !generating;
   const canSummarize = ready || (chat.status === "running" && summary?.status === "failed" && !summary.turnId && !view.sending);
@@ -63,7 +76,7 @@ export function SideChatBody({ hostId: host, sessionId, chatId, revealed, visibl
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={e => {
     if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !isImeComposing(e) && !e.defaultPrevented && !e.repeat && busy && chat.pendingRequests.length === 0) {
       e.preventDefault();
-      void interruptSide(host, chatId);
+      void stop();
     }
   }}>
     <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 px-4 py-2 text-xs text-subtle">
@@ -75,11 +88,11 @@ export function SideChatBody({ hostId: host, sessionId, chatId, revealed, visibl
         {chat.truncated && <p className="text-xs text-muted">{t("side-chat.truncated")}</p>}
         {entries.length === 0 && <p className="py-8 text-center text-sm text-subtle">{t("side-chat.empty")}</p>}
         <AgentMarkdownScope paneId={`side-chat:${chatId}`} hostId={host} sessionId={sessionId} visible={visible}>{entries.map(entry => <SideEntry key={entry.id} entry={entry} />)}</AgentMarkdownScope>
-        {busy && <div className="flex items-center gap-2 text-xs text-subtle"><Loader2 size={13} className="animate-spin" />{t("side-chat.running")}</div>}
+        {(busy || chat.status === "opening") && <div className="flex items-center gap-2 text-xs text-subtle"><LoaderCircle size={13} className="animate-spin" />{t(busy ? "side-chat.running" : "side-chat.loading")}</div>}
         {error && <div role="alert" data-error-source={view.error ? "request" : "runtime"} className="rounded-lg border border-danger/30 p-3 text-xs text-danger">{view.error ? sideErrorText(error, t) : t("side-chat.runtimeError", { message: sideErrorText(error, t) ?? error })}<button className="ml-3 underline" onClick={() => void loadSide(host, sessionId, chatId).catch(() => {})}>{t("side-chat.retry")}</button><DebugErrorDetails error={error} source={view.error ? "side-chat.request" : "side-chat.runtime"} /></div>}
         {chat.status === "stale" && <p className="text-sm text-muted">{t("side-chat.stale")}</p>}
         {chat.status === "closed" && <p className="text-sm text-muted">{t("side-chat.closed")}</p>}
-        {summary?.status === "saved" && summary.noteId && <button className="self-start rounded-lg bg-accent/10 px-3 py-2 text-xs text-accent" onClick={() => void services.refs.open({ hostId: host, kind: "notes.note", key: summary.noteId!, title: summary.input?.title ?? t("side-chat.saved"), params: { noteId: summary.noteId! } })}>{t("side-chat.saved")} →</button>}
+        {summary?.status === "saved" && summary.noteId && <button className="self-start rounded-lg bg-accent/10 px-3 py-2 text-xs text-accent" onClick={() => void services.refs.open({ hostId: host, kind: "notes.note", key: summary.noteId!, title: summary.input?.title ?? t("side-chat.saved"), params: { noteId: summary.noteId! } })}>{t("side-chat.saved")}<Icon name="go" size="xs" inline className="ml-1" /></button>}
         {summary?.error && <p role="alert" className="text-xs text-danger">{summary.error === "no-summary" ? t("side-chat.noSummary") : summary.error === "note-too-long" ? t("side-chat.noteTooLong") : sideErrorText(summary.error, t)}</p>}
       </div>
     </div>
@@ -89,7 +102,7 @@ export function SideChatBody({ hostId: host, sessionId, chatId, revealed, visibl
         <button disabled={!notesActive || !canSummarize || !!view.pendingMessage || entries.length === 0} title={!notesActive ? t("side-chat.notesOff") : undefined} className={btn({ size: "sm" })} onClick={() => void summarizeSide(host, chatId, String(prompt), String(anchorMode))}>
           <StickyNote size={13} />{summary?.status === "saving" ? t("side-chat.saving") : generating ? t("side-chat.summarizing") : summary?.status === "failed" && summary.input ? t("side-chat.retrySave") : t("side-chat.summary")}
         </button>
-        {busy && <button className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-xs text-danger hover:bg-danger/10" onClick={() => void interruptSide(host, chatId)}><Square size={11} />{t("side-chat.stop")}</button>}
+        {stopKind && <button data-side-stop={stopKind} title={stopKind === "end" ? t("side-chat.endHint") : undefined} className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-xs text-danger hover:bg-danger/10" onClick={() => void stop()}>{stopKind === "end" ? <X size={11} /> : <Square size={11} />}{t(stopKind === "end" ? "side-chat.end" : "side-chat.stop")}</button>}
       </div>
       <form className="rounded-2xl border border-border bg-surface px-3 py-2" onSubmit={e => { e.preventDefault(); if (!isImeComposing(e) && ready) void sendSide(host, chatId); }}>
         {view.quote && <QuoteChip hostId={host} sessionId={sessionId} chatId={chatId} locked={!!view.pendingMessage} />}

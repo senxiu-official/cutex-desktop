@@ -10,10 +10,14 @@
 // rule, muted text and its actions shown on hover / keyboard focus.
 // A 定期任务 that needs re-confirming (cutex r296 `systemKind: assistantTemplateNeedsReview` with `templateReview`)
 // offers 打开定期任务: the assistant's 定期任务 tab on that task with 重新确认 ready. Older notices / hosts: text only.
+// A 定期任务 run that could not be submitted (`assistantRecurringFailed` with `recurringHealth`) reads in the current
+// language (components/RecurringFailedNotice). A cutex notice's older `中文 / English` text shows the current language's half.
 // Long text (owner 2026-10-15): wraps everywhere (code blocks and paths too, never a sideways
 // scrollbar) and is cut at a few lines with 「展开」 (components/ClampBox).
 import { memo, useState } from "react";
-import { Bell, BellRing, CalendarClock, Check, CornerDownRight, MessageSquareReply, Trash2, X } from "lucide-react";
+import { openPaSurface } from "../lib/paOpen";
+import { EVENT_ICONS } from "../lib/eventIcons";
+import { CalendarClock, Check, CornerDownRight, MessageSquareReply, Trash2, X } from "lucide-react";
 import type { OwnerNotification } from "@cutex-desktop/protocol";
 import { useI18n, type MessageKey } from "../i18n";
 import { contextMenu } from "../lib/contextMenu";
@@ -40,7 +44,8 @@ import { Tag, type TagTone } from "./Tag";
 import { EntityMention } from "./EntityIcon";
 import { tNodes } from "../lib/textNodes";
 import { services } from "../modules/app";
-import { PA_RECURRING_FEATURE } from "../../../shared/personalAssistants";
+import { noticeTextFor, PA_RECURRING_FEATURE } from "../../../shared/personalAssistants";
+import { RecurringFailedBody, recurringFailureOf } from "./RecurringFailedNotice";
 import { TEMPLATE_REVIEW_KIND } from "../../../shared/ownerNotify";
 
 const TONE: Record<OwnerNotification["level"], { frame: string; icon: string; tag: TagTone; dot: string }> = {
@@ -55,7 +60,7 @@ const ROW_BUTTON = "press flex items-center gap-1 rounded-md px-1.5 py-0.5 text-
 /**
  * `hostId`: the agent's host. Its notices are read from that host (the focus host's `byId`, another
  * connected host's `others` entry) and every action goes to it: an agent on another host than the focus
- * one (e.g. host-a's desktop showing a hostc agent) otherwise drew no card and its buttons asked the
+ * one (e.g. host-a's desktop showing a secondary agent) otherwise drew no card and its buttons asked the
  * focus host.
  */
 // memo (perf §9): the timeline body re-renders on every streamed delta; the card only follows its record.
@@ -79,8 +84,10 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
   const deletable = useApp((s) => convFeaturesOf(conv, s).has(OWNER_NOTIFY_DELETE_FEATURE));
   const review = r.systemKind === TEMPLATE_REVIEW_KIND ? r.templateReview : undefined;
   const recurring = useApp((s) => convFeaturesOf(conv, s).has(PA_RECURRING_FEATURE));
+  const features = useApp((s) => convFeaturesOf(conv, s));
+  const failure = recurringFailureOf(r);
   const openTemplate = review && recurring
-    ? () => services.ui.openPage("personal-assistants.page", { host: hostId, id: review.assistantId, tab: "templates", template: review.scheduleId, review: review.reason, reviewRevision: String(review.templateRevision) })
+    ? () => openPaSurface("main", { host: hostId, id: review.assistantId, tab: "templates", template: review.scheduleId, review: review.reason, reviewRevision: String(review.templateRevision) })
     : null;
   const system = isSystemNotice(r);
   const agentName = useApp((s) =>
@@ -93,7 +100,7 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
   const created = Date.parse(r.createdAt) / 1000;
   const open = !isFinal(r.state);
   const replyable = canReply(r);
-  const Icon = r.level === "urgent" ? BellRing : Bell;
+  const Icon = EVENT_ICONS[r.level === "urgent" ? "ownerNoticeUrgent" : "ownerNotice"];
   const card = notePresentation(r) === "card";
   const button = card ? CARD_BUTTON : ROW_BUTTON;
 
@@ -147,9 +154,13 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
           {ownerNotifyStateWord(r) === "awaitingReply" ? <span data-tip={t("ownerNotify.state.awaitingReplyHint")}>{t("ownerNotify.state.awaitingReply")}</span> : t(`ownerNotify.state.${r.state}` as MessageKey)}
         </span>
       </div>
-      <ClampBox lines={card ? 12 : 4} resetKey={r.notificationId} className={card ? "mt-1.5 text-title/[inherit]" : "mt-0.5 text-ui/[inherit] text-muted"}>
-        <Markdown text={r.text} />
-      </ClampBox>
+      {failure ? (
+        <RecurringFailedBody record={r} health={failure} hostId={hostId} assistantName={agentName ?? r.agentName ?? r.agentId} features={features} card={card} />
+      ) : (
+        <ClampBox lines={card ? 12 : 4} resetKey={r.notificationId} className={card ? "mt-1.5 text-title/[inherit]" : "mt-0.5 text-ui/[inherit] text-muted"}>
+          <Markdown text={system ? noticeTextFor(r.text, locale) : r.text} />
+        </ClampBox>
+      )}
       {(r.delegation || r.job) && (
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
           {r.delegation && (

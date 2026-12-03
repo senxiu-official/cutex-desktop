@@ -42,7 +42,7 @@ describe("browser site permission decisions", () => {
     expect(f.prompt).toHaveBeenCalledOnce();
     expect(f.permissions.check(7, "media", "https://meet.example", { mediaType: "video" })).toBe(true);
     expect(f.permissions.check(7, "media", "https://meet.example", { mediaType: "audio" })).toBe(false);
-    // The agents' pool is a separate login pool: its own decision.
+    // An agent-class identity is a separate login context: its own decision.
     f.setGuest({ guestId: "g2", pool: "agent", url: "https://meet.example/room" });
     expect(f.permissions.check(8, "media", "https://meet.example", { mediaType: "video" })).toBe(false);
     expect(f.store.list()).toEqual([{ pool: "owner", origin: "https://meet.example", permission: "camera", allow: true }]);
@@ -116,7 +116,7 @@ describe("browser native dialog text", () => {
     expect(browserPermissionPromptText("zh-CN", { origin: "https://meet.example", permissions: ["camera", "microphone"], pool: "owner", agentActing: false }).message)
       .toBe("https://meet.example 想使用：摄像头、麦克风");
     const en = browserPermissionPromptText("en", { origin: "https://meet.example", permissions: ["geolocation"], pool: "agent", agentName: "Mira", agentActing: true });
-    expect(en.detail).toContain("Mira is operating this tab"); expect(en.detail).toContain("agents' separate login pool");
+    expect(en.detail).toContain("Mira is operating this tab"); expect(en.detail).toContain("an agent's browser identity");
     expect(browserPermissionPromptText("zh-Hant-CN", { origin: "https://x.example", permissions: ["camera"], pool: "owner", agentActing: false }).allow).toBe("允許");
     expect(browserDownloadDialogTitle("zh-CN", undefined)).toBe("保存下载");
     expect(browserDownloadDialogTitle("en", "Mira")).toContain("Mira wants to download");

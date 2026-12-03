@@ -3,7 +3,7 @@
 // kept from an older app), an update — and 下载 / 更新到 vN, progress, the error in words and 重试. Main runs one
 // operation at a time (across windows), so the other buttons wait. The contract has no cancel and no remove: neither
 // is offered. Hidden where there is no bridge (a plain browser).
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { formatBytes } from "../../lib/claudeSkillsImport";
 import {
@@ -46,7 +46,7 @@ export function CollectionProgress({ status }: { status: Extract<CollectionStatu
       : t(`portraitLib.step.${status.step}` as MessageKey);
   return (
     <span className="flex w-full min-w-0 items-center gap-2" data-collection-progress={status.step}>
-      <Loader2 size={12} className="shrink-0 animate-spin text-accent" />
+      <LoaderCircle size={12} className="shrink-0 animate-spin text-accent" />
       <span className="shrink-0 text-caption/[inherit] text-muted tabular-nums">{text}</span>
       <span className="h-1 min-w-12 flex-1 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
         <span className={`block h-full rounded-full bg-accent ${percent === null ? "w-1/3 animate-pulse" : "transition-[width]"}`} style={percent === null ? undefined : { width: `${percent}%` }} />
@@ -74,7 +74,7 @@ export function PortraitLibrarySection() {
     // Main verifies installed collections before it answers (no hash cache): the usual loading line meanwhile.
     return (
       <Section id={settingsAnchorId("portrait-library")} title={t("portraitLib.title")} hint={t("portraitLib.hint")}>
-        <p className="flex items-center gap-2 py-2 text-caption/[inherit] text-subtle" data-portrait-library-loading=""><Loader2 size={12} className="animate-spin" />{t("common.loading")}</p>
+        <p className="flex items-center gap-2 py-2 text-caption/[inherit] text-subtle" data-portrait-library-loading=""><LoaderCircle size={12} className="animate-spin" />{t("common.loading")}</p>
       </Section>
     );
   }
@@ -95,7 +95,7 @@ export function PortraitLibrarySection() {
       actions={
         <SettingsGroup agents="none" source="local">
           <Button onClick={() => void checkPortraitCollections()} disabled={busy} title={busy && !checking ? t("portraitLib.busy") : undefined}>
-            {checking ? <Loader2 size={13} className="animate-spin" /> : t("portraitLib.check")}
+            {checking ? <LoaderCircle size={13} className="animate-spin" /> : t("portraitLib.check")}
           </Button>
         </SettingsGroup>
       }

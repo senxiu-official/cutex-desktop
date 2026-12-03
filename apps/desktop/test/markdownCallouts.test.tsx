@@ -205,7 +205,7 @@ describe("which actions reach a `selection` ref", async () => {
   });
 });
 
-// Cross-review of 0cdbab605 (status-review-fixture, markdown-review-fixture): two regressions.
+// Cross-review of 0cdbab605 (peer-review, teaching-p1-review): two regressions.
 describe("review fixes", () => {
   it("T2: inline markup across the title line break keeps the whole body visible and the title short", () => {
     const body = "Body content must remain available. ".repeat(16).trim();

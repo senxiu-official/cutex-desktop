@@ -1,7 +1,7 @@
 // timeline.tool for `owner_pin`: one small card where the agent pinned something 「📌 放进备忘 · 要你定 · 标题 →」,
 // with the pin's current state (已完成 once resolved); a click opens 备忘 at 要处理. The agent's reply text is never touched.
 // Running: one live line; refused / failed: the error like other tool rows.
-import { Loader2, Pin, X } from "lucide-react";
+import { LoaderCircle, Pin, X } from "lucide-react";
 import { Tag } from "../../../components/Tag";
 import { useI18n, type MessageKey } from "../../../i18n";
 import { useConvHost } from "../../../lib/conversationScope";
@@ -11,6 +11,7 @@ import { services } from "../../app";
 import { KIND_ICON, KIND_TONE, pinCallOf } from "./calls";
 import { BOOKMARKS } from "../model";
 import { usePins } from "./store";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 export function PinToolRow({ item }: { item: RawItem; sessionId: string }) {
   const { t } = useI18n();
@@ -21,7 +22,7 @@ export function PinToolRow({ item }: { item: RawItem; sessionId: string }) {
   if (call.status === "running")
     return (
       <div className="my-0.5 flex items-center gap-1.5 text-xs text-muted">
-        <Loader2 size={13} className="animate-spin text-accent" />
+        <LoaderCircle size={13} className="animate-spin text-accent" />
         <span>{t("bookmarks.memo.tool.pinning")}</span>
       </div>
     );
@@ -35,7 +36,7 @@ export function PinToolRow({ item }: { item: RawItem; sessionId: string }) {
     );
   }
   const kind = live?.kind ?? call.kind;
-  const Icon = KIND_ICON[kind];
+  const Glyph = KIND_ICON[kind];
   const title = live?.title ?? call.title;
   const state = live?.state ?? (call.action === "resolved" ? "done" : "open");
   return (
@@ -48,10 +49,10 @@ export function PinToolRow({ item }: { item: RawItem; sessionId: string }) {
       >
         <Pin size={13} className="shrink-0 text-accent" />
         <span className="shrink-0 text-muted">{t(`bookmarks.memo.tool.${call.action}` as MessageKey, { board: t("bookmarks.memo.title") })}</span>
-        <Icon size={13} className={`shrink-0 ${KIND_TONE[kind]}`} aria-label={t(`bookmarks.memo.kind.${kind}` as MessageKey)} />
+        <Glyph size={13} className={`shrink-0 ${KIND_TONE[kind]}`} aria-label={t(`bookmarks.memo.kind.${kind}` as MessageKey)} />
         <span className={`min-w-0 truncate font-medium ${state === "open" ? "text-foreground" : "text-subtle line-through"}`}>{title}</span>
         {state !== "open" && <Tag>{t(`bookmarks.memo.state.${state}` as MessageKey)}</Tag>}
-        <span className="shrink-0 text-accent">→</span>
+        <Icon name="go" size="xs" className="text-accent" />
       </button>
     </div>
   );

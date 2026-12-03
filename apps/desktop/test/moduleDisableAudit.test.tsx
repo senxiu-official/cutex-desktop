@@ -104,10 +104,10 @@ it.skipIf(!OPT_IN)("audits rendered desktop surfaces with each switch off and th
     const projectButton = box.querySelector<HTMLButtonElement>(`button[aria-label="${translate("nav.projectSettings")}"]`);
     if (projectButton) {
       await act(async () => projectButton.click());
-      await expectRender("sidebar → project settings", "[data-project-tabs]");
+      await expectRender("sidebar → project settings", "[data-project-page-body]");
     } else if (!off.includes("projects")) {
       await act(async () => useApp.getState().openPage("projects.page", { project: "demo" }));
-      await expectRender("project", "[data-project-tabs]");
+      await expectRender("project", "[data-project-page-body]");
     }
     if (scenario === "baseline" || scenario === "approvals") {
       await act(async () => {

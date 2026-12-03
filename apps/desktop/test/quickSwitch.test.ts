@@ -8,7 +8,7 @@ import type { ServiceView } from "../src/shared/ipc";
 import { besideAction, flatRows, hasBeside, isQuickSwitchKey, matchItem, matchPinyin, matchToken, moveSelection, nextScope, paletteKey, parseRecent, planOpen, pushRecent, rankItems, RECENT_KEEP, SCOPES, type QsItem, type QsTarget } from "../src/renderer/src/modules/quick-switch/model";
 import { setKeybindingPlatform } from "../src/renderer/src/lib/keybindings";
 import { runOpen, type OpenDeps } from "../src/renderer/src/modules/quick-switch/open";
-import { agentItems, artifactItems, newShelfPageItem, pageItems, serviceItems, shelfPageItems } from "../src/renderer/src/modules/quick-switch/items";
+import { agentItems, artifactItems, newShelfPageItem, pageItems, projectItems, serviceItems, shelfPageItems } from "../src/renderer/src/modules/quick-switch/items";
 import { ARTIFACT_TTL_MS, cachedArtifacts, loadArtifacts, resetArtifactCache } from "../src/renderer/src/modules/quick-switch/artifacts";
 import type { AgentRow, SidebarGroup } from "../src/renderer/src/lib/sidebar";
 import type { NavItem } from "../src/renderer/src/modules/slots";
@@ -78,7 +78,7 @@ describe("ranking and scope filtering", () => {
   const items = [
     item("agent", "cutex-dev"),
     item("agent", "听书管家"),
-    item("agent", "hostc"),
+    item("agent", "secondary"),
     item("service", "audiobook", { title: "听书", terms: ["audiobook", "tingshu"] }),
     item("artifact", "论文阅读清单"),
     item("page", "settings", { title: "设置" }),
@@ -88,12 +88,12 @@ describe("ranking and scope filtering", () => {
   it("empty query in 全部: recents first (newest first), then each kind in base order, recents not repeated", () => {
     const recent = [
       { id: "service:audiobook", at: 20 },
-      { id: "agent:hostc", at: 30 },
+      { id: "agent:secondary", at: 30 },
       { id: "gone:x", at: 40 },
     ];
     const sections = rankItems(items, { query: "", scope: "all", recent });
     expect(sections.map((s) => s.id)).toEqual(["recent", "agent", "artifact", "page", "shelfPage"]);
-    expect(sections[0]!.rows.map((r) => r.item.id)).toEqual(["agent:hostc", "service:audiobook"]);
+    expect(sections[0]!.rows.map((r) => r.item.id)).toEqual(["agent:secondary", "service:audiobook"]);
     expect(sections[1]!.rows.map((r) => r.item.title)).toEqual(["cutex-dev", "听书管家"]);
   });
 
@@ -467,6 +467,37 @@ describe("items", () => {
     if (plan.via === "run") void plan.run();
     expect(run).toHaveBeenCalledTimes(1);
     expect(flatRows(rankItems([item], { query: "empty page", scope: "shelfPage" })).map((r) => r.item.id)).toEqual(["shelf:new"]);
+  });
+});
+
+describe("project items (project page v2, owner 2026-12-03)", () => {
+  const tt = (key: string) => key;
+  const group = (id: string, hostId?: string) => ({ kind: "project" as const, id, name: id.toUpperCase(), badge: "P", color: "blue", online: [], offline: [], ...(hostId ? { hostId } : {}) });
+  it("lists each project (opens 概览) and its pages; a coordination project is left out; another host keeps its param", () => {
+    const items = projectItems([group("site"), group("pa-home"), group("lab", "remote")], "local", tt as never, new Set([JSON.stringify(["local", "pa-home"])]));
+    const site = items.filter((i) => i.id.startsWith("project:local:site"));
+    expect(site[0]).toMatchObject({ kind: "page", title: "SITE", target: { kind: "page", page: "projects.page", params: { project: "site" } } });
+    expect(site.slice(1).map((i) => (i.target as unknown as { params: { tab: string } }).params.tab)).toEqual(["overview", "members", "delegations", "artifacts", "services", "memory", "settings"]);
+    expect(site[1]!.title).toBe("SITE › projects.page.overview");
+    expect(items.some((i) => i.id.includes("pa-home"))).toBe(false);
+    expect(items.find((i) => i.id === "project:remote:lab")!.target).toEqual({ kind: "page", page: "projects.page", params: { project: "lab", host: "remote" } });
+    // Page rows rank after every project row (they only surface on a query).
+    expect(Math.min(...items.filter((i) => i.id.split(":").length > 3).map((i) => i.rank))).toBeGreaterThan(Math.max(...items.filter((i) => i.id.split(":").length === 3).map((i) => i.rank)));
+  });
+});
+
+describe("project items: module pages (v1.35 project.page)", () => {
+  it("lists the host's page list as the title bar has it, module pages included", () => {
+    const tt = (key: string) => key;
+    const Glyph = (() => null) as never;
+    const pages = [
+      { kind: "page" as const, meta: { id: "overview", titleKey: "projects.page.overview", icon: Glyph } },
+      { kind: "addon" as const, entry: { item: { id: "x.page", page: "x-board", order: 1, titleKey: "x.page", icon: Glyph } } },
+    ] as never;
+    const items = projectItems([{ kind: "project", id: "site", name: "SITE", badge: "S", color: "blue", online: [], offline: [] }], "local", tt as never, new Set(), () => pages);
+    const board = items.find((i) => i.id === "project:local:site:x-board")!;
+    expect(board).toMatchObject({ title: "SITE › x.page", target: { kind: "page", page: "projects.page", params: { project: "site", tab: "x-board" } } });
+    expect(board.rank).toBeGreaterThan(items.find((i) => i.id === "project:local:site")!.rank);
   });
 });
 

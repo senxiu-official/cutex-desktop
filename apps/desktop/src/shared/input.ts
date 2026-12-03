@@ -44,9 +44,11 @@ export function imageInputItems(images: readonly DraftImage[]): ExtraInput[] {
 }
 
 /** User-message image parts for display: data URLs render, host paths are read through cutex (components/ImageThumbs). */
-export type MessageImage = { kind: "url"; url: string } | { kind: "path"; path: string; /** Display-only receipt encoded by cutex's fixed text marker. */ delivery?: "pathText";
+export type MessageImage = ({ kind: "url"; url: string } | { kind: "path"; path: string; /** Display-only receipt encoded by cutex's fixed text marker. */ delivery?: "pathText";
     /** Absent from older hosts. */ width?: number; height?: number }
-  | { kind: "blob"; blob: MediaBlobDescriptor } | { kind: "unavailable"; mime?: string; size?: number; reason?: string };
+  | { kind: "blob"; blob: MediaBlobDescriptor } | { kind: "unavailable"; mime?: string; size?: number; reason?: string })
+  /** owner-attachment-forward-v1: the image's stable reference on an accepted owner message (cutex:attachment/…). */
+  & { attachmentRef?: string };
 
 /** Decode a media value at an already-known image field; never mine arbitrary text for URLs. */
 export function messageImage(value: unknown, mime?: unknown): MessageImage | null {

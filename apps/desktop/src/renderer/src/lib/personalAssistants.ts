@@ -94,7 +94,8 @@ export const STALE_CODES: ReadonlySet<string> = new Set(["revision_conflict", "d
 /** Retry the same action id: cutex says it is busy / storage is unavailable, or the reply never came. */
 export function keepsActionId(error: unknown): boolean {
   const code = paErrorCode(error);
-  return code === null || code === "assistant_unavailable" || code === "provisioning_in_progress";
+  // r303 approval_rules_full: nothing was created; the owner clears rules and retries the same creation.
+  return code === null || code === "assistant_unavailable" || code === "provisioning_in_progress" || code === "approval_rules_full";
 }
 
 export type RequestGroup = "decide" | "open" | "done";
@@ -104,12 +105,62 @@ export function requestGroup(state: PaRequestState | string): RequestGroup {
   if (state === "queued" || state === "accepted" || state === "clarification") return "open";
   return "done";
 }
+/** r303: a request's passive marker (the Director has not reported / nobody took it), when the host shows them. */
+export type PaPassiveMarker = "reportOverdue" | "notPickedUp";
+export function passiveMarker(r: Pick<PaRequest, "reportOverdue" | "notPickedUp">): PaPassiveMarker | null {
+  return r.reportOverdue ? "reportOverdue" : r.notPickedUp ? "notPickedUp" : null;
+}
+/**
+ * Whether an assistant's host shows the markers: its detail says `passiveRequestMarkers`. A view built from a list
+ * row has not read its capabilities yet: a marker the host sent counts (older hosts send none); a detail without the
+ * capability wins.
+ */
+export function passiveMarkersOn(capabilities: PaCapabilities | null | undefined, fromList = false): boolean {
+  return capabilityOn(capabilities, "passiveRequestMarkers", fromList);
+}
+/** The same rule for any r303 request capability: a detail decides; a list-row view shows what the host sent. */
+export function capabilityOn(capabilities: PaCapabilities | null | undefined, key: keyof PaCapabilities, fromList = false): boolean {
+  if (capabilities?.[key] !== undefined) return capabilities[key] === true;
+  return fromList;
+}
+
+/**
+ * The status a request row shows (r303 stops replace the state while they are what matters): a stop waiting for its
+ * receipt (`stopping`; without a recipient the project has no Director yet), a stop acknowledged on a cancelled
+ * request (`stopped` / `stoppedPartly`). A report or decline that came first keeps its own state (the receipt is listed
+ * in the card). Without stop support: the state.
+ */
+export type PaRequestStatus = { kind: "state"; state: string } | { kind: "stopping"; noDirector: boolean } | { kind: "stopped"; partly: boolean };
+const SETTLED = new Set(["completed", "declined", "cancelled"]);
+export function rowStatus(r: Pick<PaRequest, "state" | "stopRequested" | "stopReceipt">, stops: boolean): PaRequestStatus {
+  if (stops && r.stopRequested && !r.stopReceipt && !SETTLED.has(r.state)) return { kind: "stopping", noDirector: !r.stopRequested.recipient?.sessionId };
+  if (stops && r.stopReceipt && r.state === "cancelled") return { kind: "stopped", partly: r.stopReceipt.outcome === "partiallyOccurred" };
+  return { kind: "state", state: r.state };
+}
+/** A stop is waiting for the Director's receipt (no second 撤回, no revision of the goal). */
+export const stopPending = (r: Pick<PaRequest, "state" | "stopRequested" | "stopReceipt">) => !!r.stopRequested && !r.stopReceipt && !SETTLED.has(r.state);
+/**
+ * 撤回 of a sent request on a host with stop receipts: queued, accepted or waiting for clarification, no stop pending.
+ * (One never accepted is cancelled at once; an accepted or possibly accepted one only records the stop — cutex decides.)
+ */
+export const withdrawable = (r: Pick<PaRequest, "state" | "stopRequested" | "stopReceipt">) => (r.state === "queued" || r.state === "accepted" || r.state === "clarification") && !stopPending(r);
+
 export const KNOWN_REQUEST_STATES: readonly string[] = ["awaitingOwner", "queued", "accepted", "clarification", "declined", "completed", "cancelled"];
 /** Only these may be confirmed / cancelled by the owner. */
 export const confirmable = (r: Pick<PaRequest, "state">) => r.state === "awaitingOwner";
 export const cancellable = (r: Pick<PaRequest, "state">) => r.state === "awaitingOwner" || r.state === "queued" || r.state === "clarification";
 
 export const KNOWN_AVAILABILITY: readonly PaAvailability[] = ["ready", "provisioning", "runtimeUnsupported", "disabled", "sessionMissing", "sessionInactive"];
+
+/**
+ * The availability message to show (`personal-assistants.availability.<key>` / `availabilityHint.<key>`), null for one
+ * this app does not know (shown as cutex's own text). r306 hosts say why `runtimeUnsupported`: a missing permission
+ * mode is its own state (audit 2026-12-01: it read 「运行时不支持」).
+ */
+export function availabilityKey(availability: string, reason?: string | null): string | null {
+  if (availability === "runtimeUnsupported" && reason === "assistant_permission_mode_missing") return "permissionModeMissing";
+  return (KNOWN_AVAILABILITY as readonly string[]).includes(availability) ? availability : null;
+}
 
 /** A fresh action id (kept by the caller until the outcome is known). */
 export function newActionId(kind: string): string {

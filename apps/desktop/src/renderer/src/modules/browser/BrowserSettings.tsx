@@ -9,7 +9,6 @@ import { bridge } from "../../bridge";
 import { useBrowserEnabled } from "./tabs";
 import { useBrowserControlSettings } from "./controlSettings";
 import { BrowserHostSettings } from "./BrowserHostSettings";
-import { BrowserClaimSettings } from "./BrowserClaimSettings";
 import { useApp } from "../../store";
 import { SettingsDevicePart, SettingsHostPart } from "../../components/SettingsHostFrame";
 import { SettingsRiskConfirmation } from "../../components/settings/SettingsRiskConfirmation";
@@ -22,7 +21,10 @@ import { BrowserDesktopLoopbackSettings } from "./BrowserDesktopLoopbackSettings
 import { useBrowserIdentities } from "./identities";
 import { DEFAULT_BROWSER_IDENTITY_ID } from "../../../../shared/browserIdentity";
 import { BrowserIdentitiesSection, BrowserResearchSection, BrowserSearchHistorySection } from "./IdentitySettings";
+import { AgentIdentitiesSection } from "./IdentityAccess";
+import { BrowserSendAuditSection } from "./SendAudit";
 import { BrowserIdentitySyncSection } from "./IdentitySyncSettings";
+import { identityDisplayName } from "./identityLabel";
 
 /** The host rows need the relay; a host without it shows 「需要升级 cutex」. */
 const HOST_PART_REQUIRES = ["browser-relay-v1"] as const;
@@ -78,7 +80,7 @@ const SITES_ON_PAGE = 5;
 export function BrowserSitePermissionSettings({ all = false, identityId }: { all?: boolean; identityId?: string }) {
   const { t } = useI18n();
   const identities = useBrowserIdentities((s) => s.state?.identities);
-  const identityName = (id: string | undefined) => (id && id !== DEFAULT_BROWSER_IDENTITY_ID ? identities?.find((i) => i.id === id)?.name ?? id : null);
+  const identityName = (id: string | undefined) => (id && id !== DEFAULT_BROWSER_IDENTITY_ID ? ((i) => (i ? identityDisplayName(i, t) : id))(identities?.find((i) => i.id === id)) : null);
   const [filter, setFilter] = useState("");
   const [entries, setEntries] = useState<BrowserSitePermissionView[] | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
@@ -152,7 +154,7 @@ export function BrowserSettings() {
   }
   // Two parts (review 2026-10-15 UI-02): this computer's browser, then the Settings target host's
   // agent permissions (the host pages' picker; never the focus host in its place).
-  return <><SettingsDevicePart title={t("browser.part.device")} hint={t("browser.part.deviceHint")}><BrowserIdentitiesSection /><BrowserIdentitySyncSection /><BrowserSearchHistorySection /><Section title={t("browser.settings")} hint={t("browser.owner.settingsHint")}
+  return <><SettingsDevicePart title={t("browser.part.device")} hint={t("browser.part.deviceHint")}><BrowserIdentitiesSection /><AgentIdentitiesSection /><BrowserSendAuditSection /><BrowserIdentitySyncSection /><BrowserSearchHistorySection /><Section title={t("browser.settings")} hint={t("browser.owner.settingsHint")}
     actions={<ResetButton onClick={() => save(DEFAULT_BROWSER_CONTROL_SETTINGS)} title={t("browser.settingsReset")} />}>
     <BrowserCursorSettings />
     <SettingRow agents="now" source="local" label={t("browser.hiddenTarget")} hint={t("browser.hiddenTargetHint")} reset={<ResetButton disabled={settings.hiddenTarget === DEFAULT_BROWSER_CONTROL_SETTINGS.hiddenTarget} onClick={() => save({ ...settings, hiddenTarget: DEFAULT_BROWSER_CONTROL_SETTINGS.hiddenTarget })} />}>
@@ -190,6 +192,6 @@ export function BrowserSettings() {
   </Section><BrowserExternalPagesSettings /><BrowserSitePermissionSettings /><BrowserResearchSection /></SettingsDevicePart>
   <SettingsHostPart title={t("browser.desktopLoopback.title")}><BrowserDesktopLoopbackSettings /></SettingsHostPart>
   <SettingsHostPart title={t("browser.part.host")} hint={t("browser.part.hostHint")} requires={HOST_PART_REQUIRES}>
-    <BrowserHostSettings /><BrowserClaimSettings />
+    <BrowserHostSettings />
   </SettingsHostPart></>;
 }

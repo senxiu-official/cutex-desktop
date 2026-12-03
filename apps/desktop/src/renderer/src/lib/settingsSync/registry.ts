@@ -36,6 +36,13 @@ export interface SyncCategory {
   write(values: SyncValues, ctx: SyncContext): void;
   /** Called when this device's values may have changed (a periodic check covers categories without one). */
   subscribe?(onChange: () => void): () => void;
+  /**
+   * The synced fields this device does not hold, compared by meaning (default: lib/settingsSync/model lackingKeys, key
+   * order ignored). A category says what its `write` would take: values it cannot use (a module, host or style this
+   * device lacks) and values it already covers (「已看」 only grows) are no difference. 「本机设置和同步设置不一样」 and
+   * 「用同步设置」 both go by this, so applying once always settles it.
+   */
+  lacking?(local: SyncValues, synced: SyncValues, ctx: SyncContext): string[];
   /** A short line naming the values (e.g. 「主题 深色 · 强调色 靛蓝」); empty values → "". */
   summary(values: SyncValues, t: Translate, ctx: SyncContext): string;
 }

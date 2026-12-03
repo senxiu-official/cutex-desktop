@@ -2,21 +2,24 @@
 import { openModifiers } from "../lib/openModifiers";
 import { useContext, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Bot, ChevronDown, ChevronRight, CircleQuestionMark, CircleStop, FilePen, Globe, Loader2, ShieldAlert, ShieldX, SquareTerminal, Wrench, X } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleQuestionMark, CircleStop, FilePen, Globe, LoaderCircle, ShieldAlert, ShieldX, SquareTerminal, Wrench, X } from "lucide-react";
+import { EVENT_ICONS } from "../lib/eventIcons";
 import { useI18n, type MessageKey } from "../i18n";
 import { contextMenu } from "../lib/contextMenu";
 import { toolMenu } from "../lib/menus";
 import type { RawItem } from "../lib/timeline";
 import { approvalOutcome, diffCounts, isFailed, isRunning, toolDetail, toolLiveness, toolOutput } from "../lib/workGroups";
-import { parseFileLink, rootFor, scopeFor } from "../lib/workspace";
+import { parseFileLink } from "../lib/workspace";
 import { agentState, useApp, viewOf } from "../store";
-import { convSignal, useConvHost, useConvScope, useConvSession, useConvSidebar } from "../lib/conversationScope";
+import { convSignal, useConvHost, useConvScope, useConvSession, useConvWorkspace } from "../lib/conversationScope";
 import { toolErrorText, type TaskRowOutcome } from "../lib/taskRows";
 import { ToolTimelineContext, turnRunningOf } from "../lib/toolTimeline";
 import { ToolErrorText } from "./ToolErrorText";
 import { openPath } from "../lib/sideOpen";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { SelectionActions } from "./SelectionActions";
+import { HoverText } from "./HoverCard";
+import { SubagentIcon } from "./AgentIcons";
 
 function formatMs(ms: number): string {
   const s = Math.round(ms / 1000);
@@ -56,13 +59,15 @@ export interface ToolSafetyBlock {
 function ToolIcon({ item, liveness, blocked, approval, icon, failed, uncertain }: { item: RawItem; liveness: ReturnType<typeof toolLiveness>; blocked: boolean; approval: ReturnType<typeof approvalOutcome>; icon?: LucideIcon; failed: boolean; uncertain: boolean }) {
   if (liveness === "background") return <SquareTerminal size={13} className="text-accent" />;
   if (liveness === "interrupted") return <CircleStop size={13} className="text-subtle" />;
-  if (isRunning(item)) return <Loader2 size={13} className="animate-spin text-accent" />;
+  if (isRunning(item)) return <LoaderCircle size={13} className="animate-spin text-accent" />;
   if (blocked) return <ShieldAlert size={13} className="text-warn-text" />;
   if (approval === "required") return <ShieldAlert size={13} className="text-warn-text" />;
   if (approval === "denied") return <ShieldX size={13} className="text-subtle" />;
   if (uncertain) return <CircleQuestionMark size={13} className="text-warn-text" />;
   if (failed) return <X size={13} className="text-danger" />;
-  const Icon = icon ?? (item.type === "commandExecution" ? SquareTerminal : item.type === "fileChange" ? FilePen : item.type === "collabAgentToolCall" ? Bot : item.type === "webSearch" ? Globe : Wrench);
+  // cutex service_* calls: the services icon (lib/eventIcons), as on the services shelf and their notifications.
+  const service = item.type === "mcpToolCall" && item.server === "cutex" && typeof item.tool === "string" && item.tool.startsWith("service_");
+  const Icon = icon ?? (service ? EVENT_ICONS.service : item.type === "commandExecution" ? SquareTerminal : item.type === "fileChange" ? FilePen : item.type === "collabAgentToolCall" ? SubagentIcon : item.type === "webSearch" ? Globe : Wrench);
   return <Icon size={13} className="text-subtle" />;
 }
 
@@ -73,12 +78,9 @@ export function PlainToolRow({ item, safetyBlock = null, presentation }: { item:
   const userToggle = useUserLayoutToggle();
   const conv = useConvScope();
   const [open, setOpen] = useState(false);
-  const sidebar = useConvSidebar();
-  const selectedId = useConvSession();
   const { key, detail } = presentation ?? toolLabel(item);
   const output = toolOutput(item);
-  const scope = scopeFor(sidebar, selectedId);
-  const root = scope ? rootFor(sidebar, scope) : null;
+  const { root } = useConvWorkspace();
   const files = item.type === "fileChange" ? ((item.changes as { path: string }[] | undefined) ?? []).map((c) => ({ raw: c.path, link: parseFileLink(c.path, root) })) : [];
   const linked = files.flatMap((f) => (f.link ? [{ path: f.link.path }] : []));
   const liveness = useToolLiveness(item);
@@ -131,7 +133,7 @@ export function PlainToolRow({ item, safetyBlock = null, presentation }: { item:
             )}
           </span>
         ) : (
-          <code className="min-w-0 truncate font-mono text-subtle" title={detail}>{detail}</code>
+          <HoverText as="code" mono className="min-w-0 truncate font-mono text-subtle" text={detail}>{detail}</HoverText>
         )}
         {counts && (
           <span data-tool-counts="" className="shrink-0 font-mono text-caption/[inherit] tabular-nums">

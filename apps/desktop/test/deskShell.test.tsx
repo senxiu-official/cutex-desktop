@@ -50,7 +50,7 @@ vi.mock("../src/renderer/src/components/PaneHost", async () => {
 vi.mock("../src/renderer/src/components/ChipTray", () => ({ DesktopBackground: seen.part("background"), TrayFrame: ({ children }: { children: ReactNode }) => (seen.parts.add("tray"), children) }));
 vi.mock("../src/renderer/src/components/side/SideInstanceLayer", () => ({ SideInstanceLayer: seen.part("instances") }));
 vi.mock("../src/renderer/src/components/SettingsShelf", () => ({ SettingsShelf: seen.part("settings") }));
-vi.mock("../src/renderer/src/components/WindowControls", () => ({ LinuxControls: () => null, CaptionSpace: () => null }));
+vi.mock("../src/renderer/src/components/WindowControls", () => ({ WindowButtons: () => null }));
 
 import { DeskWindows } from "../src/renderer/src/components/DeskWindows";
 import { useDesks } from "../src/renderer/src/lib/deskStore";

@@ -28,12 +28,11 @@ vi.mock("../src/renderer/src/components/Avatar", () => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { mentionWireText, mentionPlainText, mentionRichText, noteMentionWire, wireForSend, resetMentionWireForTest, MENTION_WIRE_KEY } = await import("../src/renderer/src/lib/mentionWire");
-const { agentMentionMarkdown } = await import("../src/renderer/src/lib/agentMentions");
-const { profileMentionText, profileMentionTokens } = await import("../src/renderer/src/lib/profileMentions");
+const { mentionWireText, mentionPlainText, mentionRichText, noteMentionWire, wireForSend, resetMentionWireForTest } = await import("../src/renderer/src/lib/mentionWire");
+const { agentMentionMarkdown, profileMentionText, profileMentionTokens, MENTION_WIRE_KEY } = await import("@cutex-desktop/cutex-client/mentions");
 const { MentionText } = await import("../src/renderer/src/components/MentionText");
 
-const ASTRA = "cutex.00000000-0000-7000-8000-000000000001";
+const ASTRA = "cutex.00000000-0010-7000-8000-000000000001";
 const TWIN = "cutex.ag-astra-twin";
 const FAR = "cutex.ag-far";
 const OTHER = "cutex.ag-other";
@@ -98,7 +97,7 @@ describe("the wire text", () => {
     expect(mentionWireText(chip("Astra", ASTRA), "local", ME)).toBe(`[@Astra](cutex:agent/${ASTRA})`);
     expect(mentionWireText(chip("Old", OLD), "local", ME)).toBe(`[@Old](cutex:agent/${OLD})`);
     expect(mentionWireText(chip("Gone", "cutex.ag-gone-agent"), "local", ME)).toBe("[@Gone](cutex:agent/cutex.ag-gone-agent)");
-    expect(mentionWireText(agentMentionMarkdown("Gone", "cutex.ag-gone-agent", "hostb"), "local", ME)).toBe("[@Gone@hostb](cutex:agent/cutex.ag-gone-agent@hostb)");
+    expect(mentionWireText(agentMentionMarkdown("Gone", "cutex.ag-gone-agent", "remote"), "local", ME)).toBe("[@Gone@remote](cutex:agent/cutex.ag-gone-agent@remote)");
   });
   it("a draft already in wire form is sent as it is (nothing to remember)", () => {
     const draft = `请 ${chip("Astra", ASTRA)} 看看`;
@@ -135,7 +134,7 @@ describe("user bubble", () => {
     expect(div.textContent).toBe("@Astra Prime 你好 @Far");
   });
   it("an id not in the current lists (archived, host offline) falls back to a plain @name chip", () => {
-    act(() => root.render(h(MentionText, { text: "[@Ghost@hostb](cutex:agent/cutex.ag-ghost@hostb) 在吗", hostId: "local", sessionId: ME })));
+    act(() => root.render(h(MentionText, { text: "[@Ghost@remote](cutex:agent/cutex.ag-ghost@remote) 在吗", hostId: "local", sessionId: ME })));
     const ghost = div.querySelector('[data-agent-mention="cutex.ag-ghost"]')!;
     expect(ghost.textContent).toBe("@Ghost");
     expect(ghost.querySelector("[data-mention-avatar]")).toBeNull();

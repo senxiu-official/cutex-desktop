@@ -79,24 +79,26 @@ export function DesktopLayer({ reason, hostId: _focus, tray = false }: PaneDeskt
       <div className="relative h-full overflow-y-auto" style={{ paddingTop: geo.content.top, paddingRight: geo.content.right, paddingBottom: tray ? `calc(${geo.content.bottom}px + var(--tray-extra, 0px))` : geo.content.bottom, paddingLeft: geo.content.left }} data-home-content="">
         <DeskSurface />
       </div>
+      {/* The arranging bar floats over the desk (owner 2026-12-02 「编辑桌面时，这玩意会挤压位置」): it takes no room, the
+          widgets and the grid stay where they are; it fades and lets the pointer through while a widget is dragged (home.css). */}
       {editing && (
-        <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full bg-raised py-1.5 pr-1.5 pl-4 text-xs whitespace-nowrap shadow-lg" data-home-editbar="">
+        <div className="home-editbar absolute top-2 left-1/2 z-30 flex h-9 -translate-x-1/2 items-center gap-2 py-1 pr-1 pl-3 text-xs whitespace-nowrap" data-home-editbar="">
           <Pencil size={12} />
           {t("home.desk.hint")}
-          <button disabled={!canUndo} onClick={() => useDeskUi.getState().undo?.()} className="inline-flex items-center gap-1 rounded-full bg-hover px-2.5 py-1 disabled:opacity-40" data-home-undo="">
+          <button disabled={!canUndo} onClick={() => useDeskUi.getState().undo?.()} className="inline-flex h-7 items-center gap-1 rounded-ctl bg-hover px-2.5 disabled:opacity-40" data-home-undo="">
             <Undo2 size={12} />
             {t("home.desk.undo")}
           </button>
-          <button onClick={() => useDeskUi.getState().reset?.()} className="inline-flex items-center gap-1 rounded-full bg-hover px-2.5 py-1" data-home-reset="">
+          <button onClick={() => useDeskUi.getState().reset?.()} className="inline-flex h-7 items-center gap-1 rounded-ctl bg-hover px-2.5" data-home-reset="">
             <RotateCcw size={12} />
             {t("home.desk.reset")}
           </button>
-          <button onClick={() => setHomeEditing(true, !panel)} aria-expanded={panel} className="inline-flex items-center gap-1 rounded-full bg-hover px-2.5 py-1" data-home-openpanel="">
+          <button onClick={() => setHomeEditing(true, !panel)} aria-expanded={panel} className="inline-flex h-7 items-center gap-1 rounded-ctl bg-hover px-2.5" data-home-openpanel="">
             <Pencil size={12} />
             {t("home.edit")}
             {panel ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </button>
-          <button onClick={() => setHomeEditing(false)} className="rounded-full bg-accent px-3 py-1 font-medium text-on-accent">
+          <button onClick={() => setHomeEditing(false)} className="h-7 rounded-ctl bg-accent px-3 font-medium text-on-accent">
             {t("home.done")}
           </button>
         </div>

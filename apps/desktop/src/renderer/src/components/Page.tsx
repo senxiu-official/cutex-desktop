@@ -24,6 +24,18 @@ export function holdPageBody(from: Element | null = null): void {
   holdBody?.(from);
 }
 
+/**
+ * The page column's two widths (owner 2026-12-03, a wide Shelf showed 委托 as a strip in the middle): "reading" for
+ * forms and text (settings, new project, start cards) — 48rem; "wide" for lists, tables and boards (the project page's
+ * tabs, 委托, 服务, 作业, 工作流, 审批) — up to WIDE_PAGE_REM, still centred on a very wide window.
+ */
+export type PageWidth = "reading" | "wide";
+export const WIDE_PAGE_REM = 96;
+const WIDTH_CLASS: Record<PageWidth, { alone: string; withAside: string }> = {
+  reading: { alone: "max-w-3xl", withAside: "max-w-[71rem]" },
+  wide: { alone: "max-w-[96rem]", withAside: "max-w-[96rem]" },
+};
+
 /** The column is wide enough for the page (48rem) and an aside (20rem) side by side, with gaps and padding. */
 const BODY_FLAGS = { wide: widthAtLeast(73) };
 
@@ -32,8 +44,10 @@ const BODY_FLAGS = { wide: widthAtLeast(73) };
  * wide enough, sticky as the page scrolls; after the page otherwise (owner 2026-10-18). Width measured with
  * lib/sizeFlags (no CSS size containers, see there).
  */
-export function PageBody({ children, scrollKey, nested = false, aside }: {
+export function PageBody({ children, scrollKey, nested = false, aside, width = "reading" }: {
   children: ReactNode;
+  /** "reading" (default): 48rem; "wide": lists / tables / boards up to WIDE_PAGE_REM. */
+  width?: PageWidth;
   scrollKey?: string;
   /** This page is a sub-page (it has a way back): back to the page it was opened from restores that page's place. */
   nested?: boolean;
@@ -139,7 +153,7 @@ export function PageBody({ children, scrollKey, nested = false, aside }: {
         opener.current = spot ? { spot, at: performance.now() } : null;
       }}
     >
-      <div className={`mx-auto px-6 py-5 ${wide ? "grid max-w-[71rem] grid-cols-[minmax(0,1fr)_20rem] items-start gap-x-6" : "max-w-3xl"}`}>
+      <div data-page-width={width} className={`mx-auto px-6 py-5 ${wide ? `grid ${WIDTH_CLASS[width].withAside} grid-cols-[minmax(0,1fr)_20rem] items-start gap-x-6` : WIDTH_CLASS[width].alone}`}>
         <div className="min-w-0">{children}</div>
         {aside && <aside className={wide ? "sticky top-2" : "mt-2"}>{aside}</aside>}
       </div>

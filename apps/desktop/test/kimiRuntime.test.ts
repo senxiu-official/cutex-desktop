@@ -10,7 +10,7 @@ import { approvalSourceKeys } from "../src/renderer/src/components/ApprovalSourc
 import { steerDelivery } from "../src/renderer/src/lib/legacyDelivery/pendingSteers";
 import { profileKind, profileRuntimeAvailable } from "../src/renderer/src/lib/profileKind";
 import { initialRuntimes, isKimiNative, newProfilePlan, plannedDefault, previewCompatibility, reasonKey, RUNTIME_LABEL } from "../src/renderer/src/lib/profileVariants";
-import { runtimeEfforts, runtimeModelChoices, variantCatalogModels, variantCatalogView } from "../src/renderer/src/lib/runtimeChoices";
+import { runtimeEfforts, variantCatalogModels, variantCatalogView } from "../src/renderer/src/lib/runtimeChoices";import { runtimeModelChoices } from "@cutex-desktop/cutex-client/models";
 import { KIMI_NOT_RECOMMENDED } from "../src/renderer/src/lib/kimiNotice";
 import { chatModelAndEffort } from "../src/renderer/src/lib/dshModels";
 import { readAcpContext } from "../src/renderer/src/lib/dshContext";

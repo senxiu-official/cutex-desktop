@@ -1,6 +1,6 @@
 import type { BrowserCursorPreferences } from "../shared/browserCursor";
 import type { BrowserCarrierPreferences } from "../shared/browserCarrier";
-import { BROWSER_CHANNEL, type BrowserBridge, type BrowserEvent, type BrowserRequest, type BrowserTabMount, type BrowserTabView, type BrowserTurnShot, type BrowserImage, type BrowserToolItem, type BrowserAgentView, type BrowserHostSettings, type BrowserIdempotencyClearResult, type BrowserClaimPolicyView, type BrowserClaimAllowView, type BrowserClaimAuditView, type BrowserExternalPagesView, type BrowserSitePermissionView, type BrowserProfileTools, type BrowserViewMemory } from "../shared/browser";
+import { BROWSER_CHANNEL, type BrowserBridge, type BrowserEvent, type BrowserRequest, type BrowserTabMount, type BrowserTabView, type BrowserTurnShot, type BrowserImage, type BrowserToolItem, type BrowserAgentView, type BrowserHostSettings, type BrowserIdempotencyClearResult, type BrowserClaimAuditView, type BrowserSendConfirmView, type BrowserSendAuditView, type BrowserExternalPagesView, type BrowserSitePermissionView, type BrowserProfileTools, type BrowserViewMemory } from "../shared/browser";
 import type { HostBinding } from "../shared/hosts";
 import type { WhatsAppWatchView } from "../shared/browser";
 
@@ -41,6 +41,10 @@ export function browserBridge(options: BrowserPreloadOptions): BrowserBridge {
         dismissLoginWarning: (tabKey, origin) => call({ op: "dismissLoginWarning", tabKey, origin }) as Promise<void>,
         openOwnerCopy: tabKey => call({ op: "openOwnerCopy", tabKey }) as Promise<{ tabKey: string; url: string }>,
         reserveOwnerTab: browserIdentityId => call({ op: "reserveOwnerTab", ...(browserIdentityId !== undefined ? { browserIdentityId } : {}) }) as Promise<{ tabKey: string }>,
+        sendConfirms: () => call({ op: "sendConfirms" }) as Promise<BrowserSendConfirmView[]>,
+        sendConfirmCrop: confirmId => call({ op: "sendConfirmCrop", confirmId }) as Promise<BrowserImage | null>,
+        sendConfirmAnswer: (confirmId, allow) => call({ op: "sendConfirmAnswer", confirmId, allow }) as Promise<void>,
+        sendAudit: () => call({ op: "sendAudit" }) as Promise<BrowserSendAuditView[]>,
         list: () => call({ op: "list" }) as Promise<BrowserTabView[]>,
         turnShots: (sessionId, turnId) => call({ op: "turnShots", sessionId, turnId }) as Promise<BrowserTurnShot[]>,
         turnShot: id => call({ op: "turnShot", id }) as Promise<BrowserImage>,
@@ -51,11 +55,8 @@ export function browserBridge(options: BrowserPreloadOptions): BrowserBridge {
         desktopLoopbackChallenge: (tabKey, url) => call({ op: "desktopLoopbackChallenge", tabKey, url }) as Promise<{ nonce: string }>,
         clearIdempotency: cutexSessionId => call({ op: "clearIdempotency", ...(cutexSessionId ? { cutexSessionId } : {}) }) as Promise<BrowserIdempotencyClearResult>,
         profileTools: (profile, enabled, surface) => call({ op: "profileTools", profile, ...(enabled !== undefined ? { enabled } : {}), ...(surface !== undefined ? { surface } : {}) }) as Promise<BrowserProfileTools>,
-        grantAgent: (tabKey, sessionId, settings, approvalId, expected, options) => call({ op: "grantAgent", tabKey, sessionId, settings, expected, ...(approvalId ? { approvalId } : {}), ...(approvalId && options?.remember ? { remember: true as const } : {}) }) as Promise<void>,
+        grantAgent: (tabKey, sessionId, settings, approvalId, expected) => call({ op: "grantAgent", tabKey, sessionId, settings, expected, ...(approvalId ? { approvalId } : {}) }) as Promise<void>,
         claimOpen: (approvalId, settings) => call({ op: "claimOpen", approvalId, settings }) as Promise<void>,
-        claimPolicy: (profile, mode) => call({ op: "claimPolicy", profile, ...(mode !== undefined ? { mode } : {}) }) as Promise<BrowserClaimPolicyView>,
-        claimAllows: () => call({ op: "claimAllows" }) as Promise<BrowserClaimAllowView[]>,
-        claimAllowRevoke: (sessionId, origin) => call({ op: "claimAllowRevoke", sessionId, ...(origin !== undefined ? { origin } : {}) }) as Promise<void>,
         claimAudit: () => call({ op: "claimAudit" }) as Promise<BrowserClaimAuditView[]>,
         holdReady: (tabKey, leaseId, held) => call({ op: "holdReady", tabKey, leaseId, held }) as Promise<void>,
         releaseLease: (tabKey, leaseId, owner) => call({ op: "releaseLease", tabKey, leaseId, ...(owner ? { owner: true as const } : {}) }) as Promise<void>,
@@ -68,6 +69,9 @@ export function browserBridge(options: BrowserPreloadOptions): BrowserBridge {
         setZoom: (tabKey, action) => call({ op: "setZoom", tabKey, action }) as Promise<void>,
         setMuted: (tabKey, muted) => call({ op: "setMuted", tabKey, muted }) as Promise<void>,
         pauseMedia: tabKey => call({ op: "pauseMedia", tabKey }) as Promise<void>,
+        presenterStart: tabKey => call({ op: "presenterStart", tabKey }) as Promise<void>,
+        presenterEnd: tabKey => call({ op: "presenterEnd", tabKey }) as Promise<void>,
+        presenterFocus: tabKey => call({ op: "presenterFocus", tabKey }) as Promise<void>,
         rememberView: tabKey => call({ op: "rememberView", tabKey }) as Promise<void>,
         restoreView: tabKey => call({ op: "restoreView", tabKey }) as Promise<void>,
         viewMemory: tabKey => call({ op: "viewMemory", tabKey }) as Promise<BrowserViewMemory>,
@@ -89,8 +93,9 @@ function identityBridge(options: BrowserPreloadOptions): BrowserIdentityBridge {
   const call = <T>(request: BrowserIdentityRequest) => options.invoke(BROWSER_IDENTITY_CHANNEL, request as never, null) as Promise<T>;
   return {
     state: () => call({ op: "state" }),
-    create: (name, color, initial) => call({ op: "create", name, color, ...(initial !== undefined ? { initial } : {}) }),
+    create: (name, color, initial, look) => call({ op: "create", name, color, ...(initial !== undefined ? { initial } : {}), ...(look !== undefined ? { look } : {}) }),
     update: (id, expectedRevision, change) => call({ op: "update", id, expectedRevision, ...change }),
+    pickImage: () => call({ op: "pickImage" }),
     setCurrent: (id) => call({ op: "setCurrent", id }),
     signOut: (id) => call({ op: "signOut", id }),
     signOutHost: (id, hostId) => call({ op: "signOutHost", id, hostId }),
@@ -116,6 +121,9 @@ function identityBridge(options: BrowserPreloadOptions): BrowserIdentityBridge {
     syncState: () => call({ op: "syncState" }),
     setHostSync: (hostId, enabled) => call({ op: "setHostSync", hostId, enabled }),
     confirmCleanup: (identityId, deletionRevision) => call({ op: "confirmCleanup", identityId, deletionRevision }),
+    setAccess: (id, expectedRevision, access) => call({ op: "setAccess", id, expectedRevision, access }),
+    agentIdentities: () => call({ op: "agentIdentities" }),
+    clearAgentIdentity: key => call({ op: "clearAgentIdentity", key }),
     subscribe: (listener) => options.subscribeIdentities?.(listener) ?? (() => {}),
   };
 }

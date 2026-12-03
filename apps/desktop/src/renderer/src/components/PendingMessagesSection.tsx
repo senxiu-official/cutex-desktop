@@ -22,7 +22,7 @@ import { CancelSendButton } from "./CancelSendButton";
 import { HiddenUndo } from "./HiddenUndo";
 import { matchCancelable, useCancelableSends, type CancelSend } from "../lib/cancelSend";
 import { hiddenKey, useHiddenRows, visibleRows } from "../lib/legacyDelivery/hiddenRows";
-import { ArrowDownLeft } from "lucide-react";
+import { EVENT_ICONS } from "../lib/eventIcons";
 import { useI18n } from "../i18n";
 import { peerSenderOf, wakeableNotes, type AgentMessageRecord } from "../lib/legacyDelivery/agentMessages";
 import { useAgentMessages } from "../lib/agentMessageStore";
@@ -40,6 +40,7 @@ import { useRowTime } from "../lib/queueRowTime";
 import { hasNoteDiagnostics } from "../lib/inputLedger/noteDelivery";
 import { diagnosticLines } from "../lib/inputLedger/noteDeliveryView";
 import { RowAge, RowFullText } from "./RowFullText";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 function wakeTexts(t: ReturnType<typeof useI18n>["t"], label: PendingWakeLabel): { text: string; hint?: string } {
   const hint = wakeHintOf(label);
@@ -80,10 +81,10 @@ function MessageRow({ message, busy, label, cancel, ranSince, hostId }: { messag
   return (
     <div className="min-w-0">
       <div className={`flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 text-xs ${failed ? "bg-danger/5" : ""}`} data-testid="pending-message" data-state={message.state}>
-        <ArrowDownLeft size={13} className="shrink-0 text-accent" />
+        <EVENT_ICONS.message size={13} className="shrink-0 text-accent" aria-label={t("agentMsg.kind.note")} data-event-icon="message" />
         <span className="shrink-0 text-muted">{t("conversation.from")}</span>
         <SenderAvatar id={message.from} sourceKind={peer ? null : message.sourceKind} name={name} size={16} />
-        <span className="min-w-0 max-w-[16em] shrink-0 truncate whitespace-nowrap font-medium" data-tip={name} data-tip-overflow="">{name}</span>
+        <span className="min-w-0 max-w-[16em] shrink-0 truncate whitespace-nowrap font-semibold" data-tip={name} data-tip-overflow="">{name}</span>
         {peer && (
           <Tag title={peerHost?.ambiguous ? `${t("agentMsg.remoteHint", { host: peerHost.name })}\n${t("crossHost.instance", { id: peerHost.instanceId })}` : t("agentMsg.remoteHint", { host: peerHost?.name ?? peer.host })} data-testid="pending-message-remote" data-cross-host-peer={peerHost?.instanceId}>
             {t("agentMsg.remote")}
@@ -99,7 +100,7 @@ function MessageRow({ message, busy, label, cancel, ranSince, hostId }: { messag
               {t("agentMsg.state.failed")}
             </span>
             <button onClick={() => useAgentMessages.getState().dismiss(message.messageId)} title={t("agentMsg.pending.dismiss")} className="shrink-0 rounded-md px-1.5 py-0.5 text-muted hover:text-danger">
-              ✕
+              <Icon name="close" size="xs" />
             </button>
           </>
         ) : (

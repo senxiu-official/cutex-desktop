@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { EventEnvelope } from "@cutex-desktop/protocol";
 import { readComponentStatus, readComponentDsh } from "@cutex-desktop/cutex-client";
 import { agentFeaturesOf, canRewindFiles, changesSettingsLive, lacks, steerAction } from "./agentFeatures";
-import { DSH_DEFAULT_MODEL, DSH_FALLBACK_MODELS, dshEffortOf, dshModelIds } from "./dshModels";
+import { DSH_DEFAULT_MODEL, DSH_FALLBACK_MODELS, dshEffortOf, dshModelIds } from "@cutex-desktop/cutex-client/models";
 import { createRequestOf } from "./profileCreate";
 import { profileKind, profileRuntimeAvailable } from "./profileKind";
 import { applyEvent, contextUsageOf, seedContextUsage, timelineFromThreadRead } from "./timeline";

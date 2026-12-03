@@ -112,6 +112,9 @@
   --card-border: rgba(20, 20, 30, 0.07);
   /* 浏览器身份 tab tints (design browser-profiles v3 §2): colour per identity, mixed into the tab at these strengths. */
   --identity-teal: #0d9488; --identity-violet: #7c3aed; --identity-orange: #c2410c; --identity-indigo: #4f46e5; --identity-pink: #db2777; --identity-slate: #475569;
+  /* Added presets (owner 2026-12-02) and the lightness clamp that keeps an owner's own colour readable here. */
+  --identity-cyan: #0e7490; --identity-sky: #0369a1; --identity-blue: #2563eb; --identity-fuchsia: #a21caf; --identity-amber: #b45309; --identity-yellow: #a16207; --identity-lime: #4d7c0f; --identity-stone: #78716c;
+  --identity-l-min: 0.42; --identity-l-max: 0.6;
   --identity-tint: 9%; --identity-tint-hover: 15%; --identity-tint-active: 20%;
   color-scheme: light;
 }
@@ -169,11 +172,15 @@
     --hover: rgba(255, 255, 255, 0.06);
     --card-border: rgba(255, 255, 255, 0.06);
     --identity-teal: #2dd4bf; --identity-violet: #a78bfa; --identity-orange: #fb923c; --identity-indigo: #818cf8; --identity-pink: #f472b6; --identity-slate: #94a3b8;
+    --identity-cyan: #22d3ee; --identity-sky: #38bdf8; --identity-blue: #60a5fa; --identity-fuchsia: #e879f9; --identity-amber: #fbbf24; --identity-yellow: #facc15; --identity-lime: #a3e635; --identity-stone: #a8a29e;
+    --identity-l-min: 0.72; --identity-l-max: 0.86;
     --identity-tint: 14%; --identity-tint-hover: 20%; --identity-tint-active: 26%;
     color-scheme: dark;
+    --app-logo-halo: drop-shadow(0 0 1px rgb(255 255 255 / 0.4));
   }
 }
 :root[data-theme="dark"] {
+  --app-logo-halo: drop-shadow(0 0 1px rgb(255 255 255 / 0.4));
   --bg: #161616;
   --surface: #1c1c1d;
   --surface-2: #262628;
@@ -197,6 +204,8 @@
   --hover: rgba(255, 255, 255, 0.06);
   --card-border: rgba(255, 255, 255, 0.06);
   --identity-teal: #2dd4bf; --identity-violet: #a78bfa; --identity-orange: #fb923c; --identity-indigo: #818cf8; --identity-pink: #f472b6; --identity-slate: #94a3b8;
+  --identity-cyan: #22d3ee; --identity-sky: #38bdf8; --identity-blue: #60a5fa; --identity-fuchsia: #e879f9; --identity-amber: #fbbf24; --identity-yellow: #facc15; --identity-lime: #a3e635; --identity-stone: #a8a29e;
+  --identity-l-min: 0.72; --identity-l-max: 0.86;
   --identity-tint: 14%; --identity-tint-hover: 20%; --identity-tint-active: 26%;
   color-scheme: dark;
 }
@@ -1874,6 +1883,74 @@ body {
 :root[data-titlebar-frost]:not([data-edge-to-edge]) .window-desk ~ * [data-window-titlebar] {
   backdrop-filter: none;
 }
+/* ── The window bar on the desktop (owner 2026-12-02: 「三个漂浮栏如何美化？desktop 模式下不显示那个阴影条」) ──
+   While the desktop shows (<html data-desk-state="empty">) the bar has no band of its own: only its groups float,
+   each a frosted capsule (the same once-blurred desktop, components/AcrylicFrost TitlebarFrost, clipped to the
+   capsules instead of the whole bar) of one height, radius, edge and spacing, the window buttons the app draws in
+   one of their own (components/WindowControls WindowButtons). Each
+   group's glass and icons follow the cover under it (modules/home/deskInk → data-bar-ink[-<group>]: dark icons on
+   light glass over a light cover, light icons on dark glass over a dark one). Other pages are unchanged. */
+:root[data-desk-state="empty"]:not([data-edge-to-edge]) .window-desk ~ * [data-window-titlebar] {
+  background: transparent;
+  backdrop-filter: none;
+}
+:root[data-desk-state="empty"][data-bar-ink="dark"] [data-window-titlebar],
+:root[data-desk-state="empty"][data-bar-ink-scope="dark"] [data-window-bar="scope"],
+:root[data-desk-state="empty"][data-bar-ink-search="dark"] [data-window-bar="search"],
+:root[data-desk-state="empty"][data-bar-ink-page="dark"] [data-window-bar="page"],
+:root[data-desk-state="empty"][data-bar-ink-actions="dark"] [data-window-bar="actions"],
+:root[data-desk-state="empty"][data-bar-ink-caption="dark"] [data-window-bar="caption"] {
+  --bar-glass: rgba(255, 255, 255, 0.58);
+  --bar-outline: rgba(16, 24, 48, 0.1);
+  --bar-edge: rgba(255, 255, 255, 0.7);
+  --bar-ink: #16171d;
+}
+:root[data-desk-state="empty"][data-bar-ink="light"] [data-window-titlebar],
+:root[data-desk-state="empty"][data-bar-ink-scope="light"] [data-window-bar="scope"],
+:root[data-desk-state="empty"][data-bar-ink-search="light"] [data-window-bar="search"],
+:root[data-desk-state="empty"][data-bar-ink-page="light"] [data-window-bar="page"],
+:root[data-desk-state="empty"][data-bar-ink-actions="light"] [data-window-bar="actions"],
+:root[data-desk-state="empty"][data-bar-ink-caption="light"] [data-window-bar="caption"] {
+  --bar-glass: rgba(28, 30, 40, 0.4);
+  --bar-outline: rgba(255, 255, 255, 0.16);
+  --bar-edge: rgba(255, 255, 255, 0.08);
+  --bar-ink: #ffffff;
+}
+:root[data-desk-state="empty"][data-bar-ink]:not([data-edge-to-edge]) .window-desk ~ * .titlebar-capsule {
+  --titlebar-ink: color-mix(in srgb, var(--bar-ink) 88%, transparent);
+  height: 32px;
+  background: var(--bar-glass);
+  border: 1px solid var(--bar-outline);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 var(--bar-edge), 0 4px 16px rgba(0, 0, 0, 0.1);
+  color: var(--titlebar-ink);
+}
+/* No blurred copy of the desktop (TitlebarFrost not mounted): the capsules blur what is behind them themselves. */
+:root[data-desk-state="empty"][data-bar-ink]:not([data-titlebar-frost]):not([data-edge-to-edge]) .window-desk ~ * .titlebar-capsule {
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+/* A popup opened inside a bar group (主机 menu, the restore notice, …) is the theme's, not the cover's: its text and
+   ink go back to the theme's foreground (owner 2026-12-02: dark text in the dark host menu over a light cover). */
+[data-window-titlebar] :is([role="menu"], [role="dialog"], [role="listbox"], [role="tooltip"], .float) {
+  --titlebar-ink: var(--fg);
+  color: var(--fg);
+  text-shadow: none;
+}
+/* Hover / pressed in the capsule's own ink (the theme's hover fill does not read on dark glass). */
+:root[data-desk-state="empty"][data-bar-ink]:not([data-edge-to-edge]) .window-desk ~ * .titlebar-capsule button:not([data-window-bar], [data-window-button="close"], [role="menu"] *, [role="dialog"] *, .float *):is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background-color: color-mix(in srgb, var(--bar-ink) 13%, transparent);
+  color: var(--bar-ink);
+}
+:root[data-desk-state="empty"][data-bar-ink]:not([data-edge-to-edge]) .window-desk ~ * .titlebar-capsule button:not([data-window-bar], [data-window-button="close"], [role="menu"] *, [role="dialog"] *, .float *):active {
+  background-color: color-mix(in srgb, var(--bar-ink) 20%, transparent);
+}
+:root[data-desk-state="empty"][data-bar-ink]:not([data-edge-to-edge]) .window-desk ~ * [data-window-bar="search"]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--bar-glass) 86%, var(--bar-ink));
+}
+:root[data-desk-state="empty"][data-bar-ink]:not([data-edge-to-edge]) .window-desk ~ * [data-window-bar="search"] kbd {
+  border-color: color-mix(in srgb, var(--bar-ink) 28%, transparent);
+  color: var(--titlebar-ink);
+}
 .acrylic-frost {
   position: absolute;
   inset: 0;
@@ -2214,7 +2291,7 @@ nav[data-sidebar-roster="roster"]:not([data-stick-off]) [data-stick="project"] {
    2026-11-18). An acrylic card is see-through: no opaque colour there, so Chrome did not give that list a layer of its
    own and scrolled it by re-rastering it (DevTools: "raster-inducing scroll") while the titles' animations moved their
    own layers on the compositor — out of step with the rows whenever the raster fell behind: on Linux (owner 2026-11-24,
-   Hostb, 145%, acrylic) the titles trailed the rows by up to a flick's distance, the rows showing above them, or the
+   Remote, 145%, acrylic) the titles trailed the rows by up to a flick's distance, the rows showing above them, or the
    bottom stack flashed at the top. There the list is promoted (will-change: scroll-position): rows and titles move in
    the same compositor frame; its text is grayscale, as text on a see-through card mostly is anyway. */
 nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) { background: var(--bg) local; }
@@ -2248,36 +2325,102 @@ nav[data-sidebar-roster="roster"]:not([data-stick-off]) [data-stick]::before {
   right: calc(-1 * var(--stick-right, 0px));
   background: inherit;
 }
+/* 无缝的黑条 (owner 2026-12-03, replacing 2026-12-02's separate rounded cards): every 文件夹 / 系统行 title — 个人助理 too —
+   always has the band's colour, where it rests as well (the same colour stuck or not: nothing jumps as it sticks or lets
+   go). The band is the title's ::before, edge to edge and square, 1px over its neighbours (fractional pixels never leave
+   a seam), with no ring or shadow of its own, so the stacked titles read as one continuous band. Its only line is on the
+   band's edge toward the rows (::after, a hairline RosterStick fades in on the list's scroll timeline under the lowest
+   title of the top stack and over the highest of the bottom stack; lib/rosterStick lineKeys). A 项目 title keeps no
+   background where it rests; stuck, its cover continues the band (below). */
+nav[data-sidebar-roster="roster"], [data-roster-lists] {
+  --stick-band: var(--bg);
+  --stick-band-line: color-mix(in oklab, var(--border) 80%, transparent);
+}
+@layer base {
+  nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) [data-stick="edge"] { background-color: transparent; }
+}
+nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) [data-stick="edge"]::before { background: var(--stick-band); }
+nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) [data-stick="edge"]::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  top: 0;
+  height: 1px;
+  left: calc(-1 * var(--stick-left, 0px));
+  right: calc(-1 * var(--stick-right, 0px));
+  background: var(--stick-band-line);
+  opacity: 0;
+}
+nav[data-sidebar-roster="roster"] [data-stick][data-section-drop-over]::after { content: none; }
+/* The kept 个人助理 group above the list: its title has the same band (the kept box's padding is 0.375rem). */
+[data-sidebar-roster="kept"] [data-stick="edge"] { position: relative; z-index: 1; }
+[data-sidebar-roster="kept"] [data-stick="edge"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0 -0.375rem;
+  background: var(--stick-band);
+}
+/* A 项目 title (CSS sticky under its group's stack, not moved by RosterStick) has no background where it rests (its tint
+   kept; a see-through card shows through it). Stuck, its cover continues the band under its group's title: edge to
+   edge, square, 1px up over the title above, with the band's edge line under it. RosterStick fades the cover in on the
+   list's scroll timeline from where the title leaves its place (lib/rosterStick coverKeys; no container query,
+   settingsCard's guard); without ScrollTimeline it stays hidden. */
+@layer base {
+  nav[data-sidebar-roster="roster"]:not([data-stick-off]) [data-stick="project"] { background-color: transparent; }
+}
+nav[data-sidebar-roster="roster"]:not([data-stick-off]) [data-stick="project"] > [data-stick-cover] {
+  position: absolute; top: -1px; bottom: 0; z-index: -2; pointer-events: none; opacity: 0;
+  left: calc(-1 * var(--stick-left, 0px));
+  right: calc(-1 * var(--stick-right, 0px));
+  background: var(--stick-band);
+  box-shadow: 0 1px 0 0 var(--stick-band-line);
+}
+
+/* 滚动时保持显示: the kept 个人助理 group sits above the list, not in it. Its hairline shows only once the list has scrolled
+   under it (a scroll-driven fade over the first 8px; owner 2026-12-02, no line or band at rest). */
+[data-roster-lists] { timeline-scope: --roster-list; }
+nav[data-sidebar-roster] { scroll-timeline: --roster-list block; }
+[data-kept-divider] {
+  background: var(--stick-band-line, var(--border));
+  opacity: 0;
+  animation: kept-divider linear both;
+  animation-timeline: --roster-list;
+  animation-range: 0px 8px;
+}
+@keyframes kept-divider { from { opacity: 0; } to { opacity: 1; } }
 /* A drop target's ring is a shadow just outside the header: the extension would paint over it while dragging. */
 nav[data-sidebar-roster="roster"] [data-stick][data-section-drop-over]::before { content: none; }
 nav[data-sidebar-roster="roster"] .project-band[data-stick] {
   background:
     linear-gradient(color-mix(in oklab, var(--project-color) var(--project-band), transparent), color-mix(in oklab, var(--project-color) var(--project-band), transparent)),
-    var(--bg);
+    transparent;
 }
 nav[data-sidebar-roster="roster"] .project-band[data-stick][data-highlight] {
   background:
     linear-gradient(color-mix(in oklab, var(--project-color) var(--project-active), transparent), color-mix(in oklab, var(--project-color) var(--project-active), transparent)),
     linear-gradient(color-mix(in oklab, var(--project-color) var(--project-band), transparent), color-mix(in oklab, var(--project-color) var(--project-band), transparent)),
-    var(--bg);
+    transparent;
 }
 /* Tint: the header's tint over the group's, as where it sits (a folded group has only the header's). */
 nav[data-sidebar-roster="roster"] .project-block-tint > .project-block-header[data-stick] {
   background:
     linear-gradient(color-mix(in oklab, var(--project-color) var(--project-tint-header), transparent), color-mix(in oklab, var(--project-color) var(--project-tint-header), transparent)),
     linear-gradient(color-mix(in oklab, var(--project-color) var(--project-tint), transparent), color-mix(in oklab, var(--project-color) var(--project-tint), transparent)),
-    var(--bg);
+    transparent;
 }
 nav[data-sidebar-roster="roster"] .project-block-tint[data-folded] > .project-block-header[data-stick] {
   background:
     linear-gradient(color-mix(in oklab, var(--project-color) var(--project-tint-header), transparent), color-mix(in oklab, var(--project-color) var(--project-tint-header), transparent)),
-    var(--bg);
+    transparent;
 }
 nav[data-sidebar-roster="roster"] .project-block-tint > .project-block-header[data-stick][data-highlight] {
   background:
     linear-gradient(color-mix(in oklab, var(--project-color) var(--project-active), transparent), color-mix(in oklab, var(--project-color) var(--project-active), transparent)),
     linear-gradient(color-mix(in oklab, var(--project-color) var(--project-tint-header), transparent), color-mix(in oklab, var(--project-color) var(--project-tint-header), transparent)),
-    var(--bg);
+    transparent;
 }
 
 /* A native <details> inside a Settings card reads like every other disclosure in Settings: a chevron that turns, not
@@ -2305,4 +2448,10 @@ nav[data-sidebar-roster="roster"] .project-block-tint > .project-block-header[da
 .identity-tab[aria-selected="true"] {
   background: color-mix(in srgb, var(--tab-tint) var(--identity-tint-active), var(--surface-2));
   box-shadow: inset 0 -2px 0 var(--tab-tint);
+}
+
+/* The title bar's app logo (components/TitleBar): a faint light halo in the dark theme, so a dark style's wings stay
+   readable against the dark bar (owner 2026-11-28); none in the light theme. */
+.app-logo-mark {
+  filter: var(--app-logo-halo, none);
 }

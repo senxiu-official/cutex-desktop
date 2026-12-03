@@ -3,7 +3,7 @@ import { isImeComposing } from "../lib/ime";
 // native dialog would show this machine's disk, not the host's. Shown in the overlay dialog slot
 // (lib/contextMenu `folderDialog`). Fixed list height so navigating never resizes the dialog.
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Folder, HardDrive, Home, Loader2 } from "lucide-react";
+import { ArrowUp, Folder, HardDrive, Home, LoaderCircle } from "lucide-react";
 import type { DirBrowse } from "../../../shared/ipc";
 import { api, apiFor } from "../bridge";
 import { useI18n } from "../i18n";
@@ -106,7 +106,7 @@ export function FolderBrowser({ start, hostId, resolve }: { start: string | null
         {dir && dirs.length === 0 && !loading && <p className="px-2.5 py-2 text-xs text-subtle">{t("folder.empty")}</p>}
         {loading && !dir && (
           <div className="flex h-full items-center justify-center text-subtle">
-            <Loader2 size={16} className="animate-spin" />
+            <LoaderCircle size={16} className="animate-spin" />
           </div>
         )}
       </div>

@@ -7,7 +7,7 @@
 //   `agent_already_has_active_project`; cutex does not move it, so the picker shows it but disabled).
 // - assign_director (no Director yet) / rotate_director (owner-rotation: replace the Director in one
 //   commit, the old one stays a member): the picker offers this project's members.
-import { isQuickChat, type AgentRow, type SidebarGroup } from "./sidebar";
+import { type AgentRow, type SidebarGroup } from "./sidebar";import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
 import { runtimeOf, type RuntimeFilter } from "./agentList";
 import { agentMatches } from "./agentAlias";
 import { byNameThenId, compareNames } from "./rosterOrder";

@@ -1,15 +1,13 @@
 // The other app locales of ./i18n.ts, apart from the zh-CN source so they stay out of the entry chunk: they load
 // with their language's lazy catalog (i18n/index.tsx; 0.2.0 beta perf audit, 2026-10-24).
-import { directorEn } from "./directorI18n.en";
 import type { zhCN } from "./i18n";
 
 const zhHantCN: Record<keyof typeof zhCN, string> = {
-  ...directorEn,
-  "project-view.title": "項目視圖",
-  "project-view.description": "一種窗格：一個項目裏每個{{agent}}在做什麼、誰委託了誰、作業和最近的動態。在{{shelf}}裏打開，也可以從 ⌘K 和項目菜單打開",
+  "project-view.title": "項目頁",
+  "project-view.description": "在{{shelf}}裏打開項目頁，查看項目內{{agent}}的工作和委託；沒選項目時跟隨當前對話所屬的項目。可從{{shelf}}、快速切換或項目菜單打開",
   "project-view.tabTitle": "Project · {name}",
   "project-view.todayTitle": "今日",
-  "project-view.todayTooltip": "今日：個人助理的待你確認、在辦、簡報和提醒（助理的協調項目不是你的項目，這裏不顯示項目視圖）",
+  "project-view.todayTooltip": "今日：個人助理的待你確認、在辦、簡報和提醒（助理的協調項目不是你的項目，這裏不顯示項目頁）",
   "project-view.pick": "選擇項目",
   "project-view.follow": "跟隨當前對話",
   "project-view.followHint": "顯示當前對話所在的項目",

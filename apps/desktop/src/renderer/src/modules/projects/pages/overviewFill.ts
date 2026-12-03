@@ -1,0 +1,102 @@
+// 概览 fills the page's height (owner 2026-12-03): measures the page's scroller and each column, then gives the room
+// left to the lists with more rows (overviewModel fillCounts). Rows carry data-fill-row="<list>", a list's 「还有 N 个」
+// data-fill-footer="<list>", columns data-overview-col. Recomputed on every render and when the scroller or the page
+// changes size (lib/resizeHub). A row's height only grows while the page is shown, so the counts settle.
+// Non-component file (Fast Refresh).
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { canObserveResize, sharedResizeObserver } from "../../../lib/resizeHub";
+import { FILL_DEFAULT, fillCounts, fillHeight, fillStart, type FillList } from "../overviewModel";
+
+export interface FillSpec {
+  key: string;
+  /** Rows there are (a list with 0 is not drawn). */
+  total: number;
+  /** Its column (data-overview-col). */
+  col: string;
+}
+
+/** A footer's height before one was seen (px). */
+const FOOTER_GUESS = 28;
+
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  const view = el.ownerDocument.defaultView;
+  if (!view) return null;
+  for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(view.getComputedStyle(p).overflowY)) return p;
+  return null;
+}
+
+const sameCounts = (a: Record<string, number>, b: Record<string, number>) => {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+};
+
+/** `ref` goes on the page's root; `shown(key, total)`: how many rows that list shows. */
+export function useOverviewFill(specs: readonly FillSpec[]): { ref(el: HTMLElement | null): (() => void) | undefined; shown(key: string, total: number): number } {
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const root = useRef<HTMLElement | null>(null);
+  const specsNow = useRef(specs);
+  specsNow.current = specs;
+  const countsNow = useRef(counts);
+  countsNow.current = counts;
+  const rowPx = useRef<Record<string, number>>({});
+  const footerPx = useRef(0);
+  const trailing = useRef<number | null>(null);
+
+  const measure = useCallback(() => {
+    const page = root.current;
+    const scroller = page && scrollerOf(page);
+    if (!page || !scroller || scroller.clientHeight <= 0) return;
+    const sRect = scroller.getBoundingClientRect();
+    const contentTop = sRect.top + scroller.clientTop - scroller.scrollTop;
+    for (const f of page.querySelectorAll<HTMLElement>("[data-fill-footer]")) footerPx.current = Math.max(footerPx.current, f.getBoundingClientRect().height);
+    const cols = [...page.querySelectorAll<HTMLElement>("[data-overview-col]")].map((col) => {
+      const rect = col.getBoundingClientRect();
+      const lists: FillList[] = [];
+      let now = 0;
+      for (const s of specsNow.current) {
+        if (s.col !== col.dataset.overviewCol || s.total <= 0) continue;
+        const rows = col.querySelectorAll<HTMLElement>(`[data-fill-row="${s.key}"]`);
+        if (!rows.length) continue;
+        let h = rowPx.current[s.key] ?? 0;
+        for (const r of rows) h = Math.max(h, r.getBoundingClientRect().height);
+        rowPx.current[s.key] = h;
+        const l = { key: s.key, total: s.total, rowPx: h, footerPx: footerPx.current || FOOTER_GUESS };
+        lists.push(l);
+        now += fillHeight(l, rows.length);
+      }
+      const fixed = rect.height - now;
+      const least = fixed + lists.reduce((n, l) => n + fillHeight(l, fillStart(l.total)), 0);
+      return { top: rect.top, bottom: rect.bottom, lists, least };
+    });
+    if (!cols.length) return;
+    // What follows the columns down to the scroller's end (paddings, the page's own margin): read exactly while the
+    // scroller overflows, else the last reading (at first its padding).
+    const colsBottom = Math.max(...cols.map((c) => c.bottom));
+    if (scroller.scrollHeight > scroller.clientHeight + 1) trailing.current = contentTop + scroller.scrollHeight - colsBottom;
+    else if (trailing.current === null) trailing.current = Number.parseFloat(page.ownerDocument.defaultView?.getComputedStyle(scroller).paddingBottom ?? "") || 0;
+    // The first screen's bottom, where the columns may end.
+    const screenBottom = contentTop + scroller.clientHeight - trailing.current;
+    // Columns end together where they can: the screen's bottom, or the longest column's least height.
+    const bottom = Math.max(screenBottom, ...cols.map((c) => c.top + c.least));
+    const next: Record<string, number> = {};
+    for (const c of cols) Object.assign(next, fillCounts(c.lists, bottom - c.top - c.least));
+    if (!sameCounts(next, countsNow.current)) setCounts(next);
+  }, []);
+
+  useLayoutEffect(measure);
+
+  const ref = useCallback(
+    (el: HTMLElement | null) => {
+      root.current = el;
+      if (!el || !canObserveResize()) return undefined;
+      const scroller = scrollerOf(el);
+      const ro = sharedResizeObserver(() => measure());
+      ro.observe(el);
+      if (scroller) ro.observe(scroller);
+      return () => ro.disconnect();
+    },
+    [measure],
+  );
+  const shown = (key: string, total: number) => Math.min(total, counts[key] ?? FILL_DEFAULT);
+  return { ref, shown };
+}

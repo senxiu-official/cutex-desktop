@@ -4,10 +4,12 @@ import { continuationTrailing } from "./continuationWait";
 import type { DelegationStatus } from "./delegations";
 import { NEXT_UP_DELEGATION_WAITS } from "./inputLedger/nextUpRegistry";
 
-/** The status a 接下来 row shows: 自动继续已到期 (not registered there) reads as plain 等待中 — its hover still explains
- *  the limit (the hint follows the wait's own state). Every other status is unchanged. */
+const UNREGISTERED: ReadonlySet<DelegationStatus["key"]> = new Set(["continuationLimited", "continuationPaused", "continuationPausedStall", "continuationPausedQuota"]);
+
+/** The status a 接下来 row shows: 自动继续已到期 / 已暂停 (not registered there) read as plain 等待中 — the hover still
+ *  explains it (the hint follows the wait's own state), and a pause is in 需要你. Every other status is unchanged. */
 export function nextUpDelegationStatus(status: DelegationStatus): DelegationStatus {
-  return status.key === "continuationLimited" ? { ...status, key: "continuationWait", tone: "muted" } : status;
+  return UNREGISTERED.has(status.key) ? { ...status, key: "continuationWait", tone: "muted" } : status;
 }
 
 /** The words a status shows as (status word key, trailing key or null), for a yielded wait; null for other statuses. */

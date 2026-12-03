@@ -1,7 +1,7 @@
 // One appearance card: host colour, full avatar style (host when supported), host icon/usage category.
 // Pictures and the opening retain their existing host sync / legacy local fallback. All are drafts.
 import { useShownNotice } from "../ProfileLinkedAppearance";
-import { Check, Pipette } from "lucide-react";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import type { ProfileDetail, ProfilePatch } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -13,6 +13,7 @@ import { inkOn, PROFILE_COLORS } from "../../lib/profileLook";
 import { PROVIDER_LABEL, profileProvider, type Provider } from "../../lib/provider";
 import { resolveTerms, useTermOverrides } from "../../lib/terms";
 import { ProfileAvatar } from "../ProfileAvatar";
+import { ColorChoices } from "../ColorChoices";
 import { ProviderIcon } from "../ProviderIcon";
 import { Button, ResetButton, SettingRow, Section, SettingsGroup, Select, TextArea, Toggle } from "./Form";
 import type { LinkedAppearanceControls } from "../../lib/profileLinkAppearance";
@@ -79,7 +80,6 @@ export function ProfileAppearance({ detail, patch, set, host, picture, setPictur
   const chosen = patch.color !== undefined ? patch.color : detail.appearance.color;
   const auto = detail.appearance.effectiveColor ?? PROFILE_COLORS[0]!;
   const shownColor = chosen ?? auto;
-  const custom = !!chosen && !PROFILE_COLORS.includes(chosen.toLowerCase());
 
   useAvatarStyleVersion();
   const synced = useProfileLooksSynced(host);
@@ -143,23 +143,11 @@ export function ProfileAppearance({ detail, patch, set, host, picture, setPictur
           </div>
         )}
         <SettingRow source="host" agents="none" label={t("agent-config.profile.color")} info={t("settings.profile.color.hint")}>
-          <div className="flex flex-wrap items-center gap-2">
-            <Swatch color={auto} selected={chosen === null} title={t("settings.profile.color.auto")} onClick={() => set({ color: null })}>
+          {/* 自动, then the shared colour range and a custom colour (components/ColorChoices; the same as 新建 Profile). */}
+          <ColorChoices value={chosen} fallback={auto} onChange={(c) => set({ color: c })}
+            leading={<Swatch color={auto} selected={chosen === null} title={t("settings.profile.color.auto")} onClick={() => set({ color: null })}>
               <span className="text-caption/[inherit] font-semibold">A</span>
-            </Swatch>
-            <span className="mx-0.5 h-4 w-px bg-border" />
-            {PROFILE_COLORS.map((c) => (
-              <Swatch key={c} color={c} selected={chosen?.toLowerCase() === c} title={c} onClick={() => set({ color: c })} />
-            ))}
-            <label
-              title={t("settings.profile.color.custom")}
-              className={`relative flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full ring-offset-2 ring-offset-surface ${custom ? "ring-2 ring-foreground/70" : "border border-dashed border-border text-subtle hover:text-foreground"}`}
-              style={custom ? { background: chosen!, color: inkOn(chosen!) } : undefined}
-            >
-              <Pipette size={12} />
-              <input type="color" value={shownColor} onChange={(e) => set({ color: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
-            </label>
-          </div>
+            </Swatch>} />
         </SettingRow>
         <SettingRow agents="none" source={features.has("profile-avatar-style") ? "host" : "local"} label={t("avatarStyle.title" as MessageKey)} hint={<>{t((features.has("profile-avatar-style") ? "avatarStyle.profileHost" : "avatarStyle.profileLocal") as MessageKey, { name: detail.name })}<span className="block">{t("avatarStyle.hint" as MessageKey)}</span></>}
           sample={<>{themeProblem && <PortraitThemeNote problem={themeProblem} kept />}<AvatarStylePicker value={shownStyle} allowInherit inherited={getAppAvatarStyle()} blocked={themeProblem?.references} onChange={(next) => setTheme(JSON.stringify(next) === JSON.stringify(storedStyle) ? undefined : next)} /></>} />

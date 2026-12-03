@@ -1,12 +1,13 @@
 // Core agent configuration: Profiles, 新建默认, 指令, 协作; step 3: 新建 agent (sidebar entry + page,
 // greyed without human-create-agent; sidebar v5: a 「person +」 window-bar icon, right-click = 快速启动's menu).
-import { Boxes, ScrollText, Sparkles, UserPlus, Users } from "lucide-react";
+import { Boxes, ScrollText, Sparkles, Users } from "lucide-react";
 import { openQuickStartMenu } from "../../lib/quickStartMenu";
 import { pageTitle } from "../react";
 import { defineModule } from "../slots";
 import { COLLAB_SEARCH, DEFAULTS_SEARCH, INSTRUCTIONS_SEARCH, PROFILES_SEARCH } from "./settingsSearch";
 import { lazyPage } from "../../lib/lazyPage";
 import { FEATURE_PROFILES_ALL_SECTION, FEATURE_PROFILES_SUB } from "../../lib/featureProfilesNav";
+import { NewAgentIcon } from "../../components/AgentIcons";
 
 // Loaded on first open (lib/lazyPage).
 const NewAgentPage = lazyPage(() => import("./NewAgentPage").then((m) => m.NewAgentPage));
@@ -29,7 +30,7 @@ export default defineModule({
   required: true,
   contributes: {
     "nav.primary": [
-      { id: "agent-config.newAgent", order: 200, icon: UserPlus, titleKey: "agent-config.newAgentNav", requires: { capabilities: ["human-create-agent"] }, target: { page: "agent-config.newAgent" }, menu: { open: openQuickStartMenu, hintKey: "agent-config.newAgentMenuHint" } },
+      { id: "agent-config.newAgent", order: 200, icon: NewAgentIcon, titleKey: "agent-config.newAgentNav", requires: { capabilities: ["human-create-agent"] }, target: { page: "agent-config.newAgent" }, menu: { open: openQuickStartMenu, hintKey: "agent-config.newAgentMenuHint" } },
     ],
     "main.page": [{ id: "agent-config.newAgent", Page: NewAgentPage, useTitle: pageTitle("agent-config.newAgent.title") }],
     "settings.page": [

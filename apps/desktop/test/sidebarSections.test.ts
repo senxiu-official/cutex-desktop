@@ -127,8 +127,8 @@ describe("section prefs", () => {
       }
     });
 
-    it("系统行样式: 无线 (plain) by default; the old default 虚线 moves to 无线 once, a 虚线 chosen since stays; 灰底条 kept", async () => {
-      const cases: [unknown, unknown, string][] = [[undefined, undefined, "plain"], ["band", undefined, "band"], ["line", undefined, "plain"], ["line", 1, "line"], ["plain", 1, "plain"], ["dots", undefined, "plain"]];
+    it("系统行样式: 无线 (plain) by default; an earlier 虚线 / 灰底条 moves to 无线 once (owner 2026-12-02), one chosen since stays", async () => {
+      const cases: [unknown, unknown, string][] = [[undefined, undefined, "plain"], ["band", undefined, "plain"], ["band", 1, "plain"], ["line", 1, "plain"], ["line", 2, "line"], ["band", 2, "band"], ["plain", 1, "plain"], ["dots", undefined, "plain"]];
       for (const [stored, rev, want] of cases) {
         vi.resetModules();
         storage.set("cutex-desktop.ui", JSON.stringify(stored === undefined ? {} : { systemRows: stored, ...(rev === undefined ? {} : { systemRowsRev: rev }) }));

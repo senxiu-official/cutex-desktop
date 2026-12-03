@@ -9,6 +9,7 @@ import { delegationOn, loadDelegationDetail, useDelegations } from "../../lib/de
 import { hostKey } from "../../lib/hostKeys";
 import { focusDelegation } from "../../lib/focusRequest";
 import { copyText } from "../../lib/menus";
+import { artifactOriginOf, rememberArtifactOrigin } from "../../lib/artifactOrigins";
 import { agentHost, useApp } from "../../store";
 import { services } from "../app";
 import type { CutexRef, RefOpenResult, SideOpen } from "../slots";
@@ -47,9 +48,13 @@ export function openVersion(open: SideOpen | null, ref: string, name: string, ho
   void services.refs.open({ ...artifactCutexRef(ref, name), kind: VIEW, params: { ref, name } }, { how }).then(explainOpen);
 }
 
-/** `[name vN](cutex:artifact/…)` to the clipboard (latest: `[name](…@latest)`). */
-export function copyArtifactLink(ref: string, name: string): void {
+/**
+ * `[name vN](cutex:artifact/…)` to the clipboard (latest: `[name](…@latest)`). `hostId`: the host it was copied on, so
+ * pasting it into another host's conversation shares it from there (the link itself names no host).
+ */
+export function copyArtifactLink(ref: string, name: string, hostId?: string | null): void {
   const parts = parseArtifactRef(ref);
+  if (parts && hostId) rememberArtifactOrigin(parts.artifactId, { hostId, located: true, projectId: artifactOriginOf(parts.artifactId)?.projectId ?? null });
   const text = parts && parts.version !== "latest" ? `${name} v${parts.version}` : name;
   copyText(artifactMarkdown(text, ref));
 }
@@ -84,7 +89,7 @@ export function artifactMenu(hostId: string, a: ArtifactSummary, open: SideOpen 
   return [
     { label: translate("artifacts.openLatest"), onSelect: () => openVersion(open, latest, a.name) },
     { label: translate("artifacts.openPinned", { n: a.latestVersion }), onSelect: () => openVersion(open, pinned, a.name) },
-    { label: translate("artifacts.copyLink"), onSelect: () => copyArtifactLink(pinned, a.name) },
+    { label: translate("artifacts.copyLink"), onSelect: () => copyArtifactLink(pinned, a.name, hostId) },
     saveArtifactEntry(hostId, version, a.scope),
     ...artifactSourceFileEntries(hostId, version),
     "separator",

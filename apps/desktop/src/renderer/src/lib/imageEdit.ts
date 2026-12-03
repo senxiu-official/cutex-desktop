@@ -389,6 +389,12 @@ export function exportEdited(edited: Surface, maxBytes: number, factory: Surface
     const url = encoder.encode(surface, "image/jpeg", q);
     if (dataUrlSize(url) <= maxBytes) return { url, size: { w: surface.width, h: surface.height }, type: "image/jpeg" };
   }
+  // Still too large (owner 2026-12-02: shrink rather than refuse): smaller JPEGs until it fits.
+  for (let s = Math.min(scale, 1) * 0.75; s * longest >= 64; s *= 0.75) {
+    const surface = at(s);
+    const url = encoder.encode(surface, "image/jpeg", 0.75);
+    if (dataUrlSize(url) <= maxBytes) return { url, size: { w: surface.width, h: surface.height }, type: "image/jpeg" };
+  }
   return null;
 }
 

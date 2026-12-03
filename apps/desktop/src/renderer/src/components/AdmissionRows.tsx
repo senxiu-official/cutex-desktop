@@ -18,7 +18,9 @@
 import { useRef } from "react";
 import type { AgentRuntime } from "../lib/agentFeatures";
 import { MessageSettlementControl } from "./MessageSettlementControl";
-import { Activity, AlarmClock, ArrowDownLeft, CornerDownLeft, Globe, Mail, MessageCircleQuestion, MessageSquareText, Paperclip } from "lucide-react";
+import { CornerDownLeft, Mail, Paperclip } from "lucide-react";
+import { EVENT_ICONS } from "../lib/eventIcons";
+import { SYSTEM_SENDER_NAME, type SystemSender } from "../lib/systemSenders";
 import type { AdmissionHeld, AdmissionNextStep } from "@cutex-desktop/protocol";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n, type MessageKey } from "../i18n";
@@ -51,7 +53,7 @@ import { agentFeaturesOf } from "../lib/agentFeatures";
 import { runtimeOf } from "../lib/agentList";
 import { viewRow } from "../lib/viewHost";
 import { rowsOf } from "../lib/viewHost";
-import { SenderAvatar } from "./SystemAvatar";
+import { SenderAvatar, SystemAvatar } from "./SystemAvatar";
 import { convFeaturesOf, useConvHost, useConvScope } from "../lib/conversationScope";
 import { DelegationTag } from "./DelegationParts";
 import { DelegationRow } from "./DelegationQueue";
@@ -62,8 +64,13 @@ import { CancelSendButton } from "./CancelSendButton";
 import { matchCancelable, useCancelableSends } from "../lib/cancelSend";
 import { NextUpEndingBy } from "./NextUpEndingBy";
 import { dismissReceipt, isDismissibleReceipt } from "../lib/legacyDelivery/busReceiptVisibility";
+import { SteerRetryStatus } from "./SteerRetryStatus";
+import { useSteerRetrying } from "../lib/steerRetries";
 
-const DELIVERY_ICONS: Record<RideAlongKind, typeof Mail> = { answer: CornerDownLeft, question: MessageCircleQuestion, status: Activity, alarm: AlarmClock, tell: MessageSquareText, peer: Globe, bus: Mail };
+// The conversation's event icons (lib/eventIcons): the same as 历史 for every kind.
+const DELIVERY_ICONS: Record<RideAlongKind, typeof Mail> = { answer: EVENT_ICONS.delegationAnswer, question: EVENT_ICONS.delegationQuestion, status: EVENT_ICONS.delegationState, alarm: EVENT_ICONS.alarm, tell: EVENT_ICONS.message, peer: EVENT_ICONS.peerMessage, bus: Mail };
+/** A ledger sender that is cutex itself (闹钟, 作业, Cutex 系统): the app logo and name, as 历史 draws it (lib/systemSenders). */
+const SYSTEM_INPUT_SENDER: Partial<Record<InputRecord["sender"]["kind"], SystemSender>> = { alarm: "alarm", jobService: "job", management: "cutex", cutex: "cutex" };
 const DELIVERY_KEYS: Record<RideAlongKind, MessageKey> = {
   answer: "queue.delivery.answer",
   question: "queue.delivery.question",
@@ -95,7 +102,9 @@ export function LedgerAdmissionRow({ record, sessionId, hostId, body, queuedAt, 
   const senderId = record.sender.cutexSessionId ?? record.sender.id;
   // Only this host owns local sender ids; unknown/peer senders get the shared agent fallback.
   const senderAvatar = useApp(s => record.sender.kind === "agent" ? rowsOf(sidebarOf(s, rowHost)).find(r => r.cutexSessionId === senderId)?.avatar ?? null : null);
-  const senderName = useApp(s => (record.sender.kind === "agent" ? rowsOf(sidebarOf(s, rowHost)).find(r => r.cutexSessionId === senderId)?.displayName : null) ?? record.sender.name);
+  const systemKind = SYSTEM_INPUT_SENDER[record.sender.kind] ?? null;
+  const agentName = useApp(s => (record.sender.kind === "agent" ? rowsOf(sidebarOf(s, rowHost)).find(r => r.cutexSessionId === senderId)?.displayName : null) ?? record.sender.name);
+  const senderName = systemKind ? t(SYSTEM_SENDER_NAME[systemKind]) : agentName;
   const statusNotice = record.kind === "delegationStatus";
   const askId = record.askId;
   const ask = useDelegation(rowHost, askId);
@@ -106,6 +115,8 @@ export function LedgerAdmissionRow({ record, sessionId, hostId, body, queuedAt, 
   const wake = useWakeOverride(record, sessionId, rowHost, statusRef);
   const grant = <GrantNoticeStatus record={record} sessionId={sessionId} hostId={rowHost} />;
   const cleared = useClearedUnknown(record, sessionId, rowHost);
+  // 插话 asked again while the host is busy: 「正在插话…」 · 取消 in place of the row's status and buttons.
+  const retrying = useSteerRetrying(rowHost, sessionId, record.inputId);
   // How old it is (owner 2026-11-19: is this note stale?): the message's confirmed time — a note's Agent Bus
   // queuedAt / sentAt (seconds), a delegation request's createdAt, the owner's queue item createdAt. Without one, only
   // the record's createdAt as 「记录于」 (a backfilled / repaired record is created long after the message) and no age.
@@ -120,8 +131,9 @@ export function LedgerAdmissionRow({ record, sessionId, hostId, body, queuedAt, 
     {grip}
     {media}
     {agentSender ? <SenderAvatar id={senderId} name={senderName} avatar={senderAvatar} size={16} agent />
-      : <KindIcon icon={record.kind === "owner" ? CornerDownLeft : record.kind === "alarm" ? AlarmClock : Mail} label={t(record.kind === "owner" ? "queue.delivery.owner" : "queue.delivery.bus")} />}
-    {record.kind !== "owner" && <span className="max-w-[25%] shrink truncate text-ui font-medium" title={record.sender.host ?? undefined}>{senderName}</span>}
+      : systemKind ? <SystemAvatar kind={systemKind} size={16} />
+      : <KindIcon icon={record.kind === "owner" ? CornerDownLeft : record.kind === "alarm" ? EVENT_ICONS.alarm : Mail} label={t(record.kind === "owner" ? "queue.delivery.owner" : "queue.delivery.bus")} />}
+    {record.kind !== "owner" && <span className="max-w-[25%] shrink truncate text-ui font-semibold" title={record.sender.host ?? undefined}>{senderName}</span>}
     {askId && <DelegationTag askId={askId} onJump={openAsk} />}
     {/* The text: the app tip on hover / focus; a status notice opens its delegation, any other row its whole text. */}
     {statusNotice && openAsk ? <button type="button" onClick={openAsk} className="min-w-0 flex-1 truncate text-left text-ui hover:text-accent hover:underline" data-tip={rowTip(full, time.exact)} data-tip-overflow="" data-testid="row-text">{rowText(text)}</button>
@@ -133,7 +145,7 @@ export function LedgerAdmissionRow({ record, sessionId, hostId, body, queuedAt, 
     {afterStop && <TimingMeta label={t("queue.turn.afterStopHint")} text={t("queue.turn.afterStop")} testId="timing-after-stop" />}
     {/* Today's look: the status always shows; an owner's waiting row keeps its queue buttons on hover (owner 2026-11-02). */}
     <span ref={statusRef} className="flex h-5 max-h-5 min-w-0 shrink items-center">
-      <InputStatus record={record} sessionId={sessionId} hostId={hostId} handlers={handlers} ctx={ctx} override={{ ...wake, addOn: grant }} buttonsClassName={record.kind === "owner" && record.state === "waiting" ? `${ROW_ACTIONS} h-5 max-h-5` : undefined} />
+      {retrying ? <SteerRetryStatus hostId={rowHost} sessionId={sessionId} inputId={record.inputId} /> : <InputStatus record={record} sessionId={sessionId} hostId={hostId} handlers={handlers} ctx={ctx} override={{ ...wake, addOn: grant }} buttonsClassName={record.kind === "owner" && record.state === "waiting" ? `${ROW_ACTIONS} h-5 max-h-5` : undefined} />}
     </span>
   </div>;
 }
@@ -478,7 +490,7 @@ function BareAskRow({ askId }: { askId: string }) {
   const { t } = useI18n();
   return (
     <div className="flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-ctl pr-1 pl-0.5 text-ui text-muted" data-testid="queue-delegation">
-      <ArrowDownLeft size={13} className="shrink-0 text-accent" />
+      <EVENT_ICONS.delegation size={13} className="shrink-0 text-accent" data-event-icon="delegation" />
       <span className="shrink-0 font-medium text-foreground">{t("queue.order.delegation")}</span>
       <DelegationTag askId={askId} />
     </div>

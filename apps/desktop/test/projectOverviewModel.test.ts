@@ -8,11 +8,11 @@ const row = (id: string, status: AgentRow["status"]) => ({ id, status }) as Agen
 const ask = (askId: string, o: Partial<AskSummary>) => ({ askId, title: askId, projectId: "p", updatedAt: "2026-11-26T00:00:00Z", ...o }) as AskSummary;
 
 describe("project overview model", () => {
-  it("成员: working members (running / waiting) other than the Director, at most 5, then how many more", () => {
+  it("成员: working members (running / waiting) other than the Director, at most 4 (v2, owner 2026-12-03), then how many more", () => {
     const online = [row("dir", "running"), ...Array.from({ length: 7 }, (_, i) => row(`b${i}`, i % 2 ? "running" : "needsInput")), row("idle", "idle")];
     const busy = busyMembers(online, "dir");
-    expect(busy.shown.map((r) => r.id)).toEqual(["b0", "b1", "b2", "b3", "b4"]);
-    expect(busy).toMatchObject({ more: 2, total: 7 });
+    expect(busy.shown.map((r) => r.id)).toEqual(["b0", "b1", "b2", "b3"]);
+    expect(busy).toMatchObject({ more: 3, total: 7 });
     expect(busyMembers([row("a", "idle")], null)).toEqual({ shown: [], more: 0, total: 0 });
   });
 

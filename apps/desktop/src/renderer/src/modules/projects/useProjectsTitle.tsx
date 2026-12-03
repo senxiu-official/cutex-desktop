@@ -1,4 +1,5 @@
-// Breadcrumb of the 项目 page: 项目 › <badge> <name> <id> (项目 › 新建项目 on the form).
+// Breadcrumb of the 项目 page: 项目 › <badge> <name> <id> (项目 › 新建项目 on the form); a following page names the project
+// it shows (lib/projectFollow).
 import { useI18n } from "../../i18n";
 import { projectIcon } from "../../lib/projectIcons";
 import { useProjectIcons } from "../../lib/projectIconSync";
@@ -8,18 +9,21 @@ import { sidebarOf, useApp } from "../../store";
 import { LOCAL_HOST_ID } from "../../../../shared/hosts";
 import { ProjectBadge } from "../../components/ProjectBadge";
 import type { PageCrumb, PageParams } from "../slots";
+import { isFollowing, useFollowedParams } from "../../lib/projectFollow";
 
 const NEW = "__new__";
 
-export function useProjectsTitle(params: PageParams): readonly PageCrumb[] {
+export function useProjectsTitle(given: PageParams): readonly PageCrumb[] {
   const { t } = useI18n();
+  const params = useFollowedParams(given);
   const focus = useApp((s) => s.hosts?.active ?? LOCAL_HOST_ID);
   // The project's own host (a host page: `params.host`), not always the focus host.
   const host = params.host ?? focus;
   const projects = useApp((s) => sidebarOf(s, host)?.projects?.projects);
   const projectId = params.project ?? null;
   const creating = projectId === NEW;
-  const p = creating ? null : (projects?.find((x) => x.project_id === projectId) ?? projects?.[0]);
+  // Following with nothing to follow: 全部项目, not the first project.
+  const p = creating || (isFollowing(params) && !projectId) ? null : (projects?.find((x) => x.project_id === projectId) ?? projects?.[0]);
   const prefs = useUiPrefs();
   const projectIcons = useProjectIcons();
   const remark = p ? (prefs.projectRemarks[hostKey(host, p.project_id)] ?? "") : "";

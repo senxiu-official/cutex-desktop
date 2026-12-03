@@ -71,9 +71,13 @@ describe("home statistics", () => {
     expect(heatWeeks(spiky, today).flat().find((c) => c.day === "2026-10-21")!.level).toBeGreaterThan(1);
   });
 
-  it("compact token counts per locale", () => {
+  // Owner 2026-12-02: k / M / B in every language (Intl compact wrote 「1260万」 in Chinese).
+  it("compact token counts read k / M / B in every language", () => {
     expect(compactTokens(1_234_567, "en")).toBe("1.2M");
-    expect(compactTokens(12_600_000, "zh-CN")).toBe("1260万");
+    expect(compactTokens(12_600_000, "zh-CN")).toBe("12.6M");
+    expect(compactTokens(43_210, "zh-CN")).toBe("43.2k");
+    expect(compactTokens(3_000_000_000, "ja-JP")).toBe("3B");
+    expect(compactTokens(9_876, "en")).toBe("9,876");
     expect(compactTokens(950, "en")).toBe("950");
   });
 });

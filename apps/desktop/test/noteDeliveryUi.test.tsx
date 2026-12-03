@@ -126,7 +126,7 @@ describe("an idle agent's unread note (owner 2026-11-28)", () => {
 
 describe("现在读取 on a note an automatic delivery batch holds (owner 2026-11-28)", () => {
   const blocked = (reason: string) => note("n1", { details: { deliveryDiagnostics: { stage: "inbox", waitingFor: "nextTurn", readNowDisabledReason: reason } } as never });
-  it.each([["orderedBatchPending", "inAutoDelivery"], ["orderedBindingReplaced", "inAutoDelivery"], ["somethingNew", "notOffered"]])("%s: 现在读取 is grey with its reason, never sent", async (reason, grey) => {
+  it.each([["orderedBatchPending", "inAutoDelivery"], ["orderedBindingReplaced", "runtimeReplaced"], ["orderedBindingRechecking", "runtimeRechecking"], ["somethingNew", "notOffered"]])("%s: 现在读取 is grey with its reason, never sent", async (reason, grey) => {
     const r = blocked(reason); seed([r]); show(r);
     expect(button("readNow").disabled).toBe(true);
     expect(button("readNow").dataset.disabledReason).toBe(grey);

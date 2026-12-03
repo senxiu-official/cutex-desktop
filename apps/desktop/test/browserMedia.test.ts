@@ -21,6 +21,36 @@ describe("createHoldReasons", () => {
   });
 });
 
+describe("createHoldReasons on mount (2026-11-29)", () => {
+  it("a reason set to the value it already has changes nothing: mounting with every reason off never releases a hold", () => {
+    const keep = vi.fn((hold: boolean) => hold);
+    const mark = vi.fn();
+    const r = createHoldReasons(keep, mark);
+    // What a Body does on mount (watch / bgplay effects with their reason off): no keepMounted(false).
+    expect(r.set("watch", false)).toBe(false);
+    expect(r.set("bgplay", false)).toBe(false);
+    expect(r.set("cache", false)).toBe(false);
+    expect(keep).not.toHaveBeenCalled(); expect(mark).not.toHaveBeenCalled();
+    // Real changes still reach the shell, and repeats of them do not.
+    expect(r.set("watch", true)).toBe(true);
+    expect(keep).toHaveBeenCalledTimes(1); expect(keep).toHaveBeenLastCalledWith(true);
+    r.set("watch", true);
+    expect(keep).toHaveBeenCalledTimes(1);
+    expect(r.set("watch", false)).toBe(false);
+    expect(keep).toHaveBeenCalledTimes(2); expect(keep).toHaveBeenLastCalledWith(false);
+  });
+  it("a refused hold is reported as not held, and a later change asks again", () => {
+    let allow = false;
+    const keep = vi.fn((hold: boolean) => (hold ? allow : false));
+    const r = createHoldReasons(keep, vi.fn());
+    expect(r.set("lease", true)).toBe(false);
+    expect(r.set("lease", true)).toBe(false);
+    allow = true;
+    expect(r.set("media", true)).toBe(true);
+    expect(keep).toHaveBeenLastCalledWith(true);
+  });
+});
+
 describe("createMediaHold", () => {
   it("holds while playing, keeps the grace after a pause, releases after it; a play inside it continues the hold", () => {
     vi.useFakeTimers();

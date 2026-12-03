@@ -28,9 +28,11 @@ export class CutexApiError extends Error {
       return new CutexApiError(status, error.code, error.message ?? "", error.retryable === true, error.details);
     }
     // Some cutex routers (peers-v2 `/v2/peers*`) answer a flat `{code, message, retryable, details}`.
-    const flat = body as { code?: unknown; message?: unknown; retryable?: unknown; details?: unknown } | null | undefined;
-    if (flat && typeof flat === "object" && typeof flat.code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(flat.code)) {
-      return new CutexApiError(status, flat.code, typeof flat.message === "string" ? flat.message : "", flat.retryable === true, flat.details);
+    // Mention grants v1 answers `{code, retryable, chipId?, messageId?}` with a camelCase code; its ids ride in details.
+    const flat = body as { code?: unknown; message?: unknown; retryable?: unknown; details?: unknown; chipId?: unknown; messageId?: unknown } | null | undefined;
+    if (flat && typeof flat === "object" && typeof flat.code === "string" && /^[a-z][A-Za-z0-9_]{0,63}$/.test(flat.code)) {
+      const ids = flat.chipId !== undefined || flat.messageId !== undefined ? { chipId: flat.chipId, messageId: flat.messageId } : undefined;
+      return new CutexApiError(status, flat.code, typeof flat.message === "string" ? flat.message : "", flat.retryable === true, flat.details ?? ids);
     }
     const raw = typeof body === "string" ? body : "request failed";
     if (viaProxy || status === 407 || status === 502 || status === 504) {

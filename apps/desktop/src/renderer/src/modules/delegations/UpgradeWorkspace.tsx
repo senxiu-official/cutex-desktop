@@ -1,44 +1,50 @@
-import type { ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { Button } from "../../components/Button";
-import { PageBody } from "../../components/Page";
 import { useI18n } from "../../i18n";
-import { useTargetHostId } from "../../lib/targetHost";
-import { featuresOf, sidebarOf, useApp } from "../../store";
+import { hostPageParam } from "../../lib/targetHost";
+import { featuresOf, useApp } from "../../store";
 import { services } from "../app";
 import type { PageParams, ProjectTabProps } from "../slots";
-import { TreePanel } from "./TreePanel";
 import { delegationUpgradeCapabilities } from "./upgradeCapabilities";
 import { MANUAL_KINDS, upgradePreviewApiOf, useUpgradeProject } from "./useUpgradeProject";
 import { UpgradeRunControls } from "./UpgradeRunControls";
 import { UpgradeRouting } from "./UpgradeRouting";
 import { UpgradeMembers } from "./UpgradeMembers";
 import { panelSnapshotOf } from "./upgradeContract";
-import { FIELD } from "./upgradeLook";
 import { ArmedButton } from "../../components/ArmedButton";
 import type { MessageKey } from "../../i18n";
 import { operationTargetLabel } from "./upgradeOperationLabel";
-import { EntitySelect } from "../../components/EntitySelect";
-import { projectEntity } from "../../lib/entityIcon";
+import { StopDialog, canStopNode, nodeActions } from "./StopDialog";
+import { descendantKeys, nodeKey } from "./tree";
+import { ContinuationStatus } from "./ContinuationStatus";
+import type { DelegationRef, UpgradeNode } from "./upgradeTypes";
 
-// The title (委托树) is the Shelf / tab header's; the workspace starts with its toolbar (`lead` = the page's
-// project picker), then run control, the tree, routing and members as sections on the panel.
-export function UpgradeWorkspace({ hostId, projectId, lead }: ProjectTabProps & { lead?: ReactNode }) {
-  const { t } = useI18n();
+// The delegation upgrade (delegation-tree-stop-v1 and the capabilities beside it), in the places it belongs (owner
+// 2026-12-03, project page v2): the tree's delegation operations (stop, continuation, routing requests) on 委托; the
+// members' archive / permanent retirement on 成员 (DelegationMembersPart); run control, the member_mode policy and the
+// one-time grants on 设置 › 委托与审核 (DelegationReviewPart). The standalone 委托树 page (one project at a time) is gone:
+// its links open the project page's 委托 (TreePageRedirect).
+
+type Workspace = ReturnType<typeof useUpgradeProject>;
+
+/** The workspace state for one project (each part reads its own; cutex keeps the state). */
+export function useUpgradeWorkspace(hostId: string, projectId: string) {
   const features = useApp(s => featuresOf(s, hostId));
   const capabilities = delegationUpgradeCapabilities([...features]);
-  const { snapshot, readOnly, busy, notice, refresh, more, onAction, reviewRetirement, readApproval, pending, forget } = useUpgradeProject(hostId, projectId, capabilities.treeStop, capabilities);
-  const archiveSupported = capabilities.retirement;
-  const panel = snapshot ? panelSnapshotOf(snapshot) : null;
-  const disabled = busy || readOnly;
-  if (!capabilities.treeStop || !upgradePreviewApiOf(hostId).delegationUpgradeSnapshot) return <>{lead}<p className="py-8 text-center text-ui text-subtle">{t("delegations.upgrade.tree.unavailable")}</p></>;
-  return <div className="min-w-0 space-y-5" data-testid="delegation-upgrade-workspace">
-    <div className="flex min-h-7 flex-wrap items-center gap-2">
-      {lead}
-      <Button variant="ghost" size="sm" className="ml-auto" disabled={busy} onClick={() => void refresh()}><RefreshCw size={13} aria-hidden />{t("delegations.upgrade.tree.refresh")}</Button>
-    </div>
-    {notice && <p role="status" className={`-mt-2 rounded-ctl px-3 py-2 text-meta ${notice === "done" ? "bg-surface text-muted" : "bg-attention-soft text-warn-text"}`}>{notice === "manualResolution" ? t("delegations.upgrade.tree.manualResolution", { operation: t(`delegations.upgrade.tree.op.${pending.find(op => MANUAL_KINDS.has(op.action.kind))?.action.kind ?? "retire"}` as MessageKey) }) : t(`delegations.upgrade.tree.${notice}`)}</p>}
-    {pending.length > 0 && <div className="-mt-2 space-y-1 rounded-ctl bg-attention-soft px-3 py-2 text-meta text-warn-text" data-testid="delegation-unresolved-ops">
+  const work = useUpgradeProject(hostId, projectId, capabilities.treeStop, capabilities);
+  const available = capabilities.treeStop && !!upgradePreviewApiOf(hostId).delegationUpgradeSnapshot;
+  const panel = work.snapshot ? panelSnapshotOf(work.snapshot) : null;
+  return { ...work, capabilities, available, panel, disabled: work.busy || work.readOnly };
+}
+
+/** The outcome line and the operations whose outcome is unknown (with 忘记). */
+export function UpgradeNotices({ work, panel }: { work: Workspace; panel: ReturnType<typeof panelSnapshotOf> | null }) {
+  const { t } = useI18n();
+  const { notice, pending, busy, forget } = work;
+  return <>
+    {notice && <p role="status" className={`rounded-ctl px-3 py-2 text-meta ${notice === "done" ? "bg-surface text-muted" : "bg-attention-soft text-warn-text"}`}>{notice === "manualResolution" ? t("delegations.upgrade.tree.manualResolution", { operation: t(`delegations.upgrade.tree.op.${pending.find(op => MANUAL_KINDS.has(op.action.kind))?.action.kind ?? "retire"}` as MessageKey) }) : t(`delegations.upgrade.tree.${notice}`)}</p>}
+    {pending.length > 0 && <div className="space-y-1 rounded-ctl bg-attention-soft px-3 py-2 text-meta text-warn-text" data-testid="delegation-unresolved-ops">
       <p>{t("delegations.upgrade.tree.unresolvedTitle")}</p>
       {pending.map(op => <div key={op.scope} className="flex items-center gap-2" data-unresolved-entity={op.entity ?? "project"}>
         <span className="min-w-0 flex-1 truncate">{(() => {
@@ -49,26 +55,77 @@ export function UpgradeWorkspace({ hostId, projectId, lead }: ProjectTabProps & 
         <ArmedButton shape="rounded px-2 py-0.5 text-meta" idle="border border-border text-muted" hint={t("delegations.upgrade.tree.forgetHint")} resetKey={op.action.actionId} disabled={busy} testId="delegation-forget-op" onConfirm={() => forget(op)}>{t("delegations.upgrade.tree.forget")}</ArmedButton>
       </div>)}
     </div>}
-    {!panel || !snapshot ? !readOnly && <p className="py-8 text-center text-ui text-subtle">{t("delegations.loading")}</p> : <>
-      {capabilities.runControl && snapshot.runControl && <UpgradeRunControls snapshot={panel} busy={disabled} onAction={onAction} />}
-      <div>
-        <TreePanel snapshot={panel} busy={disabled} onAction={onAction} continuation={capabilities.continuation} />
-        {snapshot.nextCursor && <Button variant="ghost" size="sm" className="mt-1 w-full" disabled={busy} onClick={() => void more()}>{t("delegations.upgrade.tree.more")}</Button>}
-      </div>
-      {capabilities.routing && snapshot.policy && snapshot.grants && <UpgradeRouting snapshot={panel} busy={disabled} onAction={onAction} readApproval={readApproval} />}
-      {(capabilities.activity || archiveSupported) && snapshot.members && <UpgradeMembers snapshot={panel} busy={disabled} onAction={onAction} reviewRetirement={archiveSupported ? reviewRetirement : undefined} archiveSupported={archiveSupported} activitySupported={capabilities.activity} />}
-    </>}
+  </>;
+}
+
+/** The routing requests (approve / deny) when there are any: shown over the project's delegations. */
+export function UpgradeApprovals({ work }: { work: ReturnType<typeof useUpgradeWorkspace> }) {
+  const { capabilities, snapshot, panel, disabled, onAction, readApproval } = work;
+  if (!capabilities.routing || !snapshot?.policy || !snapshot.grants || !panel || !panel.approvals.some(a => a.state === "pending" || a.state === "stale")) return null;
+  return <UpgradeRouting part="approvals" snapshot={panel} busy={disabled} onAction={onAction} readApproval={readApproval} />;
+}
+
+/**
+ * One delegation's tree operations (the picked one on 委托): its continuation, and stopping it with the ones under it
+ * (the detail's own 停止 stops just this one, so the button shows only when there are delegations under it).
+ */
+export function NodeActions({ work, hostId, askId }: { work: Pick<ReturnType<typeof useUpgradeWorkspace>, "panel" | "disabled" | "onAction" | "capabilities">; hostId: string; askId: string }) {
+  const { t } = useI18n();
+  const [stopRef, setStop] = useState<DelegationRef | null>(null);
+  const { panel, disabled, onAction, capabilities } = work;
+  // The page's delegation on the page's host (a remote node may carry the same id).
+  const node = panel?.nodes.find((n): n is UpgradeNode => n.kind === "delegation" && n.id === askId && n.hostId === hostId) ?? null;
+  if (!panel || !node) return null;
+  const cont = capabilities.continuation && node.continuation ? { ...node, allowedActions: nodeActions(node) } : null;
+  const stoppable = canStopNode(node) && nodeActions(node).stop === true && descendantKeys(panel.nodes, nodeKey(node)).size > 0;
+  // An open dialog stays while a refresh changes the permissions (it rechecks them itself).
+  if (!cont && !stoppable && !stopRef) return null;
+  return <div className="space-y-2" data-node-actions={askId}>
+    {cont && <ContinuationStatus node={cont} busy={disabled} phase={panel.runControl.phase} onAction={onAction} />}
+    {stoppable && <Button size="sm" danger disabled={disabled} onClick={() => setStop(node.ref)} data-node-stop="">{t("delegations.upgrade.tree.stopTree")}</Button>}
+    {stopRef && <StopDialog snapshot={panel} busy={disabled} onAction={onAction} stopRef={stopRef} onClose={() => setStop(null)} />}
   </div>;
 }
 
-export function UpgradeTreePage({ params }: { params: PageParams }) {
-  const targetHostId = useTargetHostId();
-  const hostId = params.host ?? targetHostId;
-  const sidebar = useApp(s => sidebarOf(s, hostId));
+/** 成员 › 归档与退休: the members with their archive state, archive and permanent retirement. */
+export function DelegationMembersPart({ hostId, projectId }: ProjectTabProps) {
   const { t } = useI18n();
-  const projectId = params.project ?? sidebar?.projects?.projects[0]?.project_id;
-  const picker = <label className="flex min-w-0 items-center gap-2 text-meta text-muted">{t("delegations.upgrade.tree.project")}<EntitySelect label={t("delegations.upgrade.tree.project")} className={`flex w-56 max-w-[16rem] items-center justify-between gap-2 ${FIELD}`} value={projectId ?? ""}
-    onChange={value => services.ui.openPage("delegations.treePage", { project: value, host: hostId })}
-    options={(sidebar?.projects?.projects ?? []).map(project => ({ value: project.project_id, label: project.presentation.display_name || project.project_id, entity: projectEntity(hostId, project) }))} /></label>;
-  return <PageBody>{projectId ? <UpgradeWorkspace key={`${hostId}/${projectId}`} hostId={hostId} projectId={projectId} lead={picker} /> : <>{picker}<p className="py-8 text-center text-ui text-subtle">{t("delegations.upgrade.tree.choose")}</p></>}</PageBody>;
+  const work = useUpgradeWorkspace(hostId, projectId);
+  const { snapshot, panel, disabled, onAction, reviewRetirement, capabilities } = work;
+  const archiveSupported = capabilities.retirement;
+  if (!work.available || !(capabilities.activity || archiveSupported)) return null;
+  return <div className="min-w-0 space-y-3" data-upgrade-part="members">
+    <UpgradeNotices work={work} panel={panel} />
+    {panel && snapshot?.members && <UpgradeMembers title={t("delegations.upgrade.members.pageTitle")} snapshot={panel} busy={disabled} onAction={onAction} reviewRetirement={archiveSupported ? reviewRetirement : undefined} archiveSupported={archiveSupported} activitySupported={capabilities.activity} />}
+  </div>;
+}
+
+/** 设置 › 委托与审核: run control (pause / resume), the member_mode policy and the one-time grants. */
+export function DelegationReviewPart({ hostId, projectId }: ProjectTabProps) {
+  const { t } = useI18n();
+  const work = useUpgradeWorkspace(hostId, projectId);
+  const { snapshot, panel, disabled, onAction, readApproval, capabilities } = work;
+  const run = capabilities.runControl && !!snapshot?.runControl;
+  const routing = capabilities.routing && !!snapshot?.policy && !!snapshot.grants;
+  if (!work.available || !(capabilities.runControl || capabilities.routing)) return null;
+  return <section className="mt-8 min-w-0 space-y-4" data-upgrade-part="review" aria-label={t("delegations.upgrade.review.title")}>
+    <div className="flex min-h-7 items-center gap-2">
+      <h2 className="text-sm font-semibold">{t("delegations.upgrade.review.title")}</h2>
+      <Button variant="ghost" size="sm" className="ml-auto" disabled={work.busy} onClick={() => void work.refresh()}><Icon name="refresh" size="xs" />{t("delegations.upgrade.tree.refresh")}</Button>
+    </div>
+    <UpgradeNotices work={work} panel={panel} />
+    {panel && run && <UpgradeRunControls snapshot={panel} busy={disabled} onAction={onAction} />}
+    {panel && routing && <UpgradeRouting part="policy" snapshot={panel} busy={disabled} onAction={onAction} readApproval={readApproval} />}
+  </section>;
+}
+
+/**
+ * The former 委托树 page id (old links, saved tabs): opens the project page's 委托 for its project (`project` / `host`
+ * params; none: the project page picks).
+ */
+export function TreePageRedirect({ params }: { params: PageParams }) {
+  useEffect(() => {
+    services.ui.openPage("projects.page", { ...(params.project ? { project: params.project } : {}), tab: "delegations", ...(params.host ? hostPageParam(params.host) : {}) });
+  }, [params.project, params.host]);
+  return null;
 }

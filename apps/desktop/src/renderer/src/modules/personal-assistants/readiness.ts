@@ -1,4 +1,4 @@
-// What this app offers for a 个人助理, and what takes effect. The host decides where it can say (r299
+// What this app offers for a 个人助理, and what takes effect. The host decides where it can say (compatible
 // `personal-assistants-readiness-v1`: create-options per Profile `{eligible, reason, runtimePin}`; `capabilityDetails`
 // per key `{configured, effective, unsupported, reason}`); this app's rule is only the fallback for older hosts:
 // - which Profiles can run an assistant (only Claude Subscription has the assistant tools there), so the create form
@@ -16,7 +16,7 @@ export interface ProfileChoice {
   eligible: boolean;
   /** Why not: `notClaude` / `notSubscription` (this app's rule), the host's code, or `notListed` (host didn't name it). */
   reason: string | null;
-  /** The runtime pin the host would use (r299). */
+  /** The runtime pin the host would use (compatible). */
   runtimePin?: string | null;
 }
 
@@ -30,7 +30,7 @@ export function clientProfileReason(p: Pick<ProfileItem, "cliKind" | "authKind" 
 }
 
 /**
- * Every Profile with whether it can run an assistant, usable ones first. `host` (r299 create-options): its verdicts
+ * Every Profile with whether it can run an assistant, usable ones first. `host` (compatible create-options): its verdicts
  * decide, in its order; a Profile it doesn't name is not usable. Without it: this app's rule.
  */
 export function assistantProfileChoices(profiles: readonly ProfileItem[], host?: readonly PaProfileReadiness[] | null): ProfileChoice[] {
@@ -64,7 +64,7 @@ export interface GrantSupport {
 const TIER_KEY: Partial<Record<PaTier, string>> = { coordinator: "localDirectorRequests", projectAdmin: "projectAdmin" };
 
 /**
- * What the host can carry out. With r299 details: each key's `unsupported` (levels: 协调 = `localDirectorRequests`,
+ * What the host can carry out. With compatible details: each key's `unsupported` (levels: 协调 = `localDirectorRequests`,
  * 项目管理 = `projectAdmin`, 运维 = any operation). Without: 收件箱 always, 协调 unless the host says it can't send to
  * a Director, 项目管理 / 运维 and the operations only where it delegates owner operations (no host does yet).
  */
@@ -93,17 +93,17 @@ export function effectiveOperations(ops: readonly PaOperation[], tier: PaTier, s
 const BINDING_REASONS = new Set(["assistant_disabled", "provisioning_in_progress", "session_missing", "session_inactive", "assistant_runtime_unsupported", "project_scope_empty"]);
 
 export interface LiveGrants {
-  /** `effective`: the host says (r299, saved grants); `atMost`: what the host can carry out, at most (older host or
+  /** `effective`: the host says (compatible, saved grants); `atMost`: what the host can carry out, at most (older host or
    * an unsaved draft); never a claim that something works. */
   source: "effective" | "atMost";
   tier: PaTier;
   operations: PaOperation[];
-  /** The assistant-level reason nothing beyond the inbox takes effect (r299 codes), if any. */
+  /** The assistant-level reason nothing beyond the inbox takes effect (compatible codes), if any. */
   reason: string | null;
 }
 
 /**
- * What takes effect for the grants shown. The saved grants on an host with grant support: its `effective` per key (the highest level
+ * What takes effect for the grants shown. The saved grants on an compatible host: its `effective` per key (the highest level
  * whose key is effective; 运维 when an operation is). A draft, or an older host: the level / operations the host can
  * carry out, at most.
  */

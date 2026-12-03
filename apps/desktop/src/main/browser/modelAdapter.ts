@@ -1,4 +1,4 @@
-import { isBrowserUrl, ProtocolError, type BrowserOperationResult, type BrowserTabOperation, type BrowserTabSummary } from "@cutex-desktop/browser-protocol";
+import { isBrowserUrl, ProtocolError, type BrowserAction, type BrowserOperationResult, type BrowserTabOperation, type BrowserTabSummary } from "@cutex-desktop/browser-protocol";
 import type { OperationOptions } from "@cutex-desktop/browser-cdp";
 import type { InAppProvider } from "./provider";
 import { modelScreenshot, modelSnapshot, type BrowserImageDecoder } from "./modelOutput";
@@ -19,6 +19,9 @@ export interface BrowserModelAdapterOptions {
   linkUrl?: (raw: string) => string;
   /** Resolves true when main admitted a popup of this tab as the agent's own since `since`. */
   openedTab?: (since: number) => Promise<AgentPopupOutcome | undefined>;
+  /** r308 send confirmation: runs before every agent tab.act (after the ref check). Throws to refuse it
+   * (approval_required / approval_denied); resolves to let it run. */
+  beforeAct?: (guestId: string, action: BrowserAction, control: OperationOptions) => Promise<void>;
 }
 /** Decode the sanitized CutexRef key once; never expose an auth/tunnel URL or invent a port. */
 export function publicBrowserServiceUrl(displayUrl: string, connectionPort: number | undefined): string {
@@ -113,6 +116,8 @@ export function createBrowserModelAdapter(options: BrowserModelAdapterOptions) {
         case "tab.act": {
           if ("ref" in operation.action && operation.action.ref !== undefined) requireReturnedRef(guestId, operation.action.ref);
           if (["back", "forward", "reload", "wait"].includes(operation.action.kind)) snapshots.delete(guestId);
+          await options.beforeAct?.(guestId, operation.action, control);
+          owned(guestId);
           const since = Date.now();
           const value = await provider.action(guestId, operation.action, control);
           // A click / key press may open a tab (target=_blank, window.open): say so, so the

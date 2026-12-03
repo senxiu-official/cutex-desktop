@@ -3,7 +3,7 @@
 // lib/subagents unconfirmedSubAgents, lib/localFollowUp).
 import { useEffect } from "react";
 import { useI18n } from "../../i18n";
-import { Bot } from "lucide-react";
+
 import { StatusMore } from "../../components/StatusChip";
 import { activeSubAgents, useAgentOnline, useSubAgentLive } from "../../lib/background";
 import { useAgentFeatures } from "../../lib/agentFeaturesView";
@@ -16,6 +16,7 @@ import { recordSubAgentMeta, recordSubAgentSpan, useSubAgentMeta, useSubAgentSpa
 import { useApp } from "../../store";
 import { convApi, convViewOf, useConvScope, useConvViewHost } from "../../lib/conversationScope";
 import type { StatusLine } from "../slots";
+import { SubagentIcon } from "../../components/AgentIcons";
 
 export function useActiveSubAgents(sessionId: string): SubAgentInfo[] {
   const timeline = useSessionTimeline(sessionId);
@@ -105,7 +106,7 @@ export function useSubagentsStatus(sessionId: string): { data: SubAgentInfo[]; l
   return {
     data: agents,
     line: {
-      icon: <Bot size={14} className="shrink-0 text-subtle" />,
+      icon: <SubagentIcon size={14} className="shrink-0 text-subtle" />,
       text: (
         <>
           <span className="font-medium">{first.name}</span>

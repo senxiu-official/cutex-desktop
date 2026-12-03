@@ -1,11 +1,13 @@
 import { PROJECT_PALETTE } from "./projectCreate";
 import { projectColor } from "./sidebar";
+import { SHARED_COLOR_HEXES } from "./colorRange";
 
-/** Extra project colours, shared by creation and icon editing; the six daemon tokens stay first. */
-export const PROJECT_EXTRA_COLORS = [
-  "#6E56CF", "#8B5CF6", "#F76B15", "#0D9488", "#D6409F", "#A87956",
-  "#64748B", "#4F46E5", "#84CC16", "#E11D48", "#0EA5E9", "#FFFFFF",
-] as const;
+/** r318 (also on GET /v2/host): presentation.color takes `#rrggbb` besides the six names. A host without it is offered
+ *  the six names only (r317 already took RGB but did not say so). */
+export const PROJECT_COLOR_HEX_FEATURE = "project-color-hex";
+
+/** Project colours after the six daemon tokens: the shared colour range (lib/colorRange), as `#RRGGBB`. */
+export const PROJECT_EXTRA_COLORS: readonly string[] = SHARED_COLOR_HEXES.map((c) => c.toUpperCase());
 
 export function projectHex(value: string): string | null {
   const hex = value.trim();

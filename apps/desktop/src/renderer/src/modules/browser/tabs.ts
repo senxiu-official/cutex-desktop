@@ -7,7 +7,10 @@ import { browserActivation } from "./activation";
 import { bridge } from "../../bridge";
 import { createElement } from "react";
 import { identityColor, useIdentity } from "./identities";
+import { tabAgentLabel } from "./identityLabel";
 import { Avatar } from "../../components/Avatar";
+import { Undo2 } from "lucide-react";
+import { browserOwnerController } from "./ownerController";
 import { useHostServices } from "../../lib/serviceLinkView";
 import { serviceSlugOf } from "../../lib/serviceLink";
 
@@ -29,13 +32,24 @@ export function useBrowserTab({ instance, hostId }: SideTabProps<BrowserState>):
   // The tab's speaker while its page plays or sounds (or stays muted): a click mutes / unmutes it in main.
   const audio = media && (media.playing || media.audible) && hostId
     ? { muted: media.muted, toggleMute: () => void bridge.browser?.forHost(hostId).setMuted(instance.state.tabKey, !media.muted).catch(() => {}) } : undefined;
-  // 浏览器身份: the tab is tinted with its identity's colour (the default identity: untinted); its favicon stays.
+  // 浏览器身份: the tab is tinted with its identity's colour (the default identity: untinted until the owner gives it a colour); its favicon stays.
   const identity = useIdentity(view?.browserIdentityId);
   const tint = view?.pool !== "agent" ? identityColor(identity) : undefined;
   // Granted to an agent: its small avatar after the title (the favicon stays the site's).
   const grantee = view?.control?.grantee;
-  const trailing = grantee ? createElement("span", { className: "shrink-0", title: t("browser.maid.granted", { name: grantee }), "data-side-tab-grantee": "" }, createElement(Avatar, { name: grantee, seed: grantee, size: 13 })) : undefined;
-  const tooltip = [view?.url ?? instance.state.url, identity && !identity.isDefault ? t("browser.identity.tabTooltip", { name: identity.name }) : ""].filter(Boolean).join("\n");
+  // r308: 「小爱 · 工作邮箱」 on the avatar's and the tab's tooltip.
+  const label = tabAgentLabel(view, view?.pool !== "agent" ? identity?.name : undefined, { own: t("browser.agentIds.own"), once: t("browser.agentIds.once") });
+  // Owner 2026-12-02 (grants last across turns): 「X 使用中 · 收回」 stays on the tab — the avatar, and 收回 beside it.
+  const lease = view?.lease;
+  const revoke = grantee && lease && hostId ? createElement("button", {
+    type: "button", "data-side-nodrag": "", "data-side-tab-revoke": "", "aria-label": t("browser.maid.revokeTab", { name: grantee }), title: t("browser.maid.revokeTab", { name: grantee }),
+    className: "shrink-0 rounded p-0.5 text-subtle hover:bg-surface hover:text-foreground",
+    onClick: (event: { stopPropagation(): void }) => { event.stopPropagation(); void browserOwnerController.revoke(hostId, instance.state.tabKey, lease.leaseId).catch(() => {}); },
+  }, createElement(Undo2, { size: 11, "aria-hidden": true })) : null;
+  const trailing = grantee ? createElement("span", { className: "flex shrink-0 items-center gap-0.5" },
+    createElement("span", { className: "shrink-0", title: [t(view?.carrier === "background" ? "browser.maid.background" : "browser.maid.inUse", { name: grantee }), label ? t("browser.label.tip", label) : ""].filter(Boolean).join("\n"), "data-side-tab-grantee": view?.carrier === "background" ? "background" : "" }, createElement(Avatar, { name: grantee, seed: grantee, size: 13 })),
+    revoke) : undefined;
+  const tooltip = [view?.url ?? instance.state.url, label ? t("browser.label.owner", label) : identity && !identity.isDefault ? t("browser.identity.tabTooltip", { name: identity.name }) : ""].filter(Boolean).join("\n");
   return { title: view?.title || instance.state.title || t("browser.title"), tooltip, busy: view?.loading || view?.control?.operating || undefined, ...(view?.favicon ? { favicon: view.favicon } : {}), ...(audio ? { audio } : {}), ...(tint ? { tint } : {}), ...(trailing ? { trailing } : {}) };
 }
 

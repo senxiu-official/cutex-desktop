@@ -140,7 +140,7 @@ describe("page", () => {
     localStorage.clear();
     reloadCopyView();
     width = 800;
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return (this as HTMLElement).hasAttribute("data-copy-list") ? width : 0; } });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return (this as HTMLElement).hasAttribute("data-table-fit") ? width : 0; } });
     f.call.mockImplementation(async (req: { kind: string }) => (req.kind === "list" ? structuredClone(state) : undefined));
     useCopies.setState({ state: structuredClone(state), pending: null, busy: false, starting: false, error: null });
     host = document.createElement("div");
@@ -220,15 +220,21 @@ describe("page", () => {
     expect(listNames()).toEqual(["mid.bin", "zeta.pdf", "alpha.csv"]);
   });
 
-  it("narrow lists drop host, then date, then size, keeping name and status", async () => {
-    setCopyView({ view: "list" });
-    width = 40 * 16;
+  it("narrow lists move host, size and date under the name, keeping name and status; nothing is dropped", async () => {
+    setCopyView({ view: "list", sort: "name", desc: false });
+    width = 47 * 16;
     await mount();
-    expect(headers()).toEqual(["Name", "Size", "Date", "Status", ""]);
-    act(() => root.unmount()); root = createRoot(host); width = 32 * 16; await mount();
-    expect(headers()).toEqual(["Name", "Size", "Status", ""]);
-    act(() => root.unmount()); root = createRoot(host); width = 24 * 16; await mount();
-    expect(headers()).toEqual(["Name", "Status", ""]);
+    expect(host.querySelector("[data-table-fit]")!.getAttribute("data-table-fit")).toBe("row");
+    expect(headers()).toEqual(["Name", "Host / project", "Size", "Date", "Status", ""]);
+    for (const rem of [40, 24]) {
+      act(() => root.unmount()); root = createRoot(host); width = rem * 16; await mount();
+      expect(host.querySelector("[data-table-fit]")!.getAttribute("data-table-fit")).toBe("stacked");
+      expect(headers()).toEqual(["Name", "Status", ""]);
+      expect(listNames()).toEqual(["alpha.csv", "mid.bin", "zeta.pdf"]);
+      const second = host.querySelector("[data-copy-list-row] [data-table-second]")!;
+      expect(second.textContent).toContain("·");
+      expect(second.querySelectorAll(":scope > span:not([aria-hidden])").length).toBe(3);
+    }
   });
 
   it("right-click and ⋯ open the same actions with an armed delete; disabled rules match the card", async () => {

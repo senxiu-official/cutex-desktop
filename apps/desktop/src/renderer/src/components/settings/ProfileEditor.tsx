@@ -62,7 +62,7 @@ import { ProfileInUse } from "./ProfileInUse";
 import type { DeleteProfileOptions } from "../../lib/profileRefs";
 import { OfficialQuotaSection, QuotaConfigSection } from "./ProfileQuota";
 import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetLoadQuota, useTargetQuotas, useTargetSelect, useTargetSidebar } from "../../lib/targetHost";
-import { BrowserProfileClaimMode, BrowserProfileTools } from "./ProfileBrowserTools";
+import { BrowserProfileTools } from "./ProfileBrowserTools";
 import { ProfileProxy, ProfileProxySummary } from "./ProfileProxy";
 import { ClaudeCodeSourceRows, ClaudeSkillsImportRow } from "./ProfileClaudeCode";
 import { AcpRuntimeCard } from "../DshRuntimeCard";
@@ -70,9 +70,10 @@ import { ACP_RUNTIME_INFO } from "../../lib/acpRuntimes";
 import { DshModelFields } from "./DshModelFields";
 import { ProfileCredentialSection } from "./ProfileCredentialSection";
 import { ProfileVariantsSection } from "./ProfileVariantsSection";
-import { variantsOn } from "../../lib/profileVariants";
+import { variantsOn } from "@cutex-desktop/cutex-client/models";
 import { Tag } from "../../components/Tag";
 import { cleanAppearanceChanges, ProfileAppearanceSyncError, useProfileLinkAppearance } from "../../lib/profileLinkAppearance";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -152,6 +153,8 @@ function Overview({ detail, livePlan, patch, set, picture, onPicture, isDefault,
       ? { text: t("agent-config.profile.status.claude"), warn: false }
       : detail.credential?.source === "kimiAccount"
         ? { text: t(detail.credential.present ? "variants.credential.kimiSignedIn" : "variants.credential.kimiSignedOut"), warn: !detail.credential.present }
+      : kind === "antigravity"
+        ? { text: t(detail.credential?.present ? "antigravity.status.ready" : "antigravity.status.notVerified"), warn: !detail.credential?.present }
       : kind === "chatgpt"
         ? detail.authPresent
           ? { text: t("agent-config.profile.loggedIn"), warn: false }
@@ -219,7 +222,7 @@ function Overview({ detail, livePlan, patch, set, picture, onPicture, isDefault,
             <span>{kindLabel}</span>
             {extras.plan && <span>· {extras.plan}</span>}
             {extras.family && <span title={t("settings.profile.familyHint")}>· {extras.family}</span>}
-            <span className={status.warn ? "text-warn" : undefined}>· {status.warn ? "⚠ " : ""}{status.text}</span>
+            <span className={status.warn ? "text-warn" : undefined}>· {status.warn && <Icon name="warning" size="xs" inline className="mr-0.5" />}{status.text}</span>
           </div>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1.5 self-start">
@@ -834,6 +837,11 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
               </SettingRow>
             )
           )}
+          {kind === "antigravity" && (
+            <SettingRow agents="none" source="host" readOnly label={t("agent-config.profile.login")}>
+              <span className="text-xs text-subtle">{t("antigravity.accountAbove")}</span>
+            </SettingRow>
+          )}
           {kind === "apiKey" && (
             <>
               <SettingRow source="host" agents="none" readOnly label={t("settings.provider.auth" as MessageKey)} hint={t("settings.provider.authHint" as MessageKey)}>
@@ -916,10 +924,10 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
               <DshModelFields detail={detail} patch={patch} set={set} />
               <SummaryUnsupportedRow reason={t("settings.modelContext.summaryNoRuntime" as MessageKey)} />
             </>
-          ) : kind === "kimi" ? (
+          ) : kind === "kimi" || kind === "antigravity" ? (
             <>
-              {/* A Kimi-kind Profile's default model / effort are its kimi variant's (运行时变体 above). */}
-              <SettingRow source="host" agents="next" readOnly label={t("settings.modelContext.modelAndEffort" as MessageKey)} hint={t("variants.kimiDefaultsAbove")} />
+              {/* A Kimi- / Antigravity-kind Profile's default model / effort are its primary variant's (运行时变体 above). */}
+              <SettingRow source="host" agents="next" readOnly label={t("settings.modelContext.modelAndEffort" as MessageKey)} hint={t(kind === "antigravity" ? "variants.antigravityDefaultsAbove" : "variants.kimiDefaultsAbove")} />
               <SummaryUnsupportedRow reason={t("settings.modelContext.summaryNoRuntime" as MessageKey)} />
             </>
           ) : (
@@ -965,8 +973,8 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
         </Section>
       )}
 
-      {!isAcpKind(kind) && <div id="profile-quota">
-        {kind === "apiKey" ? <QuotaConfigSection profile={profile} name={detail.name} draft={quotaDraft} setDraft={setQuotaDraft} /> : <OfficialQuotaSection profile={profile} name={detail.name} claude={kind === "claude"} />}
+      {(!isAcpKind(kind) || kind === "antigravity") && <div id="profile-quota">
+        {kind === "apiKey" ? <QuotaConfigSection profile={profile} name={detail.name} draft={quotaDraft} setDraft={setQuotaDraft} /> : <OfficialQuotaSection profile={profile} name={detail.name} claude={kind === "claude"} gemini={kind === "antigravity"} />}
       </div>}
 
       <Section id="profile-tools"   title={t("settings.profileIa.toolsPermissions" as MessageKey)} hint={t("settings.profileIa.hostProfileDraft" as MessageKey, { name: detail.name })}>
@@ -990,7 +998,6 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
           <BrowserProfileTools key={profile} profile={profile} name={detail.name} />
 
       </Section>
-      <BrowserProfileClaimMode key={`claim:${profile}`} profile={profile} name={detail.name} />
       <ProfileProxy key={`proxy:${profile}`} profile={profile} detail={detail} onSaved={setDetail} />
 
       {/* Looks last (review UI-04): account and connection come first, a new profile is signed in before it is styled. */}

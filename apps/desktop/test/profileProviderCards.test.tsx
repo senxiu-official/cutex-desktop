@@ -39,7 +39,7 @@ it.each(["zh-CN", "en"])("shows bundled brand marks and renamed labels in %s wit
   for (const id of ["more", "custom"]) expect(host.querySelector(`[data-provider-mark="${id}"] > svg`)).not.toBeNull();
   const kimi = host.querySelector('[data-provider-card="kimi"]')!;
   expect(kimi.querySelector('[data-experimental-runtime="kimi"]')).not.toBeNull();
-  expect(kimi.textContent).toContain("cute-codex · Kimi");
+  expect(kimi.textContent).toContain("Codex · Kimi");
   expect(kimi.textContent).toContain("API key");
 });
 

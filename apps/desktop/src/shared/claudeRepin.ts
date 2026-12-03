@@ -13,6 +13,22 @@ export const CLAUDE_REPIN_FEATURE = "claude-runtime-repin";
  * `GET /v2/sessions` the host's `claudeRuntime.selectedRelease`, so the menu decides without a request.
  */
 export const SESSION_CLAUDE_RUNTIME_FEATURE = "session-claude-runtime";
+/** cutex r309: Claude runtimes carry `displayVersion` (`<Claude Code version>-r<round>`, like Native's 0.172.0-r71). The
+ *  release label (`claude-r64`) stays the identity — compared and sent, never shown when a display version exists. */
+export const CLAUDE_RUNTIME_DISPLAY_VERSION_FEATURE = "claude-runtime-display-version";
+
+/** A Claude runtime as cutex names it (release identity + optional display / component versions). */
+export interface ClaudeRuntimeRef {
+  release: string;
+  displayVersion?: string | null;
+  cliVersion?: string | null;
+  sdkVersion?: string | null;
+}
+/** What to show for a Claude runtime: its display version, else (older cutex) the release label. */
+export function claudeRuntimeLabel(ref: { release: string; displayVersion?: string | null } | null | undefined): string {
+  const display = typeof ref?.displayVersion === "string" ? ref.displayVersion.trim() : "";
+  return display || (ref?.release ?? "");
+}
 
 export type ClaudeRepinOutcomeKind = "applied" | "deferred" | "unchanged" | "skipped";
 
@@ -28,9 +44,9 @@ export interface ClaudeRuntimeView {
   cutexSessionId: string;
   name: string;
   /** Release labels such as `claude-r19`, never paths. */
-  current: { release: string; missing: boolean };
-  pending: { release: string; requestedAt: string } | null;
-  selected: { release: string } | null;
+  current: ClaudeRuntimeRef & { missing: boolean };
+  pending: (ClaudeRuntimeRef & { requestedAt: string }) | null;
+  selected: ClaudeRuntimeRef | null;
   selectedError: string | null;
   direction: "upgrade" | "downgrade" | "change" | "none";
   upgradeAvailable: boolean;
@@ -46,8 +62,12 @@ export type ClaudeRepinResult = { ok: true; done: ClaudeRepinDone } | { ok: fals
 
 /** What 升级运行时 offers for this view: from → to, and whether cutex would refuse (null = nothing to offer). */
 export interface ClaudeRepinOffer {
+  /** Release identities (`to` is what repin is sent). */
   from: string;
   to: string;
+  /** What the menu and dialogs show (display versions when cutex sends them). */
+  fromLabel: string;
+  toLabel: string;
   /** The agent runs: the change applies at its next runtime start. */
   restartRequired: boolean;
   /** cutex would refuse (dry run `skipped`): the reason, shown instead of a confirmation. */
@@ -61,6 +81,8 @@ export function repinOffer(view: ClaudeRuntimeView | null | undefined): ClaudeRe
   return {
     from: view.current.release,
     to: view.selected.release,
+    fromLabel: claudeRuntimeLabel(view.current),
+    toLabel: claudeRuntimeLabel(view.selected),
     restartRequired: outcome === "deferred" || restartRequired,
     refusal: outcome === "skipped" ? (reason ?? "") : null,
   };
@@ -80,12 +102,12 @@ export function releaseNumber(release: string): number | null {
 export function sessionRepinOffer(
   pin: SessionClaudeRuntime | null | undefined,
   host: HostClaudeRuntime | null | undefined,
-): { from: string; to: string } | null | undefined {
+): { from: string; to: string; fromLabel: string; toLabel: string } | null | undefined {
   if (!pin || !host) return undefined;
   const to = host.selectedRelease;
   if (to === null || pin.pendingRelease === to) return null;
   const selected = releaseNumber(to);
   const current = releaseNumber(pin.release);
   if (selected === null || current === null || selected <= current) return null;
-  return { from: pin.release, to };
+  return { from: pin.release, to, fromLabel: claudeRuntimeLabel(pin), toLabel: claudeRuntimeLabel({ release: to, displayVersion: host.selectedDisplayVersion }) };
 }

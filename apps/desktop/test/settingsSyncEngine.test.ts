@@ -2,7 +2,7 @@
 // 用同步设置 / 用本机设置, this device's edits, offline queue, 409 replay with per-field last writer, per-device switches.
 import { describe, expect, it } from "vitest";
 import { createSettingsSync, SETTINGS_SYNC_KEY, storedSyncOn, type SyncBackend } from "../src/renderer/src/lib/settingsSync/engine";
-import { applySyncOps, changedOps, differingKeys, readSyncDoc, sectionOf, type SyncDoc, type SyncValues } from "../src/renderer/src/lib/settingsSync/model";
+import { applySyncOps, canonicalJson, changedOps, differingKeys, readSyncDoc, sameValue, sectionOf, type SyncDoc, type SyncValues } from "../src/renderer/src/lib/settingsSync/model";
 import { registerSyncCategory, syncCategories, type SyncCategory } from "../src/renderer/src/lib/settingsSync/registry";
 import type { LayoutHost } from "../src/renderer/src/lib/userLayoutModel";
 
@@ -14,8 +14,12 @@ function memoryStorage() {
   return { data, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
 }
 
+/** JSON as cutex stores it: serde_json without preserve_order sorts object keys at every level. */
+const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
+const serdeSorted = <T>(v: T): T => sortKeys(JSON.parse(JSON.stringify(v))) as T;
+
 /** A person document on one host: sections with revisions, 409 on a stale write. */
-function fakeHost(docKey = "owner") {
+function fakeHost(docKey = "owner", store: <T>(v: T) => T = structuredClone) {
   const sections = new Map<string, { revision: number; data: SyncDoc }>();
   const puts: { section: string; data: SyncDoc }[] = [];
   let conflictOnce: (() => void) | null = null;
@@ -27,7 +31,7 @@ function fakeHost(docKey = "owner") {
       if (conflictOnce) { const c = conflictOnce; conflictOnce = null; c(); }
       const cur = sections.get(section) ?? { revision: 0, data: { fields: {} } };
       if (cur.revision !== revision) return { ok: false, error: { code: "layout_revision_conflict", message: "Changed" } };
-      sections.set(section, { revision: revision + 1, data: structuredClone(data) });
+      sections.set(section, { revision: revision + 1, data: store(data) });
       puts.push({ section, data });
       return { ok: true, value: { revision: revision + 1, updatedAt: null } };
     },
@@ -64,6 +68,83 @@ async function setup(cats: SyncCategory[], h = fakeHost(), storage = memoryStora
   await store.refresh(); await store.refresh();
   return { store, h, storage };
 }
+
+// Owner 2026-11-29 (WORKSTATION): 术语与语言 and 引导与「新功能」已看 said 「本机设置和同步设置不一样」 with identical
+// summaries, and neither button made it go away.
+describe("same meaning is no difference; one click settles it", () => {
+  // Like lib/terms parseOverrides: this device always builds the map in its own (not alphabetical) key order.
+  const fixedOrder = (v: SyncValues): SyncValues => {
+    const terms = (v.terms ?? {}) as Record<string, Record<string, string>>;
+    const out: Record<string, Record<string, string>> = {};
+    for (const id of ["director", "agent"]) if (terms[id]) out[id] = Object.fromEntries((["sidebar", "one", "many"] as const).filter((f) => f in terms[id]!).map((f) => [f, terms[id]![f]!]));
+    return { ...v, terms: out };
+  };
+  const termsCategory = () => {
+    const c = category("terms-language", fixedOrder({ locale: "zh-CN", terms: { director: { sidebar: "主管", one: "主管", many: "主管们" }, agent: { one: "成员" } } }));
+    c.c.write = (v) => Object.assign(c.local, fixedOrder({ ...c.local, ...v }));
+    return c;
+  };
+
+  it("canonical comparison ignores object key order (and undefined members)", () => {
+    expect(sameValue({ b: 1, a: { d: 2, c: [1, { y: 1, x: 2 }] } }, { a: { c: [1, { x: 2, y: 1 }], d: 2 }, b: 1 })).toBe(true);
+    expect(sameValue({ a: 1, b: undefined } as never, { a: 1 })).toBe(true);
+    expect(sameValue([1, 2], [2, 1])).toBe(false);
+  });
+
+  it("a host that sorts keys: no prompt after the first push, nor after a read", async () => {
+    const h = fakeHost("owner", serdeSorted);
+    const terms = termsCategory();
+    const { store } = await setup([terms.c], h);
+    // The stored copy is in another key order than this device's values.
+    expect(JSON.stringify(h.values("terms-language").terms)).not.toBe(JSON.stringify(terms.local.terms));
+    await store.refresh();
+    expect(store.state.getState().categories["terms-language"]).toMatchObject({ differs: false });
+    expect(store.state.getState().ask).toEqual([]);
+  });
+
+  it("a second device whose values only differ in key order adopts without asking", async () => {
+    const h = fakeHost("owner", serdeSorted);
+    h.set("terms-language", serdeSorted({ locale: "zh-CN", terms: { director: { sidebar: "主管", one: "主管", many: "主管们" }, agent: { one: "成员" } } }));
+    const terms = termsCategory();
+    const { store } = await setup([terms.c], h);
+    expect(store.state.getState().ask).toEqual([]);
+    expect(store.state.getState().categories["terms-language"]).toMatchObject({ adopted: true, differs: false });
+  });
+
+  it("用同步设置 settles a real difference in one click", async () => {
+    const h = fakeHost("owner", serdeSorted);
+    h.set("terms-language", serdeSorted({ locale: "zh-CN", terms: { director: { sidebar: "领队", one: "领队" }, agent: { one: "成员" } } }));
+    const terms = termsCategory();
+    const { store } = await setup([terms.c], h);
+    expect(store.state.getState().categories["terms-language"]!.differs).toBe(true);
+    store.useSynced("terms-language");
+    await store.refresh();
+    expect(store.state.getState().categories["terms-language"]!.differs).toBe(false);
+    expect(store.state.getState().ask).toEqual([]);
+  });
+
+  it("把本机设置同步上去 settles it in one click, even against a field stamped later (another device's clock)", async () => {
+    const h = fakeHost("owner", serdeSorted);
+    h.set("terms-language", serdeSorted({ locale: "en", terms: { director: { one: "Lead" } } }), Date.now() + 3_600_000);
+    const terms = termsCategory();
+    const { store } = await setup([terms.c], h);
+    expect(store.state.getState().ask).toEqual(["terms-language"]);
+    store.pushLocal("terms-language");
+    await store.refresh(); await store.refresh();
+    expect(h.values("terms-language").locale).toBe("zh-CN");
+    expect(store.state.getState().categories["terms-language"]!.differs).toBe(false);
+    expect(store.state.getState().ask).toEqual([]);
+  });
+
+  it("a category's own comparison: what this device already covers is no difference", async () => {
+    const h = fakeHost("owner", serdeSorted);
+    h.set("onboarding", { seen: 3 });
+    const seen = category("onboarding", { seen: 5 }, { lacking: (local, synced) => ((synced.seen as number) > (local.seen as number) ? ["seen"] : []) });
+    const { store } = await setup([seen.c], h);
+    expect(store.state.getState().ask).toEqual([]);
+    expect(store.state.getState().categories.onboarding!.differs).toBe(false);
+  });
+});
 
 describe("settings sync model", () => {
   it("keeps the newest writer per field and only real differences", () => {

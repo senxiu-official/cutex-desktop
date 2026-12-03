@@ -19,7 +19,6 @@ const projectView = {
   "project-view.stream.includeOwnerTurns": "Von mir gestartete Runden einbeziehen",
   "project-view.stream.emptyAutonomous": "Noch keine weiteren Aktivitäten. Wähle „Runden“, um die von dir gestarteten Runden einzubeziehen.",
   "project-view.title": "Projektansicht",
-  "project-view.description": "Ein Bereich, der zeigt, was jeder {{agent}} eines Projekts gerade tut, wer wem etwas delegiert hat, Hintergrundarbeit und die letzten Ereignisse. Öffnet sich in einem {{shelf}}; auch über ⌘K und das Projektmenü",
   "project-view.tabTitle": "Projekt · {name}",
   "project-view.pick": "Projekt wählen",
   "project-view.follow": "Der aktuellen Unterhaltung folgen",

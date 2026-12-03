@@ -2,6 +2,7 @@
 // en catalog (i18n/index.tsx), only when the UI or a search needs English (0.2.0 beta perf audit, 2026-10-24).
 import { browserClaimEn } from "./claimMessages";
 import { browserIdentityEn } from "./identityMessages";
+import { browserAccessEn } from "./accessMessages";
 import { browserTimelineEn } from "./browserTimeline";
 import { browserOwnerUiEn } from "./ownerUiMessages";
 import { browserHostSettingsEn } from "./hostSettingsMessages";
@@ -18,6 +19,10 @@ export const en: Record<keyof typeof zhCN, string> = {
   "browser.login.poolHint": "This environment is separate from My tabs, but {{agents}} on this host share its logins. Do not sign in with personal accounts here.",
   "browser.login.openOwner": "Open in my tab",
   "browser.login.warning": "You are entering login information in the shared {{agent}} environment. Do not use personal accounts here.",
+  "browser.login.warningLegacy": "You are entering login information in the legacy shared identity “{identity}”: every {{agent}} allowed to use it can use the sites you sign in to. Do not use personal accounts here.",
+  "browser.login.warningOwner": "You are signing in to the identity “{identity}”: every {{agent}} allowed to use it can use the sites you sign in to.",
+  "browser.login.warningOwn": "You are signing in to {name}'s browser identity. {name} can use the sites you sign in to.",
+  "browser.login.warningOnce": "You are signing in to {name}'s one-time browser identity; nothing is kept after it closes. {name} can use the sites you sign in to.",
   "browser.login.dismiss": "Got it",
   "browser.login.failed": "The operation failed. Try again.",
   "browser.blockedNav.notice": "Stopped an automatic navigation: {host}",
@@ -35,6 +40,9 @@ export const en: Record<keyof typeof zhCN, string> = {
   "browser.ownerNotice.popup": "This page wants to open a window: {host}",
   "browser.ownerNotice.popupOpen": "Open",
   "browser.ownerNotice.popupHint": "Opens in a new tab: {url}",
+  "browser.ownerNotice.show": "{agent} wants to type or click in this tab",
+  "browser.ownerNotice.showOpen": "Show this tab",
+  "browser.ownerNotice.showHint": "Shows this tab and puts the cursor in the page so {agent} can go on typing and clicking: {url}",
   "browser.sitePermission.held": "{origin} wants to use {permissions}: the Cutex window is minimized or hidden. Restore it and the system dialog asks you; the page waits for your answer. Not restored within 2 minutes counts as Block (not remembered).",
   "browser.blocked.permissionHeld": "{origin} wants to use {permissions}: restore the Cutex window to answer (within 2 minutes).",
   ...browserClaimEn,
@@ -42,6 +50,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   ...browserTimelineEn,
   ...browserOwnerUiEn,
   ...browserIdentityEn,
+  ...browserAccessEn,
   ...browserHostSettingsEn,
   "browser.title": "Browser",
 "browser.media.tray": "Playing",
@@ -79,6 +88,18 @@ export const en: Record<keyof typeof zhCN, string> = {
   "browser.background.handover": "Switching: the page reopens once the {{agent}}'s current action has finished…",
   "browser.background.statusAgent": "{name} is using this tab in the background, also while the window is hidden or minimized. Bringing it to the front reopens the page (form contents are not kept).",
   "browser.background.status": "This {{agent}} tab runs in the background. Bringing it to the front reopens the page (form contents are not kept).",
+  "browser.presenter.start": "Presenter view",
+  "browser.presenter.startHint": "Moves the page to its own audience window (full screen on another display) and opens the script, timers and controls in a presenter window. If the page names its own presenter page, that page opens in its own window instead.",
+  "browser.presenter.active": "Presenting: this page is in the audience window.",
+  "browser.presenter.activeHint": "The audience window shows only this page. Script, timers and slide controls are in the presenter window; the page comes back here when you end.",
+  "browser.presenter.focus": "Show presenter window",
+  "browser.presenter.end": "End presentation",
+  "browser.presenter.returning": "Presentation ended; bringing the page back here…",
+  "browser.presenter.page": "Presenting; the audience window is separate",
+  "browser.presenter.pageLost": "Projector disconnected; audience window hidden",
+  "browser.presenter.pageWindow": "Presenting; presenter page in its own window",
+  "browser.presenter.reshow": "Place again",
+  "browser.presenter.reshowHint": "Puts the audience window full screen on another display; with one display, at the bottom right of this one.",
   "browser.external": "Open in system browser",
   "browser.copy": "Copy address",
   "browser.copyServiceLink": "Copy cutex link",
@@ -168,7 +189,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "browser.carrierFrameRate15": "Saves CPU and GPU (default)",
   "browser.carrierFrameRate30": "Smoother background pages",
   "browser.seconds": "seconds",
-  "browser.ownerCapture": "Use the page as usual: the {{agent}} waits while you type and reads the page again after you touch it. Choose Pause to stop it.",
+  "browser.ownerCapture": "Use the page as usual; that never pauses the {{agent}}. It waits while you type. Choose Pause to stop it, or Take back when you no longer need it.",
   "browser.ownerCaptureFailed": "Shared control isn't ready, so the {{agent}} can't operate this tab for now (you can still use it). Reopen the tab, or choose Take back.",
   "browser.idempotency.clear": "Clear pending browser records",
   "browser.idempotency.clearHint": "Clear browser idempotency records for one {{agent}} or all to recover from a saturated pending limit.",

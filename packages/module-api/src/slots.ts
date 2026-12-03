@@ -294,6 +294,54 @@ export interface DesktopWidgetItem extends SlotItemBase {
   Widget: ComponentType<DesktopWidgetProps>;
 }
 
+/** v1.35. What the app tells a project item about its project: plain data, read only, the same for every item. */
+export interface ProjectSummaryView {
+  /** The host the project lives on. */
+  readonly hostId: string;
+  readonly projectId: string;
+  readonly name: string;
+  /** The short text on the project's badge. */
+  readonly badge: string;
+  /** The project's colour, as the app stores it. */
+  readonly color: string;
+  /** Members, not counting retired ones. */
+  readonly memberCount: number;
+  /** Members online now. */
+  readonly online: number;
+  /** null: the project has no Director. */
+  readonly directorName: string | null;
+}
+
+/** v1.35. What a `project.page` or `project.overviewCard` component is given. Nothing else: no host calls, no app state. */
+export interface ProjectSlotProps extends ProjectSummaryView {
+  /** The page is narrow (a narrow Shelf): lay out in one column. */
+  readonly narrow: boolean;
+  /** Opens another page of this project: one of the app's (`overview`, `members`, …) or a `project.page` item's `page`. */
+  openPage(page: string): void;
+}
+
+/** @slot project.page v1.35. A page of a project: a tab after the app's own pages in the project's title bar. */
+export interface ProjectPageItem extends SlotItemBase {
+  /** The page's name in links. Use your module id: unique across modules, never one of the app's pages. */
+  page: string;
+  /** Ascending, among the other modules' pages (the app's own pages always come first). */
+  order: number;
+  titleKey: MessageKey;
+  /** In the folded page menu and the project menu. */
+  icon?: Icon;
+  Body: ComponentType<ProjectSlotProps>;
+}
+
+/** @slot project.overviewCard v1.35. A card on a project's Overview page, after the app's own sections. The app draws your title above the card. */
+export interface ProjectOverviewCardItem extends SlotItemBase {
+  /** Ascending, among the other modules' cards. */
+  order: number;
+  titleKey: MessageKey;
+  /** A link at the right of the title that opens a page of this project (often your own `project.page`). Default text: "Open". */
+  link?: { page: string; titleKey?: MessageKey };
+  Body: ComponentType<ProjectSlotProps>;
+}
+
 /** Every stable slot and the item it takes. */
 export interface SlotMap {
   "nav.primary": NavItem;
@@ -307,5 +355,7 @@ export interface SlotMap {
   "tray.entry": TrayEntryItem;
   "identity.menu": IdentityMenuItem;
   "desktop.widget": DesktopWidgetItem;
+  "project.page": ProjectPageItem;
+  "project.overviewCard": ProjectOverviewCardItem;
 }
 export type SlotId = keyof SlotMap;

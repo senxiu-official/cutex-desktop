@@ -4,6 +4,7 @@
 import type { AgentRuntime } from "./agentFeatures";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import { agentFeaturesOf, CLAUDE_PROTOCOL } from "./agentFeatures";
+import { isAcpRuntime } from "./acpRuntimes";
 import { compareRecent } from "./offlineAgents";
 import { agentMatches } from "./agentAlias";
 import type { AgentRow, SidebarGroup } from "./sidebar";
@@ -65,7 +66,7 @@ export function runtimeOf(s: SessionResource): AgentRuntime {
   // profile-runtime-variants: the binding fixed at creation (cutex's answer) wins.
   if (s.launchBinding?.runtime) return s.launchBinding.runtime;
   const acp = agentFeaturesOf(s).runtime;
-  if (acp === "dsh" || acp === "kimi") return acp;
+  if (isAcpRuntime(acp)) return acp;
   if (s.runtime?.backend === "claude_subscription" || s.effectiveNextLaunch?.source === "claude_subscription") return "claude";
   return s.native?.schema?.protocol === CLAUDE_PROTOCOL ? "claude" : "codex";
 }

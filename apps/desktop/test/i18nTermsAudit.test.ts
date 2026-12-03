@@ -35,7 +35,7 @@ describe("localization audit guards (2026-10-13)", () => {
     expect(zhCN["plan.statusTitle"]).toBe("计划");
     expect(zhCN["shell.statusRow.items"]).toBe("状态行里显示");
     expect(zhCN["onboarding.guide.project.text"]).not.toContain("看板");
-    expect(en["onboarding.guide.project.text"]).toContain("Project view and activity");
+    expect(en["onboarding.guide.project.text"]).toContain("The project page: hover");
   });
 
   it("zh strings contain no control characters (placeholder-mangling guard)", () => {
@@ -69,8 +69,8 @@ describe("localization audit guards (2026-10-13)", () => {
   it("keeps the reviewed zh terminology consistent", () => {
     const reviewed = {
       "zh-CN": {
-        "project-view.title": "项目视图",
-        "sidebar.openProjectView": "打开项目视图",
+        "project-view.title": "项目页",
+        "sidebar.openProjectView": "打开项目页",
         "projects.badge": "徽章",
         "stopIdle.reason.pinned": "已固定",
         "side.pin": "固定：改成「并排」，不再盖住对话",
@@ -79,8 +79,8 @@ describe("localization audit guards (2026-10-13)", () => {
         "shell.about.desktop": "Cutex 桌面应用",
       },
       "zh-Hant-CN": {
-        "project-view.title": "項目視圖",
-        "sidebar.openProjectView": "打開項目視圖",
+        "project-view.title": "項目頁",
+        "sidebar.openProjectView": "打開項目頁",
         "projects.badge": "徽章",
         "stopIdle.reason.pinned": "已固定",
         "side.pin": "固定：改成「並排」，不再蓋住對話",
@@ -239,7 +239,7 @@ describe("copy consistency guards (2026-11-24)", () => {
   });
 
   it("English titles and buttons stay in sentence case", () => {
-    expect(english["sidebar.openProjectView"]).toBe("Open project view");
+    expect(english["sidebar.openProjectView"]).toBe("Open project page");
     expect(where(english, (v) => /\bOpen Project\b/.test(v))).toEqual([]);
   });
 });
@@ -305,11 +305,11 @@ describe("copy round 2 guards (2026-11-25)", () => {
     expect(hant["onboarding.panel.sidebar.runtime.detail"]).toContain(`「${hant["stopIdle.menu"]}」`);
   });
 
-  it("quick chats: the card and its hints say 快速会话 / quick chats; the entry keeps 快速启动 / Quick launch", () => {
-    expect(zh["agent-config.quickChats"]).toBe("快速会话");
+  it("quick chats: the card and its hints say 快速对话 / quick chats (owner 2026-12-02, was 快速会话); the entry keeps 快速启动 / Quick launch", () => {
+    expect(zh["agent-config.quickChats"]).toBe("快速对话");
     expect(english["agent-config.quickChats"]).toBe("Quick chats");
     for (const key of ["settings.pageHint.defaults", "agent-config.defaults.pageHint", "agent-config.quickChats.profileHint", "agent-config.quickChats.profileHintOn"]) {
-      expect(zh[key], key).toContain("快速会话");
+      expect(zh[key], key).toContain("快速对话");
       expect(english[key], key).toMatch(/quick chats/i);
       expect(english[key], key).not.toMatch(/quick launch/i);
     }

@@ -8,6 +8,8 @@
 import { create } from "zustand";
 import { AGENT_PAUSE_FEATURE, agentPauseOf, type AgentPause } from "../../../shared/agentPause";
 import { featuresOf, hostApi, sidebarOf, useApp } from "../store";
+import { translate } from "../i18n";
+import { projectPauseOf } from "./projectPause";
 
 type Entry = { pause: AgentPause | null; base: unknown; toolGate?: boolean; generation?: number };
 export const useAgentPauses = create<{ byKey: Readonly<Record<string, Entry>> }>(() => ({ byKey: {} }));
@@ -83,6 +85,9 @@ async function act(hostId: string, sessionId: string, resume: boolean): Promise<
     const api = hostApi(hostId);
     const { agentPause } = await (resume ? api.agentResume(sessionId) : api.agentPause(sessionId));
     noteAgentPause(hostId, sessionId, agentPause ?? null);
+    // The agent's own pause is lifted, but a project pause still holds it (lib/projectPause): say so, not nothing.
+    const project = resume ? projectPauseOf(useApp.getState(), hostId, sessionId) : null;
+    if (project) useApp.getState().notify(translate("projectPause.stillPaused", { project: project.name }), "info", { hostId, sessionId });
     return true;
   } catch (e) {
     useApp.getState().notify(e instanceof Error ? e.message : String(e), "error", { hostId, sessionId });

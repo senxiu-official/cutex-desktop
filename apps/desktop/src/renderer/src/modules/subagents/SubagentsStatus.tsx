@@ -16,7 +16,7 @@ import { LocalEndFollowUp } from "../../components/LocalEndFollowUp";
 import { useAgentOnline } from "../../lib/background";
 import { claudeStopOutcome, recordStopOutcome, stopOutcomeOf, useStopOutcomes, type StopOutcome } from "../../lib/claudeTaskStop";
 import { endLocalFollowUp, subagentFollowUpKey } from "../../lib/localFollowUp";
-import { Bot, ChevronDown, ChevronRight, Square } from "lucide-react";
+import { ChevronDown, ChevronRight, Square } from "lucide-react";
 import { StatusChip } from "../../components/StatusChip";
 import { useI18n } from "../../i18n";
 import { formatElapsed } from "../../lib/agentAttention";
@@ -36,6 +36,7 @@ import { convApi, convFeaturesOf, convNotify, useConvScope, useConvViewHost } fr
 import { CAPSULE_DOT, CAPSULE_LINE, CAPSULE_ROW, CAPSULE_ROW_ACTION, CAPSULE_ROW_ICON, CAPSULE_ROW_MAIN, CAPSULE_ROW_META, CAPSULE_ROW_META_STATIC, capsuleRowActions } from "../../lib/capsuleRows";
 import { useUserLayoutToggle } from "../../lib/userLayoutToggle";
 import { claudeTaskApprovalKey, useClaudeTaskApprovals } from "../../lib/claudeTaskApprovals";
+import { SubagentIcon } from "../../components/AgentIcons";
 
 /** A running Claude background subagent's row: opens it (main button) and stops it (停止, click twice:
  *  lib/armedConfirm). Stopping ends only this subagent; the agent hears of it from cutex ("Claude Task"). */
@@ -248,7 +249,7 @@ export function SubagentsStatusBar({ sessionId, inline, reveal }: StatusBarProps
   if (agents.length === 0 && !open) return null;
   if (agents.length === 0)
     return (
-      <StatusChip open={open} onOpenChange={setOpen} panelClassName="right-6 w-[28rem]" label={<><Bot size={13} />{t("subagents.recentTitle")}</>}>
+      <StatusChip open={open} onOpenChange={setOpen} panelClassName="right-6 w-[28rem]" label={<><SubagentIcon size={13} />{t("subagents.recentTitle")}</>}>
         <FinishedGroup sessionId={sessionId} initiallyOpen />
       </StatusChip>
     );
@@ -260,7 +261,7 @@ export function SubagentsStatusBar({ sessionId, inline, reveal }: StatusBarProps
       panelClassName="right-6 w-[28rem]"
       label={
         <>
-          <Bot size={13} />
+          <SubagentIcon size={13} />
           {t("subagents.count", { n: agents.length })}
         </>
       }

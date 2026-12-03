@@ -3,6 +3,7 @@
 // A destructive action is a secondary button with red text. `btn()` gives the class string for the places that need a
 // plain <button> (menus, rows); `Button` / `IconButton` wrap it. The composer's send / stop pair keeps its own shape.
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { ICON_SIZE } from "@cutex-desktop/ui-icons/sizes";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost";
 export type ButtonSize = "md" | "sm";
@@ -31,8 +32,19 @@ export const PRESS_SOLID = "press-solid";
 export const PRESS_AVATAR = "press-avatar";
 export const REVEAL_ON_FOCUS = "reveal-focus";
 
+/**
+ * Icon buttons come in two sizes (owner 2026-12-03: the window bar's groups and the pane headers each read as one row):
+ * a bar's (window bar groups — the Shelf group and the window buttons alike —, Rails) is 28 px with a 16 px icon; a
+ * pane header's (conversation header, Shelf card head) 24 px with a 14 px icon. Both are tiers of the shared icon sizes. Neighbours sit 2 px apart (`gap-0.5`).
+ */
+export const BAR_ICON = ICON_SIZE.md;
+export const PANE_ICON = ICON_SIZE.sm;
 /** A bar's ghost icon button (window bar, Rails): the shared shape (28 px square) with PRESS_ICON. */
 export const ICON_GHOST = `${btnShape({ icon: true })} text-muted hover:bg-hover hover:text-foreground ${PRESS_ICON}`;
+/** A pane header's ghost icon button: 24 px square, same face. */
+export const PANE_ICON_GHOST = `${btnShape({ size: "sm", icon: true })} text-muted hover:bg-hover hover:text-foreground ${PRESS_ICON}`;
+/** A tag-shaped button in a header (the conversation header's 花费 and 服务): 18 px, caption text on the tag face. */
+export const TAG_BUTTON = "flex h-[18px] shrink-0 items-center gap-1 rounded-chip px-1.5 text-caption leading-none font-medium whitespace-nowrap hover:bg-hover hover:text-foreground";
 
 export function btn({ variant = "secondary", size = "md", icon = false, danger = false }: { variant?: ButtonVariant; size?: ButtonSize; icon?: boolean; danger?: boolean } = {}): string {
   return `${btnShape({ size, icon })} ${btnFace({ variant, danger })}`;

@@ -208,7 +208,22 @@ type GaugeNaming = Pick<QuotaGauge, "label" | "windowLabel"> & { id?: string; di
 
 /** A gauge's own label in the app language: the native Codex credit balance (`codex-credits`, labelled
  *  "Credits" by cutex and by gaugesFromRateLimits) is localized; reader labels are user-chosen and stay. */
+/** r308 Gemini (`source:"antigravity"`): fixed gauge ids named in the app language (cutex's "5h" / "Weekly" are fallbacks). */
+const ANTIGRAVITY_GAUGES: Record<string, MessageKey> = {
+  "gemini-five-hour": "quota.window.gemini-five-hour",
+  "gemini-weekly": "quota.window.gemini-weekly",
+  "partner-five-hour": "quota.window.partner-five-hour",
+  "partner-weekly": "quota.window.partner-weekly",
+};
+
+function antigravityGauge(id: string | undefined): string | null {
+  const key = id ? ANTIGRAVITY_GAUGES[id] : undefined;
+  return key ? translate(key) : null;
+}
+
 export function gaugeName(g: Pick<QuotaGauge, "label" | "displayLabel"> & { id?: string }): string {
+  const gemini = antigravityGauge(g.id);
+  if (gemini) return gemini;
   return g.id === "codex-credits" ? translate("quota.credits") : g.displayLabel || g.label;
 }
 
@@ -226,12 +241,17 @@ export function windowName(window: string | null | undefined): string {
 
 /** Display name of a gauge: "GLM 5h", or just "7d" when label and window are the same. */
 export function gaugeLabel(g: GaugeNaming): string {
+  // Gemini's own windows carry the runtime name outside a Profile's view ("Gemini 5 小时"); partner windows say so already.
+  const gemini = antigravityGauge(g.id);
+  if (gemini) return g.id!.startsWith("gemini-") ? `Gemini ${gemini}` : gemini;
   const label = gaugeName(g);
   return g.windowLabel && g.windowLabel !== g.label ? `${label} ${windowName(g.windowLabel)}` : label;
 }
 
 /** Inside one profile's own view the provider prefix repeats the profile: "5h" instead of "GLM 5h". */
 export function gaugeShortLabel(g: GaugeNaming): string {
+  const gemini = antigravityGauge(g.id);
+  if (gemini) return gemini;
   return windowName(g.windowLabel) || gaugeName(g);
 }
 
@@ -515,6 +535,10 @@ export function composerGauges(gauges: readonly QuotaGauge[], choices: Readonly<
   }
   // Emit in the gauges' own order, each ring where its first member appears.
   const ringOf = new Map(gauges.map((g, i) => [g.id, i] as const));
+  // Inside a merged ring too (owner 2026-12-01): members in the gauges' own order — the account's window first (outer
+  // ring, first in the hover), a model's own window (Claude · Fable 7d) after it (inner) — never by which reset comes a
+  // few seconds earlier, which differs between accounts and flipped the rings.
+  for (const members of groups) members.sort((a, b) => (ringOf.get(a.id) ?? 0) - (ringOf.get(b.id) ?? 0));
   const rings = groups.map((members): ComposerGauge => {
     const draw = members.reduce((worst, m) => {
       const a = remainingRatio(worst);

@@ -57,3 +57,36 @@ describe("delegation tool rows", () => {
     expect(expand.getAttribute("aria-expanded")).toBe("true");
   });
 });
+
+// Owner 2026-11-28 (screenshot 308): a revision note 「给 [avatar] state-s… 留言 ·      title」. The head of a row with a
+// delegation link sized to its content while the name kept a 35% cap of it: the name was clipped and the rest blank.
+describe("tool row with a delegation link: no reserved width", () => {
+  const tell = (args: Record<string, unknown>, extra: Record<string, unknown> = {}): RawItem => ({ type: "mcpToolCall", server: "cutex", tool: "agent_tell", id: `t-${JSON.stringify(args).length}`, status: "completed",
+    arguments: args, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, name: "state-surfaces-review", to: "state-surfaces-review", ...extra }) }], structuredContent: null } }) as RawItem;
+  const render = (item: RawItem) => {
+    box = document.createElement("div"); document.body.append(box); root = createRoot(box);
+    act(() => root!.render(h("div", null, h(Probe), h(TaskToolRow, { item, task: taskToolRow(item)! }))));
+  };
+  it("a revision note: the name has no percentage cap, the head can shrink, the link follows the · and shrinks first", () => {
+    render(tell({ delegation: "delegation-5fa1c2", text: "sidebar top group" }, { title: "个人助理: sidebar top group" }));
+    const head = box.querySelector<HTMLElement>("[data-task-head]")!;
+    expect(head.className).not.toMatch(/\bshrink-0\b/);
+    expect(head.className).toMatch(/\bmin-w-0\b/);
+    const who = head.querySelector<HTMLElement>("[data-task-who]")!;
+    expect(who.className).not.toContain("max-w-[35%]");
+    expect(who.textContent).toContain("state-surfaces-review");
+    // The · is the head's last part and the link is the very next element (no blank segment between them).
+    expect(head.lastElementChild!.textContent).toBe("·");
+    const link = head.nextElementSibling as HTMLElement;
+    expect(link.hasAttribute("data-delegation-row-ref")).toBe(true);
+    expect(link.className).toMatch(/shrink-\[1000\]/);
+    // Every span in the head has text or an avatar: nothing empty that could hold width.
+    for (const span of head.querySelectorAll(":scope > span")) expect((span.textContent ?? "").trim().length > 0 || span.querySelector("img, svg, [data-who]")).toBeTruthy();
+  });
+  it("a plain note (no link) keeps the one-button row and its name cap", () => {
+    render(tell({ to: "state-surfaces-review", text: "顺便看一下间距" }));
+    expect(box.querySelector("[data-task-head]")).toBeNull();
+    expect(box.querySelector("[data-delegation-row-ref]")).toBeNull();
+    expect(box.querySelector<HTMLElement>("[data-task-who]")!.className).toContain("max-w-[35%]");
+  });
+});

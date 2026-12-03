@@ -27,6 +27,30 @@ describe("composerGauges", () => {
     expect(merged.showReset).toBe(true);
   });
 
+  // Owner 2026-12-01: on one account Claude · Fable 7d was the outer ring, on another the inner — the two weekly windows
+  // reset seconds apart, in either order. Inside a merged ring the members follow the gauges' own order: the account's
+  // window outer (index 0 of Ring's segments, first in the hover), the model's own window inner.
+  it("orders a merged ring's members by the gauges, whichever resets first", () => {
+    for (const fableFirst of [false, true]) {
+      const gauges = [w("claude-0", "5h", 88, at(3.72)), w("claude-1", "7d", 31, at(48) + (fableFirst ? 5 : 0)), w("claude-2", "Fable 7d", 79, at(48) + (fableFirst ? 0 : 5))];
+      const merged = composerGauges(gauges, {}, true, true)[1]!;
+      expect(merged.members.map((m) => m.id)).toEqual(["claude-1", "claude-2"]);
+      // The shared countdown is still the earliest reset.
+      expect(merged.resetAt).toBe(Math.min(gauges[1]!.resetAt!, gauges[2]!.resetAt!));
+    }
+  });
+
+  it("three members keep the gauges' order in every reset order", () => {
+    const base = at(48);
+    for (const offsets of [[0, 1, 2], [2, 1, 0], [1, 2, 0], [2, 0, 1]]) {
+      const gauges = [w("a", "7d", 31, base + offsets[0]!), w("b", "Fable 7d", 79, base + offsets[1]!), w("c", "Opus 7d", 50, base + offsets[2]!)];
+      const rows = composerGauges(gauges, {}, true, true);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.members.map((m) => m.id)).toEqual(["a", "b", "c"]);
+      expect(rows[0]!.draw.id).toBe("a");
+    }
+  });
+
   it("resets more than 10 minutes apart stay separate rings", () => {
     const rows = composerGauges([w("a", "7d", 31, at(48)), w("b", "Fable 7d", 79, at(48) + MERGE_RESET_TOLERANCE_MS / 1000 + 60)], {}, true, true);
     expect(rows).toHaveLength(2);

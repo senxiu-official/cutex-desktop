@@ -7,6 +7,16 @@ export type ContinuationTrailing =
   | { key: "delegation.cont.at"; time: string }
   | { key: "delegation.cont.overdue" | "delegation.cont.children" | "delegation.cont.jobs" };
 
+/** Wakes in a row without new progress that pause a delegation (owner 2026-11-28; cutex STALL_WAKES). Ask rows do not
+ *  carry it; the tree's `stallThreshold` wins where it is read. */
+export const STALL_WAKES = 8;
+
+/** Why a paused wait paused (delegation-continuation-stall-v1): `stall` / `quota`, else null (an unknown or missing reason). */
+export function pauseReasonOf(cont: Pick<ContinuationWait, "state" | "pauseReason"> | null | undefined): "stall" | "quota" | null {
+  if (cont?.state !== "paused") return null;
+  return cont.pauseReason === "stall" || cont.pauseReason === "quota" ? cont.pauseReason : null;
+}
+
 /** Reasons a host may give for a wait that has not continued (continuationWait.blockedReason); others show none. */
 export const CONTINUATION_BLOCKED_REASONS = [
   "quota", "login", "runtimeDown", "budget", "runtimeOffline", "reconnecting", "paused", "planMode", "profileSwitchPending",

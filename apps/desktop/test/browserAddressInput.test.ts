@@ -10,7 +10,7 @@ describe("classifyAddress", () => {
     ["example.com", { kind: "url", url: "https://example.com/" }],
     ["foo.co.uk/path?x=1", { kind: "url", url: "https://foo.co.uk/path?x=1" }],
     ["localhost:3000", { kind: "url", url: "http://localhost:3000/" }],
-    ["192.0.2.20:8123", { kind: "url", url: "https://192.0.2.20:8123/" }],
+    ["10.0.0.20:8123", { kind: "url", url: "https://10.0.0.20:8123/" }],
     ["about:blank", { kind: "url", url: "about:blank" }],
   ])("%s opens as an address", (input, out) => {
     expect(classifyAddress(input, "google")).toMatchObject(out);

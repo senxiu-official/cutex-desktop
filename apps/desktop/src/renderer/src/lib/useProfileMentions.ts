@@ -4,34 +4,13 @@ import type { ProfileItem, ProfileModelsView } from "../../../shared/ipc";
 import { apiFor } from "../bridge";
 import { useI18n } from "../i18n";
 import { cachedProfile, cachedProfileList, loadProfileList } from "./profileSnapshot";
-import { defaultVariantOf, RUNTIME_LABEL } from "./profileVariants";
+import { RUNTIME_LABEL } from "./profileVariants";import { defaultVariantOf, profileMentionModelChoices, type ProfileMentionModel } from "@cutex-desktop/cutex-client/models";
 import { profileProvider } from "./provider";
-import { profileMentionModelChoices, type ProfileMentionModel } from "./profileMentionModels";
-import { finishProfileCascade, profileCascadeQuery, profileMentionAt, profileMentionText, type ProfileMentionCascade } from "./profileMentions";
+import { AT_GROUP_ROWS, finishProfileCascade, profileCascadeQuery, profileMentionAt, profileMentionText, type ProfileMentionCascade } from "@cutex-desktop/cutex-client/mentions";
 
 type ProfileList = NonNullable<ReturnType<typeof cachedProfileList>>;
 interface Cascade extends ProfileMentionCascade { item: ProfileItem; stage: "model" | "effort"; choice?: ProfileMentionModel; hostId: string; sessionId: string }
 export interface ProfileMentionRow { key: string; label: string; description?: string; tag?: string; profile?: ProfileItem; model?: ProfileMentionModel; effort?: { id: string | null } }
-/** In the combined `@` panel each group shows at most this many rows (agents, profiles); typing narrows them. */
-export const AT_GROUP_ROWS = 5;
-/** 「@ 列表顺序」 (prefs atMentionOrder): which group a plain `@` lists first. */
-export type AtMentionOrder = "agents" | "profiles";
-/**
- * Where each group of the plain `@` panel starts in the one flat list (rows, keyboard index, pick): agents and profiles
- * in the owner's order, paths always last.
- */
-export function atGroupOffsets(order: AtMentionOrder, agents: number, profiles: number): { agents: number; profiles: number; paths: number } {
-  return order === "profiles" ? { profiles: 0, agents: profiles, paths: agents + profiles } : { agents: 0, profiles: agents, paths: agents + profiles };
-}
-/** Puts the two groups in the owner's order (then the paths). */
-export function atOrdered<T>(order: AtMentionOrder, agents: readonly T[], profiles: readonly T[], paths: readonly T[]): T[] {
-  return order === "profiles" ? [...profiles, ...agents, ...paths] : [...agents, ...profiles, ...paths];
-}
-/** The agent rows the `@` panel shows: all of them without a profile group, else at most AT_GROUP_ROWS (the header says how many of how many). */
-export function atAgentRows<T>(agents: readonly T[], profileRows: number): { shown: readonly T[]; total: number; cut: boolean } {
-  const shown = profileRows ? agents.slice(0, AT_GROUP_ROWS) : agents;
-  return { shown, total: agents.length, cut: shown.length < agents.length };
-}
 interface Options {
   /** A plain `@` mention open at the caret (Composer): its profile rows join the agents in one panel. */
   at?: { start: number; end: number; query: string } | null;
@@ -113,13 +92,14 @@ export function useProfileMentions(options: Options) {
   const commit = (next: { text: string; caret: number }) => { options.onChange(next.text, next.caret); options.focusAt(next.caret); };
   /** A profile replaces the trigger text (`p@…` or `@…`) and opens its model step. */
   function pickProfile(profile: ProfileItem, range: { start: number; end: number }) {
-    // The ID is the reference; the name goes along so the agent knows which profile is meant (lib/profileMentions).
+    // The ID is the reference; the name goes along so the agent knows which profile is meant (cutex-client mentions/profileMentions).
     const raw = profileMentionText(profile.id, null, null, profile.name), next = { text: text.slice(0, range.start) + raw + text.slice(range.end), caret: range.start + raw.length };
     setPicked({ profile: profile.id, name: profile.name, item: profile, start: range.start, end: next.caret, raw, stage: "model", hostId, sessionId });
     commit(next);
   }
-  function pickAt(index: number) {
-    const row = atRows[index];
+  /** `all`: an index into every match (the @ list's Profile category), else into the preview rows. */
+  function pickAt(index: number, all = false) {
+    const row = (all ? atAll : atRows)[index];
     if (row && at) pickProfile(row.profile, at);
   }
   function pick(index: number) {
@@ -165,6 +145,8 @@ export function useProfileMentions(options: Options) {
   const error = modelStep ? models?.host === hostId && models.profile === target?.id && models.error : profiles.host === hostId && profiles.error;
   const empty = loading ? t("common.loading") : modelStep && !target ? t("mention.noCurrentProfile") : error ? t(modelStep ? "mention.loadModelsFailed" : "mention.loadProfilesFailed") : t(effortStep ? "mention.noEfforts" : modelStep ? "mention.noModels" : "mention.noProfiles");
   return { open, modelStep, effortStep, cascade: validCascade, query, rows, pick, exit, change, empty, atRows, atTotal: atAll.length, pickAt,
+    /** Every matching profile of the plain `@` (its Profile category; at most 100). */
+    atAllRows: atAll.slice(0, 100),
     title: effortStep ? t("mention.effortsFor", { model: cascade!.model ?? "—" }) : modelStep ? t("mention.modelsFor", { profile: target?.name ?? currentProfile ?? "—" }) : t("mention.profiles"),
     footer: t(effortStep ? "mention.effortFooter" : validCascade ? "mention.modelFooter" : modelStep ? "mention.modelOnlyFooter" : "mention.footer"),
     sendText: () => validCascade ? finishProfileCascade(text, caret, cascade!, cascade!.model ?? null, false).text : text,

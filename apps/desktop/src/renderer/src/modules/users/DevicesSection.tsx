@@ -31,6 +31,7 @@ import { Tag } from "../../components/Tag";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { DevicePairing, useAddDeviceSupport } from "./AddDevice";
 import { RelayPairingRow } from "./RelayPairing";
+import { RelayAddPanel, RelayEnrollmentPart, useRelayAddSupport } from "./RelayEnrollments";
 
 /** A key's fingerprint (the host's, else computed here): masked by default (eye reveals, grouped by 4). */
 export function KeyPrint({ publicKey, known }: { publicKey: string; known?: string | null }) {
@@ -65,6 +66,9 @@ export function DevicesSection({ list, write, filter, onFilter, limit }: { list:
   // device-scope: each device narrows its user's grant; set in the device's detail (owner 2026-10-19).
   const withScope = useTargetFeatures().has(DEVICE_SCOPE_FEATURE);
   const [detail, setDetail] = useState<string | null>(null);
+  // 补开中继: the paired phone whose existing-device QR is open.
+  const [relayAdd, setRelayAdd] = useState<string | null>(null);
+  const canRelayAdd = useRelayAddSupport();
   const fresh = new Set(useOwnerNewDevices(hostId).devices.map((d) => d.tokenId));
   const host = useHostScope().host(hostId)?.view.label ?? hostId;
   const setScope = (tokenId: string, scope: DeviceScope) =>
@@ -161,12 +165,14 @@ export function DevicesSection({ list, write, filter, onFilter, limit }: { list:
                 <>
                   <TokenPersonNote list={list} token={token} write={write} onError={setError} />
                   {detail === token.tokenId && <DeviceDetail list={list} token={token} own={mine} onScope={(scope) => setScope(token.tokenId, scope)} />}
+                  {relayAdd === token.tokenId && <RelayAddPanel token={token} onClose={() => setRelayAdd(null)} />}
                 </>
               )
             }
             actions={
               <>
                 {rename.can && rename.editing !== token.tokenId && <RenameTokenButton onClick={() => rename.setEditing(token.tokenId)} />}
+                {canRelayAdd && !unassigned && token.kind === "device" && relayAdd !== token.tokenId && <Button title={t("users.relayEnroll.add.hint")} onClick={() => setRelayAdd(token.tokenId)}>{t("users.relayEnroll.add.open")}</Button>}
                 {withScope && !unassigned && token.scope && <Button onClick={() => setDetail((open) => (open === token.tokenId ? null : token.tokenId))}>{detail === token.tokenId ? t("ownerDev.detailClose") : t("ownerDev.detail")}</Button>}
                 {unassigned ? (
                   <>
@@ -184,6 +190,7 @@ export function DevicesSection({ list, write, filter, onFilter, limit }: { list:
       })}</SettingsGroup>}
       {more && <SubPageRow title={t("users.devices.all", { n: all.length })} onOpen={openAll} />}
       <RelayPairingRow />
+      <RelayEnrollmentPart tokens={list.tokens} />
       {limit !== undefined && <ApprovalSetting list={list} write={write} />}
     </Section>
   );

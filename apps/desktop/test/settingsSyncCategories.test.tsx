@@ -63,6 +63,38 @@ describe("built-in categories", () => {
   });
 });
 
+// Owner 2026-11-29: the comparison goes by meaning, and only by what `write` would take here.
+describe("each category's comparison", () => {
+  it("terms: key order, trimming and empty entries are no difference; a real change is", () => {
+    const local = { locale: "zh-CN", terms: { "zh-CN": { director: { sidebar: "主管", one: "主管" } } } };
+    expect(cats.languageCategory.lacking!(local, { locale: "zh-CN", terms: { "zh-CN": { director: { one: " 主管 ", sidebar: "主管" }, agent: {} } } }, ctx)).toEqual([]);
+    expect(cats.languageCategory.lacking!(local, { locale: "zh-CN", terms: { "zh-CN": { director: { one: "领队" } } } }, ctx)).toEqual(["terms"]);
+    expect(cats.languageCategory.lacking!(local, { locale: "xx-YY" }, ctx)).toEqual([]);
+  });
+
+  it("guides seen: this device having seen more is no difference; the synced side having seen more is", () => {
+    const local = { doneRevision: 3, lastWhatsNew: "0.2.4", guidesSeen: ["a", "b", "c"], guidesAsked: true };
+    expect(cats.onboardingCategory.lacking!(local, { doneRevision: 2, lastWhatsNew: "0.2.4", guidesSeen: ["b", "a"], guidesAsked: false }, ctx)).toEqual([]);
+    expect(cats.onboardingCategory.lacking!(local, { doneRevision: 3, lastWhatsNew: "0.2.4", guidesSeen: ["a", "d"], guidesAsked: true }, ctx)).toEqual(["guidesSeen"]);
+  });
+
+  it("modules, Shelf layouts and workspace sets: what this device lacks is no difference", () => {
+    fx.modules = [{ id: "jobs" }];
+    fx.on = new Set();
+    expect(cats.modulesCategory.lacking!({ jobs: false }, { jobs: false, "desk-pet": true }, ctx)).toEqual([]);
+    expect(cats.modulesCategory.lacking!({ jobs: false }, { jobs: true }, ctx)).toEqual(["jobs"]);
+    expect(cats.shelfTemplateCategory.lacking!({}, { [`ci-${"b".repeat(32)}`]: { a: 1 } }, ctx)).toEqual([]);
+    const B = `ci-${"b".repeat(32)}`;
+    const local = { sets: [{ id: "w1", at: 5, members: [{ host: A, id: "s1" }] }] };
+    expect(cats.workspaceSetsCategory.lacking!(local, { sets: [{ members: [{ id: "s1", host: A }, { host: B, id: "s2" }], at: 5, id: "w1" }, { id: "w2", at: 1, members: [{ host: B, id: "x" }] }] }, ctx)).toEqual([]);
+  });
+
+  it("appearance: an app icon or palette this build does not have is no difference", () => {
+    const local = cats.appearanceCategory.read(ctx);
+    expect(cats.appearanceCategory.lacking!(local, { ...local, appIcon: "future-style", darkPalette: "nope" }, ctx)).toEqual([]);
+  });
+});
+
 describe("Settings → 你 → 设置同步", () => {
   let root: Root, host: HTMLDivElement;
   beforeEach(() => { cats.registerBuiltInSyncCategories(); host = document.body.appendChild(document.createElement("div")); root = createRoot(host); });

@@ -7,7 +7,7 @@ import type { InputAction, InputKind, InputRecord, InputState, InputWaitingReaso
 import { INPUT_ACTIONS, INPUT_KINDS, INPUT_REASONS_BY_STATE, INPUT_STAGES } from "@cutex-desktop/protocol";
 
 /** docs/design/next-up-registry.md version this table implements. */
-export const REGISTRY_VERSION = "2.12";
+export const REGISTRY_VERSION = "2.13";
 
 export type Lang = "zh" | "en";
 export interface Text { zh: string; en: string }
@@ -244,7 +244,7 @@ export const NEXT_UP_DELEGATION_STEPS = {
   result: { label: "delegation.step.next.result", text: { zh: "查看结果", en: "View result" } },
   approval: { label: "delegation.step.next.approval", text: { zh: "查看审批", en: "View approval" } },
 } as const satisfies Record<string, { label: string; text: Text }>;
-export const NEXT_UP_DELEGATION_STEPS_APPROVAL = { by: "Cutex maintainers (navigation metadata)", date: "2026-11-25", why: "Show the host's next step on delegation rows; only navigation, never a decision" } as const;
+export const NEXT_UP_DELEGATION_STEPS_APPROVAL = { by: "Cutex maintainers (delegation-d032d8, r295 Z3)", date: "2026-11-25", why: "Show the host's next step on delegation rows; only navigation, never a decision" } as const;
 
 /**
  * Registry 2.11 (§三之六): a delegation status notice row (kind `delegationStatus`) may show, after its title, who or
@@ -257,7 +257,7 @@ export const NEXT_UP_DELEGATION_ENDING = {
   byYou: { label: "delegation.ending.byYou", text: { zh: "由你", en: "by you" } },
   byUnknown: { label: "delegation.ending.byUnknown", text: { zh: "未记录由谁", en: "not recorded by whom" } },
 } as const satisfies Record<string, { label: string; text: Text }>;
-export const NEXT_UP_DELEGATION_ENDING_APPROVAL = { by: "Cutex maintainers (terminal notices)", date: "2026-11-25", why: "The requester must see when a delegation is stopped, closed or its handler fails, and by whom" } as const;
+export const NEXT_UP_DELEGATION_ENDING_APPROVAL = { by: "Cutex maintainers (delegation-55420e, r295 terminal notices)", date: "2026-11-25", why: "The requester must see when a delegation is stopped, closed or its handler fails, and by whom" } as const;
 
 /** Words that must never show again (registry §二); a test checks no Next Up string contains them. */
 /** 已接收 left the list in 2.9 (owner 2026-11-25: a delegation's starting status reads 已接收). */
@@ -428,6 +428,9 @@ export const DISABLED_REASONS = {
   notStartable: { zh: "这个 agent 现在不能从这里启动", en: "This agent cannot be started from here now" },
   notIdle: { zh: "对方正在工作，下次工作时会读入", en: "The agent is working; it reads this during its next work" },
   inAutoDelivery: { zh: "这条已在一批自动送达里，正在等确认，不能单独读取", en: "Already in an automatic delivery waiting for confirmation; it can't be read on its own" },
+  // 2.13 (cutex fix/readnow-ordered-batch 0d7b922b): the batch's runtime binding changed / is being re-checked.
+  runtimeReplaced: { zh: "对方的运行时已更换，原来那批留言是否读到还在确认，不能单独读取", en: "The agent's runtime changed; whether it read the earlier batch is being confirmed, so this can't be read on its own" },
+  runtimeRechecking: { zh: "对方刚重启，正在确认这条留言，稍后再试", en: "The agent just restarted and is confirming this note; try again shortly" },
   noText: { zh: "原文不在本机，不能放回输入框", en: "The text is not on this computer, so it cannot go back to the input box" },
   readOnly: { zh: "这里只能查看", en: "View only here" },
   pending: { zh: "正在处理", en: "Working on it" },
@@ -440,7 +443,7 @@ export interface NextUpContext {
   readOnly?: boolean;
   /** Registry 2.12: the host refuses 现在读取 for this note (note diagnostics `readNowDisabledReason`): `auto` = an
    *  automatic delivery batch holds it, `other` = a reason this desktop does not know. */
-  readNowBlock?: "auto" | "other" | null;
+  readNowBlock?: "auto" | "replaced" | "rechecking" | "other" | null;
   /** Owner row: its QueueItem (full text, queueId) has loaded. */
   queueItem?: boolean;
   /** The delegation is in the store (title, review state). */
@@ -510,7 +513,7 @@ function available(effect: NextUpEffectId, record: Pick<InputRecord, "actions" |
     case "resume": return ctx.canResume ? { effect, enabled: true } : grey("notOffered");
     case "start": return ctx.canStart ? { effect, enabled: true } : grey("notStartable");
     case "readNow":
-      if (ctx.readNowBlock) return grey(ctx.readNowBlock === "auto" ? "inAutoDelivery" : "notOffered");
+      if (ctx.readNowBlock) return grey(ctx.readNowBlock === "auto" ? "inAutoDelivery" : ctx.readNowBlock === "replaced" ? "runtimeReplaced" : ctx.readNowBlock === "rechecking" ? "runtimeRechecking" : "notOffered");
       return ctx.canReadNow ? { effect, enabled: true } : grey("notIdle");
     case "moveToComposer": if (!ctx.hasText) return grey("noText"); return offered("dismiss") ? { effect, enabled: true } : grey("notOffered");
     case "viewDetails": case "viewReason": case "refresh": case "clearNotice": case "hideLocal": return { effect, enabled: true };

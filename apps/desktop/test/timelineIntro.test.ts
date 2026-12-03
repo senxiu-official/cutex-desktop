@@ -252,7 +252,9 @@ describe("greeting resolution and placeholders", () => {
 describe("local store caps and cleaning (lib/introAppearance)", () => {
   it("rejects wrong types, oversized sources and malformed data URLs", () => {
     expect(introPortraitProblem({ type: "image/gif", size: 10 })).toBe("type");
-    expect(introPortraitProblem({ type: "image/png", size: 3 * 1024 * 1024 })).toBe("tooLarge");
+    // A large source is shrunk now (owner 2026-12-02); only one over the shared 50 MB extreme is refused.
+    expect(introPortraitProblem({ type: "image/png", size: 3 * 1024 * 1024 })).toBeNull();
+    expect(introPortraitProblem({ type: "image/png", size: 51 * 1024 * 1024 })).toBe("tooLarge");
     expect(introPortraitProblem({ type: "image/webp", size: 1024 })).toBeNull();
     expect(validIntroPortrait(PNG)).toBe(true);
     expect(validIntroPortrait("data:image/gif;base64,AAAA")).toBe(false);

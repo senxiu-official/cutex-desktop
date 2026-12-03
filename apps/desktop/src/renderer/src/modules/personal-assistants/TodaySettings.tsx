@@ -7,13 +7,15 @@ import { useI18n } from "../../i18n";
 import { Tag } from "../../components/Tag";
 import { Button, Section, SettingRow } from "../../components/settings/Form";
 import type { PaView } from "../../../../shared/personalAssistants";
-import { localTimeZone } from "../../lib/dateText";
-import { newActionId, paErrorCode, STALE_CODES } from "../../lib/personalAssistants";
+import { paErrorCode, STALE_CODES } from "../../lib/personalAssistants";
+import { useRetryId } from "./retryId";
 import { setDefaultAssistant, useDefaultAssistantRef } from "./defaultAssistant";
 import { phase1 } from "./phase1Api";
 import type { PaBriefView } from "./phase1Contract";
-import { paErrorText, type PaHost } from "./paHooks";
+import { paErrorText, usePaTick, type PaHost } from "./paHooks";
 import { allAssistants } from "./todayModel";
+/** cutex: at most 24 brief times. */
+const BRIEF_TIMES_MAX = 24;
 import { usePa } from "../../lib/personalAssistantStore";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -61,6 +63,14 @@ function BriefTimesRow({ hostId, view, host, readOnly }: { hostId: string; view:
   useEffect(() => {
     if (online) void load();
   }, [hostId, a.id, online, host?.featureSet]); // eslint-disable-line react-hooks/exhaustive-deps -- read on open
+  // Changed elsewhere (a brief written, times set in another window): read again unless the owner has unsaved times.
+  const tick = usePaTick(hostId, a.id, "brief");
+  const saveId = useRetryId("brief");
+  useEffect(() => {
+    if (!tick || !online || !brief) return;
+    if (times.join() === brief.times.join()) void load();
+    else setNote({ tone: "warn", text: t("personal-assistants.form.changedElsewhere") });
+  }, [tick]); // eslint-disable-line react-hooks/exhaustive-deps -- only on a change event
   const label = t("personal-assistants.brief.label");
   if (!brief) {
     return (
@@ -74,7 +84,10 @@ function BriefTimesRow({ hostId, view, host, readOnly }: { hostId: string; view:
     setBusy(true);
     setNote(null);
     try {
-      const next = await phase1.saveBriefSchedule(hostId, a.id, { actionId: newActionId("brief"), expectedRevision: brief.revision, times: [...times].sort(), timezone: brief.timezone ?? localTimeZone() });
+      // The zone stays as cutex has it: null = the host's own zone (it follows the host), a name = that fixed zone.
+      const input = { expectedRevision: brief.revision, times: [...times].sort(), timezone: brief.timezone };
+      const next = await phase1.saveBriefSchedule(hostId, a.id, { actionId: saveId.next(input), ...input }).catch((e: unknown) => { saveId.settle(e); throw e; });
+      saveId.settle();
       setBrief(next);
       setTimes(next.times);
       setNote({ tone: "ok", text: t("personal-assistants.form.saved") });
@@ -87,8 +100,9 @@ function BriefTimesRow({ hostId, view, host, readOnly }: { hostId: string; view:
       setBusy(false);
     }
   };
+  const full = times.length >= BRIEF_TIMES_MAX;
   const add = () => {
-    if (!TIME.test(adding) || times.includes(adding)) return;
+    if (!TIME.test(adding) || times.includes(adding) || full) return;
     setTimes([...times, adding].sort());
     setAdding("");
   };
@@ -107,12 +121,13 @@ function BriefTimesRow({ hostId, view, host, readOnly }: { hostId: string; view:
             </span>
           ))}
           <input type="time" value={adding} disabled={off} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="h-7 rounded-md border border-border bg-surface px-1.5 text-ui/[inherit]" aria-label={t("personal-assistants.brief.addTime")} />
-          <button type="button" className="press flex h-7 items-center gap-0.5 rounded-md px-1.5 text-ui/[inherit] text-accent disabled:text-subtle" disabled={off || !TIME.test(adding) || times.includes(adding)} onClick={add} data-pa-brief-add="">
+          <button type="button" className="press flex h-7 items-center gap-0.5 rounded-md px-1.5 text-ui/[inherit] text-accent disabled:text-subtle" disabled={off || full || !TIME.test(adding) || times.includes(adding)} title={full ? t("personal-assistants.brief.full", { n: BRIEF_TIMES_MAX }) : undefined} onClick={add} data-pa-brief-add="">
             <Plus size={12} aria-hidden />
             {t("personal-assistants.brief.add")}
           </button>
           <Button primary disabled={off || !changed} onClick={() => void save()}>{t("personal-assistants.form.save")}</Button>
         </div>
+        <div className="text-caption/[inherit] text-subtle" data-pa-brief-zone={brief.timezone ?? "host"}>{brief.timezone ? t("personal-assistants.brief.zoneFixed", { zone: brief.timezone }) : t("personal-assistants.brief.zoneHost")}</div>
         {note && <div className={`text-caption/[inherit] ${note.tone === "ok" ? "text-subtle" : note.tone === "warn" ? "text-warn" : "text-danger"}`} role="status">{note.text}</div>}
       </div>
     </SettingRow>

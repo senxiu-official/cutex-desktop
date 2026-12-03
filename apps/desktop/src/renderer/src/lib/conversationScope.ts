@@ -13,8 +13,9 @@
 // and tool rows in the side agent page's timeline, side cards, peek cards) has no provider above it;
 // there every hook / accessor below falls back to the global selection — exactly what those
 // components read before. `test/conversationScope.scan.test.ts` keeps the subtree on these hooks.
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { DaemonApi, SidebarSnapshot } from "../../../shared/ipc";
+import { parseWorkspaceKey, workspaceKey, workspaceOf, type AgentWorkspace } from "./workspace";
 import { agentHost, featuresOf, hostApi, sidebarOf, useApp, viewHostIn, viewOf, type AgentAddress, type SessionView } from "../store";
 import { MAIN_PANE } from "./paneLayout";
 import { livePaneBinding } from "./paneStore";
@@ -126,6 +127,18 @@ export function useConvFeatures(): ReadonlySet<string> {
 export function useConvSidebar(): SidebarSnapshot | null {
   const scope = useConvScope();
   return useApp((s) => convSidebarOf(scope, s));
+}
+
+/**
+ * `sessionId`'s workspace scope and root on the conversation host's sidebar (lib/workspace `workspaceOf`). Rows of a
+ * long timeline use this instead of `useConvSidebar`: they re-render when the workspace changes, not on every
+ * sidebar refresh (perf 2026-12-01: 400 turns re-rendered ~1,200 rows per refresh). `sessionId` undefined: the
+ * conversation's agent.
+ */
+export function useConvWorkspace(sessionId?: string | null): AgentWorkspace {
+  const scope = useConvScope();
+  const key = useApp((s) => workspaceKey(workspaceOf(convSidebarOf(scope, s), sessionId === undefined ? convSessionOf(scope, s) : sessionId)));
+  return useMemo(() => parseWorkspaceKey(key), [key]);
 }
 
 /**

@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ProfileItem, ProfilePreset } from "../src/shared/ipc";
 import { credentialEnvName, credentialSourceBody, profileApiKey, variantAddBody, variantIdOf, variantPatchBody, type RuntimeCompatibility } from "../src/shared/profileVariants";
-import { addableRuntimes, boundAgents, defaultVariantOf, initialRuntimes, isDeepseekNative, newProfilePlan, plannedDefault, previewCompatibility, reasonKey, variantCreateRefusalKey, variantsOf, variantsOn, type NewProfileDraft } from "../src/renderer/src/lib/profileVariants";
+import { addableRuntimes, boundAgents, initialRuntimes, isDeepseekNative, newProfilePlan, plannedDefault, previewCompatibility, reasonKey, variantCreateRefusalKey, type NewProfileDraft } from "../src/renderer/src/lib/profileVariants";import { defaultVariantOf, variantsOf, variantsOn } from "@cutex-desktop/cutex-client/models";
 import { agentFeaturesOf, lacks } from "../src/renderer/src/lib/agentFeatures";
 import { runtimeOf } from "../src/renderer/src/lib/agentList";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";

@@ -31,8 +31,8 @@ function IconTiles({ looks, value, onPick, onPoint, label }: { looks: readonly A
   const aria = useRowA11y(label);
   const selected = Math.max(0, looks.findIndex((l) => l.id === value));
   return (
-    // Four to a row like the owner's sheet; fewer when the card is narrow (each tile at least 5.5rem).
-    <div role="radiogroup" {...aria} data-app-icon-picker="" className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(max(5.5rem,calc((100%-1.125rem)/4)),1fr))] gap-1.5" onMouseLeave={() => onPoint(null)}>
+    // Compact (owner 2026-11-28): as many 4.5rem tiles as the card holds, the name only; the other language's name is the tooltip.
+    <div role="radiogroup" {...aria} data-app-icon-picker="" className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-1" onMouseLeave={() => onPoint(null)}>
       {looks.map((look, i) => {
         const on = look.id === value;
         const name = look.label(locale);
@@ -43,7 +43,7 @@ function IconTiles({ looks, value, onPick, onPoint, label }: { looks: readonly A
             role="radio"
             aria-checked={on}
             aria-label={name}
-            title={name}
+            title={look.subLabel(locale)}
             tabIndex={i === selected ? 0 : -1}
             data-app-icon-choice={look.id}
             onClick={(e) => onPick(look.id, e.currentTarget)}
@@ -57,11 +57,10 @@ function IconTiles({ looks, value, onPick, onPoint, label }: { looks: readonly A
               el?.focus();
               if (el) onPick(looks[next]!.id, el);
             }}
-            className={`press flex min-w-0 flex-col items-center gap-1 rounded-lg px-1.5 pt-2 pb-1.5 text-center ${on ? "bg-accent-soft ring-2 ring-accent" : "hover:bg-surface-2"} ${RING}`}
+            className={`press flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-1 pt-1.5 pb-1 text-center ${on ? "bg-accent-soft ring-2 ring-accent" : "hover:bg-surface-2"} ${RING}`}
           >
-            <img src={look.url(48)} alt="" draggable={false} className="h-12 w-12 shrink-0 select-none" />
-            <span className={`w-full truncate text-sm ${on ? "font-medium text-accent" : "text-foreground"}`}>{name}</span>
-            <span lang={locale.startsWith("zh") ? "en" : "zh-CN"} className="line-clamp-2 w-full text-caption/[inherit] text-subtle">{look.subLabel(locale)}</span>
+            <img src={look.url(32)} srcSet={`${look.url(32)} 1x, ${look.url(48)} 1.5x, ${look.url(256)} 2x`} alt="" draggable={false} className="h-8 w-8 shrink-0 select-none" />
+            <span className={`w-full truncate text-xs ${on ? "font-medium text-accent" : "text-foreground"}`}>{name}</span>
           </button>
         );
       })}
@@ -101,7 +100,9 @@ export function AppIconSection() {
   const shortcuts = useShortcutCount(value);
   const platform = bridge?.platform === "darwin" || bridge?.platform === "linux" ? bridge.platform : "win32";
   const where = t(`appearance.appIcon.where.${platform}` as MessageKey);
+  // One short line; where it applies (and why shortcuts may not change) is in the (i).
   const shortcutNote = platform === "win32" ? (shortcuts === null ? t("appearance.appIcon.noShortcuts") : t("appearance.appIcon.shortcuts", { n: shortcuts })) : null;
+  const info = [where, platform === "win32" && shortcuts === null ? t("appearance.appIcon.noShortcutsInfo") : null, t("appearance.appIcon.syncInfo")].filter(Boolean).join(" ");
   const shown = looks.find((l) => l.id === (pointed ?? value)) ?? looks[0]!;
   return (
     <Section id={settingsAnchorId("app-icon")} title={t("appearance.appIcon")} hint={t("appearance.appIconHint")}>
@@ -110,7 +111,8 @@ export function AppIconSection() {
         agents="none"
         source="local"
         label={t("appearance.appIcon.style")}
-        hint={shortcutNote ? `${where} ${shortcutNote}` : where}
+        hint={shortcutNote ? `${t("appearance.appIcon.applies")} · ${shortcutNote}` : t("appearance.appIcon.applies")}
+        info={info}
         reset={<ResetButton disabled={value === DEFAULT_APP_ICON} onClick={() => applyAppIcon(DEFAULT_APP_ICON)} />}
         sample={<IconTiles looks={looks} value={value} label={t("appearance.appIcon.style")} onPoint={setPointed} onPick={(id, el) => settingsControlChanged(el, applyAppIcon(id))} />}
       />

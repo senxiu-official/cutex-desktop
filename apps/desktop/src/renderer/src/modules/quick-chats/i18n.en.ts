@@ -8,6 +8,6 @@ export const en: Record<keyof typeof zhCN, string> = {
   "quick-chats.nav": "Quick launch",
   "quick-chats.navWith": "Quick launch with another profile",
   "quick-chats.defaultProfile": "default",
-  "quick-chats.navCreating": "Creating chat…",
+  "quick-chats.navCreating": "Creating quick chat…",
   "quick-chats.menuHint": "Right-click: quick launch with another profile",
 };

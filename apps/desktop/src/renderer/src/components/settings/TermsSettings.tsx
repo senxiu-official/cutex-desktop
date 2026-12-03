@@ -8,14 +8,18 @@ import { useState, type ReactNode } from "react";
 import { loadedCatalog, useEnglishCatalog, useI18n, type MessageKey } from "../../i18n";
 import { zhCN } from "../../i18n/zh-CN";
 import { PreviewMarkContext } from "../../lib/previewMark";
-import { DEFAULT_TERMS, resetTerm, resolveTerms, resolveSidebarRoleLabel, sidebarRoleDefault, setSidebarRoleLabel, setTerm, splitTerms, subagentDefault, SIDEBAR_ROLES, TERM_IDS, TERM_MAX, useTermOverrides, type SidebarRole, type TermId, type TermLocale } from "../../lib/terms";
+import { DEFAULT_TERMS, resetTerm, termHasPlural, resolveTerms, resolveSidebarRoleLabel, sidebarRoleDefault, setSidebarRoleLabel, setTerm, splitTerms, subagentDefault, SIDEBAR_ROLES, TERM_IDS, TERM_MAX, useTermOverrides, type SidebarRole, type TermId, type TermLocale } from "../../lib/terms";
 
 const isSidebarRole = (id: TermId): id is SidebarRole => (SIDEBAR_ROLES as readonly string[]).includes(id);
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { Avatar } from "../Avatar";
-import { ResetButton, Section, SettingRow, TextField, Toggle, SettingsGroup } from "./Form";
+import { ResetButton, Section, Segmented, SettingRow, TextField, Toggle, SettingsGroup } from "./Form";
 import { PreviewBand, PreviewTerm } from "./PreviewBand";
 import { Tag } from "../../components/Tag";
+import { Bot } from "lucide-react";
+import { MaidAgentIcon } from "../AgentIcons";
+import { setUiPref, uiPrefDefault, useUiPrefs } from "../../lib/prefs";
+import { AGENT_ICON_STYLES, useAgentIconStyle, useAgentIconStyleOffered } from "../../lib/agentIconStyle";
 
 /**
  * A term row label: the built-in word of the UI language plus a second language so the concept is clear
@@ -54,6 +58,7 @@ export function TermsSection() {
             </div>
           ))}
         </div>
+        <AgentIconStyleRow />
         <PreviewBand
           control={
             <label className="inline-flex cursor-pointer items-center gap-1.5">
@@ -66,6 +71,23 @@ export function TermsSection() {
         </PreviewBand>
       </PreviewMarkContext>
     </Section>
+  );
+}
+
+/** 图标风格 (lib/agentIconStyle): an easter egg, only while a term says maid; the icons follow the words until picked. */
+function AgentIconStyleRow() {
+  const { t } = useI18n();
+  const offered = useAgentIconStyleOffered();
+  const shown = useAgentIconStyle();
+  const pref = useUiPrefs().agentIconStyle;
+  if (!offered) return null;
+  const glyph = { default: <Bot size={14} aria-hidden />, maid: <MaidAgentIcon size={14} /> } as const;
+  return (
+    <div className="border-t border-border/60" data-agent-icon-style="">
+      <SettingRow agents="none" source="local" label={t("terms.iconStyle")} info={t("terms.iconStyle.info")} reset={<ResetButton disabled={pref === uiPrefDefault("agentIconStyle")} onClick={() => setUiPref("agentIconStyle", uiPrefDefault("agentIconStyle"))} />}>
+        <Segmented value={shown} options={AGENT_ICON_STYLES.map((v) => ({ value: v, label: t(`terms.iconStyle.${v}`), icon: glyph[v] }))} onChange={(v) => setUiPref("agentIconStyle", v)} />
+      </SettingRow>
+    </div>
   );
 }
 
@@ -124,7 +146,7 @@ function TermRow({ locale, id }: { locale: TermLocale; id: TermId }) {
   const resolved = resolveTerms(overrides, locale);
   // The sub-agent default follows the current agent word (「子」 + agent).
   const defaults = id === "subagent" ? subagentDefault(resolved.agent, locale) : DEFAULT_TERMS[locale][id];
-  const plural = !locale.startsWith("zh") && !locale.startsWith("ja") && !locale.startsWith("ko");
+  const plural = termHasPlural(locale);
   const sidebar = isSidebarRole(id);
   const width = plural ? "w-32" : "w-36";
   return (

@@ -2,11 +2,12 @@
 // A click on a row (or Enter / Space on it) opens its details under it (full text, last error, warnings);
 // the action column's buttons act without opening it. In a narrow pane (the Settings shelf beside a
 // conversation) the five columns would leave 内容 no room: there 内容 sits over 谁 → 谁 and 状态 over 已等
-// (two-line rows, still one row per item).
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+// (two-line rows, still one row per item). Very narrow (owner 2026-12-03: no table scrolls sideways or squeezes its
+// name away) 内容 takes the row with 谁 → 谁 · 状态 · 已等 under it, beside the action.
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { DataTable, type Column } from "../../components/DataTable";
 import { useI18n } from "../../i18n";
-import { useOwnerWindow } from "../../lib/ownerContext";
+import { useSizeFlags, widthBelow } from "../../lib/sizeFlags";
 
 export interface CleanupCells {
   what: ReactNode;
@@ -19,8 +20,9 @@ export interface CleanupCells {
   action?: ReactNode;
 }
 
-/** Below this width (px) the table stacks its columns. */
-const WIDE = 560;
+/** Below 35rem the table stacks its columns in two; below 24rem everything but the action goes under 内容. */
+const LAYOUT = { stacked: widthBelow(35), single: widthBelow(24) };
+type Layout = "wide" | "stacked" | "single";
 
 export function CleanupTable<T>({ rows, rowKey, cells, details, testId, foldPrefix, actionWidth = "5rem" }: {
   rows: readonly T[];
@@ -34,18 +36,9 @@ export function CleanupTable<T>({ rows, rowKey, cells, details, testId, foldPref
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const win = useOwnerWindow();
-  const box = useRef<HTMLDivElement>(null);
-  const [wide, setWide] = useState(true);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el || typeof win.ResizeObserver === "undefined") return;
-    const measure = () => setWide(el.clientWidth === 0 || el.clientWidth >= WIDE);
-    measure();
-    const observer = new win.ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [win]);
+  // Unmeasured (no layout, a hidden tab) keeps the wide table.
+  const [box, flags] = useSizeFlags(LAYOUT);
+  const layout: Layout = flags.single ? "single" : flags.stacked ? "stacked" : "wide";
   const toggle = (key: string) =>
     setOpen((s) => {
       const next = new Set(s);
@@ -63,16 +56,35 @@ export function CleanupTable<T>({ rows, rowKey, cells, details, testId, foldPref
   const age = (r: T) => <span className="block truncate text-xs leading-4 text-subtle">{cellsOf(r).age}</span>;
   const state = (r: T) => <span className="block truncate text-xs leading-4 text-subtle">{cellsOf(r).state}</span>;
   const columns: Column<T>[] = [
-    ...(wide
+    ...(layout === "wide"
       ? [
           { key: "what", header: t("agent-bus.cleanup.col.what"), cell: what },
           { key: "who", header: t("agent-bus.cleanup.col.who"), width: "28%", cell: who },
           { key: "age", header: t("agent-bus.cleanup.col.age"), width: "4.5rem", cell: age },
           { key: "state", header: t("agent-bus.cleanup.col.state"), width: "6rem", cell: state },
         ]
-      : [
+      : layout === "stacked"
+      ? [
           { key: "what", header: `${t("agent-bus.cleanup.col.what")} · ${t("agent-bus.cleanup.col.who")}`, cell: (r: T) => <>{what(r)}{who(r)}</> },
           { key: "state", header: `${t("agent-bus.cleanup.col.state")} · ${t("agent-bus.cleanup.col.age")}`, width: "6.5rem", cell: (r: T) => <>{state(r)}{age(r)}</> },
+        ]
+      : [
+          {
+            key: "what",
+            header: t("agent-bus.cleanup.col.what"),
+            cell: (r: T) => (
+              <>
+                {what(r)}
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs leading-4 text-subtle">
+                  <span className="min-w-0 max-w-full truncate text-muted" title={cellsOf(r).whoTitle}>{cellsOf(r).who}</span>
+                  <span aria-hidden>·</span>
+                  <span className="min-w-0 max-w-full truncate">{cellsOf(r).state}</span>
+                  <span aria-hidden>·</span>
+                  <span className="min-w-0 max-w-full truncate">{cellsOf(r).age}</span>
+                </span>
+              </>
+            ),
+          },
         ]),
     {
       key: "action",
@@ -88,7 +100,7 @@ export function CleanupTable<T>({ rows, rowKey, cells, details, testId, foldPref
     },
   ];
   return (
-    <div ref={box} data-testid={testId} data-layout={wide ? "wide" : "stacked"}>
+    <div ref={box} data-testid={testId} data-layout={layout}>
       <DataTable
         columns={columns}
         groups={[{ key: "all", label: null, rows: [...rows] }]}

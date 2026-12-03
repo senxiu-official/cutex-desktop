@@ -8,7 +8,8 @@ import { act, createElement as h, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ opened: 0 }));
+const fx = vi.hoisted(() => ({ opened: 0, agents: [] as unknown[][] }));
+vi.mock("../src/renderer/src/lib/hostLists", async (orig) => ({ ...(await orig<object>()), openHostAgent: (...args: unknown[]) => (fx.agents.push(args), Promise.resolve()) }));
 
 vi.mock("../src/renderer/src/bridge", () => {
   const answers: Record<string, unknown> = {
@@ -23,7 +24,7 @@ vi.mock("../src/renderer/src/components/HostSwitcher", () => ({ HostSwitcher: ()
 vi.mock("../src/renderer/src/components/side/TitleBarLaunchers", () => ({ TitleBarLaunchers: () => h("span", { "data-stub": "launchers" }) }));
 vi.mock("../src/renderer/src/components/ShowDesktopButton", () => ({ ShowDesktopButton: () => h("button", { "data-show-desktop": "" }), useShowDesktopRow: () => ({ label: "pane.desktop", onSelect: () => {} }) }));
 vi.mock("../src/renderer/src/components/RestoreBanner", () => ({ RestoreChip: () => null }));
-vi.mock("../src/renderer/src/components/WindowControls", () => ({ LinuxControls: () => h("span", { "data-stub": "window-controls" }), CaptionSpace: () => null }));
+vi.mock("../src/renderer/src/components/WindowControls", () => ({ WindowButtons: () => h("span", { "data-stub": "window-controls" }) }));
 vi.mock("../src/renderer/src/modules/react", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useOpenPage: () => null,
@@ -38,6 +39,7 @@ import { useApp } from "../src/renderer/src/store";
 import { I18nProvider } from "../src/renderer/src/i18n";
 import { ConversationHeader } from "../src/renderer/src/components/ConversationHeader";
 import { TitleBar } from "../src/renderer/src/components/TitleBar";
+import { forgetPaAgents, setPaAgents } from "../src/renderer/src/lib/paNames";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -67,7 +69,7 @@ function sidebar(sessions: SessionResource[], rows: Record<string, { projectId?:
 }
 
 const LOCAL = sidebar(
-  [session("lead", "Hostc"), session("quick", "Quick chat", { formalAgentName: null, registrationClass: "local_only" }), session("solo", "Solo")],
+  [session("lead", "Secondary"), session("quick", "Quick chat", { formalAgentName: null, registrationClass: "local_only" }), session("solo", "Solo")],
   { lead: { projectId: "p1" }, quick: {}, solo: {} },
   [{ id: "p1", name: "cutex-dev", director: "lead" }],
 );
@@ -96,7 +98,7 @@ describe("what one pane's header shows (pure)", () => {
   it("the agent of its own host: same session id on two hosts = two different headers", () => {
     const left = convHeaderInfo(LOCAL, "lead")!;
     const right = convHeaderInfo(REMOTE, "lead")!;
-    expect([left.session.displayName, left.director, left.project, left.cwd]).toEqual(["Hostc", true, { id: "p1", name: "cutex-dev" }, "/home/user/lead"]);
+    expect([left.session.displayName, left.director, left.project, left.cwd]).toEqual(["Secondary", true, { id: "p1", name: "cutex-dev" }, "/home/user/lead"]);
     expect([right.session.displayName, right.director, right.project]).toEqual(["Setting UI", false, { id: "p9", name: "Owner devices" }]);
   });
   it("a quick chat has no project chip; an independent agent gets the 独立 chip (id null); unknown agent = nothing", () => {
@@ -148,12 +150,12 @@ describe("conversation headers (rendered)", () => {
     await render([pane("main", "local", "lead", true), pane("c2", "host-a", "lead", false)]);
     const left = header("main")!;
     const right = header("c2")!;
-    expect(left.querySelector('[data-conv-item="name"]')?.textContent).toContain("Hostc");
+    expect(left.querySelector('[data-conv-item="name"]')?.textContent).toContain("Secondary");
     expect(right.querySelector('[data-conv-item="name"]')?.textContent).toContain("Setting UI");
     // Line 1 (design 040 step 7): name, role (only the Director); on its right the start / stop button, the bell,
     // the services tag, then the pane's controls. Line 2: project + star · cwd · branch — over the whole width.
-    expect(items(left)).toEqual(["name", "role", "online", "mute", "project", "star", "cwd", "branch", "network"]);
-    expect(items(right)).toEqual(["name", "online", "mute", "project", "star", "cwd", "branch"]);
+    expect(items(left)).toEqual(["name", "role", "speed", "online", "mute", "project", "star", "cwd", "branch", "network"]);
+    expect(items(right)).toEqual(["name", "speed", "online", "mute", "project", "star", "cwd", "branch"]);
     for (const el of [left, right]) {
       const line1 = el.querySelector('[data-conv-line="1"]')!;
       expect(line1.querySelector("[data-conv-right] [data-pane-controls]")).not.toBeNull();
@@ -184,12 +186,12 @@ describe("conversation headers (rendered)", () => {
     widths.main = CONV_HEADER_FOLD_BELOW.network - 10;
     widths.c2 = CONV_HEADER_FOLD_BELOW.project - 10;
     await render([pane("main", "local", "lead", true), pane("c2", "local", "solo", false)]);
-    expect(items(header("main"))).toEqual(["name", "role", "online", "mute", "project", "star", "cwd", "branch"]);
+    expect(items(header("main"))).toEqual(["name", "role", "speed", "online", "mute", "project", "star", "cwd", "branch"]);
     expect(header("main")?.querySelector("[data-conv-overflow]")?.getAttribute("data-conv-overflow")).toBe("network");
     // A small dot on ⋯: something is folded into it.
     expect(header("main")?.querySelector("[data-pane-more] [data-conv-folded-dot]")).not.toBeNull();
     // The independent agent has no services: ⋯ holds what it has, in fold order.
-    expect(items(header("c2"))).toEqual(["name", "online", "cwd", "branch"]);
+    expect(items(header("c2"))).toEqual(["name", "speed", "online", "cwd", "branch"]);
     expect(header("c2")?.querySelector("[data-conv-overflow]")?.getAttribute("data-conv-overflow")).toBe("mute project");
 
     widths.c3 = CONV_HEADER_FOLD_BELOW.mute - 10;
@@ -230,7 +232,7 @@ describe("conversation headers (rendered)", () => {
     expect(online.getAttribute("aria-label")).toBeTruthy();
     expect(online.getAttribute("data-tip")).toBeTruthy();
     expect(online.closest("[data-conv-left]")).not.toBeNull();
-    expect(el.querySelector('[data-conv-item="name"]')!.textContent).toContain("Hostc");
+    expect(el.querySelector('[data-conv-item="name"]')!.textContent).toContain("Secondary");
     expect(el.querySelector('[data-conv-item="project"]')!.className).toContain("shrink-0");
     expect(el.querySelector('[data-conv-item="cwd"]')!.className).toContain("shrink-[10]");
   });
@@ -238,7 +240,7 @@ describe("conversation headers (rendered)", () => {
   it("a single conversation: the same two-line header; 放大 is there and on (§24.16: alone it takes the whole work row); no page ×", async () => {
     widths.main = 900;
     await render(h(ConversationHeader, { paneId: "main", hostId: "local", sessionId: "lead", focused: true, closable: false, maxed: false, framed: false }));
-    expect(items(header("main"))).toEqual(["name", "role", "online", "mute", "project", "star", "cwd", "branch", "network"]);
+    expect(items(header("main"))).toEqual(["name", "role", "speed", "online", "mute", "project", "star", "cwd", "branch", "network"]);
     expect(header("main")?.querySelector("[data-conv-folded-dot]")).toBeNull();
     expect(header("main")?.querySelector<HTMLButtonElement>("[data-pane-max]")?.disabled).toBe(false);
     expect(header("main")?.querySelector("[data-pane-close]")).toBeNull();
@@ -295,10 +297,28 @@ describe("the window bar", () => {
     expect([...actions.querySelectorAll("[data-show-desktop], [data-stub]")].map((e) => e.getAttribute("data-stub") ?? "show-desktop")).toEqual(["launchers", "window-controls"]);
     expect(bar.querySelector('[data-window-bar="scope"] [data-show-desktop]')).not.toBeNull();
     expect(bar.querySelector("[data-conv-item], [data-conv-header], img[alt]:not([alt=''])")).toBeNull();
-    expect(bar.textContent).not.toContain("Hostc");
+    expect(bar.textContent).not.toContain("Secondary");
     const search = bar.querySelector<HTMLButtonElement>('[data-window-bar="search"]')!;
     expect(search.textContent).toContain("Ctrl K");
     act(() => search.click());
     expect(fx.opened).toBe(1);
+  });
+});
+
+describe("an assistant's conversation header", () => {
+  const pane = (paneId: string, hostId: string, sessionId: string) => h(ConversationHeader, { key: paneId, paneId, hostId, sessionId, focused: true, closable: true, maxed: false, framed: true });
+  afterEach(() => forgetPaAgents("local"));
+  it("line 2 shows the assistant as a profile title (avatar and name): a click goes to its conversation; 今日 beside it", async () => {
+    widths.main = 800;
+    fx.agents.length = 0;
+    setPaAgents("local", [{ sessionId: "solo", assistantId: "pa-solo", coordinationProjectId: "pa-home", name: "小爱" }]);
+    await render(pane("main", "local", "solo"));
+    const chip = header("main")!.querySelector<HTMLButtonElement>("[data-pa-header-assistant]")!;
+    expect(chip.getAttribute("data-pa-header-assistant")).toBe("pa-solo");
+    expect(chip.textContent).toContain("小爱");
+    expect(chip.querySelector("[data-avatar], img, svg, span")).not.toBeNull();
+    expect(header("main")!.querySelector("[data-pa-header-today]")).not.toBeNull();
+    await act(async () => chip.click());
+    expect(fx.agents).toEqual([["local", "solo"]]);
   });
 });

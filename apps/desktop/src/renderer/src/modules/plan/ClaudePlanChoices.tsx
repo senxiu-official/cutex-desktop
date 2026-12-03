@@ -9,7 +9,7 @@ import { useState, type ReactNode } from "react";
 import { isImeComposing } from "../../lib/ime";
 import { useI18n, type MessageKey } from "../../i18n";
 import { agentFeaturesOf } from "../../lib/agentFeatures";
-import { planApprovalPatch, planKeepMode } from "../../lib/claudePermissionModes";
+import { planApprovalPatch, planKeepMode } from "@cutex-desktop/cutex-client/permissions";
 import { useApp } from "../../store";
 import { convSidebarOf, convViewOf, useConvScope, useConvViewHost } from "../../lib/conversationScope";
 

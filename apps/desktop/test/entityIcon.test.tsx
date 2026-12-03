@@ -90,7 +90,7 @@ describe("SearchablePicker with entities", () => {
 describe("option builders name their entity", () => {
   it("agentPickerOptions: every row carries its agent (the session id behind a host-qualified value)", () => {
     const options = agentPickerOptions([
-      { value: "hostb\nb1", sessionId: "b1", name: "Beta", projectId: null, projectName: null, archived: false, searchText: "Beta" },
+      { value: "remote\nb1", sessionId: "b1", name: "Beta", projectId: null, projectName: null, archived: false, searchText: "Beta" },
       { value: "a1", name: "Alpha", projectId: "p", projectName: "P", archived: false, searchText: "Alpha" },
     ], { top: "当前与最近", independent: "独立", archived: "已归档", chats: "快速对话" }, { top: ["a1"] });
     expect(options.map((o) => o.entity)).toEqual([{ kind: "agent", id: "a1", name: "Alpha" }, { kind: "agent", id: "b1", name: "Beta" }]);

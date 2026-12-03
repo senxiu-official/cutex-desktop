@@ -1,5 +1,6 @@
 import { BackgroundOperations } from "../../components/BackgroundOperations";
 import { AgentBadgeEditor } from "../../components/AgentBadgeEditor";
+import { BADGE_TINT_HEX_FEATURE } from "../../lib/sessionBadge";
 import { featuresOf as hostFeatures } from "../../store";
 import { isOwnerFeatures } from "../../../../shared/users";
 // The tray's items (`pane.desktop` Dock, contract 1.20; docs/design/001-tray-taskbar.md 托盘 = 任务栏, owner 2026-10-21;
@@ -425,7 +426,7 @@ function EntryItem({ view, onUsed, pinnedOrder = [] }: { view: EntryView; onUsed
     const out: MenuEntry[] = view.members.flatMap((m) => {
       const features = hostFeatures(useApp.getState(), m.agent.hostId);
       if (!m.row || !features.has("session-badge") || !isOwnerFeatures(features)) return [];
-      return [{ label: capsule ? t("info.badgeFor", { name: m.name }) : t("info.badgeMenu"), flyout: <AgentBadgeEditor session={m.row.session} hostId={m.agent.hostId} />, onSelect: () => {} }];
+      return [{ label: capsule ? t("info.badgeFor", { name: m.name }) : t("info.badgeMenu"), flyout: <AgentBadgeEditor session={m.row.session} hostId={m.agent.hostId} tintHex={features.has(BADGE_TINT_HEX_FEATURE)} />, onSelect: () => {} }];
     });
     // 设为副主管 / 取消副主管 for one agent (lib/operatorMenu; a capsule of several has none).
     const operator = solo ? operatorMenuItem(solo.agent.hostId, solo.agent.sessionId, t) : null;

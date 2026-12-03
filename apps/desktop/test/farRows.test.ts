@@ -2,7 +2,7 @@
 // #19 (docs/research/perf-baseline-20261020.md §10): far timeline rows keep the exact gaps they had to their neighbours
 // (their children's margins stop collapsing while skipped), and a jump into a far row draws it first.
 import { describe, expect, it, vi } from "vitest";
-import { drawRow, FAR_ATTR, farGaps, watchFarRowsScroll } from "../src/renderer/src/lib/farRows";
+import { drawNearRows, drawRow, FAR_ATTR, farGaps, JUMP_MARGIN, SCROLL_MARGIN, watchFarRowsScroll } from "../src/renderer/src/lib/farRows";
 import { resetColumnGlide, resizeDrag } from "../src/renderer/src/lib/columnGlide";
 
 const rect = (el: Element, top: number, bottom: number) => (el.getBoundingClientRect = () => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON() {} }) as DOMRect);
@@ -91,6 +91,48 @@ describe("far rows", () => {
     } finally {
       watch.stop();
       resetColumnGlide();
+    }
+  });
+
+  // perf 2026-12-01: a scroll of a 400-turn history drew every far row (~4,000) on its first event, ~170 ms in one frame.
+  it("a scroll draws only the far rows near what shows; a jump of more than a screen, only around it", () => {
+    vi.useFakeTimers();
+    // A 100 px scroller over 40 rows of 50 px (2,000 px); the middle of the list shows (rows 20 and 21).
+    document.body.innerHTML = `<div id="scroller"><div id="list">${Array.from({ length: 40 }, (_, i) => `<div data-tl-row ${FAR_ATTR} id="r${i}"></div>`).join("")}<div style="display: none"></div></div></div>`;
+    const root = document.getElementById("scroller")!;
+    const list = document.getElementById("list")!;
+    Object.defineProperty(root, "clientHeight", { value: 100 });
+    let top = 0;
+    rect(root, 0, 100);
+    const place = () => { for (let i = 0; i < 40; i++) rect(document.getElementById(`r${i}`)!, i * 50 - top, i * 50 + 50 - top); };
+    const drawn = () => [...list.querySelectorAll("[data-tl-row]:not([" + FAR_ATTR + "])")].map((el) => Number(el.id.slice(1)));
+    top = 1000; place();
+    drawNearRows(root, list, 0);
+    // [0 - 100, 100 + 100] around the view at 1,000 (SCROLL_MARGIN 1 screen each way; rows touching it count): 17..24.
+    expect(SCROLL_MARGIN).toBe(1);
+    expect(drawn()).toEqual([17, 18, 19, 20, 21, 22, 23, 24]);
+    Object.defineProperty(root, "scrollTop", { configurable: true, get: () => top });
+    const watch = watchFarRowsScroll(root, list, vi.fn());
+    try {
+      for (const el of list.querySelectorAll("[data-tl-row]")) el.setAttribute(FAR_ATTR, "");
+      // A scroll event that moved less than a screen (40 px): a screen around the view at 1,040.
+      top = 1040; place();
+      root.dispatchEvent(new Event("scroll"));
+      expect(drawn()).toEqual([18, 19, 20, 21, 22, 23, 24]);
+      for (const el of list.querySelectorAll("[data-tl-row]")) el.setAttribute(FAR_ATTR, "");
+      // A thumb drag: 460 px since the last scroll event, more than a screen.
+      top = 1500; place();
+      root.dispatchEvent(new Event("scroll"));
+      expect(JUMP_MARGIN).toBe(0);
+      // Only the view at 1,500 ([0, 100]; rows touching it count): rows 29..32.
+      expect(drawn()).toEqual([29, 30, 31, 32]);
+      // Home: the first FAR_MARGIN screens of the list.
+      rect(list, -top, 2000 - top);
+      root.dispatchEvent(new KeyboardEvent("keydown", { key: "Home" }));
+      expect(drawn()).toEqual([0, 1, 2, 3, 4, 29, 30, 31, 32]);
+    } finally {
+      watch.stop();
+      vi.useRealTimers();
     }
   });
 });

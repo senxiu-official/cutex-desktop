@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ApprovalRecord } from "../src/shared/ipc";
 import { browserClaimOpenTarget, browserClaimOrigin, browserLocalPage, pickBrowserClaimTab, planBrowserClaim, type BrowserClaimMode, type BrowserClaimTab } from "../src/shared/browserClaim";
-import { BrowserClaimAudit, BrowserClaimCoordinator, BrowserClaimPolicyStore, BrowserClaimSessionAllows, type BrowserClaimDeps } from "../src/main/browser/claims";
+import { BrowserClaimAudit, BrowserClaimCoordinator, planDirectClaim, type BrowserClaimDeps, type BrowserDirectClaimTab } from "../src/main/browser/claims";
 
 const digest = "d".repeat(64);
 const claim = (id = "apr-1", session = "reader", urlHint?: string): ApprovalRecord => ({ approvalId: id, kind: "browser_claim", state: "pending",
@@ -11,12 +11,11 @@ const claim = (id = "apr-1", session = "reader", urlHint?: string): ApprovalReco
     intentDigest: digest, reason: "Read the page", sharesOwnerLogin: true, ...(urlHint ? { urlHint } : {}) } });
 const tab = (url: string, extra: Partial<BrowserClaimTab> = {}): BrowserClaimTab => ({ guestId: `g:${url}`, tabKey: `k:${url}`, url, title: url, pageGeneration: 1, pool: "owner", ...extra });
 
-function fixture(options: { mode?: BrowserClaimMode; tabs?: BrowserClaimTab[]; owned?: string[]; profile?: string | null } = {}) {
+// r308: claims of hosts without browser-identities-v1 keep this path with a fixed mode (local pages without asking).
+function fixture(options: { tabs?: BrowserClaimTab[]; owned?: string[] } = {}) {
   let tabs = options.tabs ?? [];
-  const allows = new BrowserClaimSessionAllows(), log = vi.fn(), audit = new BrowserClaimAudit(log);
+  const log = vi.fn(), audit = new BrowserClaimAudit(log);
   const deps = {
-    mode: vi.fn((_host: string, _profile: string | null) => options.mode ?? "local"),
-    profileOf: vi.fn(async () => options.profile ?? "kimi"),
     ownedServices: vi.fn(async () => options.owned ?? []),
     tabs: vi.fn(() => tabs),
     grant: vi.fn(async () => {}),
@@ -24,7 +23,7 @@ function fixture(options: { mode?: BrowserClaimMode; tabs?: BrowserClaimTab[]; o
     approval: vi.fn(async (): Promise<ApprovalRecord | null> => null),
     granted: vi.fn(),
   } satisfies BrowserClaimDeps;
-  return { deps, allows, audit, log, coordinator: new BrowserClaimCoordinator(deps, allows, audit), setTabs: (next: BrowserClaimTab[]) => { tabs = next; } };
+  return { deps, audit, log, coordinator: new BrowserClaimCoordinator(deps, audit), setTabs: (next: BrowserClaimTab[]) => { tabs = next; } };
 }
 
 describe("claim page classification", () => {
@@ -84,25 +83,6 @@ describe("main claim coordinator", () => {
     expect(f.deps.grant).not.toHaveBeenCalled(); expect(f.deps.openTab).not.toHaveBeenCalled();
     expect(f.coordinator.pendingFor("local").map(r => r.approvalId)).toEqual(["apr-2"]);
   });
-  it("一直允许 auto-grants this agent's same-origin tabs until revoked, never another agent's", async () => {
-    const f = fixture({ tabs: [tab("https://mail.example.com/other")] });
-    f.allows.allow("local", "reader", "Reader", "https://mail.example.com");
-    expect(await f.coordinator.observe("local", claim("apr-3", "other-agent", "https://mail.example.com/"))).toBe("ask");
-    expect(await f.coordinator.observe("local", claim("apr-4", "reader", "https://mail.example.com/"))).toBe("granted");
-    expect(f.deps.grant).toHaveBeenLastCalledWith("local", expect.anything(), expect.objectContaining({ approvalId: "apr-4" }), "session");
-    f.allows.revoke("local", "reader", "https://mail.example.com");
-    expect(await f.coordinator.observe("local", claim("apr-5", "reader", "https://mail.example.com/"))).toBe("ask");
-    expect(f.deps.grant).toHaveBeenCalledOnce();
-  });
-  it("Profile 总是允许 grants a matching login tab; 每次询问 asks even for local pages", async () => {
-    const always = fixture({ mode: "always", tabs: [tab("https://mail.example.com/")] });
-    expect(await always.coordinator.observe("local", claim("apr-6", "reader", "https://mail.example.com/"))).toBe("granted");
-    expect(always.deps.grant).toHaveBeenCalledWith("local", expect.anything(), expect.anything(), "profile");
-    expect(always.deps.mode).toHaveBeenCalledWith("local", "kimi");
-    const ask = fixture({ mode: "ask", tabs: [tab("http://localhost:3000/")] });
-    expect(await ask.coordinator.observe("local", claim("apr-7", "reader", "http://localhost:3000/"))).toBe("ask");
-    expect(ask.deps.grant).not.toHaveBeenCalled();
-  });
   it("opens a local urlHint when no tab is open, then grants the opened tab", async () => {
     const f = fixture(), record = claim("apr-8", "reader", "http://localhost:4000/yemao");
     expect(await f.coordinator.observe("local", record)).toBe("granted");
@@ -141,22 +121,6 @@ describe("main claim coordinator", () => {
   });
 });
 
-describe("claim policy store", () => {
-  it("defaults to 本机页面免问, stores per host + profile, resets, and ignores untrusted file content", () => {
-    const files = new Map<string, string>([["p.json", JSON.stringify({ version: 1, modes: { [JSON.stringify(["local", "a"])]: "always", [JSON.stringify(["local", "b"])]: "root" } })]]);
-    const store = new BrowserClaimPolicyStore("p.json", { read: path => { const v = files.get(path); if (v === undefined) throw Error("missing"); return v; }, write: (path, text) => { files.set(path, text); } });
-    expect(store.get("local", "a")).toEqual({ mode: "always", stored: "always", defaultMode: "local" });
-    expect(store.get("local", "b")).toEqual({ mode: "local", stored: null, defaultMode: "local" });
-    expect(store.get("remote", "a").mode).toBe("local");
-    expect(store.get("local", null).mode).toBe("local");
-    expect(store.set("local", "c", "ask").mode).toBe("ask");
-    expect(JSON.parse(files.get("p.json")!).modes[JSON.stringify(["local", "c"])]).toBe("ask");
-    expect(store.set("local", "c", null)).toEqual({ mode: "local", stored: null, defaultMode: "local" });
-    const broken = new BrowserClaimPolicyStore("x", { read: () => "{not json", write: () => {} });
-    expect(broken.get("local", "a").mode).toBe("local");
-  });
-});
-
 describe("claim fast path (cutex browser_claim waits ~3 s for a grant)", () => {
   it("grants an open local tab straight from the approvals event: no timer, no service lookup", async () => {
     vi.useFakeTimers();
@@ -177,16 +141,37 @@ describe("claim fast path (cutex browser_claim waits ~3 s for a grant)", () => {
     expect(f.deps.grant).toHaveBeenCalledWith("local", tab("cutex:service/mine/"), expect.anything(), "local");
   });
   it("a retry that arrives while a consider runs is not lost: it runs once more right after", async () => {
-    let release!: (profile: string) => void;
-    const f = fixture({ tabs: [] }), record = claim("apr-r", "reader", "http://localhost:3000/");
-    f.deps.profileOf.mockImplementationOnce(() => new Promise<string>(resolve => { release = resolve; }));
+    let release!: (slugs: string[]) => void;
+    const f = fixture({ tabs: [] }), record = claim("apr-r", "reader", "http://localhost:9/none");
+    f.deps.ownedServices.mockImplementationOnce(() => new Promise<string[]>(resolve => { release = resolve; }));
     const first = f.coordinator.observe("local", record);
     await Promise.resolve();
-    f.setTabs([tab("http://localhost:3000/")]);
-    f.deps.mode.mockReturnValueOnce("ask"); // the running consider decides ask (e.g. the policy read before the change)
     f.coordinator.retry("local"); // skipped while the first runs, remembered
-    release("kimi");
+    f.deps.openTab.mockRejectedValueOnce(new Error("navigation_failed"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    release([]);
     expect(await first).toBe("ask");
+    f.setTabs([tab("http://localhost:9/none", { pageGeneration: 2 })]);
     await vi.waitFor(() => expect(f.deps.grant).toHaveBeenCalledOnce());
+    warn.mockRestore();
+  });
+});
+
+describe("direct claim (browser-identities-v1)", () => {
+  const usable = (url: string, ok: boolean, extra: Partial<BrowserClaimTab> = {}): BrowserDirectClaimTab => ({ ...tab(url, extra), usable: ok });
+  it("grants the best tab among identities open to the caller, never one it may not use", () => {
+    const work = usable("https://mail.example.com/inbox", true), personal = usable("https://mail.example.com/", false);
+    expect(planDirectClaim({ tabs: [personal, work], hint: "https://mail.example.com/", ownedSlugs: [] })).toEqual({ action: "grant", tab: tab("https://mail.example.com/inbox") });
+    expect(planDirectClaim({ tabs: [personal], hint: "https://mail.example.com/", ownedSlugs: [] })).toEqual({ action: "none" });
+  });
+  it("local pages of any owner tab count (no login worth guarding); a local hint without a tab is opened", () => {
+    const service = usable("cutex:service/mine/", false);
+    expect(planDirectClaim({ tabs: [service], ownedSlugs: ["mine"] })).toEqual({ action: "grant", tab: tab("cutex:service/mine/") });
+    expect(planDirectClaim({ tabs: [usable("cutex:service/mine/", false, { pool: "agent" })], ownedSlugs: ["mine"] })).toEqual({ action: "open", url: "cutex:service/mine" });
+    expect(planDirectClaim({ tabs: [], hint: "http://localhost:4000/x", ownedSlugs: [] })).toEqual({ action: "open", url: "http://localhost:4000/x" });
+    expect(planDirectClaim({ tabs: [], hint: "https://mail.example.com/", ownedSlugs: [] })).toEqual({ action: "none" });
+  });
+  it("without a hint or an own service nothing matches", () => {
+    expect(planDirectClaim({ tabs: [usable("https://mail.example.com/", true)], ownedSlugs: [] })).toEqual({ action: "none" });
   });
 });

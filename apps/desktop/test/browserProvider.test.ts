@@ -48,7 +48,7 @@ class DebuggerMock extends EventEmitter {
     return {};
   });
 }
-function fixture(extra: Partial<Pick<InAppProviderOptions, "prepareNavigation" | "keyboardFocused" | "isolated" | "cursorMoveMs" | "coordinateScale">> = {}) {
+function fixture(extra: Partial<Pick<InAppProviderOptions, "prepareNavigation" | "keyboardFocused" | "isolated" | "cursorMoveMs" | "coordinateScale" | "needsShow" | "shown">> = {}) {
   let generation = 0;
   const debug = new DebuggerMock();
   const guest = { isDestroyed: vi.fn(() => false), debugger: debug, focus: vi.fn() };
@@ -415,6 +415,29 @@ describe("main-only in-app browser provider", () => {
     expect(f.debug.sendCommand).toHaveBeenCalledWith("Input.insertText", { text: "hello" });
     expect(f.guest.focus).not.toHaveBeenCalled(); f.provider.dispose();
   });
+  // Owner 2026-12-02 「显示这个标签」: a write refused on a page the owner cannot see / focus asks the owner (main's
+  // notice) and says so to the agent (reason owner_asked_to_show), so it waits instead of retrying.
+  it("asks the owner to show the tab when a write is refused for focus or visibility, and clears it after a write", async () => {
+    const keyboardFocused = vi.fn(async () => false), needsShow = vi.fn(() => true), shown = vi.fn();
+    const f = fixture({ keyboardFocused, needsShow, shown }); await f.provider.grant(guestId); const ref = await target(f);
+    await expect(f.provider.act(guestId, ref, "fill", "hello")).rejects.toMatchObject({ code: "unsupported_operation", reason: "owner_asked_to_show" });
+    expect(needsShow).toHaveBeenLastCalledWith(guestId, expect.anything());
+    f.ensureVisible.mockRejectedValueOnce(Object.assign(Error(), { code: "target_hidden" }));
+    await expect(f.provider.act(guestId, ref, "click")).rejects.toMatchObject({ code: "target_hidden", reason: "owner_asked_to_show" });
+    expect(needsShow).toHaveBeenCalledTimes(2); expect(shown).not.toHaveBeenCalled();
+    // A hidden read still reads (no request); a write that goes through ends the request.
+    f.ensureVisible.mockRejectedValueOnce(Object.assign(Error(), { code: "target_hidden" }));
+    await f.provider.snapshot(guestId); expect(needsShow).toHaveBeenCalledTimes(2);
+    await f.provider.act(guestId, await target(f), "click"); expect(shown).toHaveBeenCalledWith(guestId);
+    f.provider.dispose();
+  });
+  it("keeps the plain refusal when main did not ask the owner (no lease, background carrier)", async () => {
+    const keyboardFocused = vi.fn(async () => false), needsShow = vi.fn(() => false);
+    const f = fixture({ keyboardFocused, needsShow }); await f.provider.grant(guestId); const ref = await target(f);
+    const error = await f.provider.act(guestId, ref, "fill", "hello").catch(reason => reason);
+    expect(error).toMatchObject({ code: "unsupported_operation" }); expect(error.reason).toBeUndefined();
+    f.provider.dispose();
+  });
   it("does not execute concurrent commands or keep idle timers across disposal", async () => {
     const f = fixture(); await f.provider.grant(guestId); const pending = deferred<unknown>();
     f.debug.handler = method => method === "Accessibility.getFullAXTree" ? pending.promise : undefined;
@@ -470,13 +493,13 @@ describe("agent action cursor feedback", () => {
     await vi.advanceTimersByTimeAsync(200); await rejected;
     expect(f.debug.sendCommand.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false); f.provider.dispose();
   });
-  it("co-control owner activity during movement hides and invalidates without pausing the grant", async () => {
+  it("co-control owner activity during movement hides the agent's cursor without pausing or failing the action", async () => {
     vi.useFakeTimers(); const f = fixture({ cursorMoveMs: 160 }); position(f); await f.provider.grant(guestId); const ref = await target(f);
-    const rejected = expect(f.provider.act(guestId, ref, "click")).rejects.toMatchObject({ code: "stale_ref" });
+    const click = f.provider.act(guestId, ref, "click");
     await until(() => f.provider.cursorView(guestId)?.phase === "move"); f.provider.ownerActivity(guestId, "guest-pointer");
     expect(f.provider.cursorView(guestId)).toBeUndefined(); expect(f.provider.controlView(guestId)?.state).toBe("granted");
-    await vi.advanceTimersByTimeAsync(200); await rejected;
-    expect(f.debug.sendCommand.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false); f.provider.dispose();
+    await vi.advanceTimersByTimeAsync(200); await expect(click).resolves.toMatchObject({ status: "dispatched" });
+    expect(f.debug.sendCommand.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(true); f.provider.dispose();
   });
   it("finishes the owner-typing quiet wait before rechecking target coordinates", async () => {
     vi.useFakeTimers(); const f = fixture({ cursorMoveMs: 160 }); let moved = false;
@@ -496,5 +519,32 @@ describe("agent action cursor feedback", () => {
   it("never publishes an offscreen carrier cursor or waits for an invisible animation", async () => {
     const f = fixture({ isolated: () => true, cursorMoveMs: 160 }); f.ensureVisible.mockResolvedValue({ width: 1280, height: 720 }); position(f); await f.provider.grant(guestId); const ref = await target(f);
     await f.provider.act(guestId, ref, "click"); expect(f.provider.cursorView(guestId)).toBeUndefined(); f.provider.dispose();
+  });
+});
+describe("send gate description", () => {
+  it("describes a click / press target as a foreground read: no input, keyboard gate, owner-typing wait or cursor", async () => {
+    const keyboardFocused = vi.fn(async () => false);
+    const f = fixture({ keyboardFocused, cursorMoveMs: 160 }); await f.provider.grant(guestId); const ref = await target(f);
+    f.debug.handler = (method, params) => method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("formTextFields")
+      ? { result: { value: { tag: "input", type: "text", domRole: null, editable: true, formOwner: true, formHasSubmit: true, formTextFields: 1 } } }
+      : method === "Accessibility.getPartialAXTree" ? { nodes: [{ nodeId: "2", backendDOMNodeId: 2, role: { value: "textbox" }, name: { value: "Message" } }] } : undefined;
+    f.provider.ownerActivity(guestId, "app-keyboard"); // a write would refuse: the typing quiet outlasts its deadline
+    const before = f.debug.sendCommand.mock.calls.length, visibility = f.ensureVisible.mock.calls.length;
+    await expect(f.provider.describeCommit(guestId, { kind: "press", ref, key: "Enter" }, { deadline: Date.now() + 800 })).resolves.toEqual({
+      tag: "input", type: "text", role: "textbox", name: "Message", editable: true, formOwner: true, formHasSubmit: true, formTextFields: 1 });
+    expect(f.debug.sendCommand.mock.calls.slice(before).some(([method]) => method.startsWith("Input.") || method.startsWith("Emulation.") || method === "DOM.focus")).toBe(false);
+    expect(keyboardFocused).not.toHaveBeenCalled();
+    expect(f.provider.cursorView(guestId)).toBeUndefined();
+    // Bound like the action itself: the card's own visibility settings, not the hidden-read fallback.
+    expect((f.ensureVisible.mock.calls.slice(visibility)[0] as unknown[])[1]).not.toMatchObject({ hiddenTarget: "reject" });
+    await expect(f.provider.describeCommit(guestId, { kind: "fill", ref, text: "x" })).resolves.toBeNull();
+    f.provider.dispose();
+  });
+  it("a hidden card refuses the description as it would refuse the action", async () => {
+    const f = fixture(); await f.provider.grant(guestId); const ref = await target(f);
+    f.ensureVisible.mockRejectedValue(Object.assign(Error(), { code: "target_hidden" }));
+    await expect(f.provider.describeCommit(guestId, { kind: "click", ref })).rejects.toMatchObject({ code: "target_hidden" });
+    expect(f.debug.sendCommand).not.toHaveBeenCalledWith("Emulation.setDeviceMetricsOverride", expect.anything());
+    f.provider.dispose();
   });
 });

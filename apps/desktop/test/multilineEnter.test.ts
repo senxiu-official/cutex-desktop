@@ -3,7 +3,7 @@
 // its meaning; a one-line draft is unchanged.
 import { describe, expect, it } from "vitest";
 import { composerKeyAction, isMultilineDraft, multilineHint, type ComposerKeyEvent, type SendKeyPreset } from "../src/renderer/src/lib/sendKeys";
-import { composerCandidateKey } from "../src/renderer/src/lib/composerMentions";
+import { composerCandidateKey } from "@cutex-desktop/cutex-client/mentions";
 import { displayKey, shortcutsFor } from "../src/renderer/src/lib/shortcuts";
 
 const KEYS: Record<string, ComposerKeyEvent> = {

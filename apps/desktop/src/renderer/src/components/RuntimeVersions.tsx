@@ -8,16 +8,16 @@ import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { InstalledRuntime } from "../../../shared/runtimes";
 import { useI18n } from "../i18n";
-import { Section } from "./settings/Form";
+import { InfoTip, Section } from "./settings/Form";
 import { Tag } from "./Tag";
-import { nativeVersionText } from "../lib/runtimeVersion";
-import { splitPinnedAgents } from "../lib/runtimeAgents";
+import { claudeVersionDetails, nativeVersionText, runtimeRowLabel, runtimeTwins, twinSuffix } from "../lib/runtimeVersion";
+import { pinnedOnlyByArchived, splitPinnedAgents } from "../lib/runtimeAgents";
 import { useArchivedAgents } from "../lib/useArchivedAgents";
 import type { PinnedAgent } from "../../../shared/runtimes";
 import type { SidebarSnapshot } from "../../../shared/ipc";
 
 /** Shared presentation only; host stores supply all runtime state. */
-export function RuntimeGroup({ hostId: suppliedHost, kind, title, list, currentVersion, status, dependencies, children }: { hostId?: string; kind: "native" | "claude" | "dsh" | "kimi" | "acp"; title: string; list: readonly InstalledRuntime[]; currentVersion?: string | null; status?: ReactNode; dependencies?: ReactNode; children?: ReactNode }) {
+export function RuntimeGroup({ hostId: suppliedHost, kind, title, titleInfo, list, currentVersion, status, dependencies, children }: { hostId?: string; kind: "native" | "claude" | "dsh" | "kimi" | "antigravity" | "acp"; title: string; /** An (i) after the title (Codex: 由 cute-codex 提供能力). */ titleInfo?: ReactNode; list: readonly InstalledRuntime[]; currentVersion?: string | null; status?: ReactNode; dependencies?: ReactNode; children?: ReactNode }) {
   const { t } = useI18n();
   const targetHost = useTargetHostId();
   const hostId = suppliedHost ?? targetHost;
@@ -33,18 +33,28 @@ export function RuntimeGroup({ hostId: suppliedHost, kind, title, list, currentV
     : current && kind === "native"
     ? nativeVersionText(current.version, current.sha256Prefix, t("runtimes.unknownVersion"))
     : current?.version || current?.release || currentVersion;
+  // Claude by its display version (cutex r309): the CLI / SDK versions and the release folder go in the (i).
+  const currentDetails = kind === "claude" && current ? claudeVersionDetails(current, t) : null;
   const unused = list.filter(r => !r.selected && !r.missing && r.agentCount === 0);
-  const visible = list.filter(r => r.selected || r.missing || r.agentCount > 0);
-  return <Section title={title}>
+  // Owner 2026-12-01: old versions only archived agents still pin fold into one closed row like the unused ones; the
+  // current version and versions active agents use stay rows of their own.
+  // Or as cutex says it (`runtime-prune-archived-pins-v1`: the plan's `pinned_archived_only`), when the counts don't.
+  const planArchived = new Set((pruneEnabled ? plan?.versions ?? [] : []).filter(v => v.kind === kind && v.blockedReasons.includes("pinned_archived_only")).map(v => v.release));
+  const archivedOnly = list.filter(r => !r.selected && !r.missing && r.agentCount > 0 && (pinnedOnlyByArchived(r, data?.sidebar) || planArchived.has(r.release)));
+  const visible = list.filter(r => (r.selected || r.missing || r.agentCount > 0) && !archivedOnly.includes(r));
+  const twins = runtimeTwins(list, kind === "native", t("runtimes.unknownVersion"));
+  const row = (r: InstalledRuntime, lists?: SidebarSnapshot | null) => <RuntimeRow key={`${r.release}:${r.sha256Prefix ?? ""}`} runtime={r} native={kind === "native"} lists={lists} twin={twins.has(r)} />;
+  return <Section title={titleInfo ? <span className="inline-flex items-center">{title}{titleInfo}</span> : title}>
     <div data-runtime-group={title} className="min-w-0 space-y-3 py-1">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="min-w-0 text-xs text-muted">{version ? <>{t("runtimes.current")} <strong className="font-mono font-medium break-all text-foreground">{version}</strong></> : t("runtimes.noCurrent")}</p>
+        <p className="min-w-0 text-xs text-muted">{version ? <>{t("runtimes.current")} <strong className="font-mono font-medium break-all text-foreground">{version}</strong>{currentDetails && <InfoTip id={`runtime-current-${kind}`}>{currentDetails}</InfoTip>}</> : t("runtimes.noCurrent")}</p>
         {status}
       </div>
       {dependencies && <div className="space-y-1 text-xs leading-relaxed text-subtle">{dependencies}</div>}
-      {visible.length > 0 && <ul className="divide-y divide-border/60">{visible.map(r => <RuntimeRow key={`${r.release}:${r.sha256Prefix ?? ""}`} runtime={r} native={kind === "native"} lists={data?.sidebar} />)}</ul>}
-      {unused.length > 0 && <details className="border-t border-border/60 pt-2" data-unused-runtimes=""><summary className="cursor-pointer text-xs text-muted hover:text-foreground">{t(pruneEnabled ? "runtimes.unreferenced" : "runtimes.unused", { n: unused.length })}</summary><ul className="mt-2 divide-y divide-border/60">{unused.map(r => <RuntimeRow key={`${r.release}:${r.sha256Prefix ?? ""}`} runtime={r} native={kind === "native"} />)}</ul></details>}
-      {kind !== "acp" && <RuntimeCleanup key={`${hostId}:${kind}`} hostId={hostId} kind={kind} />}
+      {visible.length > 0 && <ul className="divide-y divide-border/60">{visible.map(r => row(r, data?.sidebar))}</ul>}
+      {archivedOnly.length > 0 && <details className="border-t border-border/60 pt-2" data-archived-only-runtimes=""><summary className="cursor-pointer text-xs text-muted hover:text-foreground">{t("runtimes.archivedOnly", { n: archivedOnly.length })}<span onClick={e => e.preventDefault()}><InfoTip id={`runtime-archived-only-${kind}`}>{t("runtimes.archivedOnlyInfo")}</InfoTip></span></summary><ul className="mt-2 divide-y divide-border/60">{archivedOnly.map(r => row(r, data?.sidebar))}</ul></details>}
+      {unused.length > 0 && <details className="border-t border-border/60 pt-2" data-unused-runtimes=""><summary className="cursor-pointer text-xs text-muted hover:text-foreground">{t(pruneEnabled ? "runtimes.unreferenced" : "runtimes.unused", { n: unused.length })}</summary><ul className="mt-2 divide-y divide-border/60">{unused.map(r => row(r))}</ul></details>}
+      {kind !== "acp" && kind !== "antigravity" && <RuntimeCleanup key={`${hostId}:${kind}`} hostId={hostId} kind={kind} archivedOnly={new Set(archivedOnly.map(r => r.release))} />}
       {children}
     </div>
   </Section>;
@@ -61,8 +71,10 @@ function unregisteredLabel(r: InstalledRuntime, t: ReturnType<typeof useI18n>["t
   return label.endsWith("）") ? `${label}· ` : `${label} · `;
 }
 
-function RuntimeRow({ runtime: r, native, lists }: { runtime: InstalledRuntime; native: boolean; lists?: SidebarSnapshot | null }) {
+function RuntimeRow({ runtime: r, native, lists, twin }: { runtime: InstalledRuntime; native: boolean; lists?: SidebarSnapshot | null; twin?: boolean }) {
   const { t } = useI18n();
+  const suffix = twin ? twinSuffix(r, runtimeRowLabel(r, native, t("runtimes.unknownVersion"))) : null;
+  const details = native ? null : claudeVersionDetails(r, t);
   const [open, setOpen] = useState(false);
   const expandable = r.agentCount > 0 && r.agents.length > 0;
   const Chevron = open ? ChevronDown : ChevronRight;
@@ -77,11 +89,12 @@ function RuntimeRow({ runtime: r, native, lists }: { runtime: InstalledRuntime; 
     <button disabled={!expandable} aria-expanded={expandable ? open : undefined} onClick={() => setOpen(!open)} className="flex w-full flex-wrap items-start gap-x-2 gap-y-1 rounded py-1 text-left text-xs enabled:hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
       <span className="flex min-w-0 flex-1 basis-36 items-start gap-2"><span className="mt-0.5 flex w-3.5 shrink-0 justify-center text-subtle">{expandable && <Chevron size={13} />}</span>{r.verificationPending
         // cutex has not checked the files yet: no SHA and no 「未登记」 / 「未知版本」 as a finding, only the name and a quiet hint.
-        ? <span className="min-w-0 font-mono break-all text-foreground" title={r.path ?? undefined}>{r.version || r.release}</span>
+        ? <span className="min-w-0 font-mono break-all text-foreground" title={r.path ?? undefined} data-tip={details ?? undefined}>{r.version || r.release}</span>
         : native && !r.version && r.sha256Prefix
         // A build cutex's version registry does not know (EVA r177: the file's SHA no longer matches its entry).
         ? <span className="min-w-0 break-all text-foreground" title={r.path ?? undefined} data-tip={t("runtimes.unregisteredHint")} data-unregistered-build="">{unregisteredLabel(r, t)}<span className="font-mono">{r.sha256Prefix}</span></span>
-        : <span className="min-w-0 font-mono break-all text-foreground" title={r.path ?? undefined}>{native ? nativeVersionText(r.version, r.sha256Prefix, t("runtimes.unknownVersion")) : r.version || r.release}</span>}</span>
+        : <span className="min-w-0 font-mono break-all text-foreground" title={r.path ?? undefined} data-tip={details ?? undefined} data-runtime-details={details ? "" : undefined}>{native ? nativeVersionText(r.version, r.sha256Prefix, t("runtimes.unknownVersion")) : r.version || r.release}</span>}</span>
+      {suffix && <span className="shrink-0 font-mono text-subtle" data-runtime-twin="" data-tip={t("runtimes.twinHint")}>{suffix}</span>}
       {r.verificationPending && <span className="shrink-0 text-subtle" data-verification-pending="" data-tip={t("runtimes.verificationPendingHint")}>{t("runtimes.verificationPending")}</span>}
       {r.selected && <Tag tone="accent">{t("runtimes.selected")}</Tag>}
       {r.missing && <Tag tone="attention" title={t("runtimes.missingHint")}>{t("runtimes.missing")}</Tag>}

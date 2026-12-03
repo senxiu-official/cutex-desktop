@@ -50,6 +50,8 @@ export const OWNER_WINDOW_ALLOW: Record<string, Allowed> = {
   "modules/desk-pet/controller.ts": { reason: "keeps the counters on the main document's pagehide (the renderer's lifetime)", uses: { winListener: 2 } },
   "ownerAlert/main.ts": { reason: "the owner-alert window's own entry point (its own document, not drawn by this renderer)", uses: { query: 1 } },
   "board/main.tsx": { reason: "the 项目看板 window's own entry point (its own document, not drawn by this renderer)", uses: { query: 1 } },
+  "presenter/main.tsx": { reason: "the 演讲者视图 presenter window's own entry point (its own document, not drawn by this renderer)", uses: { query: 1 } },
+  "presenter/PresenterApp.tsx": { reason: "the presenter window's page-turn keys (clicker PageUp / PageDown) on its own window", uses: { winListener: 2 } },
   "components/DeskWindows.tsx": { reason: "the P0 desk probe measures the main window's frame clock next to the desk's, on purpose", uses: { raf: 1 } },
   "lib/deskSync.ts": { reason: "the main document's pagehide takes its desks with it (main closes them; they stay remembered)", uses: { winListener: 2 } },
   "lib/paneDb.ts": { reason: "flushes the layout journal when the main document hides / unloads (the renderer's lifetime)", uses: { docListener: 2, winListener: 2 } },
@@ -74,6 +76,7 @@ export const OWNER_WINDOW_ALLOW: Record<string, Allowed> = {
   "modules/perf-log/screen.ts": { reason: "the perf log (Settings → 性能日志) samples the main window", uses: { query: 2 } },
   "modules/packs.ts": { reason: "signed module packs load their stylesheets into the main document (desks mirror them, lib/deskDocument)", uses: { query: 1 } },
   "modules/browser/thumbnails.ts": { reason: "dev-preview-only hook (dropped from production bundles): mock.ts dispatches it on the main window", uses: { winListener: 1 } },
+  "modules/browser/sendConfirms.ts": { reason: "dev-preview-only hook (dropped from production bundles): mock.ts (&browserSend) dispatches a send confirmation on the main window", uses: { winListener: 1 } },
   "modules/browser/browserCache.ts": { reason: "dev-preview-only hook (dropped from production bundles): mock.ts (?browserChrome) dispatches a page state on the main window", uses: { winListener: 1 } },
 };
 

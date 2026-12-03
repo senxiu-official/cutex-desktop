@@ -1,5 +1,6 @@
 export const zhCN = {
   "delegations.upgrade.members.title": "成员",
+  "delegations.upgrade.members.pageTitle": "归档与退休",
   "delegations.upgrade.members.active": "活动成员",
   "delegations.upgrade.members.soft": "软归档 · 可恢复",
   "delegations.upgrade.members.permanent": "永久退休 · 不能恢复",

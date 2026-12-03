@@ -3,6 +3,37 @@
 // (r47 – r50) and the Claude runtimes. Not under `?legacy` (the section then says 需要升级 cutex).
 import { RUNTIMES_FEATURE, RUNTIME_PRUNE_FEATURE, type RuntimePrunePlan, type RuntimePruneResult, type RuntimesWire, type RuntimesWireAgent } from "../../../../shared/runtimes";
 import type { ModuleMock } from "../../dev/mockTypes";
+import { ANTIGRAVITY_PROFILES_FEATURE, ANTIGRAVITY_RUNTIME_FEATURE, type AntigravityState, type AntigravityStatus } from "../../../../shared/antigravity";
+import { CLAUDE_RUNTIME_DISPLAY_VERSION_FEATURE } from "../../../../shared/claudeRepin";
+
+// r308 `?agy[=signedOut|verificationRequired|cliMissing|componentMissing|unknown|unavailable]`: the host's Google
+// Antigravity sign-in (`/v2/antigravity/status`; default ready). Refresh re-observes; `unknown` then reads signedOut.
+// The same query drives the Antigravity Profiles of dev/mockProfileVariants. Never a real Google login.
+const AGY_QUERY = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+const AGY = AGY_QUERY.has("agy");
+const AGY_MODE = (AGY_QUERY.get("agy") || "ready") as AntigravityState;
+const AGY_MODELS: AntigravityStatus["models"] = [
+  { id: "gemini-3.5-pro", displayName: "Gemini 3.5 Pro", inputModalities: ["text", "image"], supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "high", isDefault: true },
+  { id: "gemini-3.5-flash", displayName: "Gemini 3.5 Flash", inputModalities: ["text"], supportedReasoningEfforts: [], defaultReasoningEffort: null, isDefault: false },
+];
+const agyStatus: AntigravityStatus = {
+  contractVersion: 1, status: AGY_MODE,
+  observedAt: AGY_MODE === "unknown" ? null : new Date(Date.now() - 12 * 60_000).toISOString(),
+  cliVersion: AGY_MODE === "cliMissing" || AGY_MODE === "componentMissing" ? null : "1.4.0",
+  tier: AGY_MODE === "ready" ? "g1-pro-tier" : null,
+  models: AGY_MODE === "ready" ? AGY_MODELS : [],
+};
+
+// cutex r309 `claude-runtime-display-version` in the preview: claude-rN reads 2.1.(312+N)-rN with CLI / SDK versions;
+// `?claudeDisplayOld` is an older host (no capability, no fields). The same rule is in the runtimes and agent-config mocks.
+const CLAUDE_DISPLAY_OLD = typeof location !== "undefined" && new URLSearchParams(location.search).has("claudeDisplayOld");
+const CLAUDE_DISPLAY_FEATURES: string[] = CLAUDE_DISPLAY_OLD ? [] : [CLAUDE_RUNTIME_DISPLAY_VERSION_FEATURE];
+
+function mockClaudeDisplay(release: string | null | undefined): { displayVersion?: string; cliVersion?: string; sdkVersion?: string } {
+  const n = Number(/^claude-r(\d+)/.exec(release ?? "")?.[1]);
+  if (CLAUDE_DISPLAY_OLD || !Number.isFinite(n) || !release) return {};
+  return { displayVersion: `2.1.${312 + n}-r${n}`, cliVersion: `2.1.${312 + n}`, sdkVersion: `0.2.${170 + n}` };
+}
 
 const agents = (...names: string[]): RuntimesWireAgent[] => names.map((name) => ({ cutexSessionId: `cutex.${name.toLowerCase()}-7f3a`, name }));
 const root = "/mnt/data/Projects/Cutex";
@@ -26,10 +57,10 @@ const VIEW: RuntimesWire = {
 };
 
 export const mock: ModuleMock = {
-  features: { new: [RUNTIMES_FEATURE, RUNTIME_PRUNE_FEATURE] },
-  api: () => {
+  features: { new: [RUNTIMES_FEATURE, RUNTIME_PRUNE_FEATURE, ...CLAUDE_DISPLAY_FEATURES, ...(AGY ? [ANTIGRAVITY_PROFILES_FEATURE, ...(AGY_MODE !== "componentMissing" ? [ANTIGRAVITY_RUNTIME_FEATURE] : [])] : [])] },
+  api: (core) => {
     const deleted = new Set<string>();
-    async function rawRuntimes() {
+    async function rawRuntimes(): Promise<RuntimesWire> {
       await new Promise((r) => setTimeout(r, 150));
       // SHA-only selected native build, matching backend-upgrade's host summary.
       if (new URLSearchParams(location.search).get("nativeUnknown") === "1") return {
@@ -90,6 +121,32 @@ export const mock: ModuleMock = {
           ],
         } satisfies RuntimesWire;
       }
+      // EVA 2026-12-01 (owner screenshot): r71 current, old versions only archived Maids pin (fold into one row), 19
+      // unreferenced, and two builds both called 0.164.0. `runtimeFoldPlanError`: every plan read answers 503.
+      if (new URLSearchParams(location.search).has("runtimeFold")) {
+        const split = (prefix: string, active: number, archived: number) => ({
+          agents: Array.from({ length: Math.min(active + archived, 20) }, (_, i) => ({ cutexSessionId: `${prefix}-${i}`, name: `${prefix}-${String(i).padStart(2, "0")}` })),
+          agentCount: active + archived, activeAgentCount: active, archivedAgentCount: archived,
+        });
+        const archivedOnly = [69, 68, 63, 62, 60, 59, 58, 57, 56, 55, 54, 52, 49, 47].map((n, i) => ({ release: `r${n}`, version: `0.${n >= 63 ? 170 : 167}.0-r${n}`, ...split(`old-r${n}`, 0, 1 + (i % 4)) }));
+        const unreferenced = Array.from({ length: 19 }, (_, i) => ({ release: `r${46 - i}`, version: `0.160.0-r${46 - i}`, agents: [] }));
+        return {
+          hostId: "host-a",
+          native: [
+            { release: "r71", version: "0.172.0-r71", sha256Prefix: "71aa02c3d4e5", selected: true, ...split("eva", 121, 40) },
+            { release: "r70", version: "0.172.0-r70", ...split("lag", 2, 3) },
+            { release: "0.164.0", version: "0.164.0", sha256Prefix: "6d4413910a8b", ...split("up-a", 1, 4) },
+            { release: "r53", version: "0.164.0", sha256Prefix: "a19c0e52f7d3", ...split("up-b", 0, 2) },
+            ...archivedOnly,
+            ...unreferenced,
+          ],
+          claude: [
+            { release: "claude-r48", selected: true, ...split("cl", 54, 6) },
+            ...[47, 46, 45, 43, 42].map(n => ({ release: `claude-r${n}`, ...split(`cl-r${n}`, 0, 2) })),
+            ...[41, 40, 39].map(n => ({ release: `claude-r${n}`, agents: [] })),
+          ],
+        } satisfies RuntimesWire;
+      }
       if (new URLSearchParams(location.search).has("runtimeGroups")) return {
         hostId: "host-a",
         native: [
@@ -110,6 +167,7 @@ export const mock: ModuleMock = {
       // EVA's plan read never answered (study 2026-11-15); `runtimeEvaPlan` lets it answer.
       const q = new URLSearchParams(location.search);
       if (q.has("runtimeEva") && !q.has("runtimeEvaPlan")) return new Promise<RuntimePrunePlan>(() => {});
+      if (q.has("runtimeFoldPlanError")) { await new Promise(r => setTimeout(r, 300)); throw new Error("runtime_prune_unavailable: runtime cleanup could not establish current authority; refresh and retry"); }
       const view = await rawRuntimes();
       const versions: RuntimePrunePlan["versions"] = [];
       for (const kind of ["native", "claude"] as const) for (const entry of view[kind] ?? []) {
@@ -137,11 +195,23 @@ export const mock: ModuleMock = {
         );
       }
       for (const kind of ["dsh", "kimi"] as const) for (const n of [3, 2, 1]) versions.push({ id: `opaque:${kind}:${n}`, kind, release: `${kind}-r${n}`, bytes: 12_000_000, canPrune: n === 1, blockedReasons: n === 3 ? ["selected"] : n === 2 ? ["rollback"] : [] });
-      return { versions: versions.filter(v => !deleted.has(v.id)) };
+      return { versions: versions.filter(v => !deleted.has(v.id)).map(v => v.kind === "claude" ? { ...v, ...mockClaudeDisplay(v.release) } : v) };
     }
     return {
+      async antigravityStatus() {
+        await new Promise((r) => setTimeout(r, 150));
+        return core.legacy || !AGY ? null : structuredClone(agyStatus);
+      },
+      async refreshAntigravityStatus() {
+        await new Promise((r) => setTimeout(r, 700));
+        if (core.legacy || !AGY) return { ok: false as const, error: { code: "not_found", message: "404 not_found" } };
+        if (agyStatus.status === "unknown") agyStatus.status = "signedOut";
+        if (agyStatus.status !== "componentMissing") agyStatus.observedAt = new Date().toISOString();
+        return { ok: true as const, status: structuredClone(agyStatus) };
+      },
       async runtimes() {
         const view = await rawRuntimes();
+        view.claude = view.claude?.map(v => ({ ...v, ...mockClaudeDisplay(v.release) }));
         for (const kind of ["native", "claude"] as const) view[kind] = view[kind]?.filter(v => !deleted.has(`opaque:${kind}:${v.release}`));
         return view;
       },
@@ -153,7 +223,7 @@ export const mock: ModuleMock = {
         const results: RuntimePruneResult["results"] = ids.map(id => {
           const version = plan.versions.find(v => v.id === id);
           // The preview exercises authority changing between GET and POST, and partial I/O failure.
-          const reason = !version ? "not_found" : !version.canPrune ? version.blockedReasons[0] : version.release === "claude-r2" ? "pinned" : version.release === "claude-r1" ? "io_error" : null;
+          const reason = !version ? "not_found" : !version.canPrune ? version.blockedReasons[0] : version.release === "claude-r2" ? "pinned" : version.release === "claude-r1" ? "io_error" : version.release === "r46" ? "running" : null;
           if (reason) return { id, status: reason === "io_error" ? "failed" : "refused", freedBytes: 0, reason };
           deleted.add(id);
           // The host measures what it deletes, also where the plan did not compute the size.

@@ -5,15 +5,28 @@
 import { FolderKanban } from "lucide-react";
 import { OWNER_ROTATION_FEATURE } from "../../../../shared/directorRotation";
 import { defineModule } from "../slots";
+import type { PageParams } from "../types";
 import { useProjectsTitle } from "./useProjectsTitle";
 import { lazyPage } from "../../lib/lazyPage";
+import { registerPageHead } from "../../lib/pageHeads";
+import { startProjectFollow } from "../../lib/projectFollow";
+import { setProjectPicker } from "../../lib/projectPickerSlot";
 import { MemoryEditRow } from "./MemoryEditRow";
 import { memoryEditsOf, memoryGatherKey } from "./memoryEdits";
 
 // Loaded on first open (lib/lazyPage).
 const RotationSettingsSection = lazyPage(() => import("./RotationSettings").then((m) => m.RotationSettingsSection));
 
+const PROJECT_PAGE_NAV = ["project", "host", "tab", "focus", "follow"] as const;
+const projectPageRefParams = (params: PageParams): PageParams =>
+  Object.fromEntries(PROJECT_PAGE_NAV.flatMap((k) => (params[k] ? [[k, params[k]!]] : [])));
+
 const ProjectsPage = lazyPage(() => import("./ProjectsPage").then((m) => m.ProjectsPage));
+// The page's title bar (project page v2): breadcrumb, project picker and page tabs in the bar it is shown in.
+registerPageHead("projects.page", lazyPage(() => import("./ProjectHead").then((m) => m.ProjectHead)));
+
+// The picker, for the 个人助理 page's head (lib/projectPickerSlot; stage 4).
+setProjectPicker(lazyPage(() => import("./ProjectHead").then((m) => m.ProjectPicker)));
 
 export default defineModule({
   id: "projects",
@@ -23,7 +36,9 @@ export default defineModule({
   descriptionKey: "projects.description",
   contributes: {
     "nav.primary": [{ id: "projects.nav", order: 300, icon: FolderKanban, titleKey: "projects.nav", target: { page: "projects.page" } }],
-    "main.page": [{ id: "projects.page", Page: ProjectsPage, useTitle: useProjectsTitle }],
+    // refParams: the navigation params (project, host, page, part, follow); one-shot asks (pick, rotate) are dropped. It also
+    // keeps a Shelf's project page across restarts (lib/paneKinds; owner 2026-12-03).
+    "main.page": [{ id: "projects.page", Page: ProjectsPage, useTitle: useProjectsTitle, refParams: projectPageRefParams }],
     // 「更新项目记忆 · …」 (owner 2026-11-28): an agent's file edits inside a project memory directory, every one of a turn
     // in one row outside the work group. After safety-grants (400: a refused edit keeps its 已拦截 row), before the
     // standard file change row (460).
@@ -39,5 +54,10 @@ export default defineModule({
         Section: RotationSettingsSection,
       },
     ],
+  },
+  activate: (ctx) => {
+    // A Shelf project page following the current conversation (lib/projectFollow): the last project it showed.
+    const stop = startProjectFollow();
+    ctx.signal.addEventListener("abort", stop, { once: true });
   },
 });

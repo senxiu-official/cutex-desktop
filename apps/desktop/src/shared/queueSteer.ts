@@ -28,8 +28,10 @@ export type QueueSteerErrorKind =
   | "turnConflict"
   | "sessionOffline"
   | "outcomeUnknown"
-  /** revision_conflict / queue_item_not_found / queue_input_already_submitted: sent or edited meanwhile. */
-  | "changed";
+  /** revision_conflict: edited meanwhile. */
+  | "changed"
+  /** queue_item_not_found / queue_input_already_submitted: already sent, or no longer queued. */
+  | "gone";
 
 const REASONS = new Set<QueueSteerErrorKind>(["joinChanged", "agentPaused", "delegationTurn", "runtimeNoSteer", "runtimeNotReady", "runtimeRefused", "noActiveTurn", "turnFinishing", "imagePathRequired", "imageUnavailable", "hostBusy", "unrecognized"]);
 const CODES: Record<string, QueueSteerErrorKind> = {
@@ -58,8 +60,8 @@ const CODES: Record<string, QueueSteerErrorKind> = {
   outcome_unknown: "outcomeUnknown",
   request_outcome_unknown: "outcomeUnknown",
   revision_conflict: "changed",
-  queue_item_not_found: "changed",
-  queue_input_already_submitted: "changed",
+  queue_item_not_found: "gone",
+  queue_input_already_submitted: "gone",
 };
 
 /** The kind of a queue/steer error (CutexApiError code + details); null for anything else. */
@@ -102,4 +104,18 @@ export function parseQueueSteerError(message: string): { kind: QueueSteerErrorKi
   const m = new RegExp(`${QUEUE_STEER_ERROR_PREFIX}:(\\w+)(?: (.*))?`).exec(message);
   const kind = m?.[1] as QueueSteerErrorKind | undefined;
   return kind && (REASONS.has(kind) || Object.values(CODES).includes(kind)) ? { kind, detail: m![2] ?? "" } : null;
+}
+
+/** Main's busy refusal names the host's wait (`hostBusy retryAfterMs=1000`) only when asking again is safe. */
+export const STEER_BUSY_DETAIL = "retryAfterMs=";
+export function queueSteerBusyDetail(waitMs: number): string {
+  return `${STEER_BUSY_DETAIL}${Math.max(0, Math.round(waitMs))}`;
+}
+
+/** The wait a retryable busy refusal names (main's `queueSteerBusyDetail`), else null. */
+export function queueSteerBusyWait(message: string): number | null {
+  const parsed = parseQueueSteerError(message);
+  if (parsed?.kind !== "hostBusy" || !parsed.detail.startsWith(STEER_BUSY_DETAIL)) return null;
+  const n = Number(parsed.detail.slice(STEER_BUSY_DETAIL.length));
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }

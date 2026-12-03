@@ -52,6 +52,18 @@ export function completedSummary(chat: SideChat, turnId: string): { body: string
   return { body, title: body.split("\n").find(line => line.trim())?.replace(/^#+\s*/, "").slice(0, 200) ?? "" };
 }
 
+/**
+ * What the stop control does (owner 2026-11-28: a side chat could keep 正在回答… / 正在打开… with no way to stop it).
+ * `stop`: a running turn the host knows, interrupt it. `end`: nothing the host can interrupt — still opening, running
+ * without a known turn, or a stop that did not end the turn (`stopTried`) — so the control ends the side chat. `null`:
+ * ready / ended, nothing runs.
+ */
+export function sideStopKind(chat: Pick<SideChat, "status" | "activeTurnId">, stopTried = false): "stop" | "end" | null {
+  if (chat.status === "opening") return "end";
+  if (chat.status !== "running") return null;
+  return chat.activeTurnId && !stopTried ? "stop" : "end";
+}
+
 export function sideError(chat: SideChat): string | null {
   const event = chat.events.findLast(e => e.method === "error");
   if (!event) return null;

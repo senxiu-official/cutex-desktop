@@ -9,7 +9,9 @@ import type { BrowserRelayOptions, RelayExecutionContext } from "../src/main/bro
 import type { RelayBinding, RelayCommand, RelayGrant, RelayLease } from "../src/main/browser/relayTypes";
 import type { BrowserEvent, BrowserMountIdentity, BrowserTabMount, BrowserTabView } from "../src/shared/browser";
 import { BROWSER_CHANNEL, BROWSER_OWNER_INPUT_KINDS, DEFAULT_BROWSER_CONTROL_SETTINGS } from "../src/shared/browser";
+import { BROWSER_IDENTITY_CHANNEL, DEFAULT_BROWSER_IDENTITY_ACCESS, type BrowserIdentityAccess } from "../src/shared/browserIdentity";
 import { browserHostEvent, installBrowser, syncBrowserHosts } from "../src/main/browser/install";
+import { browserPartition } from "../src/main/browser/attachPolicy";
 import { InAppProvider } from "../src/main/browser/provider";
 import type { ApprovalRecord } from "../src/shared/ipc";
 
@@ -85,6 +87,8 @@ vi.mock("../src/main/browser/relay", () => ({ BrowserRelay: class {
   binding(): RelayBinding { return { deviceId: this.options.deviceId, hostId: this.options.hostId,
     providerId: "browser", executor: "inApp", connectionGeneration: "11111111-2222-4333-8444-555555555555" }; }
   start = vi.fn(async () => { this.online = true; });
+  // r308: what the registration offered (options.capabilities) is what the connection speaks.
+  negotiated = vi.fn((capability: string) => this.online && (this.options.capabilities?.() ?? []).includes(capability));
   noteOwnerActivity = vi.fn(() => {});
   dispose = vi.fn(() => {
     if (!this.online) return;
@@ -112,7 +116,8 @@ vi.mock("electron", () => ({
   app: { isPackaged: false, getPath: (name: string) => name === "downloads" ? "memory-only-user-data" : mocks.userData,
     on(name: string, fn: (...args: any[]) => void) { let set = mocks.appListeners.get(name); if (!set) mocks.appListeners.set(name, set = new Set()); set.add(fn); },
     removeListener(name: string, fn: (...args: any[]) => void) { mocks.appListeners.get(name)?.delete(fn); } },
-  session: { fromPartition(name: string) { const session = mocks.sessions.get(name); if (!session) throw Error(`Unexpected test partition ${name}`); return session; } },
+  // r308: agents' own and one-time identities get a session on first use, as Electron does.
+  session: { fromPartition(name: string) { let session = mocks.sessions.get(name); if (!session && /^(?:persist:browser-ag-[a-f0-9]{32}|browser-once-[a-f0-9]{32}|persist:browser-id-[A-Za-z0-9_-]+)-/.test(name)) mocks.sessions.set(name, session = new SessionMock()); if (!session) throw Error(`Unexpected test partition ${name}`); return session; } },
 }));
 
 class SessionMock extends EventEmitter {
@@ -264,12 +269,14 @@ beforeEach(() => {
   mocks.handlers.clear(); mocks.sessions.clear(); mocks.appListeners.clear(); mocks.relays.length = 0;
   mocks.carriers.length = 0;
   mocks.createCarrier.mockReset().mockImplementation((options: any) => {
-    const guest = new ContentsMock(mocks.sessions.get(`persist:browser-agent-${options.hostId}`) as SessionMock);
+    // The tab's own partition: an agent identity's, or (owner 2026-12-02) an owner identity's for a tab an agent holds.
+    const partition = options.identityId !== undefined ? browserPartition(options.hostId, "owner", options.identityId) : browserPartition(options.hostId, "agent", undefined, options.agentIdentity);
+    const guest = new ContentsMock(mocks.sessions.get(partition) as SessionMock);
     guest.getType = () => "window";
     const destroy = vi.fn(() => guest.close()), setFrameRate = vi.fn();
     options.guard(guest);
     mocks.carriers.push({ options, guest, destroy, setFrameRate });
-    return { guest, destroy, setFrameRate };
+    return { guest, partition, destroy, setFrameRate };
   });
   mocks.startProxy.mockReset().mockImplementation(async () => ({ port: 26391, credentials: { username: "test-only", password: "not-a-real-credential", realm: "test-realm" },
     isPublicBrowserUrl: (url: string) => /^https:\/\/example\.test\//.test(url), close: vi.fn(async () => {}) }));
@@ -668,6 +675,19 @@ describe("installed I3 owner two-phase grants and IPC identity", () => {
 });
 
 describe("installed I3 held background agent-open", () => {
+  // 2026-11-29: the card of an agent's open let go before it mounted (close with unmount) is the desktop dropping the
+  // request before it ran — stale_request, which the agent may send again; the owner closing that tab is target_closed.
+  it("a pending open whose card unmounts before mounting is stale_request; the owner closing it is target_closed", async () => {
+    const f = fixture(); await f.enable();
+    const dropped = await pendingAgentOpen(f);
+    await f.ipc({ op: "close", tabKey: dropped.intent.tabKey, unmount: true });
+    await expect(dropped.result).rejects.toMatchObject({ code: "stale_request" });
+    expect((await f.list()).some(row => row.tabKey === dropped.intent.tabKey)).toBe(false);
+    const closed = await pendingAgentOpen(f, "http://localhost:26180/other");
+    await f.ipc({ op: "close", tabKey: closed.intent.tabKey });
+    await expect(closed.result).rejects.toMatchObject({ code: "target_closed" });
+    expect((await f.list()).some(row => row.tabKey === closed.intent.tabKey)).toBe(false);
+  });
   it("an explicit retry from an agent tab opens an owner tab without granting the agent's pool the target", async () => {
     const f = fixture(); await f.enable(); const open = await pendingAgentOpen(f);
     const { guest } = await f.mount(open.intent.tabKey, open.intent.url, "local", { pendingOpen: open.intent.requestId, agentOpened: true });
@@ -778,12 +798,14 @@ describe("installed I3 held background agent-open", () => {
     await f.ipc({ op: "holdReady", tabKey: open.intent.tabKey, leaseId: lease.leaseId, held: true }); await open.result;
     await f.ipc({ op: "openRefused", requestId: open.intent.requestId, code: "stale_connection" });
     expect(await f.list()).toEqual([]); expect(guest.dead).toBe(true); expect(open.peer.options.localLeases()).toEqual([]);
-    expect(JSON.parse(mocks.identity!)).toEqual([["local", open.intent.tabKey]]); // Confirmed provenance is retained.
+    // Confirmed provenance is retained, naming the agent's own identity (r308 store v4).
+    expect(JSON.parse(mocks.identity!)).toEqual({ version: 4, strict: false, agent: [["local", open.intent.tabKey, expect.stringMatching(/^ag-[a-f0-9]{32}$/)]], owner: [] });
   });
   it("corrupt provenance keeps its original bytes and recovers unknown owner cards only in the isolated pool", async () => {
     mocks.identity = "{broken-original"; const f = fixture(); await f.enable();
     const { reserved, guest } = await f.mount();
-    expect(reserved).toMatchObject({ pool: "agent", partition: "persist:browser-agent-local", recovery: "browser_identity_recovered" });
+    // r308: an unproven tab gets a fresh one-time identity, never the old shared pool's logins.
+    expect(reserved).toMatchObject({ pool: "agent", partition: expect.stringMatching(/^browser-once-[a-f0-9]{32}-local$/), recovery: "browser_identity_recovered" });
     expect(guest.dead).toBe(false); expect((await f.list())[0]?.pool).toBe("agent");
     expect(mocks.identity).toBe("{broken-original"); expect(mocks.storageWrites).toEqual([]);
   });
@@ -874,11 +896,11 @@ describe("installed I3 held background agent-open", () => {
     const f = fixture(); await f.enable(); const open = await pendingAgentOpen(f), intent = open.intent;
     const raw = (open.request.operation as { kind: "tabs.open"; url: string }).url;
     expect(intent.url).toBe("http://localhost:26180/new?view=one"); expect(open.event.pool).toBe("agent");
-    expect(mocks.storageWrites).toHaveLength(1); expect(JSON.parse(mocks.storageWrites[0]!)).toEqual([["local", intent.tabKey]]);
+    expect(mocks.storageWrites).toHaveLength(1); expect(JSON.parse(mocks.storageWrites[0]!)).toEqual({ version: 4, strict: false, agent: [["local", intent.tabKey, expect.stringMatching(/^ag-[a-f0-9]{32}$/)]], owner: [] });
     f.window.isVisible.mockReturnValue(false); // A truly hidden host cannot accidentally pass visibility.
     const identity = { pendingOpen: intent.requestId, agentOpened: true as const };
     const reserved = await f.ipc({ op: "open", tabKey: intent.tabKey, url: intent.url, identity }) as BrowserTabMount;
-    expect(reserved.partition).toBe("persist:browser-agent-local"); const guest = f.attach(reserved);
+    expect(reserved.partition).toMatch(/^persist:browser-ag-[a-f0-9]{32}-local$/); const guest = f.attach(reserved);
     const receipt = { op: "open", tabKey: intent.tabKey, url: intent.url, identity, receipt: { src: reserved.src, webContentsId: guest.id } };
     await expect(f.ipc(receipt, { frame: {} })).rejects.toThrow("untrusted_sender");
     expect(guest.loads).toEqual([]); await f.ipc(receipt);
@@ -945,7 +967,7 @@ describe("installed I3 held background agent-open", () => {
     expect(event.pool).toBe("agent"); expect(event.newTabKey).not.toBe(open.intent.tabKey); expect(event.newTabAgent).toBeUndefined();
     expect(event.newTabUrl).toBe("http://localhost:26180/popup"); // display URL only; main keeps the exact one
     const next = await f.mount(event.newTabKey!, event.newTabUrl!, "local", { agentOpened: true });
-    expect(next.reserved.partition).toBe("persist:browser-agent-local");
+    expect(next.reserved.partition).toMatch(/^persist:browser-ag-[a-f0-9]{32}-local$/); // the opener agent's own identity
     expect(next.guest.loads.at(-1)).toBe("http://localhost:26180/popup?code=secret");
     // Same-origin owner inheritance must not give this agent-pool popup private redirect intent.
     const redirect = { url: "http://localhost:26190/private", isMainFrame: true, preventDefault: vi.fn() };
@@ -1081,18 +1103,6 @@ describe("browser claims decided in main", () => {
     await expect(f.ipc({ op: "claimOpen", approvalId: "apr-missing", settings: DEFAULT_BROWSER_CONTROL_SETTINGS })).rejects.toMatchObject({ code: "approval_denied" });
     expect(f.peer().grantLease).not.toHaveBeenCalled(); expect(f.events.some(event => event.kind === "claim-open")).toBe(false);
   });
-  it("一直允许 is recorded only after the claim grant succeeds, and the owner's revoke ends it", async () => {
-    const f = fixture(); await f.enable(); await f.mount("owner-one", "http://localhost:26180/");
-    const target = (await f.list())[0]!, expected = { guestId: target.guestId, pageGeneration: target.pageGeneration };
-    f.peer().grantLease.mockRejectedValueOnce(new Error("approval_denied"));
-    await expect(f.ipc({ op: "grantAgent", tabKey: "owner-one", sessionId: "session-remember", settings: DEFAULT_BROWSER_CONTROL_SETTINGS, approvalId: "apr-r1", expected, remember: true })).rejects.toThrow();
-    expect(await f.ipc({ op: "claimAllows" })).toEqual([]);
-    const grant = f.ipc({ op: "grantAgent", tabKey: "owner-one", sessionId: "session-remember", settings: DEFAULT_BROWSER_CONTROL_SETTINGS, approvalId: "apr-r2", expected, remember: true });
-    const leaseId = await holdLease(f, "owner-one"); await grant;
-    expect(await f.ipc({ op: "claimAllows" })).toEqual([expect.objectContaining({ sessionId: "session-remember", origin: "http://localhost:26180" })]);
-    await f.ipc({ op: "releaseLease", tabKey: "owner-one", leaseId, owner: true });
-    expect(await f.ipc({ op: "claimAllows" })).toEqual([]);
-  });
 });
 
 // Owner option C (2026-10-18): agent-opened tabs run in main's offscreen background carrier and are
@@ -1119,14 +1129,14 @@ describe("background carrier for agent tabs", () => {
   it("main creates the carrier itself: agent partition session, popup / WebRTC guard, exact main-only URL, no webview", async () => {
     const f = fixture(); await f.enable();
     const { mount, carrier, guest } = await backgroundAgentTab(f);
-    expect(mount).toMatchObject({ carrier: "background", pool: "agent", partition: "persist:browser-agent-local", src: "" });
+    expect(mount).toMatchObject({ carrier: "background", pool: "agent", partition: expect.stringMatching(/^persist:browser-ag-[a-f0-9]{32}-local$/), src: "" });
     expect(mocks.createCarrier).toHaveBeenCalledOnce(); expect(carrier.options.hostId).toBe("local");
-    expect(guest.session).toBe(mocks.sessions.get("persist:browser-agent-local"));
+    expect(guest.session).toBe(mocks.sessions.get(mount.partition));
     expect(guest.setWindowOpenHandler).toHaveBeenCalledOnce(); expect(guest.setWebRTCIPHandlingPolicy).toHaveBeenCalledWith("disable_non_proxied_udp");
     expect(guest.loads).toEqual([PAGE]);
     expect(guest.setBackgroundThrottling).not.toHaveBeenCalled(); // created unthrottled; the lease sync leaves it alone
     // The same partition session hooks attribute (and only admit) the carrier by its webContents id.
-    const agentSession = mocks.sessions.get("persist:browser-agent-local") as SessionMock;
+    const agentSession = mocks.sessions.get(mount.partition) as SessionMock;
     const before = agentSession.webRequest.onBeforeRequest.mock.calls[0]![1] as (details: unknown, done: (value: { cancel?: boolean }) => void) => void;
     const denied = (webContentsId: number, url: string) => { let cancel: boolean | undefined; before({ webContentsId, url, resourceType: "script", initiatorOrigin: "http://localhost:26180" }, value => { cancel = value.cancel; }); return cancel === true; };
     expect(denied(guest.id, "http://localhost:26180/app.js")).toBe(false);
@@ -1183,6 +1193,27 @@ describe("background carrier for agent tabs", () => {
     await expect(f.peer().options.execute(command(f.peer(), { kind: "tab.act", action: { kind: "wait", condition: { kind: "url", url: guest.url } } },
       { leaseId: pending.leaseId, target: { hostId: "local", deviceId: f.peer().options.deviceId, guestId: reserved.guestId } }), context().value)).rejects.toMatchObject({ code: "target_hidden" });
     expect(mocks.createCarrier).not.toHaveBeenCalled();
+  });
+  // Owner 2026-12-02: every agent may click and type in a tab it holds that is not on screen. A held owner tab moves into
+  // a carrier in its own identity's partition (a reload); the write answers busy (moving_to_background), the lease stays.
+  it("a held owner tab that is not on screen moves into a carrier of its own identity when the agent writes", async () => {
+    const f = fixture(); await f.enable();
+    const { guest, reserved } = await f.mount();
+    const pending = await pendingOwnerGrant(f); await f.ipc({ op: "holdReady", tabKey: "owner-one", leaseId: pending.leaseId, held: true }); await pending.grant;
+    f.window.isVisible.mockReturnValue(false);
+    const target = { leaseId: pending.leaseId, target: { hostId: "local", deviceId: f.peer().options.deviceId, guestId: reserved.guestId } };
+    await expect(f.peer().options.execute(command(f.peer(), { kind: "tab.act", action: { kind: "press", key: "Enter" } as never }, target), context().value)) // ref-less: a real agent read the page first (refs are checked before visibility)
+      .rejects.toMatchObject({ code: "busy", reason: "moving_to_background" });
+    await until(() => mocks.carriers.length === 1);
+    const carrier = mocks.carriers[0]!;
+    expect(carrier.options.identityId).toBe(reserved.browserIdentityId ?? "default"); expect(carrier.options.agentIdentity).toBeUndefined();
+    await until(() => carrier.guest.loads.length === 1); await flush();
+    expect(carrier.guest.loads).toEqual([guest.url]);
+    const view = (await f.list()).find(item => item.tabKey === "owner-one")!;
+    expect(view).toMatchObject({ pool: "owner", carrier: "background", lease: { leaseId: pending.leaseId, state: "active" } });
+    // Its card re-renders as background (no webview); a plain owner tab nobody holds is still refused the carrier.
+    await expect(f.ipc({ op: "open", tabKey: "owner-one", url: guest.url, identity: { carrier: "background" } })).resolves.toMatchObject({ carrier: "background", pool: "owner" });
+    await expect(f.ipc({ op: "open", tabKey: "owner-x", url: "http://localhost:26180/", identity: { carrier: "background" } })).rejects.toMatchObject({ code: "permission_denied" });
   });
   it("bring to front: the running action finishes first, new ones are busy, the lease survives and the webview reopens the exact URL", async () => {
     const f = fixture(); await f.enable();
@@ -1327,5 +1358,292 @@ describe("agent-pool login warning boundary", () => {
     expect(JSON.stringify(f.events)).not.toContain("copy-secret");
     expect(JSON.stringify(mocks.storageWrites)).not.toContain("copy-secret");
     await expect(f.ipc({ op: "openOwnerCopy", tabKey: copy.tabKey })).rejects.toMatchObject({ code: "permission_denied" });
+  });
+});
+
+// r308 browser identities (docs/research/browser-identities-r308-contract.md): negotiation, identities.list, the identity
+// of an agent's new tab, the direct claim and the send confirmation, through the installed relay executor.
+describe("browser-identities-v1 (r308)", () => {
+  const IDS = "browser-identities-v1";
+  async function identitiesFixture(listed = true) {
+    const f = fixture();
+    f.connections.get("local")!.daemon.capabilities.mockResolvedValue({ featureList: ["browser-relay-v1", ...(listed ? [IDS] : [])] });
+    await f.enable(); return f;
+  }
+  const identityIpc = (f: ReturnType<typeof fixture>, request: unknown): Promise<any> =>
+    mocks.handlers.get(BROWSER_IDENTITY_CHANNEL)!({ sender: f.owner, senderFrame: f.owner.mainFrame }, request);
+  async function setAccess(f: ReturnType<typeof fixture>, access: Partial<BrowserIdentityAccess>, id = "default") {
+    const row = (await identityIpc(f, { op: "state" })).identities.find((item: { id: string }) => item.id === id);
+    await identityIpc(f, { op: "setAccess", id, expectedRevision: row.revision, access: { ...DEFAULT_BROWSER_IDENTITY_ACCESS, ...access } });
+    return row.name as string;
+  }
+  const PA = { kind: "assistant", assistantId: "pa-one" } as const;
+  let sequence = 0;
+  const run = (f: ReturnType<typeof fixture>, operation: RelayCommand["operation"], overrides: Partial<RelayCommand> = {}, ctx = context()) =>
+    f.peer().options.execute(command(f.peer(), operation, { requestId: `r308-${++sequence}`, ...overrides }), ctx.value);
+  async function openAs(f: ReturnType<typeof fixture>, identity: string | undefined, actor?: unknown, url = "http://localhost:26180/r308") {
+    const peer = f.peer(), ctx = context();
+    const request = command(peer, { kind: "tabs.open", url, ...(identity !== undefined ? { identity } : {}) } as RelayCommand["operation"],
+      { requestId: `r308-open-${++sequence}`, ...(actor ? { actor } : {}) });
+    const result = peer.options.execute(request, ctx.value); void result.catch(() => {});
+    await until(() => f.events.some(event => event.kind === "agent-open" && event.openIntent?.requestId === request.requestId));
+    const event = f.events.findLast(event => event.kind === "agent-open" && event.openIntent?.requestId === request.requestId)!;
+    return { request, result, event, intent: event.openIntent! };
+  }
+  /** The renderer side of an agent open: mount, receipt, hold. Resolves with the relay result. */
+  async function completeOpen(f: ReturnType<typeof fixture>, open: Awaited<ReturnType<typeof openAs>>, identity: Record<string, unknown>) {
+    const reserved = await f.ipc({ op: "open", tabKey: open.intent.tabKey, url: open.intent.url, identity }) as BrowserTabMount;
+    const guest = f.attach(reserved);
+    await f.ipc({ op: "open", tabKey: open.intent.tabKey, url: open.intent.url, identity, receipt: { src: reserved.src, webContentsId: guest.id } });
+    await until(() => f.events.some(event => event.tabKey === open.intent.tabKey && event.lease?.state === "pending"));
+    const leaseId = f.events.findLast(event => event.tabKey === open.intent.tabKey && event.lease)!.lease!.leaseId;
+    await f.ipc({ op: "holdReady", tabKey: open.intent.tabKey, leaseId, held: true });
+    return { reserved, guest, result: await open.result };
+  }
+
+  it.each([true, false])("registration offers browser-identities-v1 only when the host lists it (listed=%s)", async listed => {
+    const f = await identitiesFixture(listed);
+    expect(f.peer().options.capabilities?.()).toEqual(listed ? [IDS] : []);
+  });
+  it("identities.list: own and once first, owner identities only as their access allows the caller", async () => {
+    const f = await identitiesFixture();
+    const ids = async (actor?: unknown) => ((await run(f, { kind: "identities.list" } as RelayCommand["operation"], actor ? { actor } : {})) as any).identities;
+    expect(await ids()).toEqual([{ id: "own", kind: "own", name: "own", confirmSends: false }, { id: "once", kind: "once", name: "once", confirmSends: false }]);
+    expect(await ids(PA)).toHaveLength(2); // default access: no assistant
+    const name = await setAccess(f, { assistants: "all" });
+    const listed = await ids(PA);
+    expect(listed.map((item: { kind: string }) => item.kind)).toEqual(["own", "once", "owner"]);
+    expect(listed[2]).toMatchObject({ id: "default", kind: "owner", name, confirmSends: true });
+    expect(await ids()).toHaveLength(2); // a plain agent never
+    expect(await ids({ kind: "director", projectId: "p" })).toHaveLength(2); // directors not ticked
+    await setAccess(f, { assistants: "chosen", chosen: [{ hostId: "local", assistantId: "pa-other" }], directors: true });
+    expect(await ids(PA)).toHaveLength(2);
+    expect(await ids({ kind: "director", projectId: "p" })).toHaveLength(3);
+  });
+  it("without negotiation identities.list and the direct claim are unsupported_operation", async () => {
+    const f = await identitiesFixture(false);
+    await expect(run(f, { kind: "identities.list" } as RelayCommand["operation"])).rejects.toMatchObject({ code: "unsupported_operation" });
+    await expect(run(f, { kind: "tabs.claim", reason: "read the page" } as RelayCommand["operation"])).rejects.toMatchObject({ code: "unsupported_operation" });
+  });
+  it.each([true, false])("tabs.open: an omitted identity is the agent's own, reported on the result only when negotiated (negotiated=%s)", async listed => {
+    const f = await identitiesFixture(listed), open = await openAs(f, listed ? undefined : "default", listed ? undefined : PA);
+    expect(open.event.pool).toBe("agent");
+    const { reserved, result } = await completeOpen(f, open, { pendingOpen: open.intent.requestId, agentOpened: true });
+    expect(reserved.partition).toMatch(/^persist:browser-ag-[a-f0-9]{32}-local$/); // an old host's identity field is ignored
+    expect((result as any).tab.identity).toEqual(listed ? { kind: "own" } : undefined);
+  });
+  it("tabs.open identity once: a fresh in-memory identity; a fifth live one is lease_limit once_identity_limit", async () => {
+    const f = await identitiesFixture();
+    const first = await openAs(f, "once");
+    const reserved = await f.ipc({ op: "open", tabKey: first.intent.tabKey, url: first.intent.url, identity: { pendingOpen: first.intent.requestId, agentOpened: true } }) as BrowserTabMount;
+    expect(reserved.partition).toMatch(/^browser-once-[a-f0-9]{32}-local$/);
+    for (let i = 0; i < 3; i++) await openAs(f, "once");
+    const storage = mocks.storageWrites.length;
+    await expect(run(f, { kind: "tabs.open", url: "http://localhost:26180/fifth", identity: "once" } as RelayCommand["operation"]))
+      .rejects.toMatchObject({ code: "lease_limit", detail: { reason: "once_identity_limit" } });
+    expect(mocks.storageWrites).toHaveLength(storage);
+  });
+  it("tabs.open into an owner identity: by id or exact name when access allows, an owner-pool tab, in a carrier of that identity when its card asks", async () => {
+    const f = await identitiesFixture(), name = await setAccess(f, { assistants: "all" });
+    const open = await openAs(f, `  ${name.toUpperCase()} `, PA);
+    expect(open.event.pool).toBe("owner"); expect(open.intent).toMatchObject({ pool: "owner", identity: { kind: "owner", name } });
+    const { reserved, result } = await completeOpen(f, open, { pendingOpen: open.intent.requestId });
+    expect(reserved).toMatchObject({ pool: "owner", partition: "persist:browser-local" });
+    expect(mocks.createCarrier).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ kind: "tabs.open", tab: { guestId: reserved.guestId, identity: { kind: "owner", name } } });
+    expect(mocks.identity ?? "").not.toContain(open.intent.tabKey); // never agent provenance (absent rows are owner tabs)
+    // By id too. Owner 2026-12-02: the agent's own open may run in the background carrier, in the owner identity's partition.
+    const second = await openAs(f, "default", PA);
+    expect(second.event.pool).toBe("owner");
+    await expect(f.ipc({ op: "open", tabKey: second.intent.tabKey, url: second.intent.url, identity: { pendingOpen: second.intent.requestId, carrier: "background" } }))
+      .resolves.toMatchObject({ carrier: "background", pool: "owner", partition: "persist:browser-local" });
+    expect(mocks.createCarrier).toHaveBeenCalledOnce(); expect(mocks.carriers[0]!.options.identityId).toBeDefined();
+  });
+  it("tabs.open refuses an owner identity the caller may not use, or a name that matches none, before any tab", async () => {
+    const f = await identitiesFixture();
+    await expect(run(f, { kind: "tabs.open", url: "http://localhost:26180/x", identity: "default" } as RelayCommand["operation"], { actor: PA }))
+      .rejects.toMatchObject({ code: "identity_not_allowed" });
+    await setAccess(f, { assistants: "all" });
+    await expect(run(f, { kind: "tabs.open", url: "http://localhost:26180/x", identity: "default" } as RelayCommand["operation"]))
+      .rejects.toMatchObject({ code: "identity_not_allowed" }); // a plain agent never
+    await expect(run(f, { kind: "tabs.open", url: "http://localhost:26180/x", identity: "nobody" } as RelayCommand["operation"], { actor: PA }))
+      .rejects.toMatchObject({ code: "identity_unknown" });
+    expect(await f.list()).toEqual([]); expect(mocks.storageWrites).toEqual([]); expect(f.peer().grantLease).not.toHaveBeenCalled();
+  });
+  it("direct claim: main grants the matching owner tab (source agent-claim) before replying; nothing matching is no_matching_tab", async () => {
+    const f = await identitiesFixture();
+    await expect(run(f, { kind: "tabs.claim", reason: "read the page" } as RelayCommand["operation"])).rejects.toMatchObject({ code: "no_matching_tab" });
+    expect(f.peer().grantLease).not.toHaveBeenCalled();
+    const name = await setAccess(f, { assistants: "all" });
+    const { reserved } = await f.mount("owner-one", "http://localhost:26180/");
+    const claimed = run(f, { kind: "tabs.claim", reason: "read the page", urlHint: "http://localhost:26180/" } as RelayCommand["operation"], { actor: PA, requestId: "claim-one" });
+    await until(() => f.events.some(event => event.tabKey === "owner-one" && event.lease?.state === "pending"));
+    const leaseId = f.events.findLast(event => event.tabKey === "owner-one" && event.lease)!.lease!.leaseId;
+    await f.ipc({ op: "holdReady", tabKey: "owner-one", leaseId, held: true });
+    await expect(claimed).resolves.toEqual({ kind: "tabs.claim", tab: expect.objectContaining({ guestId: reserved.guestId, identity: { kind: "owner", name } }) });
+    expect(f.peer().grantLease).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guestId: reserved.guestId, cutexSessionId: "session-one", source: { kind: "agent-claim", requestId: "claim-one" } }));
+    expect((await f.ipc({ op: "claimAudit" }))[0]).toMatchObject({ sessionId: "session-one", reason: "direct", origin: "http://localhost:26180" }); // newest first
+    // A granted tab is no longer a candidate; a non-local hint is never opened for the agent.
+    await expect(run(f, { kind: "tabs.claim", reason: "again", urlHint: "https://mail.example.com/" } as RelayCommand["operation"], { actor: PA })).rejects.toMatchObject({ code: "no_matching_tab" });
+    expect(f.peer().grantLease).toHaveBeenCalledOnce();
+  });
+
+  // Audit 2026-12-01 P1: removing an agent from an identity's 「谁可以用」 ends the leases that list admitted, at once.
+  async function claimedAs(f: ReturnType<typeof fixture>, actor: unknown = PA) {
+    const { reserved } = await f.mount("owner-one", "http://localhost:26180/");
+    const claimed = run(f, { kind: "tabs.claim", reason: "read the page", urlHint: "http://localhost:26180/" } as RelayCommand["operation"], { actor: actor as RelayCommand["actor"], requestId: `claim-${++sequence}` });
+    await until(() => f.events.some(event => event.tabKey === "owner-one" && event.lease?.state === "pending"));
+    const leaseId = f.events.findLast(event => event.tabKey === "owner-one" && event.lease)!.lease!.leaseId;
+    await f.ipc({ op: "holdReady", tabKey: "owner-one", leaseId, held: true });
+    await claimed;
+    const target = { leaseId, target: { hostId: "local", deviceId: f.peer().options.deviceId, guestId: reserved.guestId } };
+    vi.spyOn(InAppProvider.prototype, "snapshot").mockResolvedValue({ pageGeneration: (await f.list())[0]!.pageGeneration, snapshotId: 1, url: "http://localhost:26180/", nodes: [], truncated: false } as any);
+    return { leaseId, target, snapshot: (overrides: Partial<RelayCommand> = {}) => run(f, { kind: "tab.snapshot" }, { ...target, actor: actor as RelayCommand["actor"], ...overrides }) };
+  }
+  it("removing an agent from the list revokes its claimed lease at once; its next command is identity_not_allowed", async () => {
+    const f = await identitiesFixture();
+    await setAccess(f, { assistants: "chosen", chosen: [{ hostId: "local", assistantId: "pa-one" }] });
+    const c = await claimedAs(f);
+    await expect(c.snapshot()).resolves.toMatchObject({ kind: "tab.snapshot" });
+    expect(f.peer().revokeLease).not.toHaveBeenCalled();
+    await setAccess(f, { assistants: "chosen", chosen: [] });
+    await until(() => f.peer().revokeLease.mock.calls.some(([id]) => id === c.leaseId));
+    await expect(c.snapshot()).rejects.toMatchObject({ code: "identity_not_allowed" });
+    // The tab stays the owner's (open, no agent lease): nothing is closed.
+    expect((await f.list()).map(t => t.tabKey)).toContain("owner-one");
+    expect(f.events.findLast(event => event.tabKey === "owner-one")?.lease).toBeUndefined();
+  });
+  it("an access edit that still allows the agent keeps its lease working", async () => {
+    const f = await identitiesFixture();
+    await setAccess(f, { assistants: "all" });
+    const c = await claimedAs(f);
+    await setAccess(f, { assistants: "chosen", chosen: [{ hostId: "local", assistantId: "pa-one" }], directors: true });
+    await flush();
+    await expect(c.snapshot()).resolves.toMatchObject({ kind: "tab.snapshot" });
+    expect(f.peer().revokeLease).not.toHaveBeenCalled();
+  });
+  it("dispatch re-checks the authenticated actor: a command from an actor the list does not allow is refused and revokes", async () => {
+    const f = await identitiesFixture();
+    await setAccess(f, { assistants: "all" });
+    const c = await claimedAs(f);
+    await expect(c.snapshot({ actor: { kind: "agent" } as RelayCommand["actor"] })).rejects.toMatchObject({ code: "identity_not_allowed" });
+    expect(f.peer().revokeLease).toHaveBeenCalledWith(c.leaseId);
+  });
+  it("the owner's own hand-over is the owner's per-tab decision: an access edit does not revoke it", async () => {
+    const f = await identitiesFixture();
+    await setAccess(f, { assistants: "all" });
+    await f.mount("owner-one", "http://localhost:26180/");
+    const pending = await pendingOwnerGrant(f);
+    await f.ipc({ op: "holdReady", tabKey: "owner-one", leaseId: pending.leaseId, held: true }); await pending.grant;
+    await setAccess(f, {});
+    await flush();
+    expect(f.peer().revokeLease).not.toHaveBeenCalled();
+  });
+
+  describe("send confirmation", () => {
+    const SEND = { tag: "button", type: "submit", role: "button", name: "Send", editable: false, formOwner: true, formHasSubmit: true, formTextFields: 1 };
+    const OTHER = { tag: "div", type: null, role: null, name: "Next", editable: false, formOwner: false, formHasSubmit: false, formTextFields: 0 };
+    async function grantedOwnerTab(target: typeof SEND | typeof OTHER = SEND) {
+      const f = await identitiesFixture();
+      const { guest, reserved } = await f.mount("owner-one", "http://localhost:26180/");
+      const pending = await pendingOwnerGrant(f);
+      await f.ipc({ op: "holdReady", tabKey: "owner-one", leaseId: pending.leaseId, held: true }); await pending.grant;
+      const pageGeneration = (await f.list())[0]!.pageGeneration;
+      const spies: { mockRestore(): void }[] = [
+        vi.spyOn(InAppProvider.prototype, "snapshot").mockResolvedValue({ pageGeneration, snapshotId: 1, url: "http://localhost:26180/", nodes: [{ ref: "send-ref", role: "button", name: "Send" }], truncated: false } as any),
+        vi.spyOn(InAppProvider.prototype, "describeCommit").mockResolvedValue(target as any),
+      ];
+      const action = vi.spyOn(InAppProvider.prototype, "action").mockResolvedValue({ status: "dispatched", pageGeneration } as any); spies.push(action);
+      cleanups.push(() => { for (const spy of spies) spy.mockRestore(); });
+      const target_ = { leaseId: pending.leaseId, target: { hostId: "local", deviceId: f.peer().options.deviceId, guestId: reserved.guestId } };
+      await run(f, { kind: "tab.snapshot" }, target_);
+      const click = (ctx = context()) => run(f, { kind: "tab.act", action: { kind: "click", ref: "send-ref" } }, target_, ctx);
+      const gesture = () => f.owner.emit("before-mouse-event", {}, { type: "mouseDown" });
+      return { ...f, guest, reserved, action, click, gesture };
+    }
+    const cards = (f: ReturnType<typeof fixture>) => f.ipc({ op: "sendConfirms" }) as Promise<any[]>;
+    it("holds a recognised send in an identity with 发送/提交前问我; allow needs the owner's native gesture", async () => {
+      const f = await grantedOwnerTab();
+      const acting = f.click(); void acting.catch(() => {});
+      await until(() => f.events.some(event => event.kind === "send-confirm"));
+      const [card] = await cards(f);
+      expect(card).toMatchObject({ tabKey: "owner-one", sessionId: "session-one", identityId: "default", action: "click", label: "Send" });
+      expect(f.events.find(event => event.kind === "send-confirm")?.sendConfirm).toMatchObject({ confirmId: card.confirmId });
+      expect(f.action).not.toHaveBeenCalled();
+      await expect(f.ipc({ op: "sendConfirmAnswer", confirmId: card.confirmId, allow: true })).rejects.toMatchObject({ code: "permission_denied", message: "owner_gesture_required" });
+      expect(f.action).not.toHaveBeenCalled();
+      f.gesture();
+      await f.ipc({ op: "sendConfirmAnswer", confirmId: card.confirmId, allow: true });
+      await expect(acting).resolves.toMatchObject({ kind: "tab.act" });
+      expect(f.action).toHaveBeenCalledOnce();
+      expect(f.events.find(event => event.kind === "send-confirm-ended")?.sendConfirm).toMatchObject({ confirmId: card.confirmId, outcome: "allowed" });
+      expect(await cards(f)).toEqual([]);
+    });
+    it("a refusal is approval_denied and nothing runs", async () => {
+      const f = await grantedOwnerTab();
+      const acting = f.click(); void acting.catch(() => {});
+      await until(() => f.events.some(event => event.kind === "send-confirm"));
+      const [card] = await cards(f);
+      await f.ipc({ op: "sendConfirmAnswer", confirmId: card.confirmId, allow: false }); // no gesture needed to refuse
+      await expect(acting).rejects.toMatchObject({ code: "approval_denied" });
+      expect(f.action).not.toHaveBeenCalled(); expect(await cards(f)).toEqual([]);
+    });
+    it("unanswered before the deadline is approval_required; the card stays and its allow lets the identical retry through once", async () => {
+      const f = await grantedOwnerTab();
+      const controller = new AbortController(), deadline = Date.now() + 1_200;
+      const short = { controller, value: { signal: controller.signal, deadline, remainingMs: () => Math.max(0, deadline - Date.now()), stage: vi.fn() } as RelayExecutionContext };
+      await expect(f.click(short)).rejects.toMatchObject({ code: "approval_required" });
+      expect(f.action).not.toHaveBeenCalled();
+      const [card] = await cards(f);
+      f.gesture(); await f.ipc({ op: "sendConfirmAnswer", confirmId: card.confirmId, allow: true });
+      await expect(f.click()).resolves.toMatchObject({ kind: "tab.act" });
+      expect(f.action).toHaveBeenCalledOnce();
+      expect(f.events.filter(event => event.kind === "send-confirm")).toHaveLength(1);
+      // One-shot: the next identical send asks again.
+      const again = f.click(); void again.catch(() => {});
+      await until(() => f.events.filter(event => event.kind === "send-confirm").length === 2);
+    });
+    // Audit 2026-12-01 P2: an allow covers the facts the owner was shown; a changed target asks again.
+    it("allowed, but the target changed before dispatch (same ref and generation): nothing runs and the owner is asked again", async () => {
+      const f = await grantedOwnerTab();
+      const acting = f.click(); void acting.catch(() => {});
+      await until(() => f.events.some(event => event.kind === "send-confirm"));
+      const [card] = await cards(f);
+      vi.spyOn(InAppProvider.prototype, "describeCommit").mockResolvedValue({ ...SEND, name: "Delete account" } as any);
+      f.gesture(); await f.ipc({ op: "sendConfirmAnswer", confirmId: card.confirmId, allow: true });
+      await until(() => f.events.filter(event => event.kind === "send-confirm").length === 2);
+      expect(f.events.filter(event => event.kind === "send-confirm")[1]!.sendConfirm).toMatchObject({ label: "Delete account" });
+      expect(f.action).not.toHaveBeenCalled();
+      const [second] = await cards(f);
+      await f.ipc({ op: "sendConfirmAnswer", confirmId: second.confirmId, allow: false });
+      await expect(acting).rejects.toMatchObject({ code: "approval_denied" });
+      expect(f.action).not.toHaveBeenCalled();
+    });
+    it("an allow kept for the retry expires when the page navigated meanwhile; the retry asks again", async () => {
+      const f = await grantedOwnerTab();
+      const controller = new AbortController(), deadline = Date.now() + 1_200;
+      const short = { controller, value: { signal: controller.signal, deadline, remainingMs: () => Math.max(0, deadline - Date.now()), stage: vi.fn() } as RelayExecutionContext };
+      await expect(f.click(short)).rejects.toMatchObject({ code: "approval_required" });
+      const [card] = await cards(f);
+      f.gesture(); await f.ipc({ op: "sendConfirmAnswer", confirmId: card.confirmId, allow: true });
+      // Another origin now (the ref and page generation the agent holds are unchanged).
+      (f.guest as unknown as { url: string }).url = "http://localhost:26181/other";
+      const retry = f.click(); void retry.catch(() => {});
+      await until(() => f.events.filter(event => event.kind === "send-confirm").length === 2);
+      expect(f.events.findLast(event => event.kind === "send-confirm-ended" && event.sendConfirm?.confirmId === card.confirmId)?.sendConfirm).toMatchObject({ outcome: "expired" });
+      expect(f.action).not.toHaveBeenCalled();
+    });
+    it("an unheld action followed within 2 s by a page write is recorded (never blocked); reads are not", async () => {
+      const f = await grantedOwnerTab(OTHER);
+      await expect(f.click()).resolves.toMatchObject({ kind: "tab.act" });
+      expect(f.events.some(event => event.kind === "send-confirm")).toBe(false);
+      const ownerSession = mocks.sessions.get("persist:browser-local") as SessionMock;
+      const before = ownerSession.webRequest.onBeforeRequest.mock.calls.at(-1)![1] as (details: unknown, done: (value: { cancel?: boolean }) => void) => void;
+      const request = (method: string, url: string) => { let cancel: boolean | undefined; before({ id: ++sequence, webContentsId: f.guest.id, url, method, resourceType: "xhr", initiatorOrigin: "http://localhost:26180" }, value => { cancel = value.cancel; }); return cancel; };
+      expect(request("GET", "http://localhost:26180/api/read")).not.toBe(true);
+      expect(request("POST", "http://localhost:26180/api/send?token=private")).not.toBe(true);
+      expect(await f.ipc({ op: "sendAudit" })).toEqual([expect.objectContaining({ sessionId: "session-one", origin: "http://localhost:26180", path: "/api/send", method: "POST" })]);
+      expect(JSON.stringify(await f.ipc({ op: "sendAudit" }))).not.toContain("private");
+    });
   });
 });

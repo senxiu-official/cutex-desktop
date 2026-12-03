@@ -44,7 +44,7 @@ export function ViewActions({ instance, hostId }: SideBodyProps<ViewState>) {
     <button
       title={t("artifacts.copyLink")}
       aria-label={t("artifacts.copyLink")}
-      onClick={() => copyArtifactLink(instance.state.ref, detail?.artifact.name ?? instance.state.name ?? instance.state.ref)}
+      onClick={() => copyArtifactLink(instance.state.ref, detail?.artifact.name ?? instance.state.name ?? instance.state.ref, hostId)}
       className="flex h-6 w-6 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-foreground"
     >
       <Copy size={13} />

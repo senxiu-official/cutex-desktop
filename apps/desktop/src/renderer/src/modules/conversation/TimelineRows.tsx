@@ -16,9 +16,9 @@ export function AgentToolRow({ item }: { item: RawItem; sessionId: string }) {
 }
 
 /** A delegation ASK delivered to this agent (cutex.delegation-ask.v1): rendered by schema, ungated. */
-export function AskReceivedRow({ message }: { message: ExternalMessage; sessionId: string; readOnly: boolean }) {
+export function AskReceivedRow({ message, sessionId }: { message: ExternalMessage; sessionId: string; readOnly: boolean }) {
   const row = delegationAskRow(message);
-  return row ? <DelegationAskRow row={row} body={message.text} /> : <TimelineRowFallback />;
+  return row ? <DelegationAskRow row={row} body={message.text} sessionId={sessionId} /> : <TimelineRowFallback />;
 }
 
 /** Delegation results delivered to the requester (cutex.delegation-results.v1): by schema, ungated. */

@@ -5,7 +5,7 @@
 // running agents need a restart.
 import { useSettingsCard } from "../../lib/settingsDrafts";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, X } from "lucide-react";
+import { TriangleAlert, ChevronDown, ChevronRight, X } from "lucide-react";
 import type { HookMetadata, HooksListResponse, MarketplaceAddResponse, MarketplaceUpgradeResponse, PluginDetail, PluginInstallResponse, PluginListResponse } from "@cutex-desktop/protocol/codex/v2";
 import { useI18n, type MessageKey } from "../../i18n";
 import { groupHooks, hookHandlerText, hookNeedsReview, hookTrustEdits, HOOK_TRUST_TONE } from "../../lib/codexTools";
@@ -177,7 +177,7 @@ function PluginDetailPanel({ row, onChanged, onNotice }: { row: PluginRow; onCha
           )}
           {parts?.runsCode && (
             <p className="flex items-start gap-1.5 text-xs text-warn">
-              <AlertTriangle size={13} className="mt-px shrink-0" />
+              <TriangleAlert size={13} className="mt-px shrink-0" />
               {t("codex-config.plugins.runsCode")}
             </p>
           )}
@@ -400,7 +400,7 @@ export function PluginsPage() {
   return (
     <>
       <FollowSharedLink />
-      <Banner className="mb-6" icon={<AlertTriangle size={15} />}>{t("codex-config.plugins.warning")}</Banner>
+      <Banner className="mb-6" icon={<TriangleAlert size={15} />}>{t("codex-config.plugins.warning")}</Banner>
       {notice && (
         <Banner tone="info" className="mb-3" actions={<IconButton label={t("codex-config.plugins.dismiss")} onClick={() => setNotice(null)}><X size={13} /></IconButton>}>{notice}</Banner>
       )}

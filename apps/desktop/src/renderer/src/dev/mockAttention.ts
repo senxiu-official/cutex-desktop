@@ -60,6 +60,14 @@ let started = false;
 const need = (agentId: string, kind: string, id: string, title: string, at: string | null): AttentionNeed => ({ kind, id, title, at, itemKey: keyOf(JSON.stringify([agentId, kind, id, at])) });
 let readSources: (() => Promise<MockNeedSources>) | null = null;
 
+/** A 个人助理 request waiting for the owner, as cutex r305 files it (`?pa=r305`, modules/personal-assistants/mock). */
+export interface MockPaNeed { sessionId: string; assistantId: string; requestId: string; at: string }
+let readPaNeeds: () => readonly MockPaNeed[] = () => [];
+/** `?readstate&pa=r305`: the 个人助理 mock's waiting requests become the host's needs (personalAssistantsAttentionV1). */
+export function setMockPaNeeds(read: () => readonly MockPaNeed[]): void { readPaNeeds = read; }
+/** The 个人助理 mock confirmed / cancelled a request: the host's attention changed for that agent. */
+export function mockPaNeedsChanged(sessionId: string): void { if (started) changed([sessionId]); }
+
 /** The host's needs from the records (like cutex's needs_by_agent: approvals, delegations, owner messages). */
 async function refreshNeeds(): Promise<void> {
   if (!readSources) return;
@@ -73,7 +81,11 @@ async function refreshNeeds(): Promise<void> {
     add(a.requesterCutexSessionId, need(a.requesterCutexSessionId, "ownerApproval", a.approvalId, a.summary ?? "", a.createdAt ?? null));
   }
   for (const d of open) add(d.target, need(d.target, delegationReason(d), d.askId, d.title ?? "", d.createdAt ?? null));
+  // delegation-continuation-stall-v1: a paused auto-continue waits for 继续 / 停止 (cutex files it under the handler).
+  for (const d of asks ?? []) if (!d.closed && d.continuationWait?.state === "paused") add(d.target, need(d.target, "continuationPaused", d.askId, d.title ?? "", d.continuationWait.since ?? null));
   for (const n of notes.filter(isPending)) add(n.agentId, need(n.agentId, ownerNeedReason(n), n.notificationId, n.text ?? "", n.createdAt ?? null));
+  // cutex r305 (summary.rs needs_by_agent): kind personalAssistantRequest, id = requestId, with assistantId.
+  for (const p of readPaNeeds()) add(p.sessionId, { ...need(p.sessionId, "personalAssistantRequest", p.requestId, "Personal assistant request", p.at), assistantId: p.assistantId });
   add("scratch", need("scratch", "runtimeError", "runtime-error", "Runtime error", new Date(Date.now() - 20 * 60_000).toISOString()));
   needs.clear();
   for (const [id, list] of next) needs.set(id, list);

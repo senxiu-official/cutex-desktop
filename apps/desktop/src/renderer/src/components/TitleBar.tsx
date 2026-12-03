@@ -9,7 +9,7 @@
 // (components/ConversationHeader.tsx), so two columns side by side each show their own.
 // Windows keeps native caption buttons (titleBarOverlay, recolored to the theme); macOS keeps the
 // traffic lights; Linux gets drawn buttons.
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PanelLeft, PanelLeftClose, Search, X } from "lucide-react";
 import { bridge } from "../bridge";
 import { captionColors } from "../../../shared/windowChrome";
@@ -19,7 +19,7 @@ import { useOpenPage, useSlot } from "../modules/react";
 import type { AppSlotEntry } from "../modules/slots";
 import { useApp } from "../store";
 import { PageTitle } from "./PageTitle";
-import { CaptionSpace, LinuxControls } from "./WindowControls";
+import { WindowButtons } from "./WindowControls";
 import { TitleBarLaunchers } from "./side/TitleBarLaunchers";
 import { useAppLogo } from "../lib/appIcon";
 import { HostSwitcher } from "./HostSwitcher";
@@ -36,6 +36,8 @@ import { createPeekRest } from "../lib/sidebarPeek";
 import { useWindowKey } from "../lib/windowScope";
 import { IdentityChip } from "./IdentityMenu";
 import { ICON_GHOST } from "./Button";
+import { sharedResizeObserver } from "../lib/resizeHub";
+import { contentBox } from "../lib/sizeFlags";
 
 const win = bridge.window;
 const NO_DRAG = "[app-region:no-drag]";
@@ -74,17 +76,52 @@ function useChromeColors() {
   }, []);
 }
 
-/** The search field in the middle of the window bar: the first shown `window.search` item (§26). */
-function WindowSearch() {
-  const entry = useSlot("window.search").find((e) => e.mode === "show");
-  return entry ? <SearchField key={entry.item.id} entry={entry} /> : null;
+// The search field's own minimum (its `min-w`) and the width that brings it back from the compact button. The gap is
+// wider than what going compact frees (the button moves to the actions, the restore chip drops its word), so the bar
+// does not flap at the threshold (audit 2026-12-01: in portrait at 150 % the actions covered the field).
+const SEARCH_MIN = 120;
+const SEARCH_BACK = 184;
+
+/** True while the bar's middle (content box, CSS px) is too narrow for the search field: it becomes a button. */
+function useNarrowTitle(): [ref: (el: HTMLElement | null) => (() => void) | undefined, narrow: boolean] {
+  const [narrow, setNarrow] = useState(false);
+  const ref = useCallback((el: HTMLElement | null) => {
+    if (!el) return undefined;
+    // The middle can be squeezed to nothing (0 wide) while the bar is laid out: only a box with no height is unmeasured.
+    const apply = (width: number, height: number) => {
+      if (height <= 0) return;
+      setNarrow((was) => (was ? width < SEARCH_BACK : width < SEARCH_MIN));
+    };
+    const box = contentBox(el);
+    apply(box.width, box.height);
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = sharedResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry) apply(entry.contentRect.width, entry.contentRect.height);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, narrow];
 }
 
-function SearchField({ entry }: { entry: AppSlotEntry<"window.search"> }) {
+/** The search field in the middle of the window bar: the first shown `window.search` item (§26); `compact` = icon button. */
+function WindowSearch({ compact = false }: { compact?: boolean }) {
+  const entry = useSlot("window.search").find((e) => e.mode === "show");
+  return entry ? <SearchField key={entry.item.id} entry={entry} compact={compact} /> : null;
+}
+
+function SearchField({ entry, compact }: { entry: AppSlotEntry<"window.search">; compact: boolean }) {
   const { t } = useI18n();
   const item = entry.item;
   const text = t(item.placeholderKey);
   const keys = item.keys?.() ?? "";
+  if (compact)
+    return (
+      <button onClick={() => item.open()} data-tip={keys ? `${text} (${keys})` : text} aria-label={text} data-window-bar="search" className={ICON_BTN}>
+        <Search size={16} />
+      </button>
+    );
   return (
     <button
       onClick={() => item.open()}
@@ -101,7 +138,8 @@ function SearchField({ entry }: { entry: AppSlotEntry<"window.search"> }) {
 }
 
 export function TitleBar() {
-  const logo = useAppLogo(16);
+  // 20 px in the 28 px button (owner 2026-11-28: 16 px read too small); .app-logo-mark adds the dark theme's halo.
+  const logo = useAppLogo(20);
   const ownerWin = useOwnerWindow();
   const { t } = useI18n();
   // Collapsed = fully hidden with the left-edge pop-out (Ctrl/⌘+B; this window's own choice,
@@ -118,6 +156,7 @@ export function TitleBar() {
   const closePage = useApp((s) => s.closePage);
   useChromeColors();
   const sidebarKey = useBindingLabel("sidebar");
+  const [titleRef, narrow] = useNarrowTitle();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -155,7 +194,7 @@ export function TitleBar() {
               aria-expanded={shown}
               className={`${ICON_BTN} group/logo relative shrink-0`}
             >
-              <img {...logo} alt="" draggable={false} className="h-4 w-4 group-hover/logo:invisible group-focus-visible/logo:invisible" />
+              <img {...logo} alt="" draggable={false} className="app-logo-mark h-5 w-5 group-hover/logo:invisible group-focus-visible/logo:invisible" />
               <span className="invisible absolute inset-0 flex items-center justify-center group-hover/logo:visible group-focus-visible/logo:visible">
                 {shown ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />}
               </span>
@@ -163,24 +202,26 @@ export function TitleBar() {
             <HostSwitcher />
             <TitleBarEntries btn={ICON_BTN} />
             {/* The sidebar's restore notice, as a chip while the sidebar is collapsed (UI review #11). */}
-            {!sidebarOpen && <RestoreChip />}
+            {!sidebarOpen && <RestoreChip compact={narrow} />}
           </div>
         </div>
       )}
       {/* A full-window page's breadcrumb (other pages carry theirs in their own header: a Shelf pane's, or
           components/PageHeader over the conversation column — §26), then the search field centred in what is left. */}
-      <div data-titlebar-title className="flex min-w-0 flex-1 items-center gap-2 px-3">
+      <div ref={titleRef} data-titlebar-title className="flex min-w-0 flex-1 items-center gap-2 px-3">
         {fullWindow && (
           <div data-window-bar="page" className="titlebar-capsule flex h-8 min-w-0 shrink items-center px-2">
             <PageTitle />
           </div>
         )}
         <span className="min-w-0 flex-1" />
-        <WindowSearch />
+        {!narrow && <WindowSearch />}
         <span className="min-w-0 flex-1" />
       </div>
       <div data-window-bar="actions" className="flex shrink-0 items-center gap-0.5 pr-2">
         <div className="titlebar-capsule flex h-8 items-center gap-0.5 px-1">
+          {/* Too narrow for the field: search is a button beside the launchers (Ctrl/⌘+K still opens it). */}
+          {narrow && <WindowSearch compact />}
           {!fullWindow && <TitleBarLaunchers />}
           {fullWindow && (
             <button onClick={closePage} data-tip={t("settings.close")} aria-label={t("settings.close")} className={ICON_BTN}>
@@ -191,10 +232,8 @@ export function TitleBar() {
         {/* The sidebar hidden: its footer's identity / settings / update live in this far-right chip (④),
             outside the capsule — an avatar, not one of the button groups. */}
         {!fullWindow && !sidebarOpen && <IdentityChip />}
-        <LinuxControls />
+        <WindowButtons />
       </div>
-      {/* Space under the native Windows caption buttons (3 × 46px). */}
-      <CaptionSpace />
     </header>
   );
 }

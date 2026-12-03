@@ -25,11 +25,12 @@ export interface NeedItem {
   /** Host with cross-device read state, 出错: a failed reply waits unread (× reads it). */
   failedUnread?: boolean;
   /** A 个人助理 whose requests wait for the owner (lib/assistantNeeds): no agent row; opens its 请求 tab. */
-  assistant?: { assistantId: string };
+  /** A 个人助理's requests (lib/assistantNeeds): the assistant and its agent (its avatar is the agent's). */
+  assistant?: { assistantId: string; sessionId?: string | null };
 }
 
-const REASONS = new Set<NeedsYouReason>(["confirm", "question", "approval", "acceptance", "review", "check", "ownerMessage", "ownerReply", "safetyBlock"]);
-const ASK_KINDS = new Set(["question", "acceptance", "review", "check"]);
+const REASONS = new Set<NeedsYouReason>(["confirm", "question", "approval", "acceptance", "review", "check", "ownerMessage", "ownerReply", "safetyBlock", "continuationPaused"]);
+const ASK_KINDS = new Set(["question", "acceptance", "review", "check", "continuationPaused"]);
 const NOTE_KINDS = new Set(["ownerMessage", "ownerReply"]);
 
 /** The reason words of a host need kind: a native approval is 待确认 (`confirm`), an owner approval 待审批 (`approval`). */
@@ -51,7 +52,7 @@ export function needsYouOf(needs: readonly AttentionNeed[]): NeedsYou {
   return out;
 }
 
-function needsYouChip(chip: AttentionChip, need: NeedsYou): AttentionChip {
+export function needsYouChip(chip: AttentionChip, need: NeedsYou): AttentionChip {
   return { ...chip, signal: "needsYou", reason: need.reasons.length === 1 ? need.reasons[0]! : null, count: Math.max(1, need.count), askId: need.askIds[0] ?? null };
 }
 

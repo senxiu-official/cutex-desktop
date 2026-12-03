@@ -6,6 +6,7 @@ import { AgentMcpDialog } from "./AgentMcpDialog";
 // Renders the global context menu and confirm / prompt dialogs (state in lib/contextMenu.ts).
 import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Info } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { createPortal } from "react-dom";
 import { translate, useI18n } from "../i18n";
 import { ARMED_COUNTDOWN, ARMED_TIMEOUT_MS, showArmedExpired } from "../lib/armedConfirm";
@@ -343,7 +344,13 @@ const MenuRow = memo(function MenuRow({ item, i, base, showIcon = true, active, 
           <span className="min-w-0 flex-1 truncate">{item.labelNode ?? item.label}</span>
         )}
         {info && armed !== item && <Info aria-hidden size={13} data-menu-info="" className={`shrink-0 ${active ? "text-muted" : "text-subtle"}`} />}
-        {item.hint && armed !== item && <span className="text-xs text-subtle">{item.hint}</span>}
+        {item.hint && armed !== item && (
+          <span className="inline-flex items-center gap-0.5 text-xs text-subtle">
+            {item.attention && <Icon name="warning" size="xs" data-menu-attention="" />}
+            {item.hint}
+          </span>
+        )}
+        {item.checked && armed !== item && <Icon name="checked" size="sm" data-menu-checked="" className="text-subtle" />}
         {(item.submenu || item.flyout !== undefined) && <ChevronRight size={13} className="shrink-0 text-subtle" />}
         {item.toggle && <span aria-hidden className="w-6 shrink-0" />}
       </button>

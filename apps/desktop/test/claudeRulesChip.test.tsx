@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { claudeRulesChipShown, claudeToolsOff } from "../src/renderer/src/lib/claudePermissionModes";
+import { claudeRulesChipShown, claudeToolsOff } from "@cutex-desktop/cutex-client/permissions";
 import { fireHostReset } from "../src/renderer/src/lib/hostSwitch";
 
 const fx = vi.hoisted(() => ({

@@ -1,4 +1,4 @@
-import { browserIdentityPartition } from "../../shared/browserIdentity";
+import { browserAgentPartition, browserIdentityPartition, LEGACY_AGENT_IDENTITY_ID, parseBrowserAgentPartition } from "../../shared/browserIdentity";
 
 // Admission is capability-based: Electron's will-attach-webview event has no senderFrame.
 // Main issues a one-use ticket ONLY through app-main-frame IPC. The initial src transports
@@ -8,24 +8,32 @@ const HOST_ID = /^(?:local|(?:ssh|dev)-[a-zA-Z0-9][a-zA-Z0-9_-]{0,127})$/;
 const ATTACH_ID = /^[a-f0-9]{64}$/;
 const ATTACH_PREFIX = "about:blank#cutex-browser-attach=";
 
-export function browserPartition(hostId: string, pool: BrowserPool = "owner", identityId?: string): string {
+/** pool owner: an owner identity (identityId; default when absent). pool agent: an agent-class identity (agentIdentity:
+ *  「智能体共用（旧）」 when absent, an agent's own `ag-` key or a one-time `once-` key; r308). */
+export function browserPartition(hostId: string, pool: BrowserPool = "owner", identityId?: string, agentIdentity?: string): string {
   if (!HOST_ID.test(hostId) || (pool !== "owner" && pool !== "agent")) throw new Error("Invalid browser host or pool");
   if (identityId !== undefined) {
     if (pool !== "owner") throw Error("An agent partition cannot have a browser identity");
     return browserIdentityPartition(identityId, hostId);
   }
-  return `persist:browser-${pool === "agent" ? "agent-" : ""}${hostId}`;
+  if (pool === "agent") return browserAgentPartition(agentIdentity ?? LEGACY_AGENT_IDENTITY_ID, hostId);
+  if (agentIdentity !== undefined) throw Error("An owner partition cannot have an agent identity");
+  return `persist:browser-${hostId}`;
 }
 
 export type BrowserIdentityPartitionLookup = (partition: string) => { hostId: string; identityId: string } | undefined;
-export function matchBrowserPartition(partition: unknown, registeredHostIds: Iterable<string>, identityOfPartition?: BrowserIdentityPartitionLookup):
-  { hostId: string; pool: BrowserPool; identityId?: string } | undefined {
+/** Main's live agent-class identities (r308): undefined for an unknown, cleared or retired one. */
+export type BrowserAgentPartitionLookup = (partition: string) => { hostId: string; key: string } | undefined;
+export function matchBrowserPartition(partition: unknown, registeredHostIds: Iterable<string>, identityOfPartition?: BrowserIdentityPartitionLookup,
+  agentOfPartition?: BrowserAgentPartitionLookup): { hostId: string; pool: BrowserPool; identityId?: string; agentIdentity?: string } | undefined {
   if (typeof partition !== "string") return;
   const identity = identityOfPartition?.(partition);
+  // Without a lookup only the old shared pool is known (as before r308).
+  const agent = agentOfPartition ? agentOfPartition(partition) : (() => { const parsed = parseBrowserAgentPartition(partition); return parsed?.key === LEGACY_AGENT_IDENTITY_ID ? parsed : undefined; })();
   for (const hostId of registeredHostIds) {
     if (!HOST_ID.test(hostId)) continue;
     if (identity?.hostId === hostId && partition === browserPartition(hostId, "owner", identity.identityId)) return { ...identity, pool: "owner" };
-    if (partition === browserPartition(hostId, "agent")) return { hostId, pool: "agent" };
+    if (agent?.hostId === hostId && partition === browserPartition(hostId, "agent", undefined, agent.key)) return { hostId, pool: "agent", agentIdentity: agent.key };
     if (!identityOfPartition && partition === browserPartition(hostId)) return { hostId, pool: "owner" };
   }
 }
@@ -53,6 +61,7 @@ export interface BrowserAttachInput {
   popupGuardInstalled: boolean;
   registeredHostIds: Iterable<string>;
   identityOfPartition?: BrowserIdentityPartitionLookup;
+  agentOfPartition?: BrowserAgentPartitionLookup;
   appWebContentsId: number;
   senderWebContentsId: number;
   /** Already atomically consumed by main. Never look this up by untrusted host/instance fields. */
@@ -91,7 +100,7 @@ export function evaluateBrowserAttach(input: BrowserAttachInput): BrowserAttachR
   if (!input.moduleEnabled) return { allowed: false, reason: "module_disabled" };
   if (!Number.isSafeInteger(input.appWebContentsId) || input.appWebContentsId <= 0 || input.senderWebContentsId !== input.appWebContentsId)
     return { allowed: false, reason: "untrusted_sender" };
-  const match = matchBrowserPartition(partition, input.registeredHostIds, input.identityOfPartition);
+  const match = matchBrowserPartition(partition, input.registeredHostIds, input.identityOfPartition, input.agentOfPartition);
   if (!match) return { allowed: false, reason: "unregistered_partition" };
   if (!reservation || browserAttachId(params.src) !== reservation.attachId || !ATTACH_ID.test(reservation.attachId))
     return { allowed: false, reason: "invalid_ticket" };

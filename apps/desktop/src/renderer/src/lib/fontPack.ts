@@ -3,8 +3,8 @@
 // removing a family loads the fonts again.
 import { useSyncExternalStore } from "react";
 import { bridge } from "../bridge";
-import { reloadFonts } from "./appearance";
-import type { FontPackImportResult, FontPackState } from "../../../shared/fontCatalog";
+import { reloadFonts, setAppearance } from "./appearance";
+import { PACK_FONTS, type FontPackImportResult, type FontPackState } from "../../../shared/fontCatalog";
 
 let state: FontPackState | null = null;
 let loading: Promise<void> | null = null;
@@ -73,4 +73,88 @@ export function cancelFontPackDownload(): void {
 
 export function openFontPackFolder(): void {
   void bridge.fontPack?.openFolder().catch(() => {});
+}
+
+// ---- Picking a 中文字体包 font that is not downloaded yet (owner 2026-11-28) ----
+// The pick starts the download at once; the font in use stays until the pack is installed, then the row switches to
+// the picked one by itself (also when Settings was left meanwhile). A failed download keeps the pick, so its row can
+// show why and 重试; 取消 drops it.
+
+/** The 外观 font settings a pack family can be picked in. */
+export type PackFontField = "cjkFont" | "uiFont" | "chatCjkFont" | "chatFont" | "monoCjkFont" | "monoFont";
+
+const pending = new Map<PackFontField, string>();
+const pendingListeners = new Set<() => void>();
+let pendingVersion = 0;
+function pendingChanged(): void {
+  pendingVersion++;
+  for (const l of pendingListeners) l();
+}
+
+/** Apply the picks whose family is installed now; drop them all when the download was cancelled. */
+function settlePending(): void {
+  if (!pending.size || !state) return;
+  if (state.download?.phase === "failed" && state.download.error === "cancelled") {
+    pending.clear();
+    return pendingChanged();
+  }
+  let changed = false;
+  for (const [field, family] of pending) {
+    const entry = PACK_FONTS.find((e) => e.family === family);
+    if (entry && packInstalled(state, entry.id)) {
+      pending.delete(field);
+      setAppearance({ [field]: family });
+      changed = true;
+    }
+  }
+  if (changed) pendingChanged();
+}
+listeners.add(settlePending);
+
+/**
+ * Pick `family` for `field`: at once when it is not a pack font or is installed (true), else remember it, start the
+ * download and keep the current font (false).
+ */
+export function pickPackFont(field: PackFontField, family: string): boolean {
+  const entry = PACK_FONTS.find((e) => e.family === family);
+  if (!entry || !bridge.fontPack || packInstalled(state, entry.id)) {
+    if (pending.delete(field)) pendingChanged();
+    return true;
+  }
+  pending.set(field, family);
+  pendingChanged();
+  const running = state?.download && state.download.phase !== "failed";
+  if (!running) void downloadFontPack().catch(() => {});
+  return false;
+}
+
+/** Another font was picked in the row (or 取消): forget its waiting pick; cancel the download when no row waits. */
+export function dropPackFontPick(field: PackFontField, cancel = false): void {
+  if (!pending.delete(field)) return;
+  pendingChanged();
+  if (cancel && !pending.size) cancelFontPackDownload();
+}
+
+/** The family a row waits for (null: none). */
+export function usePendingPackFont(field: PackFontField): string | null {
+  useSyncExternalStore((l) => {
+    pendingListeners.add(l);
+    return () => { pendingListeners.delete(l); };
+  }, () => pendingVersion, () => pendingVersion);
+  return pending.get(field) ?? null;
+}
+
+/** How many rows wait for the pack (the pack row then leaves the progress to them). */
+export function usePackFontPickCount(): number {
+  useSyncExternalStore((l) => {
+    pendingListeners.add(l);
+    return () => { pendingListeners.delete(l); };
+  }, () => pendingVersion, () => pendingVersion);
+  return pending.size;
+}
+
+export function resetPackFontPicksForTest(): void {
+  pending.clear();
+  state = null;
+  pendingChanged();
 }

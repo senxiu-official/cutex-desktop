@@ -1,10 +1,14 @@
 import { useState, type ComponentProps } from "react";
 import { Zap } from "lucide-react";
+import type { SpeedTier } from "../../../shared/fastMode";
+import { SpeedMark } from "./SpeedMark";
+import { InfoTip } from "./settings/Form";
+import { speedMultiplierText, speedName } from "../lib/speedText";
 import { useI18n, type MessageKey } from "../i18n";
 import type { AgentFeatures } from "../lib/agentFeatures";
 import { isAcpRuntime } from "../lib/acpRuntimes";
 import { effortName, effortTip, type EffortNone } from "../lib/effortDisplay";
-import type { SkippedChoice } from "../../../shared/modelResolution";
+import type { SkippedChoice } from "@cutex-desktop/cutex-client/models";
 import { ModelPicker } from "./ModelPicker";
 import { Popover } from "./Menu";
 import { Toggle } from "./settings/Form";
@@ -49,10 +53,42 @@ function EffortTrack({ efforts, index, label, onCommit }: { efforts: string[]; i
   );
 }
 
+/** The speed menu (owner 2026-12-02): 标准 / 快速 / 极速, only the tiers the model's catalog lists; used when it lists
+ *  Ultrafast (a Fast-only model keeps the one switch). */
+export interface SpeedControl {
+  tiers: readonly SpeedTier[];
+  current: SpeedTier | null;
+  onSelect(tier: SpeedTier | null): void;
+}
+
 /** Fast mode in the effort popover (cutex session-fast-mode); absent = the model / host has none. */
 export interface FastModeControl {
   on: boolean;
   onToggle(on: boolean): void;
+}
+
+/** 速度 in the effort popover: 标准 and each tier the catalog lists, one choice; the tip says what each one uses. */
+function SpeedMenu({ speed }: { speed: SpeedControl }) {
+  const { t } = useI18n();
+  const options: (SpeedTier | null)[] = [null, ...speed.tiers];
+  return (
+    <div className="space-y-1 border-t border-border pt-3" role="radiogroup" aria-label={t("speed.title")} data-speed-menu="">
+      <div className="flex items-center text-sm text-subtle">{t("speed.title")}<InfoTip id="composer-speed-info">{t("speed.menuInfo")}</InfoTip></div>
+      {options.map((tier) => {
+        const on = (speed.current?.id ?? null) === (tier?.id ?? null);
+        return (
+          <button key={tier?.id ?? "standard"} type="button" role="radio" aria-checked={on} data-speed-option={tier?.kind ?? "standard"} onClick={() => !on && speed.onSelect(tier)}
+            className={`flex w-full items-center gap-2 rounded-ctl px-2 py-1 text-left text-sm hover:bg-hover ${on ? "bg-selected" : ""}`}>
+            <span className="flex w-5 shrink-0 justify-center text-warn">{tier && <SpeedMark speed={{ kind: tier.kind, tier }} size={12} />}</span>
+            <span className="min-w-0 flex-1">
+              <span className={`block ${on ? "font-medium" : ""}`}>{speedName(t, tier?.kind ?? null)}</span>
+              <span className="block text-xs text-subtle">{tier ? speedMultiplierText(t, tier) : t("speed.standardHint")}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 /**
@@ -60,7 +96,7 @@ export interface FastModeControl {
  * chip shows "—" instead of a loading "…" and the panel says to start the runtime first.
  * `effort` null: no reliable level — 「—」 with 未上报 / 不支持 on hover (`none`), never 「默认」 (owner 2026-11-20).
  */
-export function EffortPicker({ effort, efforts, onChange, fast, offline, empty, onOpen, claude = false, none = null, skipped = [], nextTurn }: { effort: string | null; efforts: string[]; onChange(e: string): void; fast?: FastModeControl; offline?: string; /** 「强度下一轮生效」: a Claude agent's running turn keeps its effort (lib/effortNextTurn). */ nextTurn?: string; /** Why `efforts` is empty (shown instead of the track). */ empty?: string; onOpen?(): void; /** Claude runtime: its "none" means Claude Code's own default, not a level it names (shown as 「—」). */ claude?: boolean; /** Why `effort` is null: 未上报 (default) / 不支持. */ none?: EffortNone | null; /** Saved choices the host skipped as unsupported by the model. */ skipped?: readonly SkippedChoice[] }) {
+export function EffortPicker({ effort, efforts, onChange, fast, speed, offline, empty, onOpen, claude = false, none = null, skipped = [], nextTurn }: { effort: string | null; efforts: string[]; onChange(e: string): void; fast?: FastModeControl; /** Replaces `fast` when the model lists Ultrafast. */ speed?: SpeedControl; offline?: string; /** 「强度下一轮生效」: a Claude agent's running turn keeps its effort (lib/effortNextTurn). */ nextTurn?: string; /** Why `efforts` is empty (shown instead of the track). */ empty?: string; onOpen?(): void; /** Claude runtime: its "none" means Claude Code's own default, not a level it names (shown as 「—」). */ claude?: boolean; /** Why `effort` is null: 未上报 (default) / 不支持. */ none?: EffortNone | null; /** Saved choices the host skipped as unsupported by the model. */ skipped?: readonly SkippedChoice[] }) {
   const { t } = useI18n();
   // An explicit level only: Claude's "none" is no level.
   const level = effort && !(claude && effort === "none") ? effort : null;
@@ -79,8 +115,8 @@ export function EffortPicker({ effort, efforts, onChange, fast, offline, empty, 
       width="w-80"
       onOpen={onOpen}
       trigger={
-        <span className="trim-cap inline-flex items-center gap-0.5" title={[fast?.on ? t("composer.fast.on") : null, tip, nextTurn].filter(Boolean).join("\n") || undefined} data-effort-none={level ? undefined : (offline ? "offline" : (none ?? "unreported"))}>
-          {fast?.on && <Zap size={12} className="shrink-0 fill-current text-warn" aria-label={t("composer.fast.on")} />}
+        <span className="trim-cap inline-flex items-center gap-0.5" title={[speed?.current ? t("speed.markTip", { name: speedName(t, speed.current.kind) }) : fast?.on ? t("composer.fast.on") : null, tip, nextTurn].filter(Boolean).join("\n") || undefined} data-effort-none={level ? undefined : (offline ? "offline" : (none ?? "unreported"))}>
+          {speed ? <SpeedMark speed={speed.current ? { kind: speed.current.kind, tier: speed.current } : null} size={12} /> : fast?.on && <Zap size={12} className="shrink-0 fill-current text-warn" aria-label={t("composer.fast.on")} />}
           {level ? label(level) : "—"}
         </span>
       }
@@ -118,7 +154,8 @@ export function EffortPicker({ effort, efforts, onChange, fast, offline, empty, 
             !offline && empty && <p className="text-xs text-subtle" data-effort-empty="">{empty}</p>
           )}
           {offline && <p className="border-t border-border pt-2 text-xs text-subtle" data-offline-note="">{offline}</p>}
-          {fast && (
+          {speed && <SpeedMenu speed={speed} />}
+          {!speed && fast && (
             <label className="flex cursor-pointer items-center gap-2 border-t border-border pt-3 text-sm">
               <Zap size={14} className={`shrink-0 ${fast.on ? "fill-current text-warn" : "text-subtle"}`} />
               <span className="min-w-0 flex-1">
@@ -133,7 +170,6 @@ export function EffortPicker({ effort, efforts, onChange, fast, offline, empty, 
     </Popover>
   );
 }
-
 
 /**
  * The chat's model and effort. Read-only only where the runtime cannot change them live (lib/agentFeatures

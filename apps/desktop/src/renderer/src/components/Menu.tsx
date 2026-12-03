@@ -6,6 +6,7 @@ import { useOwnerWindow } from "../lib/ownerContext";
 import { resizeObserverFor } from "../lib/ownerWindow";
 import { FloatMore, useRowsBelow } from "./FloatMore";
 import { MenuLayersContext, menuLayerContains, useMenuLayer, useMenuLayers } from "../lib/menuLayers";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 /** Upward-opening popover anchored to a small trigger button (composer settings row). Stacks above
  * the slash / @ palettes (z-50): it was opened on purpose. Popovers are over the foretell / drop previews (styles.css 「Layers」). */
@@ -246,7 +247,7 @@ export function Menu<T>({
                 <span className="block truncate text-sm">{item.labelNode ?? item.label}</span>
                 {item.description && <span className="block text-xs text-subtle">{item.description}</span>}
               </span>
-              <span className="w-3 text-xs text-accent">{item.value === selected ? "✓" : ""}</span>
+              <span className="flex w-3 justify-center text-accent">{item.value === selected && <Icon name="checked" size="xs" />}</span>
               {numbered && <span className="w-3 text-right text-xs text-subtle">{i < 9 ? i + 1 : ""}</span>}
             </button>
           ))}

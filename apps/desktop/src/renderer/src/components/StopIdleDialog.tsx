@@ -7,7 +7,7 @@ import { EntitySelect } from "./EntitySelect";
 // into 「未列入」. Then the mode (下线（可唤醒）/ 停止（不自动唤醒）) and the result with 撤销. Mounted once
 // (components/Overlays); state in lib/stopIdle.
 import { useEffect, useState } from "react";
-import { Check, Loader2, Lock, Minus, Power, Server } from "lucide-react";
+import { Check, LoaderCircle, Lock, Minus, Power, Server } from "lucide-react";
 import type { IdleReason } from "../../../shared/stopIdle";
 import { useI18n, type MessageKey } from "../i18n";
 import { formatSpan } from "../lib/delegations";
@@ -225,7 +225,7 @@ function OpenStopIdleDialog() {
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto border-y border-border" data-testid="stop-idle-list">
           {s.phase === "loading" && (
             <p className="flex items-center gap-2 px-1 py-4 text-sm text-muted">
-              <Loader2 size={14} className="animate-spin" />
+              <LoaderCircle size={14} className="animate-spin" />
               {t("stopIdle.loading")}
             </p>
           )}
@@ -328,7 +328,7 @@ function OpenStopIdleDialog() {
             <>
               {stopped.length > 0 && s.undone === null && (
                 <button onClick={() => void undoStopIdle()} disabled={s.undoing} className="flex items-center gap-1.5 rounded-md px-3 py-1 text-sm text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-60" data-testid="stop-idle-undo">
-                  {s.undoing && <Loader2 size={13} className="animate-spin" />}
+                  {s.undoing && <LoaderCircle size={13} className="animate-spin" />}
                   {t("stopIdle.undo", { n: stopped.length })}
                 </button>
               )}
@@ -348,7 +348,7 @@ function OpenStopIdleDialog() {
                   className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1 text-sm text-on-accent disabled:opacity-40"
                   data-testid="stop-idle-confirm"
                 >
-                  {busy && <Loader2 size={13} className="animate-spin" />}
+                  {busy && <LoaderCircle size={13} className="animate-spin" />}
                   {t(s.mode === "stopped" ? "stopIdle.confirmStopped" : "stopIdle.confirmWakeable", { n: count })}
                 </button>
               )}

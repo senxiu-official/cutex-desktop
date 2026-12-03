@@ -6,6 +6,9 @@ import { useTrackOverlay } from "../../lib/openOverlays";
 import { btn } from "../../components/Button";
 import { useOwnerWindow } from "../../lib/ownerContext";
 
+import type { BrowserTabIdentityView } from "../../../../shared/browser";
+import { loginWarningText } from "./identityLabel";
+
 interface Props { disabled: boolean; openOwner(): Promise<void>; dismiss(): Promise<void> }
 
 /** A quiet pool label. The explanation is opened deliberately, never an always-on alert. */
@@ -78,7 +81,7 @@ export function BrowserLoginPoolPill({ disabled, openOwner }: Pick<Props, "disab
 }
 
 /** Only mounted for the current origin after main reports login input. Dismissal lives in main. */
-export function BrowserLoginWarning({ disabled, openOwner, dismiss }: Props) {
+export function BrowserLoginWarning({ disabled, openOwner, dismiss, identity }: Props & { identity?: BrowserTabIdentityView }) {
   const { t } = useI18n();
   const [pending, setPending] = useState(false), [failed, setFailed] = useState(false);
   const active = useRef(true), busy = useRef(false);
@@ -90,7 +93,7 @@ export function BrowserLoginWarning({ disabled, openOwner, dismiss }: Props) {
     finally { busy.current = false; if (active.current) setPending(false); }
   }
   return <div data-browser-login-warning role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-surface-2 px-3 py-1.5 text-xs text-muted">
-    <span className="min-w-0 flex-1">{t("browser.login.warning")}</span>
+    <span className="min-w-0 flex-1">{loginWarningText(identity, t)}</span>
     <button type="button" disabled={disabled || pending} className="shrink-0 text-accent underline-offset-2 hover:underline disabled:opacity-40" onClick={() => void run(openOwner)}>{t("browser.login.openOwner")}</button>
     <button type="button" disabled={disabled || pending} className="shrink-0 hover:text-foreground disabled:opacity-40" onClick={() => void run(dismiss)}>{t("browser.login.dismiss")}</button>
     {failed && <span role="alert" className="text-danger">{t("browser.login.failed")}</span>}

@@ -10,6 +10,8 @@ import { useI18n, type MessageKey } from "../i18n";
 import { useUiPrefs } from "../lib/prefs";
 import { answerHidden, choiceOf, glyphOf, questionAnswers, rowParts, type InteractionGlyph, type InteractionRecord } from "../lib/interactionLog";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
+import { HoverText } from "./HoverCard";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 const GLYPH_ICON: Record<InteractionGlyph, typeof Check> = {
   question: MessageCircleQuestion,
@@ -164,7 +166,7 @@ export function InteractionRow({ record }: { record: InteractionRecord }) {
   const [open, setOpen] = useState(false);
   if (!useUiPrefs().timelineInteractions) return null;
   const glyph = glyphOf(record);
-  const Icon = GLYPH_ICON[glyph];
+  const Glyph = GLYPH_ICON[glyph];
   const parts = rowParts(record);
   // Questions: 问：… → 答：…; approvals carry the decision in their word (批准 / 拒绝).
   const first = record.asked?.kind === "questions" ? record.asked.questions[0] : undefined;
@@ -178,13 +180,13 @@ export function InteractionRow({ record }: { record: InteractionRecord }) {
   return (
     <div className="my-0.5 text-xs" data-interaction-row={record.key} data-interaction-saved={record.saved ? "" : undefined}>
       <button onClick={() => userToggle(() => setOpen(!open))} aria-expanded={open} className="flex max-w-full items-center gap-1.5 text-muted hover:text-foreground">
-        <Icon size={13} className={`shrink-0 ${GLYPH_CLASS[glyph]}`} />
+        <Glyph size={13} className={`shrink-0 ${GLYPH_CLASS[glyph]}`} />
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 font-medium">{t(GLYPH_WORD[glyph])}</span>
-          {subject && <span className="min-w-0 truncate text-subtle" title={subject}>{subject}</span>}
+          {subject && <HoverText className="min-w-0 truncate text-subtle" text={subject}>{subject}</HoverText>}
           {answer && (
             <>
-              <span className="shrink-0 text-subtle">→</span>
+              <Icon name="to" size="xs" className="text-subtle" />
               <span className="min-w-0 truncate">
                 {t("interactionLog.answer")}
                 {answer}

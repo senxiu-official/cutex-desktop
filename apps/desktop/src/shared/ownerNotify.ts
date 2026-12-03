@@ -3,6 +3,7 @@
 // renderer (timeline card, 需要你, OS notification, settings). No Electron / DOM imports.
 import type { OwnerNotification, OwnerNotifyChannel, OwnerNotifyLevel, OwnerNotifySettings, OwnerNotifySettingsPatch, OwnerNotifyState, SafetyBlock, SafetyBlockState, TemplateReview } from "@cutex-desktop/protocol";
 import type { OwnerAlertItem } from "./ownerAlert";
+import { asRecurringHealth } from "@cutex-desktop/cutex-client/personalAssistants";
 import { OWNER_NOTIFY_CREATED, OWNER_NOTIFY_DELETE_FEATURE, OWNER_NOTIFY_DELETED, OWNER_NOTIFY_FEATURE, OWNER_NOTIFY_UPDATED } from "@cutex-desktop/protocol";
 
 export { OWNER_NOTIFY_CREATED, OWNER_NOTIFY_DELETE_FEATURE, OWNER_NOTIFY_DELETED, OWNER_NOTIFY_FEATURE, OWNER_NOTIFY_UPDATED };
@@ -130,6 +131,7 @@ export function asRecord(raw: unknown): OwnerNotification | null {
     ...(typeof r.systemKind === "string" ? { systemKind: r.systemKind } : {}),
     ...(asSafetyBlock(r.safetyBlock) ? { safetyBlock: asSafetyBlock(r.safetyBlock)! } : {}),
     ...(asTemplateReview(r.templateReview) ? { templateReview: asTemplateReview(r.templateReview)! } : {}),
+    ...(asRecurringHealth(r.recurringHealth) ? { recurringHealth: asRecurringHealth(r.recurringHealth)! } : {}),
   };
 }
 

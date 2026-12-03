@@ -11,7 +11,6 @@
 // background throttling is off exactly while a desk is visible.
 import { app, BrowserWindow, nativeTheme, screen, shell, type HandlerDetails, type NativeImage, type WindowOpenHandlerResponse } from "electron";
 import { TITLEBAR_HEIGHT, type DeskWindowEvent } from "../shared/ipc";
-import { initialCaption } from "../shared/windowChrome";
 import { MIN_DESK_SIZE, MIN_WINDOW_SIZE, refitBounds } from "../shared/windowBounds";
 import { DeskRegistry, isDeskId, type DeskEntry, type DeskTicket } from "./deskWindows";
 import { forgetDeskBounds, initialDeskBounds, settleRestoredBounds, trackWindowState, workAreas } from "./windowState";
@@ -45,7 +44,6 @@ const wayland = process.platform === "linux" && (process.env.XDG_SESSION_TYPE ==
 
 export class DeskShell {
   readonly registry: DeskRegistry<BrowserWindow>;
-  private chrome: { color: string; symbolColor: string } | null = null;
   private background: string | null = null;
   /** The app's zoom (Settings → 外观 → 界面缩放, Ctrl+= / − / 0): every desk shows at the main window's (multi-window P3). */
   private zoom: number | null = null;
@@ -94,7 +92,7 @@ export class DeskShell {
         icon: this.deps.icon(),
         autoHideMenuBar: true,
         ...(process.platform === "win32"
-          ? { titleBarStyle: "hidden" as const, titleBarOverlay: { ...(this.chrome ?? initialCaption(nativeTheme.shouldUseDarkColors)), height: TITLEBAR_HEIGHT } }
+          ? { titleBarStyle: "hidden" as const }
           : process.platform === "darwin"
             ? { titleBarStyle: "hiddenInset" as const }
             : { frame: false }),
@@ -176,7 +174,13 @@ export class DeskShell {
       forgetDeskBounds(deskId);
       this.deps.emit({ deskId, kind: "closed" });
     });
-    this.applyChrome(win);
+    // Its drawn buttons (components/WindowControls) show maximised / restored and hide in full screen.
+    // What each event says (on Windows isFullScreen() still holds the old value inside enter / leave-full-screen).
+    const state = (change: { maximized?: boolean; fullscreen?: boolean }) => !win.isDestroyed() && this.deps.emit({ deskId, kind: "state", maximized: win.isMaximized(), fullscreen: win.isFullScreen(), ...change });
+    win.on("maximize", () => state({ maximized: true }));
+    win.on("unmaximize", () => state({ maximized: false }));
+    win.on("enter-full-screen", () => state({ fullscreen: true }));
+    win.on("leave-full-screen", () => state({ fullscreen: false }));
     if (this.zoom !== null) contents.setZoomFactor(this.zoom);
     this.syncThrottling();
     return entry;
@@ -229,10 +233,6 @@ export class DeskShell {
   }
 
   /** The theme's caption colours (Windows overlay) for every desk, now and for the next ones. */
-  setChrome(colors: { color: string; symbolColor: string }): void {
-    this.chrome = colors;
-    for (const win of this.windows()) this.applyChrome(win);
-  }
 
   /** The renderer set the app's zoom (it is the main window's webContents'): the desks follow, now and when they open. */
   setZoom(factor: number): void {
@@ -260,10 +260,6 @@ export class DeskShell {
     const refit = () => this.refit(this.deps.mainWindow());
     screen.on("display-removed", refit);
     screen.on("display-metrics-changed", refit);
-  }
-
-  private applyChrome(win: BrowserWindow): void {
-    if (process.platform === "win32" && this.chrome && !win.isDestroyed()) win.setTitleBarOverlay({ ...this.chrome, height: TITLEBAR_HEIGHT });
   }
 
   /** The main renderer draws the desks: not throttled while a desk is on screen. */

@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { BrowserPermissionDetails, BrowserSessionPermissions } from "./network";
 import { BROWSER_SITE_PERMISSIONS, type BrowserSitePermission, type BrowserSitePermissionForget, type BrowserSitePermissionView } from "../../shared/browser";
-import { DEFAULT_BROWSER_IDENTITY_ID as DEFAULT_ID, isBrowserIdentityId } from "../../shared/browserIdentity";
+import { DEFAULT_BROWSER_IDENTITY_ID as DEFAULT_ID, isAgentIdentityKey, isBrowserIdentityId, LEGACY_AGENT_IDENTITY_ID, ONCE_IDENTITY_KEY } from "../../shared/browserIdentity";
 
 export type BrowserPool = "owner" | "agent";
 /** Electron permission name → the owner-facing permission(s) it needs. Anything else is denied
@@ -45,7 +45,11 @@ const defaultIo: Io = {
   write: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(`${path}.tmp`, text, { mode: 0o600 }); renameSync(`${path}.tmp`, path); },
 };
 const MAX_ENTRIES = 512;
-const key = (pool: BrowserPool, origin: string, permission: BrowserSitePermission, identityId = DEFAULT_ID) => `${pool}\n${identityId}\n${origin}\n${permission}`;
+/** r308: agent-pool entries are per agent-class identity. 「智能体共用（旧）」 keeps the old pool's entries (stored without an
+ *  identity), an agent's own identity has its own, a one-time identity remembers nothing. */
+const normal = (pool: BrowserPool, identityId = DEFAULT_ID) => pool === "agent" && identityId === LEGACY_AGENT_IDENTITY_ID ? DEFAULT_ID : identityId;
+const validFor = (pool: BrowserPool, identityId: string) => pool === "owner" ? isBrowserIdentityId(identityId) : identityId === DEFAULT_ID || isAgentIdentityKey(identityId);
+const key = (pool: BrowserPool, origin: string, permission: BrowserSitePermission, identityId = DEFAULT_ID) => `${pool}\n${normal(pool, identityId)}\n${origin}\n${permission}`;
 
 /** Unreadable or malformed = nothing remembered (fail closed: every request asks again). */
 export class BrowserSitePermissionStore {
@@ -63,7 +67,7 @@ export class BrowserSitePermissionStore {
         if ((entry.pool !== "owner" && entry.pool !== "agent") || typeof entry.allow !== "boolean" || browserPermissionOrigin(entry.origin) !== entry.origin
           || !(BROWSER_SITE_PERMISSIONS as readonly string[]).includes(entry.permission as string)) continue;
         const identityId = entry.browserIdentityId;
-        if (identityId !== undefined && (parsed.version !== 2 || entry.pool !== "owner" || !isBrowserIdentityId(identityId))) continue;
+        if (identityId !== undefined && (parsed.version !== 2 || !validFor(entry.pool, identityId))) continue;
         this.entries.set(key(entry.pool, entry.origin!, entry.permission!, identityId), {
           pool: entry.pool, origin: entry.origin!, permission: entry.permission!, allow: entry.allow,
           ...(identityId !== undefined && identityId !== DEFAULT_ID ? { browserIdentityId: identityId } : {}),
@@ -79,8 +83,10 @@ export class BrowserSitePermissionStore {
   get(pool: BrowserPool, origin: string, permission: BrowserSitePermission, identityId = DEFAULT_ID): boolean | undefined {
     return this.load().get(key(pool, origin, permission, identityId))?.allow;
   }
-  set(pool: BrowserPool, origin: string, permission: BrowserSitePermission, allow: boolean, identityId = DEFAULT_ID): void {
-    if (!isBrowserIdentityId(identityId) || pool === "agent" && identityId !== DEFAULT_ID) throw Error("invalid_browser_identity");
+  set(pool: BrowserPool, origin: string, permission: BrowserSitePermission, allow: boolean, rawIdentityId = DEFAULT_ID): void {
+    if (pool === "agent" && ONCE_IDENTITY_KEY.test(rawIdentityId)) return;
+    const identityId = normal(pool, rawIdentityId);
+    if (!validFor(pool, identityId)) throw Error("invalid_browser_identity");
     const entries = this.load(), id = key(pool, origin, permission, identityId);
     entries.delete(id); entries.set(id, { pool, origin, permission, allow, ...(identityId !== DEFAULT_ID ? { browserIdentityId: identityId } : {}) });
     while (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value!);
@@ -93,13 +99,14 @@ export class BrowserSitePermissionStore {
     if (target === "all") entries.clear();
     else for (const [id, entry] of entries)
       if (entry.pool === target.pool && entry.origin === target.origin
-        && (entry.browserIdentityId ?? DEFAULT_ID) === (target.browserIdentityId ?? DEFAULT_ID)) entries.delete(id);
+        && (entry.browserIdentityId ?? DEFAULT_ID) === normal(target.pool, target.browserIdentityId)) entries.delete(id);
     this.save();
   }
+  /** An owner identity, 「智能体共用（旧）」 or an agent's own identity: everything remembered for it. */
   forgetIdentity(identityId: string): void {
-    const entries = this.load();
+    const entries = this.load(), pool: BrowserPool = isBrowserIdentityId(identityId) ? "owner" : "agent", target = normal(pool, identityId);
     for (const [id, entry] of entries)
-      if (entry.pool === "owner" && (entry.browserIdentityId ?? DEFAULT_ID) === identityId) entries.delete(id);
+      if (entry.pool === pool && (entry.browserIdentityId ?? DEFAULT_ID) === target) entries.delete(id);
     this.save();
   }
 }

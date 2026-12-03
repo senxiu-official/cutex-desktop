@@ -1,5 +1,5 @@
 {
-  "moduleApi": "1.33",
+  "moduleApi": "1.35",
   "shared": [
     "react",
     "react/jsx-runtime",

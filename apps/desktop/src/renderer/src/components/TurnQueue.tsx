@@ -159,6 +159,8 @@ export interface PausedDivider {
   /** An owner stop hold is on: 继续发送 releases everything it held (the hint says so). */
   stopHold?: boolean;
   onResume(): void;
+  /** The project holds the member: 继续发送 disabled with this reason. */
+  blocked?: string | null;
   onRestore(): void;
 }
 
@@ -470,7 +472,7 @@ export function TurnQueue({
             <span className="h-px min-w-0 flex-1 bg-warn/60" />
             {paused.controls && (
               <HoverActions>
-                <button onClick={paused.onResume} title={resumeHint} className={`${TINY} bg-surface-2 text-foreground hover:text-accent`}>
+                <button onClick={paused.onResume} disabled={!!paused.blocked} data-tip={paused.blocked ?? undefined} title={paused.blocked ? undefined : resumeHint} className={`${TINY} bg-surface-2 text-foreground hover:text-accent disabled:opacity-50`}>
                   {NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[0][langOf(locale)]}
                 </button>
                 <button onClick={paused.onRestore} title={t("paused.restoreHint")} className={`${TINY} text-muted hover:text-foreground`} data-testid="paused-restore">
@@ -536,7 +538,7 @@ export function TurnQueue({
           )}
           {index === firstStoppedOwner && pausedAt < 0 && paused.controls && (
             <HoverActions>
-              <button onClick={paused.onResume} title={resumeHint} className={`${TINY} bg-surface-2 text-foreground hover:text-accent`} data-testid="queue-paused-resume-row">
+              <button onClick={paused.onResume} disabled={!!paused.blocked} data-tip={paused.blocked ?? undefined} title={paused.blocked ? undefined : resumeHint} className={`${TINY} bg-surface-2 text-foreground hover:text-accent disabled:opacity-50`} data-testid="queue-paused-resume-row">
                 {NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[0][langOf(locale)]}
               </button>
               <button onClick={paused.onRestore} title={t("paused.restoreHint")} className={`${TINY} text-muted hover:text-foreground`} data-testid="paused-restore">

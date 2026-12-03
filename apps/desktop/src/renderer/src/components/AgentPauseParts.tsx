@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useI18n } from "../i18n";
 import type { AgentPause } from "../../../shared/agentPause";
 import { resumeAgent, resumeAndSend, useAgentPause } from "../lib/agentPause";
+import { useProjectPause } from "../lib/projectPause";
 import { sidebarOf, useApp } from "../store";
 import { Tag } from "./Tag";
 
@@ -15,7 +16,9 @@ export function useAgentPauseHint(hostId: string | null | undefined, pause: Agen
   const { t, locale } = useI18n();
   const now = useClock(!!pause?.held?.length);
   const director = useApp((s) => (pause?.by === "director" && pause.byCutexSessionId ? sidebarOf(s, hostId)?.active.find((r) => r.cutexSessionId === pause.byCutexSessionId)?.displayName ?? pause.byCutexSessionId : null));
-  return agentPauseHint(pause, t, locale, now, director);
+  const hint = agentPauseHint(pause, t, locale, now, director);
+  // 「你暂停了它」 (owner 2026-12-02): the agent's own pause, worded apart from 项目已暂停.
+  return pause?.by === "owner" ? `${hint}\n${t("agentPause.byOwner")}` : hint;
 }
 
 /** 暂停中… / 已暂停 beside the agent's name. */
@@ -23,7 +26,10 @@ export function AgentPauseTag({ hostId, sessionId }: { hostId: string | null | u
   const { t } = useI18n();
   const pause = useAgentPause(hostId, sessionId);
   const hint = useAgentPauseHint(hostId, pause);
-  if (!pause) return null;
+  // A project pause holds it too: 项目已暂停 shows instead (components/ProjectPauseParts), which says this pause as well,
+  // so 继续 on the member never swaps one tag for another.
+  const project = useProjectPause(hostId, sessionId);
+  if (!pause || project) return null;
   return (
     <Tag tone="attention" title={hint} data-agent-pause={pause.phase}>
       {t(pause.phase === "pausing" ? "agentPause.tag.pausing" : "agentPause.tag.paused")}

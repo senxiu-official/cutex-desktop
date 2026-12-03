@@ -1,0 +1,2602 @@
+{
+ "apps/desktop/src/renderer/src/board/BoardApp.tsx": {
+  "lucide": 22,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/AccessNotices.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/AdmissionRows.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/AgentAvatarPicker.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/AgentInfoDialog.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/AgentList.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/AgentListDialog.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/AgentMcpDialog.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/AgentOwnName.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/AgentRows.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/AgentSpendChip.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/AgentToasts.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ApprovalSource.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ArchivedBanner.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ArtifactMentionChip.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/AutoReview.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/BackgroundBot.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/BackgroundOperations.tsx": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/BatchModelDialog.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/BusMessage.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/ChipTray.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ClampBox.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ClaudeRulesChip.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 6
+ },
+ "apps/desktop/src/renderer/src/components/ClaudeSkillsImportDialog.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/ComponentCard.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ComponentExternalGuide.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/Composer.tsx": {
+  "lucide": 11,
+  "chars": 0,
+  "offTier": 10
+ },
+ "apps/desktop/src/renderer/src/components/ComposerPanels.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ComposerTools.tsx": {
+  "lucide": 13,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/Conversation.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ConversationHeader.tsx": {
+  "lucide": 26,
+  "chars": 0,
+  "offTier": 8
+ },
+ "apps/desktop/src/renderer/src/components/ConversationModelControls.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ConvStrip.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/CrossHostReceipt.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/CustomizeHost.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/CutexLink.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/CutexRulesChip.tsx": {
+  "lucide": 12,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/DataTable.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/DelegationCard.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/DelegationComposer.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/DelegationContinuationAllow.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/DelegationList.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/DelegationQueue.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/DelegationReview.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/DelegationRows.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 7
+ },
+ "apps/desktop/src/renderer/src/components/DirectorAvatarGrid.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/DocumentPreview.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/EntitySelect.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/FinishedFold.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/FirstChoices.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/FirstUseTips.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/Foldable.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/FolderBrowser.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/GoalBar.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/GoalMark.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/gutter/GutterHost.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/gutter/GutterTrigger.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/gutter/PeekCard.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/gutter/ReturnChip.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/HostMark.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/HostPicker.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/HostSwitcher.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 8
+ },
+ "apps/desktop/src/renderer/src/components/IdentityMenu.tsx": {
+  "lucide": 11,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/ImageEditor.tsx": {
+  "lucide": 14,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ImageThumbs.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/InfoMark.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/InlineGuide.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/InputStatus.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/InteractionRow.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/JobParts.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/LaunchOptions.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/LaunchPage.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/LaunchProviderColumns.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/Markdown.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/MarkdownCallout.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/MaskedText.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/MemberSettingsRow.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/MentionGrantBadge.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/MentionGrantLine.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/MentionGrantNotice.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/MessageActions.tsx": {
+  "lucide": 12,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/MessageSettlementControl.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ModelPicker.tsx": {
+  "lucide": 10,
+  "chars": 0,
+  "offTier": 7
+ },
+ "apps/desktop/src/renderer/src/components/NeedsYou.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/OnboardingDialog.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/Overlays.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/OwnerNotifyCard.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/PageHeader.tsx": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/PageTitle.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/PanelGuideHost.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/Parties.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/PdfViewer.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/PeerParty.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/PendingMessagesSection.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/PendingOwnerNotes.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/PickerMenu.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/PlainToolRow.tsx": {
+  "lucide": 12,
+  "chars": 0,
+  "offTier": 11
+ },
+ "apps/desktop/src/renderer/src/components/ProfileAccountBadge.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ProfileMentionChip.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ProfileSwitch.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ProjectAssistants.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ProjectColorPicker.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ProjectCreationCard.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ProjectIcon.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ProjectMemory.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/ProjectMentionChip.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ProjectPauseParts.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/QueuedMessageInline.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/QueueInsertStatus.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/QueuePanel.tsx": {
+  "lucide": 11,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/QuickChatPromoteDialog.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/QuotaContinueSection.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/QuotaInsight.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/ReadIssueLine.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/RefActions.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/RemoteCloseDialog.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ResetCredits.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/RestoreBanner.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/RosterStick.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/RoutingApprovalAlarm.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/RowCheck.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/RowMoreButton.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/RuntimeVersions.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/SafetyBlockCard.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/SearchablePicker.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ServiceClaimStrip.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ServiceLine.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/ServiceLinks.tsx": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/ServiceOwnerFlyout.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/Settings.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 6
+ },
+ "apps/desktop/src/renderer/src/components/settings/AgentTimingIcon.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/AntigravityStatus.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/AppSettings.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/AvatarStylePicker.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/settings/CapabilitiesSettings.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/settings/ConnectionSettings.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 10
+ },
+ "apps/desktop/src/renderer/src/components/settings/CopyProfileToHostDialog.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/FontCombo.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/Form.tsx": {
+  "lucide": 15,
+  "chars": 0,
+  "offTier": 14
+ },
+ "apps/desktop/src/renderer/src/components/settings/GestureGuide.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/settings/HostGroupsSection.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/settings/HostSections.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/HostTokenImport.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/settings/IdentityKeyDialog.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/IdentitySettings.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/KeybindingsSection.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/settings/MeOnHost.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/MyDevices.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/newProfile/NameStep.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/newProfile/ProviderCards.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/OnlineDesktops.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/OwnerDevices.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/OwnerNotifySettings.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/PairingParts.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/PluginsSettings.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/settings/PortraitLibrary.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/PortraitSettings.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/settings/PreviewBand.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/ProfileAppearance.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/settings/ProfileCard.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/settings/ProfileEditor.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/settings/ProfileInUse.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/ProfileModelDialog.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/ProfileModels.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/ProfilesSettings.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/RegisteredMcpSettings.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/settings/RemoteAccess.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/settings/RuntimePackagesSection.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/settings/SecuritySettings.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/settings/SettingsDisclosureRow.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/SettingsSync.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/SkillsArchive.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/TermsSettings.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/settings/TokenName.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/SettingsHostFrame.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/SettingsShelf.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/ShowDesktopButton.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/side/EmptyShelfLaunchers.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/side/EmptySlot.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/side/ShelfRail.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/components/side/ShelfToast.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/side/SideArea.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/side/SideCard.tsx": {
+  "lucide": 11,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/side/SideDndLayer.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/side/TitleBarLaunchers.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/side/WorkspaceRail.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/Sidebar.tsx": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 12
+ },
+ "apps/desktop/src/renderer/src/components/SidebarIdLookup.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/SidebarNav.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/SidebarNowAll.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/SidebarPeek.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/SidebarSearchFilters.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/SidebarSessionSearch.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/SideImage.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/SkillCopyDialog.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/SlashPalette.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/SpeedMark.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/SshPromptDialog.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/StandaloneFilterRow.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/StatusChip.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/SteerRetryStatus.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/StopIdleDialog.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 6
+ },
+ "apps/desktop/src/renderer/src/components/TaskRows.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 12
+ },
+ "apps/desktop/src/renderer/src/components/Timeline.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/TitleBar.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/ToolErrorText.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/components/TurnErrorSurface.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/components/TurnFilesRevert.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/TurnQueue.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/TurnSummary.tsx": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 8
+ },
+ "apps/desktop/src/renderer/src/components/UnifiedDiff.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 7
+ },
+ "apps/desktop/src/renderer/src/components/UpdateButton.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/components/UsageFlyout.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/components/WindowControls.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/components/WorkGroup.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 10
+ },
+ "apps/desktop/src/renderer/src/lib/activity.ts": {
+  "lucide": 0,
+  "chars": 1,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/browserIdentityLook.ts": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/convPaneControls.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/customizeMenu.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/fileKindIcons.ts": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/folderIcons.ts": {
+  "lucide": 165,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/folderLook.ts": {
+  "lucide": 10,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/mathMenu.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/menus.tsx": {
+  "lucide": 46,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/operatorMenu.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/paneKinds.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/panelGuideMenu.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/panelSettings.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/projectMenus.tsx": {
+  "lucide": 20,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/projectPauseMenu.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/sectionMenus.tsx": {
+  "lucide": 15,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/selectionMenu.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/shelfAvatar.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/shelfIcons.ts": {
+  "lucide": 23,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/shelfMenus.tsx": {
+  "lucide": 22,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/lib/sideComponents.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/lib/sideMenus.tsx": {
+  "lucide": 17,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/lib/turnSummaryView.ts": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/about/AboutSections.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/agent-bus/BusSettings.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/agent-bus/CleanupSection.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/agent-bus/StuckMessagesTable.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/agent-config/index.ts": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/agent-config/NewAgentPage.tsx": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/alarms/AlarmsStatus.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/alarms/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/alarms/useAlarmsStatus.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/approvals/ApprovalRules.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/approvals/ApprovalsPage.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/approvals/ApprovalToolRow.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/approvals/BrowserClaimOverlay.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/approvals/BrowserClaimPanel.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/approvals/BrowserOpenCard.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/approvals/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/approvals/PendingApprovalCard.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/approvals/UnconfirmedSteps.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/archive/ArchivedManager.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/archive/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/artifacts/ArtifactImage.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/artifacts/index.ts": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/artifacts/Library.tsx": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/artifacts/PageFrame.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/artifacts/refTarget.ts": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/artifacts/ToolRow.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/artifacts/View.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 6
+ },
+ "apps/desktop/src/renderer/src/modules/artifacts/ViewActions.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/backend-upgrade/BackendUpgradePage.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/backend-upgrade/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/backend-upgrade/RunView.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 9
+ },
+ "apps/desktop/src/renderer/src/modules/background-terminals/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/background-terminals/TerminalsStatus.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/background-terminals/useTerminalsStatus.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/baidu-pan/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/baidu-pan/PanPage.tsx": {
+  "lucide": 16,
+  "chars": 0,
+  "offTier": 17
+ },
+ "apps/desktop/src/renderer/src/modules/bookmarks/BookmarkRibbon.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/bookmarks/BookmarksList.tsx": {
+  "lucide": 13,
+  "chars": 0,
+  "offTier": 7
+ },
+ "apps/desktop/src/renderer/src/modules/bookmarks/index.ts": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/bookmarks/pins/Board.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/bookmarks/pins/calls.ts": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/bookmarks/pins/Detail.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/bookmarks/pins/Surfaces.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/bookmarks/pins/ToolRow.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/modules/browser/AddressExtras.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/modules/browser/BrowserAgentPicker.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/browser/BrowserBackgroundView.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/browser/BrowserBlockedNavigation.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/browser/BrowserBody.tsx": {
+  "lucide": 10,
+  "chars": 0,
+  "offTier": 6
+ },
+ "apps/desktop/src/renderer/src/modules/browser/BrowserControls.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/browser/BrowserLoginHint.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/browser/BrowserOwnerNotice.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/browser/BrowserSendConfirm.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/browser/BrowserTimelineViews.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/browser/HistoryBody.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/browser/IdentityAccess.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/browser/IdentityDialogs.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/browser/IdentityEditDialog.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/browser/identityMenus.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/browser/IdentitySettings.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/browser/IdentitySwitcher.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/browser/IdentitySyncSettings.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/browser/index.ts": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/browser/MediaTrayButton.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/browser/pageMenu.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/browser/PasswordParts.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/browser/SendAudit.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/browser/ServiceBody.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/browser/tabs.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/claude-accounts/AccountFlow.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/claude-accounts/ClaudeAccountsSection.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/claude-science/ClaudeSciencePage.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/claude-science/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/codex-config/index.ts": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/connection/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/conversation/FileChangeRow.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/conversation/index.ts": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/conversation/Projection.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/conversation/projectionItem.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/conversation/SideAgent.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/modules/conversation/StandardToolRow.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/conversation/TurnPeek.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/conversation/turnPeekItem.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/conversation/WebToolRow.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/delegations/ContinuationStatus.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/delegations/DelegationsPage.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/delegations/DelegationStatus.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/delegations/DetailView.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/delegations/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/delegations/refTarget.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/delegations/TreePanel.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/delegations/UpgradeWorkspace.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/delegations/useDelegationsStatus.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/desk-pet/AllPets.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/modules/desk-pet/DeskPetPage.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/desk-pet/identityRows.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/desk-pet/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/desk-pet/TrayButton.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/diff/DiffView.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/diff/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/feature-profiles/FeatureProfilesSection.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/goal/GoalStatus.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/goal/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/home/DeskSurface.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/home/Desktop.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/home/Dock.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/home/EditPanel.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/home/index.ts": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/home/InkSettings.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/home/Profile.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/home/Tiles.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/home/widgets.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/home/WidgetSettingsForm.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/input-refinement/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/input-refinement/RewriteAction.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/input-refinement/RewritePanel.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/input-refinement/RewriteSettings.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/modules/input-refinement/TemplateSettings.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/jobs/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/jobs/JobStatus.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/jobs/MarkExternalDialog.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/jobs/useJobsStatus.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/kimi-accounts/KimiAccountsSection.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/kimi-accounts/LoginPanel.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/mention-grants/GrantsSettings.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/mention-grants/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/nci/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/nci/NciSettings.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/notes/index.ts": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/notes/NoteCard.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/notes/NoteEditor.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/notes/NoteFloat.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/notes/NotesGutter.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/notes/NotesListBody.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/notes/NoteView.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/notes/TurnNotes.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/notifications/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/notifications/NotificationsPage.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/onboarding/index.ts": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/onboarding/NextUpStatesPage.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/peers/PeerDetail.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/peers/PeerParts.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/peers/PeersPage.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/AgendaCard.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/AllShelf.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/AssistantPicker.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/ContactsCard.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/CreationPolicyCard.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/CreationProgress.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/GrantsCard.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/OverlapNotice.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/OwnSchedulesCard.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/ProjectActionRow.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/ProjectRulesParts.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/ProjectScopeCard.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/QuickAdd.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/RemoteOwnerCards.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/RequestCard.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/RequestList.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/RequestToolRow.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/RequestUpdateRow.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/ScopeRulesCard.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/ShelfCreatedAgents.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/ShelfProjects.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/ShelfToday.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/TemplatesCard.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/TodayBand.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/todayMenu.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/TodaySettings.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/personal-assistants/TodayShelf.tsx": {
+  "lucide": 10,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/plan/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/plan/PlanCard.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 6
+ },
+ "apps/desktop/src/renderer/src/modules/plan/PlanStatus.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/modules/plan/usePlanStatus.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/profile-import/ProfileImportSection.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/projects/DirectorPanel.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/project-view/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/project-view/pin.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/project-view/ProjectStream.tsx": {
+  "lucide": 12,
+  "chars": 0,
+  "offTier": 6
+ },
+ "apps/desktop/src/renderer/src/modules/project-view/ProjectView.tsx": {
+  "lucide": 13,
+  "chars": 0,
+  "offTier": 7
+ },
+ "apps/desktop/src/renderer/src/modules/projects/AllProjects.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/projects/DirectorRotationDialog.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/projects/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/projects/MemberPicker.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/projects/MemoryEditRow.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/projects/MemoryPage.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 8
+ },
+ "apps/desktop/src/renderer/src/modules/projects/ProjectRootEditor.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/projects/ProjectsPage.tsx": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 6
+ },
+ "apps/desktop/src/renderer/src/modules/proxy/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/quick-chats/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/quick-chats/PendingChat.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/quick-switch/items.ts": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/quick-switch/Palette.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 4
+ },
+ "apps/desktop/src/renderer/src/modules/remote-copies/CopyPage.tsx": {
+  "lucide": 12,
+  "chars": 0,
+  "offTier": 8
+ },
+ "apps/desktop/src/renderer/src/modules/remote-copies/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/remote-copies/menu.tsx": {
+  "lucide": 8,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/running-agents/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/running-agents/RunningAgents.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/safety-grants/SafetyToolRow.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/service-notify/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/services/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/services/refTarget.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/services/RemoteAccessMark.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/services/ServiceCards.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/services/ServicesPage.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/session-search/SessionSearchPage.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/shell/index.ts": {
+  "lucide": 14,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/shell/ModulePacks.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/shell/ModulesPage.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/side-chat/index.ts": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/side-chat/SideChatBody.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/start/StartCard.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/start/TryNext.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/status-capsule/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/status-capsule/StatusCapsule.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/storage/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/storage/StoragePage.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/subagents/CollabRow.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 14
+ },
+ "apps/desktop/src/renderer/src/modules/subagents/SubagentsStatus.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/subagents/SubagentThread.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/terminal/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/terminal/RunCodeButton.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/terminal/TerminalBody.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/thread-search/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/thread-search/SearchGutter.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/updater/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/usage/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/usage/UsagePage.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 9
+ },
+ "apps/desktop/src/renderer/src/modules/users/AddDevice.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/users/DevicesSection.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/users/PeersSection.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/users/RelayEnrollments.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "apps/desktop/src/renderer/src/modules/users/RelayPairing.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/users/UsersPage.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 3
+ },
+ "apps/desktop/src/renderer/src/modules/whatsapp/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/workflows/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/workflows/WorkflowsPage.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/workspace/explorer/Explorer.tsx": {
+  "lucide": 12,
+  "chars": 0,
+  "offTier": 9
+ },
+ "apps/desktop/src/renderer/src/modules/workspace/explorer/parts.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/desktop/src/renderer/src/modules/workspace/index.ts": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/workspace/Preview.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 2
+ },
+ "apps/desktop/src/renderer/src/modules/world-clock/index.ts": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/modules/world-clock/WorldClock.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/desktop/src/renderer/src/presenter/PresenterApp.tsx": {
+  "lucide": 13,
+  "chars": 0,
+  "offTier": 5
+ },
+ "apps/ipad/src/conversation/TabletComposer.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/ipad/src/conversation/TabletConversation.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/ipad/src/conversation/TabletMedia.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/ipad/src/conversation/TabletRows.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/ipad/src/settings/HostsSettings.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/ipad/src/shelf/TabletLayout.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/ipad/src/shelf/TabletSidebar.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 0
+ },
+ "apps/ipad/src/TabletApp.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "packages/cutex-mobile/src/screens/AgentChatScreen.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 6
+ },
+ "packages/cutex-mobile/src/screens/AgentInfo.tsx": {
+  "lucide": 0,
+  "chars": 0,
+  "offTier": 2
+ },
+ "packages/cutex-mobile/src/screens/ChatParts.tsx": {
+  "lucide": 38,
+  "chars": 1,
+  "offTier": 22
+ },
+ "packages/cutex-mobile/src/screens/Composer.tsx": {
+  "lucide": 14,
+  "chars": 0,
+  "offTier": 18
+ },
+ "packages/cutex-mobile/src/screens/ComposerSheet.tsx": {
+  "lucide": 16,
+  "chars": 0,
+  "offTier": 6
+ },
+ "packages/cutex-mobile/src/screens/FilePages.tsx": {
+  "lucide": 6,
+  "chars": 0,
+  "offTier": 8
+ },
+ "packages/cutex-mobile/src/screens/GrantLine.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 0
+ },
+ "packages/cutex-mobile/src/screens/GrantSheet.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 4
+ },
+ "packages/cutex-mobile/src/screens/HostsScreen.tsx": {
+  "lucide": 7,
+  "chars": 0,
+  "offTier": 6
+ },
+ "packages/cutex-mobile/src/screens/MemosPage.tsx": {
+  "lucide": 13,
+  "chars": 0,
+  "offTier": 9
+ },
+ "packages/cutex-mobile/src/screens/MentionSheet.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 7
+ },
+ "packages/cutex-mobile/src/screens/MentionText.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 4
+ },
+ "packages/cutex-mobile/src/screens/MessageActions.tsx": {
+  "lucide": 9,
+  "chars": 0,
+  "offTier": 10
+ },
+ "packages/cutex-mobile/src/screens/PairScreen.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 0
+ },
+ "packages/cutex-mobile/src/screens/PaOverview.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 2
+ },
+ "packages/cutex-mobile/src/screens/PersonalAssistantsScreen.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 1
+ },
+ "packages/cutex-mobile/src/screens/ProfileModelSteps.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 4
+ },
+ "packages/cutex-mobile/src/screens/ProjectExtras.tsx": {
+  "lucide": 5,
+  "chars": 0,
+  "offTier": 3
+ },
+ "packages/cutex-mobile/src/screens/ProjectsTab.tsx": {
+  "lucide": 16,
+  "chars": 0,
+  "offTier": 11
+ },
+ "packages/cutex-mobile/src/screens/QrScanner.tsx": {
+  "lucide": 1,
+  "chars": 0,
+  "offTier": 1
+ },
+ "packages/cutex-mobile/src/screens/SafetyBlockCard.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 1
+ },
+ "packages/cutex-mobile/src/screens/ServiceLayer.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 2
+ },
+ "packages/cutex-mobile/src/screens/ServiceStrip.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 2
+ },
+ "packages/cutex-mobile/src/screens/WorkChatSettings.tsx": {
+  "lucide": 3,
+  "chars": 0,
+  "offTier": 3
+ },
+ "packages/cutex-mobile/src/screens/WorkNotifySettings.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 4
+ },
+ "packages/cutex-mobile/src/screens/WorkPages.tsx": {
+  "lucide": 2,
+  "chars": 0,
+  "offTier": 3
+ },
+ "packages/cutex-mobile/src/screens/WorkTab.tsx": {
+  "lucide": 24,
+  "chars": 1,
+  "offTier": 18
+ },
+ "packages/cutex-mobile/src/ui/kit.tsx": {
+  "lucide": 4,
+  "chars": 0,
+  "offTier": 1
+ },
+ "packages/cutex-mobile/src/ui/Refs.tsx": {
+  "lucide": 11,
+  "chars": 0,
+  "offTier": 3
+ }
+}

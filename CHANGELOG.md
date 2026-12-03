@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.11 "Beautiful World" (2026-12-03)
+
+- Open a project in one Shelf page for its overview, members, delegations, settings, and collaboration. An automatic Shelf entry can follow the current conversation.
+  在同一 Shelf 项目页查看概览、成员、委托、设置和协作。Shelf 中的自动项目入口可跟随当前会话。
+- Presenter View puts the audience and presenter in separate windows. Choose a display for the audience and use the deck's own presenter page when available.
+  演讲者视图使用独立的观众窗口和演讲者窗口。可指定观众屏幕，并在演示文稿提供时使用其专属演讲者页面。
+- Customize the desktop with floating bars, per-widget backgrounds and text colors, and cover images up to 4K. Oversized images are reduced to fit where supported.
+  桌面支持悬浮栏、逐个小组件设置背景和文字颜色，以及最高 4K 的封面。支持的入口会自动缩小超出限制的图片。
+- On compatible hosts, forward image attachments by reference and view forwarded images when access allows. Personal assistants can manage communication permissions and review recent receipts.
+  在兼容主机上，可通过引用转发图片附件，并在有访问权限时查看。个人助理可管理联络权限、查看近期回执。
+- Delegations can be filtered for anomalies. Service and job tables adapt to narrower panes, and failed recurring tasks link to their details.
+  委托支持按异常筛选。服务与作业表格会适配较窄的窗格，定期任务失败通知可打开详情。
+
 ## 0.2.10 "Beautiful World" (2026-11-28)
 
 - Edit images attached to a message or opened in the viewer. Crop, rotate, annotate or redact parts of an image. The viewer's controls stay accessible while zoomed in.

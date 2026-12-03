@@ -104,7 +104,8 @@ function Dialog({ groupId, tab, hostId }: { groupId: string; tab: AgentListTab; 
   const choice = (g: GroupChoice): MenuEntry => ({
     label: g.name,
     icon: <Badge g={g} />,
-    hint: g.id === groupId && g.hostId === hostId ? "✓" : g.offline ? String(g.offline) : undefined,
+    checked: g.id === groupId && g.hostId === hostId,
+    hint: !(g.id === groupId && g.hostId === hostId) && g.offline ? String(g.offline) : undefined,
     onSelect: () => openAgentList(g.id, "offline", g.hostId === scope.focus ? undefined : g.hostId),
   });
   // Several hosts: one labelled section per host (its mark + name), else the plain list.

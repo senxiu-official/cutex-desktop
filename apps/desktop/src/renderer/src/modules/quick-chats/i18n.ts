@@ -5,7 +5,7 @@ export const zhCN = {
   "quick-chats.nav": "快速启动",
   "quick-chats.navWith": "用其他 Profile 快速启动",
   "quick-chats.defaultProfile": "默认",
-  "quick-chats.navCreating": "正在创建工作…",
+  "quick-chats.navCreating": "正在创建快速对话…",
   "quick-chats.menuHint": "右键点击：用其他 Profile 快速启动",
 } as const;
 

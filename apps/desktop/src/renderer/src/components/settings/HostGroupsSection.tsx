@@ -15,7 +15,9 @@ import { saveHostGroups, setViewScope, useHostScope } from "../../lib/useHostSco
 import { settingsControlChanged, useSettingsCard } from "../../lib/settingsDrafts";
 import { useApp } from "../../store";
 import { HostDot } from "../HostMark";
-import { Button, Section, TextInput, SettingsGroup } from "./Form";
+import { Button, InfoTip, Section, TextInput, SettingsGroup } from "./Form";
+import { ColorChoices } from "../ColorChoices";
+import { HOST_CYAN_BLUE } from "../../lib/colorRange";
 import { Tag } from "../../components/Tag";
 
 /** DOM id of a group's row (host card tags scroll here). */
@@ -23,19 +25,24 @@ export const hostGroupRowId = (groupId: string) => `${settingsAnchorId("hostGrou
 
 const RING = "ring-2 ring-foreground ring-offset-2 ring-offset-surface";
 
-/** Palette swatches + a custom color; `onNone` adds a "no color" swatch first. */
-export function SwatchPicker({ value, onChange, onNone, label, customLabel, noneLabel }: { value: string | null; onChange(color: string): void; onNone?(): void; label: string; customLabel: string; noneLabel?: string }) {
+/**
+ * A host / host group colour (owner 2026-12-03: the shared picker, components/ColorChoices): `onNone`'s 「无」 first, the
+ * colours hosts get by default (HOST_PALETTE), then the shared range without its cyan and blue hues (project colours use
+ * those; HOST_CYAN_BLUE), then any custom colour — a custom one may be anything. The reason is in the (i).
+ */
+export function SwatchPicker({ value, onChange, onNone, label, customLabel, noneLabel }: { value: string | null; onChange(color: string): unknown; onNone?(): unknown; label: string; customLabel: string; noneLabel?: string }) {
+  const { t } = useI18n();
   const current = value?.toLowerCase() ?? null;
-  const custom = current !== null && !(HOST_PALETTE as readonly string[]).includes(current);
   return (
-    <span className="flex items-center gap-1.5">
-      {onNone && <button type="button" onClick={(e) => settingsControlChanged(e.currentTarget, onNone())} title={noneLabel} aria-label={noneLabel} aria-pressed={current === null} className={`h-4 w-4 rounded-full border border-subtle bg-[linear-gradient(135deg,transparent_45%,var(--color-subtle)_45%,var(--color-subtle)_55%,transparent_55%)] ${current === null ? RING : ""}`} />}
-      {HOST_PALETTE.map((c) => (
-        <button key={c} type="button" onClick={(e) => settingsControlChanged(e.currentTarget, onChange(c))} title={c} aria-label={`${label} ${c}`} aria-pressed={current === c} className={`h-4 w-4 rounded-full ${current === c ? RING : ""}`} style={{ background: c }} />
-      ))}
-      <label title={customLabel} className={`relative h-4 w-4 cursor-pointer overflow-hidden rounded-full border border-dashed border-subtle ${custom ? RING : ""}`} style={custom ? { background: current! } : undefined}>
-        <input type="color" aria-label={customLabel} value={current ?? "#888888"} data-settings-control="" onChange={(e) => settingsControlChanged(e.currentTarget, onChange(e.target.value))} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-      </label>
+    <span className="flex min-w-0 flex-col" data-host-color-picker="" aria-label={label}>
+      <ColorChoices value={current} hide={[...HOST_PALETTE, ...HOST_CYAN_BLUE]} fallback="#888888" onChange={(c, el) => settingsControlChanged(el, onChange(c))}
+        leading={<>
+          {onNone && <button type="button" onClick={(e) => settingsControlChanged(e.currentTarget, onNone())} title={noneLabel} aria-label={noneLabel} aria-pressed={current === null} className={`h-5 w-5 rounded-full border border-subtle bg-[linear-gradient(135deg,transparent_45%,var(--color-subtle)_45%,var(--color-subtle)_55%,transparent_55%)] ${current === null ? RING : ""}`} />}
+          {HOST_PALETTE.map((c) => (
+            <button key={c} type="button" onClick={(e) => settingsControlChanged(e.currentTarget, onChange(c))} title={c} aria-label={`${label} ${c}`} aria-pressed={current === c} data-host-default-color={c} className={`h-5 w-5 rounded-full border border-foreground/20 ${current === c ? RING : ""}`} style={{ background: c }} />
+          ))}
+          <InfoTip>{t("host.colorHint")}</InfoTip>
+        </>} />
     </span>
   );
 }
@@ -156,8 +163,8 @@ function GroupRow({ group, index, count, apply }: { group: HostGroup; index: num
           <span className="shrink-0 pt-0.5">{t("hostGroups.members")}</span>
           <MemberChips hosts={scope.hosts} members={group.hosts} onToggle={(hostId) => void run({ kind: "toggleMember", id: group.id, hostId })} />
         </span>
-        <span className="flex items-center gap-2">
-          {t("hostGroups.color")}
+        <span className="flex items-start gap-2">
+          <span className="shrink-0 pt-0.5">{t("hostGroups.color")}</span>
           <SwatchPicker
             value={group.color ?? null}
             label={t("hostGroups.color")}
@@ -218,8 +225,8 @@ function NewGroupForm({ groups, apply, onDone }: { groups: readonly HostGroup[];
           <span className="shrink-0 pt-0.5">{t("hostGroups.members")}</span>
           <MemberChips hosts={scope.hosts} members={members} onToggle={(id) => (card.changed(), setMembers((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id])))} />
         </span>
-        <span className="flex items-center gap-2">
-          {t("hostGroups.color")}
+        <span className="flex items-start gap-2">
+          <span className="shrink-0 pt-0.5">{t("hostGroups.color")}</span>
           <SwatchPicker value={color} label={t("hostGroups.color")} customLabel={t("host.colorCustom")} noneLabel={t("hostGroups.colorNone")} onNone={() => setColor(null)} onChange={setColor} />
         </span>
       </div>

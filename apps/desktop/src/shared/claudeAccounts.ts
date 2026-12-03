@@ -118,7 +118,7 @@ export type ClaudeAccountRemoveResult = { ok: true; removed: ClaudeAccountRemove
 
 /** `GET /v2/profiles/{p}/quota` with cutex's `source` and `nativeQuota` (profileQuota keeps only the gauges). */
 export interface ProfileQuotaDetail {
-  /** `native` | `claude` | `claudeApi` | `quotaConfig` | null. */
+  /** `native` | `claude` | `claudeApi` | `quotaConfig` | `antigravity` (r308 Gemini) | null. */
   source: string | null;
   gauges: QuotaGauge[];
   nativeQuota: Record<string, unknown> | null;

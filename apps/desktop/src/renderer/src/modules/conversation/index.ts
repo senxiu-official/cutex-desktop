@@ -15,6 +15,7 @@ import { defineModule } from "../slots";
 import { AgentToolRow, AskReceivedRow, ResultsReceivedRow } from "./TimelineRows";
 import { turnPeekComponent } from "./turnPeekItem";
 import { projectionComponent } from "./projectionItem";
+import { agentViewComponent } from "./agentViewItem";
 import { lazyPage } from "../../lib/lazyPage";
 
 // Loaded on first open (lib/lazyPage).
@@ -26,7 +27,7 @@ export default defineModule({
   descriptionKey: "conversation.description",
   required: true,
   contributes: {
-    "settings.page": [{ id: "conversation.settings", page: "conversation", group: "app", order: 300, icon: MessageSquareText, titleKey: "settings.panel.conversation", source: "local", hintKey: "settings.pageHint.conversation", Page: ConversationPage, sections: [{ anchor: "titleBar", titleKey: "shell.sidebar.titleBar", keywords: ["appearance.titleTwoLines", "appearance.runtimeButton"] }, { anchor: "display", titleKey: "conversation.display", keywords: ["conversation.reasoningView", "conversation.interactions", "conversation.agentMessages", "conversation.timelineIntro", "conversation.turnSummary", "appearance.messageImages", "notes.showTimeline", "notes.showTimelineHint"] }, { anchor: "fold", titleKey: "conversation.longSection", keywords: ["conversation.timelineTurns", "appearance.fold", "appearance.foldLong", "appearance.foldLines", "appearance.foldLong.mine", "appearance.foldLong.all"] }] }],
+    "settings.page": [{ id: "conversation.settings", page: "conversation", group: "app", order: 300, icon: MessageSquareText, titleKey: "settings.panel.conversation", source: "local", hintKey: "settings.pageHint.conversation", Page: ConversationPage, sections: [{ anchor: "titleBar", titleKey: "shell.sidebar.titleBar", keywords: ["appearance.titleTwoLines", "appearance.runtimeButton"] }, { anchor: "display", titleKey: "conversation.display", keywords: ["conversation.reasoningView", "conversation.interactions", "conversation.agentMessages", "conversation.timelineIntro", "conversation.showMyAvatar", "conversation.turnSummary", "appearance.messageImages", "notes.showTimeline", "notes.showTimelineHint"] }, { anchor: "fold", titleKey: "conversation.longSection", keywords: ["conversation.timelineTurns", "appearance.fold", "appearance.foldLong", "appearance.foldLines", "appearance.foldLong.mine", "appearance.foldLong.all"] }] }],
     // Delegation ASK / results are rendered by schema whatever the host supports (baseline, O6).
     "timeline.received": [
       { id: "conversation.delegationAsk", order: 200, schemas: ["cutex.delegation-ask.v1"], Row: AskReceivedRow },
@@ -42,7 +43,8 @@ export default defineModule({
     // The turn reference (§19.4): ungated, like the timeline it reads. v1.17 (§24.4): another agent's
     // live conversation (`conversation.agent`, v1.16) is a conversation pane now — no side component.
     // §24.13 (owner 2026-10-21): a projection — another agent's live conversation in the focused conversation's Shelf.
-    "side.component": [turnPeekComponent, projectionComponent],
+    // 智能体视图 (owner 2026-12-03): the agent's status panels in one Shelf card, beside 项目视图.
+    "side.component": [turnPeekComponent, projectionComponent, agentViewComponent],
     // 并排打开 in every agent menu (sidebar row, title bar, 全部 agent dialog, agent links): a second workspace beside,
     // the same plan as Ctrl/⌘ + click on a sidebar row (lib/workspaceEffects; the shell's own 在旁边打开 row folded into this, 2026-11-05).
     "ref.action": [{ id: "conversation.openAgentSide", titleKey: "conversation.agent.openSide", infoKey: "conversation.agent.openSideInfo", icon: Columns2, kinds: ["agent"], run: async (ref) => {

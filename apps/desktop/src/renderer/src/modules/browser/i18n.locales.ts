@@ -1,8 +1,15 @@
 import type { zhCN } from "./i18n";
 import { browserIdentityZhHantCN } from "./identityMessages";
+import { browserAccessZhHantCN } from "./accessMessages";
 const zhHantCN = {
   ...(browserIdentityZhHantCN as Record<keyof typeof import("./identityMessages").browserIdentityZhCN, string>),
+  ...browserAccessZhHantCN,
   "browser.blockedNav.notice": "已攔下一次自動跳轉：{host}",
+  "browser.presenter.page": "正在演示，觀眾窗口單獨顯示",
+  "browser.presenter.pageLost": "投影已斷開，觀眾窗口已隱藏",
+  "browser.presenter.pageWindow": "正在演示，演講者頁在單獨窗口",
+  "browser.presenter.reshow": "重新放置",
+  "browser.presenter.reshowHint": "把觀眾窗口放到另一塊屏幕並全屏；只有一塊屏幕時放在此屏幕右下角。",
   "browser.blockedNav.open": "仍然打開",
   "browser.blockedNav.opening": "正在打開…",
   "browser.blockedNav.openDesktop": "仍然在本機打開",
@@ -17,6 +24,9 @@ const zhHantCN = {
   "browser.ownerNotice.popup": "網頁想打開新窗口：{host}",
   "browser.ownerNotice.popupOpen": "打開",
   "browser.ownerNotice.popupHint": "在新標籤頁打開：{url}",
+  "browser.ownerNotice.show": "{agent} 要在這個標籤裏輸入或左鍵點擊",
+  "browser.ownerNotice.showOpen": "顯示這個標籤",
+  "browser.ownerNotice.showHint": "顯示這個標籤並把光標放進頁面，{agent} 就能繼續填寫和左鍵點擊：{url}",
   "browser.sitePermission.held": "{origin} 想使用{permissions}：Cutex 窗口已最小化或隱藏。恢復窗口後會彈出系統對話框讓你選擇，網頁會等你回答；2 分鐘內沒恢復按阻止處理（不記住）。",
   "browser.blocked.permissionHeld": "{origin} 想使用{permissions}：恢復 Cutex 窗口後會彈出詢問（2 分鐘內有效）。",
   "browser.carrierFrameRate": "後臺網頁幀率",
@@ -34,6 +44,10 @@ const zhHantCN = {
   "browser.copyServiceLink": "複製 cutex 鏈接",
   "browser.error.serviceManuallyStopped": "這個服務已被手動停止。請到「服務」頁選擇「啓動」；重新加載不會啓動它。",
   "browser.error.serviceWakeFailed": "服務未能完成喚醒。請到「服務」頁查看日誌，再選擇「喚醒」重試；不會自動重試啓動。",
+  "browser.error.identityNotAllowed": "這個{{agent}}未獲准使用該瀏覽器身份。可在「設置」的瀏覽器身份裏修改「誰能用」。",
+  "browser.error.identityUnknown": "沒有找到這個瀏覽器身份，請檢查名稱後再試。",
+  "browser.error.identityAmbiguous": "有多個瀏覽器身份同名，請改名後再試。",
+  "browser.error.noMatchingTab": "沒有可交給{{agent}}的標籤。請先打開要交出的頁面。",
 };
 declare module "../i18nCatalog" { interface ModuleZhHantMessages extends Record<keyof typeof zhHantCN, string> {} }
 

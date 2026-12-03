@@ -1,4 +1,7 @@
-import type { AliasFields } from "./modelResolution";
+import type { ApprovalKind, ApprovalRule, ApprovalRuleDraft, PersonalAssistantsApi } from "@cutex-desktop/cutex-client";
+import type { PaContactsApi } from "./paContacts";
+import type { PaProjectCreationSelection } from "@cutex-desktop/cutex-client/personalAssistants";
+import type { AliasFields } from "@cutex-desktop/cutex-client/models";
 import type { SessionForkRequest, SessionForkResult, SessionForkPreview, SessionForkPreviewRequest } from "./sessionFork";
 import type { AgentMcpResult } from "./sessionMcp";
 import type { FilesRevertRequest, FilesRevertResult } from "./filesRevert";
@@ -61,6 +64,7 @@ import type { SideChat, SideMessageInput, SideOpenInput, SideOpenResult, SideRep
 import type { CcSwitchImportItem, CcSwitchImportList, CcSwitchImportResult } from "./ccSwitchImport";
 import type { CreateAbandonResult, EffortFallback } from "./createAbandon";
 import type { ResetConsumeResult, ResetCreditsView } from "./resetCredits";
+import type { ResetSchedulePolicy, ResetScheduleView } from "./resetCreditSchedule";
 import type { ClaudeAccountCreate, ClaudeAccountList, ClaudeAccountRemoveResult, ClaudeAccountResult, ProfileQuotaDetail } from "./claudeAccounts";
 import type { KimiAccountList, KimiAccountRemoveResult, KimiAccountResult, KimiLoginResult, KimiRegion } from "./kimiAccounts";
 import type { AlarmCancelResult, AlarmList } from "./alarms";
@@ -122,7 +126,6 @@ export interface SidebarSnapshot {
   /** Renderer only: the host's list kept from an earlier run (lib/sidebarCache), shown until its own list is read. */
   cached?: true;
 }
-
 
 /** One quota gauge (cutex `GET /v2/profiles/{profile}/quota`, or derived from codex rate limits). */
 export interface QuotaGauge {
@@ -187,7 +190,7 @@ export interface QuotaConfigView {
 
 export interface CapabilitiesView {
   /** r260 non-durable text opt-in (normalized into featureList by main). */
-  features?: { runtimePruneV1?: boolean; liveTextDeltas?: boolean; ownerAdmissionHeldV1?: boolean; ownerAdmissionStateV1?: boolean; ownerAdmissionBusyV1?: boolean; formalAgentNameRenameV1?: boolean; quickChatPromoteV1?: boolean; baiduPan?: boolean; servicesWorkersV1?: boolean; profileAvatarStyleTheme32?: boolean };
+  features?: { runtimePruneV1?: boolean; liveTextDeltas?: boolean; ownerAdmissionHeldV1?: boolean; ownerAdmissionStateV1?: boolean; ownerAdmissionBusyV1?: boolean; formalAgentNameRenameV1?: boolean; quickChatPromoteV1?: boolean; baiduPan?: boolean; servicesWorkersV1?: boolean; profileAvatarStyleTheme32?: boolean; profileModelVisibility?: boolean; sessionAvatarPictures?: boolean; peerAgentAvatarPictures?: boolean };
   /** r258 native event media references (also advertised in featureList). */
   eventMediaBlobs?: boolean;
   /** Build identity (cutex r224+; absent on older cutex). */
@@ -461,7 +464,7 @@ export interface ProfileItem extends ProfileVariantFields {
 }
 
 /** Kinds `POST /v2/profiles` creates (cutex `profile-create`). */
-export type ProfileCreateKind = "chatgpt" | "claude" | "apiKey" | "dsh" | "kimi";
+export type ProfileCreateKind = "chatgpt" | "claude" | "apiKey" | "dsh" | "kimi" | "antigravity";
 
 export interface DshProfileOptions {
   model: string;
@@ -778,6 +781,17 @@ export interface ModelContextSupport {
 
 export interface CatalogModel extends AliasFields {
   id: string;
+  /** cutex profile-model visibility (r300-kit): `hide` = left out of the composer's model menu, still listed and
+   *  editable on the Profile page (lib/modelVisibility). Absent on older cutex. */
+  visibility?: "list" | "hide";
+  /** The owner chose `visibility` (false: the backend default, e.g. non-chat models start hidden). */
+  visibilityOwnerSet?: boolean;
+  /** Row revision for `expectedRevision`: an opaque 64-character hex string (a stale one answers 409 revision_conflict). */
+  revision?: string | null;
+  /** Codex `modelSpecialty` (search, image, …) when the provider metadata names one. */
+  modelSpecialty?: string | null;
+  /** Mock / pre-contract spelling of `visibility: "hide"` (read only). */
+  hidden?: boolean;
   /** Actual upstream model for a named configuration; absent/null for ordinary model rows. */
   requestModel?: string | null;
   /** cutex `profile-model-display-names`: this profile's name for the entry (null = none). */
@@ -806,7 +820,7 @@ export interface CatalogModel extends AliasFields {
   effortSupportKnown?: boolean;
   /** cutex resolved-reasoning-effort: the owner's own level for this model (null = none). */
   modelReasoningEffort?: string | null;
-  /** cutex resolved-reasoning-effort: the resolution a new agent on this row gets (read with shared/modelResolution). */
+  /** cutex resolved-reasoning-effort: the resolution a new agent on this row gets (read with cutex-client models/modelResolution). */
   reasoningEffort?: unknown;
 }
 
@@ -843,6 +857,8 @@ export interface ProfileModelsView {
   catalogSupported: boolean;
   /** Requires both profile-model-variants and a compatible native runtime. */
   modelVariantsSupported?: boolean;
+  /** cutex profile-model visibility: this Profile's rows take `visibility` writes (absent on older cutex). */
+  modelVisibilitySupported?: boolean;
   /** Older daemons only expose editable catalogs for API-key discovery. */
   discoverySupported?: boolean;
   /** Absent on older cutex. */
@@ -871,7 +887,9 @@ export interface ProfileModelsView {
   precedence: unknown;
 }
 
-export type CatalogModelPatch = Partial<Pick<CatalogModel, "requestModel" | "displayName" | "contextWindow" | "maxContextWindow" | "autoCompactTokenLimit" | "autoCompactPercent" | "effectiveContextWindowPercent" | "inputModalities" | "supportedReasoningEfforts" | "defaultReasoningEffort">> & {
+export type CatalogModelPatch = Partial<Pick<CatalogModel, "requestModel" | "displayName" | "contextWindow" | "maxContextWindow" | "autoCompactTokenLimit" | "autoCompactPercent" | "effectiveContextWindowPercent" | "inputModalities" | "supportedReasoningEfforts" | "defaultReasoningEffort" | "visibility">> & {
+  /** With `visibility`: the row's `revision` (opaque hex string); cutex answers 409 revision_conflict when it is stale. */
+  expectedRevision?: string;
   /** P13 B: drop the row's upgrade-preserved window / compaction (the owner's own setting shows again). A separate
    *  request: never together with an edit of the same field (cutex refuses it). */
   restorePreservedContextWindow?: true;
@@ -1117,7 +1135,7 @@ export type AgentHarnessSectionId = "cutex" | "agentsMdUser" | "agentsMdProject"
 /** `GET /v2/sessions/{id}/harness` (cutex `agent-harness`, root): the launch text cutex adds, rendered now. */
 export interface AgentHarnessPreview {
   cutexSessionId: string;
-  runtime: "codex" | "claude" | "dsh" | "kimi";
+  runtime: "codex" | "claude" | "dsh" | "kimi" | "antigravity";
   enabled: boolean;
   /** The `# Cutex` section (rendered also when disabled). */
   harness: string;
@@ -1179,6 +1197,29 @@ export interface PairingApproveTexts {
 }
 /** Allow: done, the owner said no in the dialog (`canceled`), or the request is no longer the one shown (`changed`). */
 export type PairingApproveResult = { ok: true; invite: PairingInviteView | null } | { ok: false; canceled: true } | { ok: false; changed: true } | { ok: false; error: import("./users").UsersRefusal };
+
+/** 中继开通 (cutex-client relayEnrollments.ts): one pending CSR enrollment; display fields only. */
+export type RelayEnrollmentView = import("@cutex-desktop/cutex-client").RelayEnrollment;
+/** One issued relay client certificate (never its PEM). */
+export type RelayCertificateView = import("@cutex-desktop/cutex-client").RelayCertificate;
+/** The three values of the enrollment the owner looked at (main approves only that exact row). */
+export interface RelayEnrollmentPick {
+  enrollmentId: string;
+  csrSha256: string;
+  keySha256: string;
+}
+/** Main's native confirm before issuing a relay certificate: `{host}`, `{device}`, `{code}`, `{csr}`, `{key}` come from the host's list (code and both fingerprints are always shown). */
+export interface RelayApproveTexts {
+  title: string;
+  message: string;
+  detail: string;
+  allow: string;
+  cancel: string;
+}
+/** Main's native confirm before revoking: `{host}`, `{device}`, `{id}`. */
+export type RelayRevokeTexts = RelayApproveTexts;
+export type RelayApproveResult = { ok: true } | { ok: false; canceled: true } | { ok: false; changed: true } | { ok: false; error: import("./users").UsersRefusal };
+export type RelayRevokeResult = RelayApproveResult;
 
 /** `GET /v2/client-tokens` row: metadata only, the token itself never leaves cutex. */
 export interface ClientTokenView {
@@ -1256,28 +1297,7 @@ export interface ApprovalRecord {
   ruleRevision?: number | null;
 }
 
-export type ApprovalKind = "managed_service" | "service_lifetime" | "static_root" | "agent_profile" | "ask_delivery" | "browser_claim" | "browser_open" | "workflow_run" | "personal_assistant_write";
-export type ApprovalRuleExpiryMode = "turn" | "hour" | "today" | "revoked";
-export interface ApprovalRuleDraft {
-  enabled: boolean;
-  subject: { type: "agent"; cutexSessionId: string; displayName?: string | null };
-  projectId?: string | null;
-  kinds: ApprovalKind[];
-  constraints: { profileIds?: string[]; workflow?: { maxAgents?: number; maxTokens?: number } };
-  expiry: { mode: ApprovalRuleExpiryMode; expiresAt?: string | null; turn?: { runtimeGeneration: number; turnId: string } | null };
-  highRiskKindsExplicit: ApprovalKind[];
-}
-export interface ApprovalRule extends ApprovalRuleDraft {
-  ruleId: string;
-  revision: number;
-  createdAt: string;
-  updatedAt: string;
-  createdBy: string;
-  source?: "role" | null;
-  grantedBy?: "role:director" | null;
-  lastMatchedAt?: string | null;
-  expired: boolean;
-}
+export type { ApprovalKind, ApprovalRule, ApprovalRuleDraft, ApprovalRuleExpiryMode } from "@cutex-desktop/cutex-client";
 export interface ApprovalRuleCatalogItem { kind: ApprovalKind; risk: "medium" | "high" | "dynamic"; compositeRisk: boolean; constraints: string[] }
 export interface ApprovalRulesView { contractVersion: 1; hostId: string; revision: number; catalog: ApprovalRuleCatalogItem[]; rules: ApprovalRule[] }
 export interface ApprovalRuleAudit { auditId: string; at: string; action: string; ruleId?: string | null; ruleRevision?: number | null; actor: string; requesterCutexSessionId?: string | null; projectId?: string | null; kind?: ApprovalKind | null; risk?: "low" | "medium" | "high" | null; requestSha256?: string | null; approvalId?: string | null; result: string; details: unknown }
@@ -1386,6 +1406,9 @@ export interface RuntimePackageRunItem {
   backOnline: boolean | null;
   previousRuntimeVersion: string | null;
   targetRuntimeVersion: string | null;
+  /** Desktop-only (Claude batch): what to show for the two versions above when they are release identities. */
+  previousRuntimeLabel?: string | null;
+  targetRuntimeLabel?: string | null;
   previousFacadeRelease: string | null;
   targetFacadeRelease: string | null;
   actionId: string | null;
@@ -1565,7 +1588,7 @@ export interface StuckBusDiscarded {
 
 export type StuckBusDiscardResult = { ok: true; discarded: StuckBusDiscarded } | { ok: false; error: CutexRefusal };
 
-/** cutex resolved-reasoning-effort: Claude `model/list` rows carry the SDK alias resolution (shared/modelResolution). */
+/** cutex resolved-reasoning-effort: Claude `model/list` rows carry the SDK alias resolution (cutex-client models/modelResolution). */
 export interface ModelOption extends AliasFields {
   id: string;
   model: string;
@@ -1578,6 +1601,12 @@ export interface ModelOption extends AliasFields {
   inputModalities: string[];
   /** The model's Fast service tier id (`priority`) from `serviceTiers`; null / absent = no Fast mode (shared/fastMode). */
   fastTier?: string | null;
+  /** The model's tiers above standard (Fast / Ultrafast) from `serviceTiers` (shared/fastMode speedTiersOf); absent on older mains. */
+  speedTiers?: import("./fastMode").SpeedTier[];
+  /** Hidden from the composer's model menu (listed with `includeHidden`, so a hidden current model is not 「不支持」). */
+  hidden?: boolean;
+  /** Codex `Model.modelSpecialty` (search, image, …), when the backend fills it: the menu puts it under 专用模型. */
+  specialty?: string;
 }
 
 export type ServerRequestReply = { result: unknown } | { error: { code: number; message: string } };
@@ -1686,7 +1715,7 @@ export type ImageActionInput = { kind: "media" | "blob"; sessionId: string; sha2
   | { kind: "inline"; dataUrl: string };
 export type ImageActionResult = { status: "copied" | "saved" | "cancelled" };
 
-export interface DaemonApi extends StorageCleanupApi {
+export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi, "paOverview">, PaContactsApi {
   storage(): Promise<StorageOverview | null>;
   storageRefresh(stores?: string[]): Promise<StorageRefresh>;
   storageItems(storeId: string, query?: StorageItemQuery): Promise<StorageItemsPage>;
@@ -1706,35 +1735,6 @@ export interface DaemonApi extends StorageCleanupApi {
   sessionSearch(query: SessionSearchQuery): Promise<SessionSearchResponse>;
   /** history-turn-read: one search result's turn as plain text with its times (the search page's preview); null = no such turn. */
   sessionSearchTurn(sessionId: string, turnId: string): Promise<SearchTurnPreview | null>;
-  // ---- 个人助理 (cutex r295 personal-assistants-local-v1, r296 recurring / owner views; main/personalAssistantsApi.ts) ----
-  paScopeRules(id: string): Promise<import("./personalAssistantsPhase1").PaScopeRuleSet>;
-  paScopeRulesSave(id: string, body: import("./personalAssistantsPhase1").PaScopeSaveInput): Promise<import("./personalAssistantsPhase1").PaScopeRuleSet>;
-  paBrief(id: string): Promise<import("./personalAssistantsPhase1").PaBriefView>;
-  paBriefSchedule(id: string, body: import("./personalAssistantsPhase1").PaBriefScheduleInput): Promise<import("./personalAssistantsPhase1").PaBriefView>;
-  paReminderCreate(id: string, body: import("./personalAssistantsPhase1").PaReminderCreateInput): Promise<import("./personalAssistants").PaReminder>;
-  ownerPinCreate(body: import("./personalAssistantsPhase1").OwnerPinCreateInput): Promise<import("./ownerPins").OwnerPin>;
-  paCreateOptions(): Promise<import("./personalAssistants").PaCreateOptions>;
-  paList(query?: { cursor?: string | null; limit?: number }): Promise<import("./personalAssistants").PaList>;
-  paGet(id: string): Promise<import("./personalAssistants").PaView>;
-  paCreate(input: import("./personalAssistants").PaCreateInput): Promise<import("./personalAssistants").PaView>;
-  paUpdate(id: string, input: import("./personalAssistants").PaUpdateInput): Promise<import("./personalAssistants").PaView>;
-  paAgenda(id: string, query?: import("./personalAssistants").PaAgendaQuery): Promise<import("./personalAssistants").PaAgenda>;
-  paAudit(id: string, query?: { cursor?: number | null; limit?: number }): Promise<import("./personalAssistants").PaAuditPage>;
-  paRequests(id: string, query?: import("./personalAssistants").PaRequestsQuery): Promise<import("./personalAssistants").PaRequestPage>;
-  paRequest(id: string, requestId: string): Promise<import("./personalAssistants").PaRequestDetail>;
-  paConfirm(id: string, requestId: string, input: import("./personalAssistants").PaConfirmInput): Promise<import("./personalAssistants").PaRequest>;
-  paCancel(id: string, requestId: string, input: import("./personalAssistants").PaCancelInput): Promise<import("./personalAssistants").PaRequest>;
-  /** r296 owner query: requests of every assistant for a project and/or a Director seat (newest first). */
-  paOwnerRequests(query: import("./personalAssistants").PaOwnerRequestsQuery): Promise<import("./personalAssistants").PaRequestPage>;
-  paNotes(id: string, query?: import("./personalAssistants").PaNotesQuery): Promise<import("./personalAssistants").PaNotePage>;
-  paTemplates(id: string, query?: { cursor?: string | null; limit?: number }): Promise<import("./personalAssistants").PaTemplatePage>;
-  /** A new 定期任务 (`key` null) or the re-confirmation of one (resume, change, after the assistant / Director changed). */
-  paTemplateConfirm(id: string, key: string | null, input: import("./personalAssistants").PaTemplateConfirmInput): Promise<import("./personalAssistants").PaTemplate>;
-  paTemplateStop(id: string, key: string, how: "pause" | "cancel", input: import("./personalAssistants").PaTemplateStopInput): Promise<import("./personalAssistants").PaTemplate>;
-  paTemplateRuns(id: string, key: string, query?: { cursor?: string | null; limit?: number }): Promise<import("./personalAssistants").PaRunPage>;
-  paCalendar(id: string): Promise<import("./personalAssistants").PaCalendarInfo>;
-  paCalendarImport(id: string, input: import("./personalAssistants").PaCalendarImport): Promise<import("./personalAssistants").PaCalendarInfo>;
-  paCalendarClear(id: string, input: import("./personalAssistants").PaCalendarClear): Promise<import("./personalAssistants").PaCalendarInfo>;
   daemonState(): Promise<DaemonState>;
   /** `GET /v2/fs/dirs` (fs-dir-browse): the in-app folder browser on a remote host; null on older cutex. */
   browseDirs(path?: string): Promise<DirBrowse | null>;
@@ -1764,6 +1764,11 @@ export interface DaemonApi extends StorageCleanupApi {
   historyMedia(sessionId: string, sha256: string, expected?: HistoryMediaExpected): Promise<HistoryMediaPayload | null>;
   /** r258 durable event blob. Separate from the older owner-only history-media route. */
   eventBlob(sessionId: string, sha256: string, expected?: HistoryMediaExpected): Promise<HistoryMediaPayload | null>;
+  /**
+   * owner-attachment-history-read-v1: an owner image forwarded to the agent `sessionId` (the recipient), by its
+   * `cutex:attachment/<uuid>` reference. Only a canonical lowercase UUID is accepted; null on 404 / no image.
+   */
+  receivedImage(sessionId: string, ref: string): Promise<HistoryMediaPayload | null>;
   /** Explicit owner image actions. Main chooses save paths and reads only authenticated session media. */
   imageAction(input: ImageActionInput, action: "copy" | "save"): Promise<ImageActionResult>;
   /** Start streaming events for a session from the bootstrap checkpoint. */
@@ -1792,6 +1797,24 @@ export interface DaemonApi extends StorageCleanupApi {
   profileResetCredits(profile: string, refresh?: boolean): Promise<ResetCreditsView | null>;
   /** Use one reset credit (owner click after the confirm dialog only); the same key never uses a second one. */
   consumeResetCredit(profile: string, body: { idempotencyKey: string; creditId?: string | null }): Promise<ResetConsumeResult>;
+  /** Automatic use of reset credits before expiry (cutex `profile-reset-credit-schedule`, Root only); null when the route is missing. */
+  profileResetSchedule(profile: string): Promise<ResetScheduleView | null>;
+  /** Save the policy against the revision shown (409: changed elsewhere; 400: invalid). */
+  saveProfileResetSchedule(profile: string, body: { expectedRevision: number; policy: ResetSchedulePolicy }): Promise<ResetScheduleView | null>;
+  /**
+   * Mention grants v1 (cutex-client mentions/grants, management feature `mention-grants-v1`; the renderer calls none of these
+   * without it). Refusals come back as `ok: false` with the host's `{code, retryable, chipId?, messageId?}`.
+   * resolve: a pure preview of one chip on the recipient's host.
+   */
+  mentionGrantResolve(body: { recipient: import("@cutex-desktop/cutex-client/mentions").GrantAgent; resource: import("@cutex-desktop/cutex-client/mentions").GrantResource; actionId?: string }): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").GrantPreview>>;
+  /** On the resource's host when it is not the recipient's: a preparation the send then names (confers no right). */
+  mentionGrantPrepare(body: { clientMessageId: string; actionId: string; intent: import("@cutex-desktop/cutex-client/mentions").GrantIntent }): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").GrantPreparation>>;
+  /** Roots (no parentId) or one root's children; `cursor` from the previous page. */
+  mentionGrantList(query: { parentId?: string; state?: import("@cutex-desktop/cutex-client/mentions").GrantState; cursor?: string }): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").GrantPage>>;
+  mentionGrantGet(grantId: string): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").Grant>>;
+  mentionGrantRevoke(grantId: string, body: { actionId: string; expectedRevision: number }): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").GrantRevokeResult>>;
+  /** The durable receipt of a grant-bearing message (after an uncertain send; the timeline's record). */
+  mentionGrantSubmission(messageId: string): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").GrantReceipt>>;
   /**
    * Stop-gap: native `account/rateLimits/read` on this agent's runtime (the `rateLimits` snapshot),
    * used only while cutex lacks `profile-quota-native`. null on any error.
@@ -1872,7 +1895,8 @@ export interface DaemonApi extends StorageCleanupApi {
   /** `POST /v2/human/agents` (human-create-agent): new agent, optionally in a project and started. */
   /** `effortFallback` (cutex agent-create-effort-fallback): the profile default effort the model does not offer was replaced. */
   /** `profile: "auto:<providerFamily>"` (cutex profile-auto-pick): cutex picks the profile; `profilePick` says which and why. */
-  createAgent(request: { name: string; projectId?: string; cwd?: string; profile?: string; variantId?: string; start: boolean; launch?: LaunchOverrides; /** cutex agent-memory-injection: false = no project memory (sent only when false). */ memoryInjection?: boolean }): Promise<{ cutexSessionId: string; effortFallback?: EffortFallback | null; profilePick?: import("./profileAutoPick").ProfilePick | null }>;
+  /** `avatarMode` (cutex human-agent-avatar-mode, r318): inherit = 跟随 Profile, fixed = the face written right after; omitted = the old default. */
+  createAgent(request: { name: string; avatarMode?: "inherit" | "fixed"; projectId?: string; cwd?: string; profile?: string; variantId?: string; start: boolean; launch?: LaunchOverrides; /** cutex agent-memory-injection: false = no project memory (sent only when false). */ memoryInjection?: boolean }): Promise<{ cutexSessionId: string; effortFallback?: EffortFallback | null; profilePick?: import("./profileAutoPick").ProfilePick | null }>;
   /** `GET /v2/profile-auto-pick` (cutex profile-auto-pick): per-provider ranking of the opted-in profiles, nothing created. */
   profileAutoPick(query: { provider?: string | null; model?: string | null; effort?: string | null }): Promise<import("./profileAutoPick").AutoPickPreview>;
   /** Owner abandon of an unfinished agent_create (cutex agent-create-abandon); `dryRun` lists what would be removed. */
@@ -1957,7 +1981,8 @@ export interface DaemonApi extends StorageCleanupApi {
   /** S10: one bounded page; older hosts keep their original list behavior. */
   approvalsPage(state: "pending" | "all", query?: OwnerStorePageQuery): Promise<ApprovalPage<ApprovalRecord> | null>;
   /** `POST /v2/approvals/{id}/approve|deny`; `approval_not_found` / `approval_not_pending` come back as a refusal. */
-  decideApproval(approvalId: string, decision: ApprovalDecision, note?: string, origin?: ApprovalDecisionOrigin): Promise<ApprovalDecisionResult>;
+  /** `projectCreation`: r307 the owner's selection approving a personal assistant's project creation (approve only). */
+  decideApproval(approvalId: string, decision: ApprovalDecision, note?: string, origin?: ApprovalDecisionOrigin, projectCreation?: PaProjectCreationSelection): Promise<ApprovalDecisionResult>;
   /** Root-only design 047 API. Null on older daemons; callers must capability-gate every use. */
   approvalRules(): Promise<ApprovalRulesView | null>;
   confirmApprovalRule(rule: ApprovalRuleDraft, typedPhrase: string): Promise<{ confirmationToken: string; requiredPhrase: string; expiresInSeconds: number }>;
@@ -2048,6 +2073,10 @@ export interface DaemonApi extends StorageCleanupApi {
   deleteClaudeAccount(id: string): Promise<ClaudeAccountRemoveResult>;
   /** `POST /v2/claude/accounts/{id}/status`: cutex runs `claude auth status` (subscription) or checks the stored key (api). */
   checkClaudeAccount(id: string): Promise<ClaudeAccountResult>;
+  /** `GET /v2/antigravity/status` (feature antigravity-runtime-profiles, owner-only); null when the daemon predates it. */
+  antigravityStatus(): Promise<import("./antigravity").AntigravityStatus | null>;
+  /** `POST /v2/antigravity/status/refresh {}`: cutex runs the official CLI check on the host (no login prompt). */
+  refreshAntigravityStatus(): Promise<import("./antigravity").AntigravityRefreshResult>;
   /** `GET /v2/kimi/accounts` (feature kimi-accounts); null when the daemon predates it. */
   kimiAccounts(): Promise<KimiAccountList | null>;
   /** `POST /v2/kimi/accounts {label, region?}`; 4xx (label taken…) come back as a refusal. */
@@ -2082,7 +2111,15 @@ export interface DaemonApi extends StorageCleanupApi {
   /** Pairing v2 owner list (`GET /v2/pairing/invites`, owner-local). Refusals as values. */
   pairingInvites(): Promise<import("./users").UsersResult<PairingInviteView[]>>;
   /** Pairing v2: a 5-minute invite for this user / scope (owner-local). */
-  createPairingInvite(options: { userId?: string; scope?: import("./users").DeviceScope; label?: string }): Promise<import("./users").UsersResult<CreatedPairingInviteView>>;
+  createPairingInvite(options: { userId?: string; scope?: import("./users").DeviceScope; label?: string; deviceId?: string }): Promise<import("./users").UsersResult<CreatedPairingInviteView>>;
+  /** 中继开通: pending enrollments (`GET /v2/relay/enrollments`; owner). Refusals as values. */
+  relayEnrollments(): Promise<import("./users").UsersResult<RelayEnrollmentView[]>>;
+  /** 中继开通: native confirm with code + fingerprints, a second read, then `POST /v2/relay/certificates` for exactly that row. */
+  approveRelayEnrollment(shown: RelayEnrollmentPick, texts: RelayApproveTexts): Promise<RelayApproveResult>;
+  /** Issued relay certificates (`GET /v2/relay/certificates`, no PEM). */
+  relayCertificates(): Promise<import("./users").UsersResult<RelayCertificateView[]>>;
+  /** Native confirm, then `DELETE /v2/relay/certificates/{id}`. */
+  revokeRelayCertificate(certificateId: string, texts: RelayRevokeTexts): Promise<RelayRevokeResult>;
   /** 公网扫码配对 (`relay-pairing-switch-v1`, owner-local): `GET /v2/relay/pairing`. Refusals as values. */
   relayPairing(): Promise<import("./users").UsersResult<RelayPairingStatusView>>;
   /** 公网扫码配对 on / off (`POST /v2/relay/pairing` {enabled}); no restart. Refusals (bootstrap_not_configured, bootstrap_bind_unavailable, bootstrap_unavailable, owner_local_only) as values. */
@@ -2176,6 +2213,8 @@ export interface DaemonApi extends StorageCleanupApi {
    * `cutex/session/history/revert`: drop turns from `beforeTurnId` on, on the live runtime (no restart).
    * `rewindFiles` (Claude agents, cutex `claude-rewind-files`): also restore files from Claude Code's checkpoint.
    */
+  /** The owner undoes a Director's member-settings change (`eventId`: the changed event's envelope id). */
+  revertMemberSettings(sessionId: string, eventId: string): Promise<import("./memberSettings").MemberSettingsRevertResult>;
   revertHistory(sessionId: string, beforeTurnId: string, expectedRevision: number, options?: { rewindFiles?: boolean }): Promise<unknown>;
   /** `cutex/session/files/revert` (Codex agents, feature `session-files-revert`): a turn's file changes only, never history. */
   filesRevert(sessionId: string, turnId: string, request: FilesRevertRequest): Promise<FilesRevertResult>;
@@ -2254,6 +2293,18 @@ export interface DaemonApi extends StorageCleanupApi {
   agentMcp(sessionId: string): Promise<AgentMcpResult>;
   /** cutex `scoped-mcp`: this agent's `disabled` names (inherited servers it turns off); applies at its next launch. */
   setAgentMcpDisabled(sessionId: string, disabled: string[], expectedRevision: number): Promise<AgentMcpResult>;
+  /** 外部 MCP (cutex `registered-mcp`): the host's registered services and the owner's grants. */
+  registeredMcp(): Promise<import("./registeredMcp").RegisteredMcpResult<import("./registeredMcp").RegisteredMcpState>>;
+  /** Register or change a service. Main shows the owner its own review dialog first; `canceled` when the owner declines. */
+  registerMcpService(id: string, definition: import("./registeredMcp").RegisteredMcpDefinition, expectedRevision: number, editing: boolean): Promise<import("./registeredMcp").RegisteredMcpResult<import("./registeredMcp").RegisteredMcpService>>;
+  /** Delete a registered service; `registered_mcp_service_attached` (with targetSessionIds) while agents still use it. */
+  deleteMcpService(id: string, expectedRevision: number): Promise<import("./registeredMcp").RegisteredMcpResult<{ revision: number }>>;
+  /** One page of the registered-MCP audit, newest first; `unsupported` on a host before r311. */
+  registeredMcpAudit(cursor: string | null, limit?: number): Promise<import("./registeredMcp").RegisteredMcpResult<import("./registeredMcp").RegisteredMcpAuditPage>>;
+  /** Replace the whole grant list (revoke = leave it out). */
+  setRegisteredMcpGrants(grants: import("./registeredMcp").RegisteredMcpGrant[], expectedRevision: number): Promise<import("./registeredMcp").RegisteredMcpResult<{ revision: number }>>;
+  /** The owner adds / removes a registered service on this agent (agent scope revision); applies at its next launch. */
+  setAgentRegisteredMcp(sessionId: string, change: { serviceId: string; definitionSha256: string; enabled: boolean }, expectedRevision: number): Promise<AgentMcpResult>;
   /** Delegations (`GET /v2/asks`, feature agent-asks), newest first; null when the daemon predates it. */
   asks(filter: AskFilter): Promise<AskSummary[] | null>;
   /** One delegation (`GET /v2/asks/{id}`); null when unknown (purged after 30 days). */
@@ -2355,6 +2406,12 @@ export interface DaemonApi extends StorageCleanupApi {
   usersMeDevices(): Promise<UsersResult<import("./users").OwnDevices | null>>;
   /** cutex `user-own-devices`: remove one of the caller's own devices (`client_token_not_found` for anyone else's). */
   usersMeRemoveDevice(tokenId: string): Promise<UsersResult<import("./users").OwnDeviceRevoked>>;
+  /** cutex `session-avatar-pictures`: an agent's picture avatar (by version) as a data: URL, cached in main by host + version. */
+  agentAvatarPicture(sessionId: string, version: string): Promise<{ dataUrl: string } | null>;
+  /** cutex `peer-agent-avatar-pictures`: a peer agent's picture (directory avatarPicture.version) through this host; null = the letter. */
+  peerAgentAvatarPicture(peerId: string, sessionId: string, version: string): Promise<{ dataUrl: string } | null>;
+  /** cutex `session-avatar-pictures`: upload an agent's picture (owner; square PNG / JPEG / WebP 16–128 px, ≤ 64 KiB). */
+  putAgentAvatar(sessionId: string, upload: import("@cutex-desktop/cutex-client").SessionAvatarUpload): Promise<import("@cutex-desktop/cutex-client").SessionAvatarUploadResult>;
   /** `GET /v2/users/{id}/avatar` as a data: URL (null: none / not visible / older cutex). */
   userAvatar(userId: string): Promise<{ dataUrl: string; etag: string | null } | null>;
   /** person-identity: `PUT /v2/users/{id}/person-keys` (owner only; the whole list). */
@@ -2592,6 +2649,8 @@ export interface SubmitOptions {
   clientUserMessageId?: string;
   /** interrupt-send-many-v1, strategy "interrupt": the unread owner inputs (by id + rev) that go along before the draft. */
   interruptSend?: import("@cutex-desktop/protocol").InputInterruptSendManyParams;
+  /** mention-grants-v1: the grants this message carries (main checks them; absent = a legacy send). */
+  mentionGrants?: import("@cutex-desktop/cutex-client/mentions").MentionGrantsSubmit;
 }
 
 /** Largest image the composer attaches (cute-codex / providers reject much bigger payloads). */
@@ -2609,8 +2668,10 @@ export interface PickedImage {
   path: string;
   name: string;
   size: number;
-  /** data: URL for the thumbnail only (the file itself is sent by path). */
+  /** data: URL for the thumbnail only (the file itself is sent by path) — unless `shrunk`. */
   preview: string | null;
+  /** The file was over the limit and main shrank it: `preview` is the image to send (not the path). */
+  shrunk?: boolean;
   /** Set when the file is rejected (too large / unreadable). */
   error?: string;
 }
@@ -2895,8 +2956,10 @@ export interface DesktopEvents {
   attentionFeed: HostTag & DaemonEvents["attentionFeed"];
   /** From the main process (tray menu): "newChat" = the window was shown; start a quick chat. */
   shellCommand: { command: ShellCommand };
-  /** A desk window closed / took the focus (main/deskShell.ts). */
+  /** A desk window closed / took the focus / changed its state (main/deskShell.ts). */
   deskWindow: DeskWindowEvent;
+  /** The main window was maximised / restored / put in or out of full screen (its drawn buttons). */
+  windowState: WindowState;
   updateStatus: UpdateStatus;
   /** 打开 on a big alert (main/ownerAlert.ts): the window was shown; open this agent (of that host) at that message. */
   ownerNotifyOpen: { hostId: string; agentId: string; notificationId: string };
@@ -2979,10 +3042,18 @@ export interface PreloadBridge {
 export const WINDOW_CHANNEL = "cutex-desktop:window";
 export const TITLEBAR_HEIGHT = 40;
 export type WindowAction = "minimize" | "toggleMaximize" | "close";
-/** A desk window (multi-window, main/deskShell.ts) changed: the owner closed it, or it took the focus. */
+/** A desk window (multi-window, main/deskShell.ts) changed: the owner closed it, it took the focus, or (`state`) it was maximised / restored / put in full screen. */
 export interface DeskWindowEvent {
   deskId: string;
-  kind: "closed" | "focus";
+  kind: "closed" | "focus" | "state";
+  /** `state`: the window now. */
+  maximized?: boolean;
+  fullscreen?: boolean;
+}
+/** A window's state for its drawn buttons (components/WindowControls): □ or the restore icon; none in full screen. */
+export interface WindowState {
+  maximized: boolean;
+  fullscreen: boolean;
 }
 /** Main's answer to a desk request: the desk id and the one-use window.open name. */
 export interface DeskTicket {
@@ -3015,8 +3086,13 @@ export interface WindowBridge {
    * tabs) are told it; other sites keep the OS preference. Optional like setBackground.
    */
   setScheme?(scheme: "light" | "dark"): Promise<void>;
-  /** Native caption buttons drawn by the OS (Windows overlay / macOS traffic lights) and their side. */
+  /**
+   * Native caption buttons drawn by the OS and their side: macOS' traffic lights ("left"). Windows and Linux: null —
+   * the app draws them (components/WindowControls; Windows' overlay "right" until 2026-12-02).
+   */
   nativeControls: "right" | "left" | null;
+  /** The window's (`deskId`: one of its desks') maximised / full-screen state; null: no such window. Optional: older preloads. */
+  state?(deskId?: string): Promise<WindowState | null>;
 }
 
 export const SHELL_CHANNEL = "cutex-desktop:shell";
@@ -3331,7 +3407,9 @@ export type ProjectMutationOperation =
   | { kind: "clear_director" }
   // owner-rotation (cutex): replace the Director with an existing agent in one commit (the former one
   // stays a member, Operator grants are kept); the authority epoch fence is required.
-  | { kind: "rotate_director"; successor_cutex_session_id: string };
+  | { kind: "rotate_director"; successor_cutex_session_id: string }
+  // project-member-settings-v1: whether this project's Director may turn Ultrafast on for members (default off).
+  | { kind: "set_director_ultrafast"; allowed: boolean };
 
 export interface ProjectMemoryView {
   dir: string;
@@ -3339,16 +3417,38 @@ export interface ProjectMemoryView {
   index?: string | null;
   /** Content hash of MEMORY.md (`sha256:…`); null / absent when there is no index. */
   indexRevision?: string | null;
-  entries: { file: string; name: string; description?: string | null; type?: string | null; bytes?: number | null; updatedAt?: string | null; revision?: string; [k: string]: unknown }[];
+  entries: ProjectMemoryEntryView[];
+  /** project-memory-index-v2: the project's allowed area slugs, in its order (empty when unconfigured). */
+  areaVocabulary?: string[];
+  /** project-memory-index-v2 (optional, if cutex sends it): display names of the slugs. */
+  areaLabels?: Record<string, string>;
+  /** project-memory-index-v2: problems of the generated MEMORY.md / the project's memory configuration. */
+  indexProblems?: MemoryCheck[];
   [k: string]: unknown;
 }
+
+export interface ProjectMemoryEntryView {
+  file: string; name: string; description?: string | null; type?: string | null; bytes?: number | null; updatedAt?: string | null; revision?: string;
+  /** project-memory-index-v2: area slugs, review date (YYYY-MM-DD) and the date cutex first saw the file. */
+  areas?: string[];
+  review?: string | null;
+  createdAt?: string;
+  problems?: MemoryCheck[];
+  [k: string]: unknown;
+}
+
+/** cutex project-memory-index-v2 MemoryProblem: a warning by code (labels by code, a generic one for future codes).
+ *  Entry codes: invalid_frontmatter, missing_description, description_too_long, name_mismatch, invalid_areas, unknown_area
+ *  (value = slug), invalid_review, review_due (value = date), body_too_large, missing_local_path (value = path). Index
+ *  codes: index_lines_near_limit, index_bytes_near_limit, index_disk_limit, invalid_area_vocabulary, index_header_too_long. */
+export interface MemoryCheck { code: string; value?: string; actual?: number; limit?: number }
 
 /** A project memory write / delete. Refusals come back as data (codes are cutex's), not as thrown errors, so a
  *  conflict's revision survives IPC. `currentRevision` on `revision_conflict`: the file's revision now (null = gone). */
 export type ProjectMemoryMutation =
   | { ok: true; file: string; revision: string | null; indexUpdated: boolean }
   | { ok: false; code: "revision_conflict"; currentRevision: string | null; message: string }
-  | { ok: false; code: "invalid_memory_file" | "invalid_memory_content" | "memory_not_found" | "other"; message: string };
+  | { ok: false; code: "invalid_memory_file" | "invalid_memory_content" | "memory_not_found" | "memory_index_read_only" | "other"; message: string };
 
 // ---------- delegations (委托; cutex "asks", wire names kept) ----------
 
@@ -3520,8 +3620,11 @@ export interface AskSummary extends AskReviewFields {
 
 /** r290 P14 yielded wait (cutex docs/r290-p14-yielded-deliver.md). `nextWakeAt` (UTC) only for a timed wait. */
 export interface ContinuationWait {
-  state: "waiting" | "ready" | "limited" | (string & {});
+  /** `paused` (delegation-continuation-stall-v1): stopped after wakes without progress or on low quota; `limited`: older hosts' fixed cap. */
+  state: "waiting" | "ready" | "limited" | "paused" | (string & {});
   kind: "after" | "children" | "jobs" | (string & {});
+  /** Why a `paused` wait paused (`stall` / `quota`; a newer host may add others); absent otherwise. */
+  pauseReason?: string | null;
   since: string | null;
   nextWakeAt: string | null;
   /** Why a wait has not continued (cutex continuation-audit, 2026-11-25); absent on older hosts or when none is known. */

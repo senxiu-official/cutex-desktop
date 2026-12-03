@@ -43,7 +43,7 @@ beforeAll(async () => {
 }, 60_000);
 
 const actions = (entries: MenuEntry[]) => entries.filter((e): e is MenuAction => typeof e === "object" && !!e);
-const labels = { current: "✓", effort: "Effort", effortDefault: "Model default", effortName: (e: string) => e };
+const labels = { effort: "Effort", effortDefault: "Model default", effortName: (e: string) => e };
 const named = (id: string | null | undefined, displayName?: string | null) => displayName ?? id ?? "";
 
 function view(models: { id: string; displayName?: string | null; efforts?: string[]; defaultEffort?: string | null }[], selected: string | null): ProfileModelsView {
@@ -100,11 +100,11 @@ describe("defaultModelMenu", () => {
 
   it("lists the models by display name with the current one ticked and disabled", () => {
     const entries = actions(defaultModelMenu({ view: claudeView, profileId: "c", claude: true, model: "sonnet", effort: null, modelName: named, labels, onPick: () => {} }));
-    expect(entries.slice(0, 3).map((e) => [e.label, e.hint ?? null, !!e.disabled])).toEqual([
+    expect(entries.slice(0, 3).map((e) => [e.label, !!e.checked, !!e.disabled])).toEqual([
       // alias rows by the 11-23 rule: the family (no handshake version in this view), never the raw id
-      ["Sonnet", "✓", true],
-      ["Opus", null, false],
-      ["Claude Opus 5.5", null, false],
+      ["Sonnet", true, true],
+      ["Opus", false, false],
+      ["Claude Opus 5.5", false, false],
     ]);
     expect(entries[2]!.title).toBe("claude-opus-5-5");
   });
@@ -136,7 +136,7 @@ describe("defaultModelMenu", () => {
 
   it("keeps an unlisted current default visible", () => {
     const entries = actions(defaultModelMenu({ view: claudeView, profileId: "c", claude: true, model: "claude-opus-5-5[1m]", effort: null, modelName: named, labels, onPick: () => {} }));
-    expect([entries[0]!.label, entries[0]!.hint]).toEqual(["claude-opus-5-5[1m]", "✓"]);
+    expect([entries[0]!.label, entries[0]!.checked]).toEqual(["claude-opus-5-5[1m]", true]);
   });
 });
 

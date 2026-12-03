@@ -245,7 +245,8 @@ export async function readContinuationResume(client: CutexClient, projectId: str
     // paused): the decision commits and the continuation starts when the handler can run.
     approval: enabled.has(DELEGATION_CAPABILITIES.continuationApproval) && !projected.closed ? approvalRef(c?.approval) : null,
     limit: c && (c.limitReason === "rounds" || c.limitReason === "elapsed") && safe(c.maxRounds, 1) && safe(c.maxElapsedSeconds, 1)
-      ? { reason: c.limitReason, maxRounds: c.maxRounds, maxElapsedSeconds: c.maxElapsedSeconds } : null };
+      ? { reason: c.limitReason, maxRounds: c.maxRounds!, maxElapsedSeconds: c.maxElapsedSeconds! } : null,
+    stall: c && safe(c.emptyWakes, 0) && safe(c.stallThreshold, 1) ? { emptyWakes: c.emptyWakes!, threshold: c.stallThreshold! } : null };
 }
 
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -261,7 +262,7 @@ function approvalRef(value: unknown): ContinuationApprovalRef | null {
 /** One validated pending approval; anything malformed is left out (never decided from a partial record). */
 function continuationApproval(value: unknown, projectId: string | null): ContinuationApprovalRead | null {
   const ref = approvalRef(value);
-  if (!ref || !object(value) || !idOk(value.delegationId) || (value.reason !== "elapsed" && value.reason !== "rounds") || typeof value.requestedAt !== "string"
+  if (!ref || !object(value) || !idOk(value.delegationId) || (value.reason !== "elapsed" && value.reason !== "rounds" && value.reason !== "stall" && value.reason !== "quota") || typeof value.requestedAt !== "string"
     || typeof value.briefPreview !== "string" || (value.progressPreview !== null && typeof value.progressPreview !== "string")
     || (value.decision !== null && value.decision !== undefined) || !object(value.allowedActions)
     || typeof value.allowedActions.approve !== "boolean" || typeof value.allowedActions.deny !== "boolean") return null;

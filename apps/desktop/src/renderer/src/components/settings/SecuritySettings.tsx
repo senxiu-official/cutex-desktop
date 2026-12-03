@@ -12,7 +12,7 @@ import { ArrowLeftRight, FolderKanban, User } from "lucide-react";
 import type { AgentSecurity, AgentSecurityPatch, DomainKey } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
 import { closeMenu, openMenuFrom } from "../../lib/contextMenu";
-import { addGrant, addLink, BOUNDARY_FEATURE, DEFAULT_MAX_EXTERNAL, DEFAULT_MAX_LINKS, domainLabel, domainOptions, EXTERNAL_GRANTS_FEATURE, grantedProjects, grantsFor, parseDomain, removeGrant, removeLink, type ListError } from "../../lib/agentSecurity";
+import { addGrant, addLink, projectDomain, BOUNDARY_FEATURE, DEFAULT_MAX_EXTERNAL, DEFAULT_MAX_LINKS, domainLabel, domainOptions, EXTERNAL_GRANTS_FEATURE, grantedProjects, grantsFor, parseDomain, removeGrant, removeLink, type ListError } from "../../lib/agentSecurity";
 import { domainEntity, grantPickerOptions, linkPickerOptions, securityProjectIds } from "../../lib/securityPicker";
 import { EntityIcon } from "../EntityIcon";
 import { SearchablePickerBody, SearchableSelect } from "../SearchablePicker";
@@ -34,6 +34,7 @@ import { entityIconSlot } from "../../lib/entityIcon";
 import { useUiPrefs } from "../../lib/prefs";
 import { ProjectBadge } from "../ProjectBadge";
 import { EntityMention } from "../EntityIcon";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 /** A link end: the project's / agent's own icon (components/EntityIcon; owner 2026-11-24), a generic glyph only when unknown. */
 function DomainName({ domain }: { domain: DomainKey }) {
@@ -100,6 +101,12 @@ function useGrantMenu(security: AgentSecurity, onPick: (pending: PendingGrant) =
 }
 
 /** Granted external agents of one project, with click-twice remove; on the project's page also 添加 (menu of agents outside it). */
+/** The project's page, 协作 segment (owner 2026-12-02: a project's collaboration settings live on its page). */
+function openProjectCollab(hostId: string, projectId: string) {
+  const s = useApp.getState();
+  s.openPage("projects.page", { project: projectId, tab: "settings", focus: "collab", ...(hostId === (s.hosts?.active ?? "local") ? {} : { host: hostId }) });
+}
+
 function ProjectGrants({ projectId, security, patch, saving, showProject }: { projectId: string; security: AgentSecurity; patch: Patch; saving: boolean; showProject: boolean }) {
   const { t } = useI18n();
   const sidebar = useTargetSidebar();
@@ -119,6 +126,7 @@ function ProjectGrants({ projectId, security, patch, saving, showProject }: { pr
         {showProject && project && <ProjectBadge icon={icon} badge={project.presentation.badge_label || project.presentation.display_name.slice(0, 1)} color={project.presentation.color} />}
         {showProject && <span className="min-w-0 truncate text-sm font-medium">{project?.presentation.display_name ?? projectId}</span>}
         <span className="text-xs text-subtle">{t("security.external.count", { n: mine.length })}</span>
+        {showProject && <button type="button" onClick={() => openProjectCollab(hostId, projectId)} className="press ml-auto shrink-0 rounded-sm text-xs text-accent hover:underline" data-open-project-collab={projectId}>{t("security.openInProject")}</button>}
         {/* The collab page adds from its section header (project → agent); a project's own page adds here. */}
         {!showProject && (
           <span className="ml-auto">
@@ -154,7 +162,23 @@ function ProjectGrants({ projectId, security, patch, saving, showProject }: { pr
   );
 }
 
-/** Project settings page: this project's external agents (cutex agent-external-grants). */
+/** 项目页 › 协作: the projects this one is linked with (互通的项目, one end fixed to it). */
+export function ProjectLinksSection({ projectId }: { projectId: string }) {
+  const { t } = useI18n();
+  const supported = useTargetFeatures().has(BOUNDARY_FEATURE);
+  const openSettings = useApp((s) => s.openSettings);
+  const { security, error, saving, patch } = useAgentSecurity(supported);
+  if (!supported) return null;
+  return (
+    <SettingsGroup agents="none" source="local"><Section id="project-collab-links" title={t("security.links")} hint={t("security.links.projectHint")} actions={<Button onClick={() => openSettings("collab", { sub: "links" })}>{t("security.links.allPairs")}</Button>}>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {security?.crossProjectAccess === "host" && <Notice>{t("security.hostModeNote")}</Notice>}
+      {security ? <LinksEditor security={security} patch={patch} saving={saving} projectId={projectId} /> : !error && <Loading rows={1} />}
+    </Section></SettingsGroup>
+  );
+}
+
+/** 项目页 › 协作 (and formerly the project's settings tab): this project's external agents (cutex agent-external-grants). */
 export function ExternalAgentsSection({ projectId }: { projectId: string }) {
   const { t } = useI18n();
   const supported = useTargetFeatures().has(EXTERNAL_GRANTS_FEATURE);
@@ -170,23 +194,28 @@ export function ExternalAgentsSection({ projectId }: { projectId: string }) {
   );
 }
 
-function LinksEditor({ security, patch, saving }: { security: AgentSecurity; patch: Patch; saving: boolean }) {
+/** `projectId`: the 项目 page's 协作 segment — one end is this project, the list shows only its pairs. */
+function LinksEditor({ security, patch, saving, projectId }: { security: AgentSecurity; patch: Patch; saving: boolean; projectId?: string }) {
   const { t } = useI18n();
   const sidebar = useTargetSidebar();
-  const [a, setA] = useState("");
+  const fixed = projectId ? projectDomain(projectId) : null;
+  const [picked, setA] = useState("");
+  const a = fixed ?? picked;
   const [b, setB] = useState("");
   // Unsaved while either project is picked (lib/settingsDrafts); a confirmed 添加 clears both.
-  const card = useSettingsCard(!!a || !!b);
+  const card = useSettingsCard((!fixed && !!a) || !!b);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingGrant | null>(null);
   const hostId = useTargetHostId(), host = useTargetHostLabel();
   const draft = useRef({ a, b, hostId }); draft.current = { a, b, hostId };
   const gate = useSettingsRisk([security, a, b, domainOptions(sidebar)]);
   const { projectOrder } = useUiPrefs();
-  const selectOptions = linkPickerOptions(sidebar, securityProjectIds(sidebar, projectOrder ?? [], hostId), t("security.domain.project"), t("security.independent"), hostId);
+  const allOptions = linkPickerOptions(sidebar, securityProjectIds(sidebar, projectOrder ?? [], hostId), t("security.domain.project"), t("security.independent"), hostId);
+  const selectOptions = fixed ? allOptions.filter((o) => o.value !== fixed) : allOptions;
+  const own = fixed ? security.links.filter((link) => link[0] === fixed || link[1] === fixed) : security.links;
   const max = security.maxLinks ?? DEFAULT_MAX_LINKS;
   const [filter, setFilter] = useState("");
-  const shown = security.links.filter((link) => matchesFilter(filter, domainLabel(link[0], sidebar).label, domainLabel(link[1], sidebar).label));
+  const shown = own.filter((link) => matchesFilter(filter, domainLabel(link[0], sidebar).label, domainLabel(link[1], sidebar).label));
   const add = () => {
     const next = addLink(security.links, a, b, max);
     if (typeof next === "string") return setError(t(listErrorKey[next], { max }));
@@ -199,7 +228,7 @@ function LinksEditor({ security, patch, saving }: { security: AgentSecurity; pat
   return (
     <>
       <div ref={card.ref} className="flex flex-wrap items-center gap-2 py-2.5">
-        <SettingsGroup agents="now" source="host"><SearchableSelect value={a} options={selectOptions} onChange={(v) => (card.changed(), setA(v))} width="w-56" label={t("security.links.pick")} triggerText={t("security.links.pick")} placeholder={t("security.picker.search")} emptyLabel={t("security.picker.empty")} /></SettingsGroup>
+        {fixed ? <span className="shrink-0 text-sm"><DomainName domain={fixed} /></span> : <SettingsGroup agents="now" source="host"><SearchableSelect value={a} options={selectOptions} onChange={(v) => (card.changed(), setA(v))} width="w-56" label={t("security.links.pick")} triggerText={t("security.links.pick")} placeholder={t("security.picker.search")} emptyLabel={t("security.picker.empty")} /></SettingsGroup>}
         <ArrowLeftRight size={13} className="shrink-0 text-subtle" />
         <SettingsGroup agents="now" source="host"><SearchableSelect value={b} options={selectOptions} onChange={(v) => (card.changed(), setB(v))} width="w-56" label={t("security.links.pick")} triggerText={t("security.links.pick")} placeholder={t("security.picker.search")} emptyLabel={t("security.picker.empty")} /></SettingsGroup>
         <SettingsGroup agents="now" source="host"><Button disabled={saving || !a || !b} onClick={add}>
@@ -210,13 +239,13 @@ function LinksEditor({ security, patch, saving }: { security: AgentSecurity; pat
         onCancel={() => setPending(null)} onConfirm={() => {
           setPending(null);
           void applySecurityRisk(hostId, security, pending.change, pending.valid, patch, setError)
-            .then(ok => { if (ok && draft.current.a === a && draft.current.b === b && draft.current.hostId === hostId) { setA(""); setB(""); } });
+            .then(ok => { if (ok && draft.current.a === a && draft.current.b === b && draft.current.hostId === hostId) { if (!fixed) setA(""); setB(""); } });
         }} />}
       {/* Reserved line: an error never moves the section below. */}
       <p className="h-5 truncate text-xs text-danger">{error}</p>
-      <div role="search" className="contents"><ListFilter count={security.links.length} value={filter} onChange={setFilter} /></div>
-      {security.links.length > 0 && shown.length === 0 && <p className="py-2 text-xs text-subtle">{t("settings.filterNone")}</p>}
-      {security.links.length === 0 && <p className="py-2 text-xs text-subtle">{t("security.links.none")}</p>}
+      <div role="search" className="contents"><ListFilter count={own.length} value={filter} onChange={setFilter} /></div>
+      {own.length > 0 && shown.length === 0 && <p className="py-2 text-xs text-subtle">{t("settings.filterNone")}</p>}
+      {own.length === 0 && <p className="py-2 text-xs text-subtle">{t(fixed ? "security.links.projectNone" : "security.links.none")}</p>}
       {shown.map((link) => (
         <div key={link.join("|")} className="flex items-center gap-2 border-b border-border py-2 text-sm">
           <DomainName domain={link[0]} />
@@ -404,11 +433,12 @@ function LinksEntry({ security, host }: { security: AgentSecurity; host: boolean
   const sidebar = useTargetSidebar();
   const openSettings = useApp((s) => s.openSettings);
   const hostId = useTargetHostId();
-  const first = security.links.slice(0, 3).map(([a, b], i) => <Fragment key={`${a}\n${b}`}>{i > 0 && " · "}<DomainMention domain={a} sidebar={sidebar} hostId={hostId} /> ⇄ <DomainMention domain={b} sidebar={sidebar} hostId={hostId} /></Fragment>);
+  const first = security.links.slice(0, 3).map(([a, b], i) => <Fragment key={`${a}\n${b}`}>{i > 0 && " · "}<DomainMention domain={a} sidebar={sidebar} hostId={hostId} /> <Icon name="linked" size="xs" inline className="text-subtle" /> <DomainMention domain={b} sidebar={sidebar} hostId={hostId} /></Fragment>);
   return (
     <Section id={settingsAnchorId("links")} title={t("security.links")} hint={t("security.links.hint")}>
       {host && <p className="border-b border-border py-2 text-xs text-warn">{t("security.hostModeNote")}</p>}
       <SubPageRow effect={{ agents: "now", source: "host" }} title={t("security.links.count", { n: security.links.length })} summary={first.length ? first : t("security.links.none")} onOpen={() => openSettings("collab", { sub: "links" })} />
+      <p className="py-2 text-xs text-subtle" data-collab-project-note="">{t("security.projectCollabNote")}</p>
     </Section>
   );
 }

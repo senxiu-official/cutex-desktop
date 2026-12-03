@@ -1,10 +1,11 @@
-// 个人助理 on cutex updated (contract v4: recurring templates, qualified project refs, owner views, change events):
+// 个人助理 on cutex compatible (contract v4: recurring templates, qualified project refs, owner views, change events):
 // main's fixed routes and checked bodies (templates POST vs PUT, pause / cancel, runs, notes, the owner request query,
 // the calendar import within its limits), the replies as read, the renderer's model (re-confirm reasons, run outcomes,
-// host-local time, the cross-host gate), the .ics / JSON snapshot reader, and the store's updated read path (list rows
+// host-local time, the cross-host gate), the .ics / JSON snapshot reader, and the store's compatible read path (list rows
 // instead of detail reads, newest requests, change events read only what they name).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { personalAssistantsApi } from "../src/main/personalAssistantsApi";
+import { availabilityKey } from "../src/renderer/src/lib/personalAssistants";
 import {
   PA_CALENDAR_EVENTS_MAX, paCalendarBody, paCalendarProblem, paCreateBody, paOwnerRequestsQuery, paRequestsQuery, paTemplateBody,
   readPaAgenda, readPaList, readPaRuns, readPaTemplates, type PaAssistant, type PaTemplate,
@@ -29,7 +30,7 @@ function fakeClient(reply: (method: string, path: string, opts: any) => unknown)
   return { calls, client: { request: async (method: string, path: string, opts: unknown) => (calls.push({ method, path, opts }), reply(method, path, opts)) } as any };
 }
 
-describe("main: updated routes", () => {
+describe("main: compatible routes", () => {
   const confirm = { actionId: "t1", expectedAssistantRevision: 3, projectRef: { instanceId: "inst-a", projectId: "desktop" }, confirmedSeat: { sessionId: "eva", epoch: 2 }, task: "projectStatus" as const, rule: { kind: "weekly" as const, weekday: 1, time: "09:30" } };
 
   it("a new 定期任务 is POSTed without a revision; re-confirming PUTs the template's revision; pause / cancel / runs", async () => {
@@ -130,9 +131,17 @@ describe("main: updated routes", () => {
 });
 
 describe("replies as read", () => {
-  it("list rows carry availability and the current Profile (updated); older rows do not", () => {
+  it("list rows carry availability and the current Profile (compatible); compatible rows do not", () => {
     const row = { ...assistant(), availability: "runtimeUnsupported", activeProfile: "codex" };
-    expect(readPaList({ homeInstanceId: "inst-a", items: [row], nextCursor: null }).status).toEqual({ "pa-1": { availability: "runtimeUnsupported", activeProfile: "codex" } });
+    expect(readPaList({ homeInstanceId: "inst-a", items: [row], nextCursor: null }).status).toEqual({ "pa-1": { availability: "runtimeUnsupported", availabilityReason: null, activeProfile: "codex" } });
+    // r306 rows say why (audit 2026-12-01: a missing permission mode read 「运行时不支持」).
+    const why = { ...row, availabilityReason: "assistant_permission_mode_missing" };
+    expect(readPaList({ homeInstanceId: "inst-a", items: [why], nextCursor: null }).status?.["pa-1"]?.availabilityReason).toBe("assistant_permission_mode_missing");
+    expect(availabilityKey("runtimeUnsupported", "assistant_permission_mode_missing")).toBe("permissionModeMissing");
+    expect(availabilityKey("runtimeUnsupported", "assistant_runtime_unsupported")).toBe("runtimeUnsupported");
+    expect(availabilityKey("runtimeUnsupported", null)).toBe("runtimeUnsupported");
+    expect(availabilityKey("sessionInactive", "assistant_permission_mode_missing")).toBe("sessionInactive");
+    expect(availabilityKey("somethingNew", null)).toBeNull();
     expect(readPaList({ homeInstanceId: "inst-a", items: [assistant()], nextCursor: null }).status).toBeNull();
   });
 
@@ -145,7 +154,7 @@ describe("replies as read", () => {
     expect(runs.items[0]).toMatchObject({ outcome: "refused", lastError: "director_changed", coalescedUntil: "u", requestId: null });
   });
 
-  it("agenda: projects (a seat or an issue), due requests and the calendar with their cursors; older has none", () => {
+  it("agenda: projects (a seat or an issue), due requests and the calendar with their cursors; compatible has none", () => {
     const a = readPaAgenda({
       date: "2026-11-25", items: [], reminders: [], schedules: [],
       projects: [{ projectId: "desktop", director: { sessionId: "eva", epoch: 2 }, revision: 5, lifecycle: "active", projectRef: { instanceId: "inst-a", projectId: "desktop" } }, { projectRef: { instanceId: "inst-a", projectId: "gone" }, issue: "project_not_found" }],
@@ -162,7 +171,7 @@ describe("replies as read", () => {
   });
 });
 
-describe("renderer model (updated)", async () => {
+describe("renderer model (compatible)", async () => {
   const m = await import("../src/renderer/src/lib/personalAssistants");
   const tpl = (over: Partial<PaTemplate> = {}): PaTemplate => readPaTemplates({ items: [scheduleJson()] }).items[0]! && { ...readPaTemplates({ items: [scheduleJson()] }).items[0]!, ...over };
 
@@ -245,7 +254,7 @@ describe("calendar snapshot reader", async () => {
   });
 });
 
-// ---- the store's updated read path ----
+// ---- the store's compatible read path ----
 
 const calls: { method: string; args: unknown[] }[] = [];
 let features = new Set<string>();
@@ -268,7 +277,7 @@ vi.mock("../src/renderer/src/lib/hostLists", () => ({
     }),
 }));
 
-describe("store on an updated host", () => {
+describe("store on an compatible host", () => {
   beforeEach(() => {
     calls.length = 0;
     features = new Set(["personal-assistants-local-v1", "personal-assistants-owner-views-v1", "personal-assistants-recurring-v1"]);
@@ -329,7 +338,7 @@ describe("store on an updated host", () => {
     expect(store.usePa.getState().byHost.local!.ticks["pa-1"]).toMatchObject({ templates: 1 });
   });
 
-  it("an older host keeps the detail-and-all-requests read", async () => {
+  it("an compatible host keeps the detail-and-all-requests read", async () => {
     features = new Set(["personal-assistants-local-v1"]);
     const store = await import("../src/renderer/src/lib/personalAssistantStore");
     store.resetPaStore();
@@ -341,7 +350,7 @@ describe("store on an updated host", () => {
 describe("refusals in plain words", async () => {
   const { paErrorText, paCodeText } = await import("../src/renderer/src/modules/personal-assistants/paHooks");
   const t = (key: string) => key;
-  it("403 full_owner_native_confirmation_required and the updated codes have their own sentence", () => {
+  it("403 full_owner_native_confirmation_required and the compatible codes have their own sentence", () => {
     expect(paErrorText(new Error("Error invoking remote method 'invoke': Error: full_owner_native_confirmation_required: Granting full owner access requires native owner confirmation, which this host does not support yet."), t as never)).toBe("personal-assistants.error.fullOwnerNative");
     expect(paCodeText("destination_scope_required", t as never)).toBe("personal-assistants.error.destinationScope");
     expect(paCodeText("body_too_large", t as never)).toBe("personal-assistants.error.bodyTooLarge");

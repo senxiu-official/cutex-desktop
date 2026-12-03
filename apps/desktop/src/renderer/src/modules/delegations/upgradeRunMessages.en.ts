@@ -1,6 +1,7 @@
 import type { zhCN } from "./upgradeRunMessages";
 
 export const en = {
+  "delegations.upgrade.review.title": "Delegation and review",
   "delegations.upgrade.run.title": "Project run controls",
   "delegations.upgrade.run.phase.running": "Running",
   "delegations.upgrade.run.phase.pausing": "Pausing; waiting for member turns to finish",

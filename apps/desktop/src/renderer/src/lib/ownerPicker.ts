@@ -6,7 +6,7 @@
 import type { EligibleServiceOwner } from "../../../shared/serviceOwners";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { ServiceView, SidebarSnapshot } from "../../../shared/ipc";
-import { realAgentName } from "./agentAlias";
+import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { compareNames } from "./rosterOrder";
 
 /** Choice groups in display order: the service's project first, then everyone, offline folded last. */
@@ -25,7 +25,6 @@ export interface OwnerChoice {
   offline: boolean;
   group: OwnerGroup;
 }
-
 
 /** cutex's activity projection marks offline (additive r266); older cutex falls back to the runtime status. */
 const isOffline = (s: SessionResource): boolean => s.activityStatus === "offline" || s.runtime?.status === "offline";

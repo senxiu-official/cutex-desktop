@@ -26,7 +26,7 @@ function rowsFor(turns: readonly MockTurn[]): InteractionHistoryRecord[] {
     });
     out.push({
       runtimeGeneration: 1, turnId: newest.id, answeredAt: "2026-11-25T06:33:00Z", actor: { kind: "owner" }, redactedQuestionIds: [],
-      native: { id: "cmd-902", method: "item/commandExecution/requestApproval", params: { kind: "command", threadId: "t", turnId: newest.id, itemId: anchor(newest), startedAtMs: 0, environmentId: null, command: "psql -c 'DROP TABLE legacy_inputs'", cwd: "D:/Apps/cutex", reason: "删除旧表", availableDecisions: ["accept", "acceptForSession", "decline"] } },
+      native: { id: "cmd-902", method: "item/commandExecution/requestApproval", params: { kind: "command", threadId: "t", turnId: newest.id, itemId: anchor(newest), startedAtMs: 0, environmentId: null, command: "psql -h db.internal -U migrator -d cutex -c 'DROP TABLE legacy_inputs; DROP TABLE legacy_outbox; VACUUM ANALYZE inputs'", cwd: "D:/Apps/cutex", reason: "删除旧表", availableDecisions: ["accept", "acceptForSession", "decline"] } },
       result: { decision: "decline" },
       truncated: true,
     });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { candidateIndex, composerCandidateKey, mentionPathsFor, startMentionSearch } from "../src/renderer/src/lib/composerMentions";
+import { candidateIndex, composerCandidateKey, mentionPathsFor, startMentionSearch } from "@cutex-desktop/cutex-client/mentions";
 import { composerKeyAction } from "../src/renderer/src/lib/sendKeys";
 
 function deferred<T>() {

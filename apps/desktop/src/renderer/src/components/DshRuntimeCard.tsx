@@ -12,6 +12,7 @@ import { ComponentCard } from "./ComponentCard";
 import { ComponentIndexPanel } from "./ComponentIndexPanel";
 import { RuntimeGroup } from "./RuntimeVersions";
 import { Tag } from "./Tag";
+import { InfoTip } from "./settings/Form";
 import { useApp } from "../store";
 import { setSettingsHost } from "../lib/settingsHost";
 
@@ -19,6 +20,7 @@ import { setSettingsHost } from "../lib/settingsHost";
 const TEXT: Record<AcpRuntime, { notRecommended: MessageKey; usage: MessageKey; profile: MessageKey }> = {
   dsh: { notRecommended: "dsh.notRecommended", usage: "runtimes.dshUsage", profile: "runtimes.dshProfile" },
   kimi: { notRecommended: "kimi.notRecommended", usage: "runtimes.kimiUsage", profile: "runtimes.kimiProfile" },
+  antigravity: { notRecommended: "antigravity.notRecommended", usage: "runtimes.antigravityUsage", profile: "runtimes.antigravityProfile" },
 };
 
 /** Every ACP runtime the host can start, in lib/acpRuntimes order. */
@@ -63,9 +65,14 @@ export function AcpRuntimeCard({ runtime, hostId }: { runtime: AcpRuntime; hostI
       {dsh && !component?.selected && <p>DSH {dsh.version}</p>}
       <p data-runtime-node="">{nodeLine}</p>
     </>}
+    {runtime === "antigravity" && <>
+      <p>{t("runtimes.antigravityDependency")}</p>
+      <p data-runtime-permission="antigravity" className="inline-flex items-center gap-1">{t("antigravity.permission.runtime")}<InfoTip id="runtime-antigravity-permission">{t("antigravity.permission.info")}</InfoTip></p>
+    </>}
     {runtime === "kimi" && <>
       {kimi && kimi.version !== component?.selected && <p>Kimi Code {kimi.version}</p>}
       <p>{t("runtimes.kimiDependency")}</p>
+      <p data-runtime-permission="kimi" className="inline-flex items-center gap-1">{t("kimi.permission.runtime")}<InfoTip id="runtime-kimi-permission">{t("kimi.permission.info")}</InfoTip></p>
       <p data-runtime-node="">{nodeLine}</p>
     </>}
     {acpRuntimeProfiles(runtime, features) && <button className="text-left text-accent hover:underline" onClick={() => { useApp.getState().openSettings("profiles", { create: true }); setSettingsHost(hostId); }}>{t(text.profile)}</button>}

@@ -54,13 +54,19 @@ export async function localFileOpenInfo(hostId: unknown, path: unknown): Promise
   } catch { return { canOpen: false }; }
 }
 
+/** Volume, file id, size and times (bigint: Windows file ids and ns times). */
+const statId = (x: import("node:fs").BigIntStats) => [x.dev, x.ino, x.size, x.mtimeNs, x.ctimeNs].join(":");
+
 /**
  * What a file 运行… confirmed is: its identity (volume + file id; Windows file ids need bigint), size, times and
  * the SHA-256 of its contents, streamed (any size: a large installer is hashed, never refused or skipped). A
  * same-length rewrite with restored times, or an atomic replace, differs; a change while hashing refuses.
+ * `expected`: the identity taken before the dialog opened (fileIdentity); a file already different when hashing starts
+ * is refused as changed instead of becoming the baseline.
  */
-async function runFingerprint(path: string, signal?: AbortSignal): Promise<string> {
+async function runFingerprint(path: string, signal?: AbortSignal, expected?: string): Promise<string> {
   const info = await fs.stat(path, { bigint: true });
+  if (expected !== undefined && statId(info) !== expected) throw new Error("the file changed while the dialog was open; nothing was run");
   const hash = createHash("sha256");
   // Windows refuses to replace or delete a file while any handle has it open, so the owner (or an editor) could not
   // save the script while it is being hashed: one handle, open only for the read, closed (awaited) on every path —
@@ -71,9 +77,8 @@ async function runFingerprint(path: string, signal?: AbortSignal): Promise<strin
     for await (const chunk of handle.createReadStream({ autoClose: false, signal })) hash.update(chunk as Buffer);
   } finally { await handle.close(); }
   const after = await fs.stat(path, { bigint: true });
-  const id = (x: typeof info) => [x.dev, x.ino, x.size, x.mtimeNs, x.ctimeNs].join(":");
-  if (id(after) !== id(info)) throw new Error("the file changed while it was being checked; nothing was run");
-  return `${id(info)}:${hash.digest("hex")}`;
+  if (statId(after) !== statId(info)) throw new Error("the file changed while it was being checked; nothing was run");
+  return `${statId(info)}:${hash.digest("hex")}`;
 }
 
 /** What main's run dialog names (the full real path and the type); true only on the owner's explicit 运行. */
@@ -96,10 +101,13 @@ export async function localFileAction(hostId: unknown, path: unknown, action: un
     if (file.kind !== "script" && file.kind !== "program") throw new Error("only a script or program can be run; open other files instead");
     if (!confirmRun) throw new Error("running files is unavailable here");
     // The fingerprint of the file as the dialog opens is hashed while the dialog is up, so a large installer does
-    // not delay it; its result (or its refusal) is awaited before anything runs.
+    // not delay it; its result (or its refusal) is awaited before anything runs. The file's identity (one stat) is
+    // pinned before the dialog shows: hashing starts asynchronously, and a change landing before its first read would
+    // otherwise become the baseline and run unnoticed (a busy machine: the test's write won that race).
     // Cancelled (or the dialog failing): the read stops, and its handle is closed before this returns.
+    const opened = statId(await fs.stat(file.path, { bigint: true }));
     const stop = new AbortController();
-    const hashing = runFingerprint(file.path, stop.signal);
+    const hashing = runFingerprint(file.path, stop.signal, opened);
     hashing.catch(() => {});
     let ok = false;
     try { ok = await confirmRun({ path: file.path, kind: file.kind }); } finally {

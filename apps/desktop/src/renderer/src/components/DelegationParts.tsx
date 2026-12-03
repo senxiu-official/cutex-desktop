@@ -2,7 +2,7 @@
 // capsule: the status mark (glyph + word — never colour alone) and the "#N" tag that jumps to a card.
 import type { ContinuationWait } from "../../../shared/ipc";
 import type { DelegationStatus, DelegationWait, StatusGlyph, StatusTone } from "../lib/delegations";
-import { blockedReasonKey, continuationOverdue, continuationTrailing } from "../lib/continuationWait";
+import { blockedReasonKey, continuationOverdue, continuationTrailing, pauseReasonOf, STALL_WAKES } from "../lib/continuationWait";
 import { formatAbsolute, formatAt, useClock } from "../lib/time";
 import { useStatusWord } from "../lib/delegationsView";
 import { STATUS_TIP_WORD } from "../lib/statusTip";
@@ -73,10 +73,12 @@ export function useContinuationText(cont: ContinuationWait | undefined, legacy?:
   const until = Number.isFinite(limit) ? t("delegation.wait.until", { time: formatAt(limit / 1000, now) }) : null;
   const trailing = [form, until].filter(Boolean).join(" · ") || null;
   const wake = cont.nextWakeAt ? Date.parse(cont.nextWakeAt) : NaN;
-  const lead = cont.state === "limited" ? "delegation.cont.hintLimited" : cont.state === "ready" ? "delegation.cont.hintReady" : overdue ? "delegation.cont.hintOverdue" : cont.kind === "children" ? "delegation.cont.hintChildren" : cont.kind === "jobs" ? "delegation.cont.hintJobs" : "delegation.cont.hintAfter";
+  const paused = cont.state === "paused" ? pauseReasonOf(cont) : null;
+  const lead = cont.state === "paused" ? "delegation.cont.hintPaused" : cont.state === "limited" ? "delegation.cont.hintLimited" : cont.state === "ready" ? "delegation.cont.hintReady" : overdue ? "delegation.cont.hintOverdue" : cont.kind === "children" ? "delegation.cont.hintChildren" : cont.kind === "jobs" ? "delegation.cont.hintJobs" : "delegation.cont.hintAfter";
   const hint = [
     t(lead),
-    reasonKey && cont.state !== "limited" ? t("delegation.cont.blockedBy", { reason: t(reasonKey) }) : null,
+    paused === "stall" ? t("delegation.cont.pausedStall", { n: STALL_WAKES }) : paused === "quota" ? t("delegation.cont.pausedQuota") : null,
+    reasonKey && cont.state !== "limited" && cont.state !== "paused" ? t("delegation.cont.blockedBy", { reason: t(reasonKey) }) : null,
     cont.state === "waiting" && Number.isFinite(wake) ? t("delegation.cont.wakeAt", { time: formatAbsolute(wake / 1000) }) : null,
     legacy?.note ?? null,
     Number.isFinite(limit) ? t("delegation.wait.until", { time: formatAbsolute(limit / 1000) }) : null,

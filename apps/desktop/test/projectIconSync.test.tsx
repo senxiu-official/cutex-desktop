@@ -190,10 +190,10 @@ describe("one-time upload", () => {
   });
 
   it("never overwrites a host icon this desktop cannot draw (an id outside the catalog); it shows as the letter badge", async () => {
-    const rocket = { kind: "icon", value: "rocket" } as unknown as ProjectIconChoice;
+    const unknownIcon = { kind: "icon", value: "not-an-icon" } as unknown as ProjectIconChoice;
     const local = withIcon({}, "local", "a", fox);
     fx.icons = local;
-    hosts({ features: ["project-icon"], projects: [project("a", rocket)] });
+    hosts({ features: ["project-icon"], projects: [project("a", unknownIcon)] });
     const host = readHostIcons(fx.state);
     expect(host.stored.has(hostKey("local", "a"))).toBe(true);
     expect(uploadPlan("local", local, host)).toEqual({ upload: [], drop: [hostKey("local", "a")] });

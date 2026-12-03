@@ -2,7 +2,7 @@
 // connected host whose pinned runtime bundle is behind the selected one, 升级空闲的 (cutex runs the
 // batch; busy agents are skipped), live per-agent progress, the last run's summary and 撤销.
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
 import type { CutexRefusal, OutdatedRuntimeAgent, RuntimePackageRunItem, RuntimePackageSummary } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
 import { confirmDialog } from "../../lib/contextMenu";
@@ -56,7 +56,7 @@ function Body({ hostLabel, starting, claudeAgents }: { hostLabel: string; starti
   const nativeOutdated = view.agents.length;
   // Every agent of the host can be outdated: avatars past the first rows mount in steps (lib/useStagger).
   const icons = useStaggeredCount(open ? view.agents.length + claudeAgents.length : 0);
-  const targetParts = [nativeOutdated > 0 || claudeAgents.length === 0 ? packageLabel(view.selected) : null, claudeAgents.length > 0 ? `${t("modules.component.claude-runtime.name")} ${claudeAgents[0]!.target}` : null].filter((part): part is string => !!part);
+  const targetParts = [nativeOutdated > 0 || claudeAgents.length === 0 ? packageLabel(view.selected) : null, claudeAgents.length > 0 ? `${t("modules.component.claude-runtime.name")} ${claudeAgents[0]!.targetLabel}` : null].filter((part): part is string => !!part);
   const target = targetParts.join(" · ") || t("runtimePackages.unknownTarget");
   const counts = combinedRuntimeCounts(view.agents, claudeAgents);
   const outdated = counts.outdated;
@@ -83,7 +83,7 @@ function Body({ hostLabel, starting, claudeAgents }: { hostLabel: string; starti
               void confirmDialog(t("runtimePackages.upgradeConfirm", { n: idle, target }), true, { ok: t("runtimePackages.upgradeConfirmOk", { n: idle }), cancel: t("settings.cancel") }).then((yes) => yes && void startRuntimePackageUpgrade(hostId, { native: nativeOutdated > 0, claude: claudeAgents }))
             }
           >
-            {starting ? <Loader2 size={12} className="inline animate-spin" /> : t("runtimePackages.upgrade")}
+            {starting ? <LoaderCircle size={12} className="inline animate-spin" /> : t("runtimePackages.upgrade")}
           </Button></SettingsGroup>
         )}
       </div>
@@ -125,7 +125,7 @@ function ClaudeAgentRow({ agent, icon }: { agent: OutdatedClaudeRuntimeAgent; ic
         <EntityMention entity={icon ? { kind: "agent", id: agent.cutexSessionId, name: agent.name } : null}>{agent.name}</EntityMention>
       </span>
       <span className="min-w-0 flex-1 truncate font-mono text-caption/[inherit] text-muted">
-        {agent.current} → {agent.target}
+        {agent.currentLabel} → {agent.targetLabel}
       </span>
       <span className={`shrink-0 ${STATE_TONE[state]}`} title={state === "busy" && agent.busyReason ? t(`runtimePackages.busy.${agent.busyReason}` as MessageKey) : undefined}>
         {t(`runtimePackages.state.${state}` as MessageKey)}
@@ -177,7 +177,7 @@ function RunBlock({ run, live }: { run: DisplayedRuntimeRun; live: boolean }) {
         <p className="min-w-0 flex-1 text-xs text-muted">
           {live ? (
             <span className="inline-flex items-center gap-1.5 text-accent">
-              <Loader2 size={12} className="animate-spin" />
+              <LoaderCircle size={12} className="animate-spin" />
               {t(revert ? "runtimePackages.runningRevert" : "runtimePackages.running", { done: c.total - c.pending - running, total: c.total })}
             </span>
           ) : (
@@ -263,7 +263,7 @@ function ItemRow({ item, revert }: { item: RuntimePackageRunItem; revert: boolea
   const note = reason ? itemNote(item) : null;
   const versions = item.targetFacadeRelease || item.previousFacadeRelease
     ? `${item.previousRuntimeVersion ?? "?"} / ${item.previousFacadeRelease ?? "?"} → ${item.targetRuntimeVersion ?? "?"} / ${item.targetFacadeRelease ?? "?"}`
-    : item.targetRuntimeVersion ? `${item.previousRuntimeVersion ?? "?"} → ${item.targetRuntimeVersion}` : undefined;
+    : item.targetRuntimeVersion ? `${item.previousRuntimeLabel ?? item.previousRuntimeVersion ?? "?"} → ${item.targetRuntimeLabel ?? item.targetRuntimeVersion}` : undefined;
   return (
     <li className="py-1 text-xs">
       <div className="flex items-baseline gap-2">
@@ -271,7 +271,7 @@ function ItemRow({ item, revert }: { item: RuntimePackageRunItem; revert: boolea
           {item.name}
         </span>
         <span className={`inline-flex shrink-0 items-center gap-1 ${tone}`} title={versions}>
-          {o.kind === "running" && <Loader2 size={11} className="animate-spin" />}
+          {o.kind === "running" && <LoaderCircle size={11} className="animate-spin" />}
           {label}
         </span>
       </div>

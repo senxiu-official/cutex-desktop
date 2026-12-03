@@ -61,9 +61,9 @@ const ROW_BUTTON = "shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted hover:b
 function MediaRow({ tab, agentName, close }: { tab: PlayingTab & { ticked: boolean }; agentName: string | null; close(): void }) {
   const { t } = useI18n();
   const api = () => bridge.browser?.forHost(tab.hostId);
-  // 浏览器身份: the row has its tab's tint and names the identity (the default one: as before).
+  // 浏览器身份: the row has its tab's tint and names the identity (the default one only once it has a colour).
   const identity = useIdentity(tab.browserIdentityId);
-  const tint = identity && !identity.isDefault ? identityColor(identity) : undefined;
+  const tint = identityColor(identity);
   const sounding = tab.media.playing || tab.media.audible;
   const owner = bgplayApplies(browserCache.get(tab.hostId, tab.tabKey), tab.url);
   return (

@@ -5,6 +5,7 @@
 // hostKey(hostId, projectId) (docs/research/project-icons-20261012.md). Every surface falls back to
 // the daemon's letter badge. The colour stays in cutex (presentation.color accepts #RRGGBB).
 import type { LucideIcon } from "lucide-react";
+import { FOLDER_ICON_BY_ID, searchFolderIcons } from "./folderIcons";
 import {
   Book,
   Braces,
@@ -206,7 +207,7 @@ export function cleanProjectIcon(icon: ProjectIconChoice | null | undefined): Pr
   // eslint-disable-next-line no-control-regex
   if (!value || CONTROL.test(value) || /\s/u.test(value)) return null;
   const len = [...value].length;
-  if (icon.kind === "icon") return PROJECT_LUCIDE_ICONS.some((i) => i.id === value) ? { kind: "icon", value } : null;
+  if (icon.kind === "icon") return projectLucideIcon(value) ? { kind: "icon", value } : null;
   if (icon.kind === "emoji") return len <= PROJECT_ICON_MAX && PICTOGRAPHIC.test(value) ? { kind: "emoji", value } : null;
   return len <= 2 && !PICTOGRAPHIC.test(value) ? { kind: "text", value } : null;
 }
@@ -252,9 +253,26 @@ export function groupIcon(icons: Readonly<Record<string, ProjectIconChoice>>, gr
   return group.kind === "project" ? projectIcon(icons, group.hostId ?? focus, group.id) : null;
 }
 
-/** A stored icon id → its lucide component (null when the catalog no longer has it; falls back to the letter badge). */
+/** A stored icon id → its lucide component: the first 30 project ids, then the folders' set (lib/folderIcons, owner
+ *  2026-12-03: one icon set; r317 takes every id). Null falls back to the letter badge. */
 export function projectLucideIcon(id: string): LucideIcon | null {
-  return PROJECT_LUCIDE_ICONS.find((i) => i.id === id)?.Icon ?? null;
+  return PROJECT_LUCIDE_ICONS.find((i) => i.id === id)?.Icon ?? FOLDER_ICON_BY_ID.get(id) ?? null;
+}
+
+/**
+ * The 图标 tab: the folders' groups (lib/folderIcons searchFolderIcons). Before them, unnamed: with no query, the current
+ * icon when it is one of the first 30 ids the groups do not have (`coin`, `lotus`…); with one, those first ids whose
+ * keywords match (Chinese words such as 终端 find `terminal`) and no group lists.
+ */
+export function projectIconGroups(current: string | null, query: string, groupName: (id: string) => string): { id: string; icons: readonly { id: string; Icon: LucideIcon }[] }[] {
+  const groups = searchFolderIcons(query, groupName);
+  const listed = new Set(groups.flatMap((g) => g.icons.map((i) => i.id)));
+  if (query.trim()) {
+    const matched = searchProjectIcons(query).filter((i) => !listed.has(i.id) && !groups.some((g) => g.icons.some((x) => x.Icon === i.Icon)));
+    return matched.length ? [{ id: "matched", icons: matched }, ...groups] : groups;
+  }
+  const own = current && !listed.has(current) ? PROJECT_LUCIDE_ICONS.find((i) => i.id === current) : undefined;
+  return own ? [{ id: "current", icons: [own] }, ...groups] : groups;
 }
 
 const matches = (q: string, terms: readonly string[]): boolean => terms.some((term) => term.includes(q) || q.includes(term));

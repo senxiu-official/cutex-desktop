@@ -44,7 +44,7 @@ const view = (over: Partial<ClaudeRuntimeView> = {}): ClaudeRuntimeView => ({
 
 describe("repinOffer", () => {
   it("offers current → selected only when cutex says an upgrade is available", () => {
-    expect(repinOffer(view())).toEqual({ from: "claude-r17", to: "claude-r19", restartRequired: false, refusal: null });
+    expect(repinOffer(view())).toEqual({ from: "claude-r17", to: "claude-r19", fromLabel: "claude-r17", toLabel: "claude-r19", restartRequired: false, refusal: null });
     expect(repinOffer(view({ dryRun: { outcome: "deferred", reason: "online: applies at the next start", restartRequired: true } }))?.restartRequired).toBe(true);
     expect(repinOffer(view({ dryRun: { outcome: "skipped", reason: "restore the pre-r8 state", restartRequired: false } }))?.refusal).toBe("restore the pre-r8 state");
     expect(repinOffer(view({ upgradeAvailable: false, direction: "downgrade" }))).toBeNull();
@@ -58,9 +58,9 @@ describe("sessionRepinOffer (session-claude-runtime)", () => {
   const pin = (release: string, pendingRelease: string | null = null) => ({ release, pendingRelease });
   const host = (selectedRelease: string | null) => ({ selectedRelease });
   it("offers pinned → selected when the selected release number is higher and not already pending", () => {
-    expect(sessionRepinOffer(pin("claude-r17"), host("claude-r19"))).toEqual({ from: "claude-r17", to: "claude-r19" });
+    expect(sessionRepinOffer(pin("claude-r17"), host("claude-r19"))).toEqual({ from: "claude-r17", to: "claude-r19", fromLabel: "claude-r17", toLabel: "claude-r19" });
     // By number, not by string order.
-    expect(sessionRepinOffer(pin("claude-r9"), host("claude-r10"))).toEqual({ from: "claude-r9", to: "claude-r10" });
+    expect(sessionRepinOffer(pin("claude-r9"), host("claude-r10"))).toMatchObject({ from: "claude-r9", to: "claude-r10" });
     expect(sessionRepinOffer(pin("claude-r17", "claude-r19"), host("claude-r19"))).toBeNull();
     // A pending repin to another release does not hide a newer one.
     expect(sessionRepinOffer(pin("claude-r17", "claude-r18"), host("claude-r19"))?.to).toBe("claude-r19");
@@ -83,7 +83,7 @@ describe("repinMenuOffer", () => {
   it("decides at once from the session and the host's selected release, without a request", () => {
     const claudeRuntime = vi.fn(async () => view());
     const offer = repinMenuOffer(() => ({ claudeRuntime }), "h1", sora({ release: "claude-r17", pendingRelease: null }), { selectedRelease: "claude-r19" });
-    expect(offer).toEqual({ from: "claude-r17", to: "claude-r19" });
+    expect(offer).toEqual({ from: "claude-r17", to: "claude-r19", fromLabel: "claude-r17", toLabel: "claude-r19" });
     expect(claudeRuntime).not.toHaveBeenCalled();
     expect(pinInSession(sora({ release: "claude-r17", pendingRelease: null }), { selectedRelease: "claude-r19" })).toBe(true);
   });
@@ -230,5 +230,41 @@ describe("main process calls", () => {
     c.request.mockRejectedValueOnce(new (CutexApiError as any)(503, "session_store_unavailable", "down"));
     await expect(service.repinClaudeRuntime("sora", "claude-r19")).rejects.toThrow("down");
     await expect(service.repinClaudeRuntime("sora", "")).rejects.toThrow("bad runtime target");
+  });
+});
+
+// Owner 2026-12-01 (cutex r309 `claude-runtime-display-version`): a Claude runtime reads like Native, 2.1.331-r64; the
+// release label stays what is compared and sent. Older cutex sends no display version: the release shows as before.
+describe("display versions", () => {
+  const shown = (over: Partial<ClaudeRuntimeView> = {}) => view({ current: { release: "claude-r63", displayVersion: "2.1.330-r63", missing: false }, selected: { release: "claude-r64", displayVersion: "2.1.331-r64", cliVersion: "2.1.331", sdkVersion: "0.2.188" }, ...over });
+  beforeEach(() => useRepinCache.setState({ byKey: {} }));
+
+  it("offers label by display version, identity by release", () => {
+    expect(repinOffer(shown())).toMatchObject({ from: "claude-r63", to: "claude-r64", fromLabel: "2.1.330-r63", toLabel: "2.1.331-r64" });
+    expect(sessionRepinOffer({ release: "claude-r63", pendingRelease: null, displayVersion: "2.1.330-r63" }, { selectedRelease: "claude-r64", selectedDisplayVersion: "2.1.331-r64" }))
+      .toEqual({ from: "claude-r63", to: "claude-r64", fromLabel: "2.1.330-r63", toLabel: "2.1.331-r64" });
+    // An older host: the releases.
+    expect(sessionRepinOffer({ release: "claude-r63", pendingRelease: null }, { selectedRelease: "claude-r64" })).toMatchObject({ fromLabel: "claude-r63", toLabel: "claude-r64" });
+    // A blank display version is no display version.
+    expect(repinOffer(shown({ selected: { release: "claude-r64", displayVersion: " " } }))?.toLabel).toBe("claude-r64");
+  });
+
+  it("the flow shows display versions and repins the release", async () => {
+    const { f, calls } = flow({ view: shown() });
+    (f.api.repinClaudeRuntime as any).mockImplementation(async (_id: string, target: string) => (calls.repin.push(target), {
+      ok: true, done: { result: { outcome: "applied", reason: null, restartRequired: false, previous: "claude-r63", target: "claude-r64" }, runtime: shown({ current: { release: "claude-r64", displayVersion: "2.1.331-r64", missing: false }, upgradeAvailable: false }) },
+    }));
+    expect(await runRepinFlow(f)).toBe("applied");
+    expect(calls.confirm[0]).toContain("2.1.330-r63");
+    expect(calls.confirm[0]).toContain("2.1.331-r64");
+    expect(calls.confirm[0]).not.toContain("claude-r64");
+    expect(calls.repin).toEqual(["claude-r64"]);
+    expect(calls.notify[0]).toContain("2.1.331-r64");
+  });
+
+  it("nothing to upgrade names the current display version", async () => {
+    const { f, calls } = flow({ view: shown({ upgradeAvailable: false }) });
+    expect(await runRepinFlow(f)).toBe("none");
+    expect(calls.notice[0]).toContain("2.1.330-r63");
   });
 });

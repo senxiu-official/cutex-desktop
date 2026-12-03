@@ -3,12 +3,11 @@
 // PATCH fields on a cutex with `claude-profile-default-model` (lib/profileKind defaultModelEditable).
 // The menu lists the profile's models (`GET /v2/profiles/{p}/models`) under their display names, the
 // current one ticked, and a 推理强度 submenu with the levels the current model supports.
-import { rowResolution } from "./effortDisplay";
+import { rowResolution, claudeAliasLabels } from "@cutex-desktop/cutex-client/models";
 import type { ProfileModelsView, ProfilePatch } from "../../../shared/ipc";
 import type { MenuEntry } from "./contextMenu";
 import type { ModelNameFn } from "./modelDisplay";
 import { claudeEffortLevels } from "./profileModels";
-import { claudeAliasLabels } from "./claudeModels";
 
 export interface DefaultModelMenuInput {
   view: ProfileModelsView;
@@ -19,8 +18,8 @@ export interface DefaultModelMenuInput {
   model: string | null;
   effort: string | null;
   modelName: ModelNameFn;
-  /** Translated texts: tick mark row hint, the effort submenu title, "model default" entry, effort names. */
-  labels: { current: string; effort: string; effortDefault: string; effortName(level: string): string; /** 「跟随最新」 (Claude alias rows that read like a fixed row). */ latest?: string; /** 「{model} · 1M 上下文」 (`claudeModels.oneMName`; default 「{model} · 1M」). */ oneMName?(model: string): string };
+  /** Translated texts: the effort submenu title, "model default" entry, effort names. */
+  labels: { effort: string; effortDefault: string; effortName(level: string): string; /** 「跟随最新」 (Claude alias rows that read like a fixed row). */ latest?: string; /** 「{model} · 1M 上下文」 (`claudeModels.oneMName`; default 「{model} · 1M」). */ oneMName?(model: string): string };
   onPick(patch: ProfilePatch): void;
 }
 
@@ -47,7 +46,7 @@ export function defaultModelMenu(input: DefaultModelMenuInput): MenuEntry[] {
   const entries: MenuEntry[] = rows.map((r) => ({
     label: r.label,
     title: r.label === r.id ? undefined : r.id,
-    hint: r.id === current ? labels.current : undefined,
+    checked: r.id === current,
     disabled: r.id === current,
     // The effort stays unless the new model does not offer it (then: the model's own default).
     onSelect: () => onPick(effort && !offers(r.id, effort) ? { model: r.id, modelReasoningEffort: null } : { model: r.id }),
@@ -63,10 +62,10 @@ export function defaultModelMenu(input: DefaultModelMenuInput): MenuEntry[] {
       hint: effort ? labels.effortName(effort) : ownDefault ? labels.effortName(ownDefault) : undefined,
       onSelect: () => {},
       submenu: [
-        { label: labels.effortDefault, hint: effort ? undefined : labels.current, disabled: !effort, onSelect: () => onPick({ modelReasoningEffort: null }) },
+        { label: labels.effortDefault, checked: !effort, disabled: !effort, onSelect: () => onPick({ modelReasoningEffort: null }) },
         ...levels.map((level) => ({
           label: labels.effortName(level),
-          hint: level === effort ? labels.current : undefined,
+          checked: level === effort,
           disabled: level === effort,
           onSelect: () => onPick({ modelReasoningEffort: level }),
         })),

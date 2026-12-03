@@ -5,7 +5,9 @@ import { useApp } from "../../store";
 import { usePortraitThemes } from "../../lib/portraitThemes";
 import { collectionStatus, hasPortraitCollections, usePortraitCollections } from "../../lib/portraitCollections";
 import { getAppAvatarStyle, useAvatarStyleVersion } from "../../lib/avatarStyle";
-import { AVATAR_SUB } from "../../lib/portraitSettingsNav";
+import { AVATAR_SUB, HEADWEAR_SUB } from "../../lib/portraitSettingsNav";
+import { ONBOARDING_FACES } from "../../lib/onboardingFaces";
+import { headwearSources, type DirectorHeadwear } from "../../lib/directorHeadwear";
 import { DEFAULT_PORTRAIT_PACK } from "../../../../shared/portraitDefaults";
 import { AvatarStyleLabel } from "./AvatarStylePicker";
 import { ResetButton, Section, Segmented, SettingRow, SubPageRow, Toggle } from "./Form";
@@ -24,11 +26,31 @@ function useLibrarySummary(): string | null {
   return updates ? `${base} · ${t("portraitLib.summaryUpdates", { n: updates })}` : base;
 }
 
+/** Up to three faces of the portrait themes in use (their shipped covers), for the 头像 row's summary. */
+function StyleFaces() {
+  const style = getAppAvatarStyle();
+  if (style.kind !== "portrait") return null;
+  const faces = style.portraitThemes.map((k) => ONBOARDING_FACES.get(k)).filter((u): u is string => !!u).slice(0, 3);
+  if (!faces.length) return null;
+  return (
+    <span aria-hidden className="mr-1.5 inline-flex -space-x-1.5 align-middle">
+      {faces.map((url) => <img key={url} src={url} alt="" draggable={false} className="h-5 w-5 rounded-full object-cover ring-2 ring-surface" />)}
+    </span>
+  );
+}
+
+/** The Director's headwear style as a small picture (none: nothing). */
+function HeadwearThumb({ style }: { style: DirectorHeadwear }) {
+  if (style === "none") return null;
+  const { src, srcSet } = headwearSources(style);
+  return <img aria-hidden src={src} srcSet={srcSet} sizes="28px" alt="" draggable={false} className="mr-1.5 inline-block h-4 w-7 object-contain align-middle" />;
+}
+
 /**
- * 外观's 「头像」 card: the row that opens the 头像 sub-page (lib/portraitSettingsNav) with what is set there now — the
- * style, the full themes downloaded, the Director's headwear — and, next to it, the short settings (owner 2026-11-28,
- * docs/design/settings-rules.md §8): 默认头像, 头像底色 and the two headwear switches stay on 外观; only the galleries
- * and lists (头像风格, 完整头像主题, bulk changes, the headwear styles) are on the sub-page. Stored keys are unchanged.
+ * 外观's 「头像」 card (owner 2026-11-28, docs/design/settings-rules.md §8–§9): two rows that open a sub-page each, with
+ * what is set there now — 头像 (faces of the themes in use, the style, the full themes downloaded) and 头饰 (the
+ * Director's headwear) — each followed by its short settings, which stay here: 默认头像 and 头像底色 under 头像, 副主管也戴
+ * and 节日头饰 under 头饰. The galleries and lists are on the sub-pages (lib/portraitSettingsNav). Stored keys unchanged.
  */
 export function AvatarEntrySection() {
   const { t } = useI18n();
@@ -36,24 +58,28 @@ export function AvatarEntrySection() {
   useAvatarStyleVersion();
   const library = useLibrarySummary();
   const openSettings = useApp((s) => s.openSettings);
-  const headwear = t("avatarPage.headwear", { name: t(`appearance.headwear.${ui.directorHeadwear}` as MessageKey) });
   return (
     <Section id={settingsAnchorId("avatar")} title={t("avatarPage.title")} hint={t("avatarPage.cardHint")}>
       <SubPageRow
-        title={t("avatarPage.row")}
-        summary={<span data-avatar-summary=""><AvatarStyleLabel style={getAppAvatarStyle()} />{library ? ` · ${library}` : ""} · {headwear}</span>}
+        title={t("avatarPage.styleRow")}
+        summary={<span data-avatar-summary=""><StyleFaces /><AvatarStyleLabel style={getAppAvatarStyle()} />{library ? ` · ${library}` : ""}</span>}
         onOpen={() => openSettings("appearance", { sub: AVATAR_SUB })}
       />
-      <SettingRow agents="none" source="local" label={t("avatarStyle.important" as MessageKey)} hint={t("avatarStyle.importantHint" as MessageKey)}>
+      <SettingRow agents="none" source="local" label={t("avatarStyle.important" as MessageKey)} info={t("avatarStyle.importantHint" as MessageKey)}>
         <Toggle checked={ui.agentAvatarDefault === "important"} onChange={(v) => setUiPref("agentAvatarDefault", v ? "important" : "emoji")} />
       </SettingRow>
-      <SettingRow agents="none" source="local" label={t("appearance.avatarTint")} hint={t("appearance.avatarTintHint")} reset={<ResetButton disabled={ui.avatarTint === uiPrefDefault("avatarTint")} onClick={() => setUiPref("avatarTint", uiPrefDefault("avatarTint"))} />}>
+      <SettingRow agents="none" source="local" label={t("appearance.avatarTint")} info={t("appearance.avatarTintHint")} reset={<ResetButton disabled={ui.avatarTint === uiPrefDefault("avatarTint")} onClick={() => setUiPref("avatarTint", uiPrefDefault("avatarTint"))} />}>
         <Segmented value={ui.avatarTint} options={AVATAR_TINTS.map((v) => ({ value: v, label: t(`appearance.avatarTint.${v}` as MessageKey) }))} onChange={(v) => setUiPref("avatarTint", v)} />
       </SettingRow>
-      <SettingRow agents="none" source="local" label={t("appearance.headwear.operators")} hint={t("appearance.headwear.operatorsHint")} reset={<ResetButton disabled={ui.operatorHeadwear} onClick={() => setUiPref("operatorHeadwear", true)} />}>
+      <SubPageRow
+        title={t("appearance.headwear")}
+        summary={<span data-headwear-summary=""><HeadwearThumb style={ui.directorHeadwear} />{t(`appearance.headwear.${ui.directorHeadwear}` as MessageKey)}</span>}
+        onOpen={() => openSettings("appearance", { sub: HEADWEAR_SUB })}
+      />
+      <SettingRow agents="none" source="local" label={t("appearance.headwear.operators")} info={t("appearance.headwear.operatorsHint")} reset={<ResetButton disabled={ui.operatorHeadwear} onClick={() => setUiPref("operatorHeadwear", true)} />}>
         <Toggle checked={ui.operatorHeadwear} onChange={(v) => setUiPref("operatorHeadwear", v)} disabled={ui.directorHeadwear === "none"} />
       </SettingRow>
-      <SettingRow agents="none" source="local" label={t("appearance.headwear.seasonal")} hint={t("appearance.headwear.seasonalHint")} reset={<ResetButton disabled={ui.seasonalHeadwear} onClick={() => setUiPref("seasonalHeadwear", true)} />}>
+      <SettingRow agents="none" source="local" label={t("appearance.headwear.seasonal")} info={t("appearance.headwear.seasonalHint")} reset={<ResetButton disabled={ui.seasonalHeadwear} onClick={() => setUiPref("seasonalHeadwear", true)} />}>
         <Toggle checked={ui.seasonalHeadwear} onChange={(v) => setUiPref("seasonalHeadwear", v)} disabled={ui.directorHeadwear === "none"} />
       </SettingRow>
     </Section>

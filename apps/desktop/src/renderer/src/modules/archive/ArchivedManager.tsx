@@ -29,7 +29,7 @@ import { useTargetFeatures, useTargetHostId, useTargetSelect, useTargetSidebar }
 import { useApp } from "../../store";
 import { STORAGE_FEATURE } from "../../../../shared/storage";
 import { EMPTY_FILTER, NO_PROJECT, archivedAtOf, lastActiveOf, matchesArchived, rangeIds, sortArchived, totalsOf, type ArchivedFacts, type ArchivedFilter, type ArchivedSort, type ArchivedWhen } from "./archivedFilter";
-import { BATCH_CONCURRENCY, USAGE_LEDGER_FEATURE, figuresKey, formatCount, formatSize, loadArchivedStats, runBounded, useArchivedStats, type ArchivedFigures } from "./archivedStats";
+import { BATCH_CONCURRENCY, USAGE_LEDGER_FEATURE, figuresKey, formatCount, formatSize, formatTokenCount, loadArchivedStats, runBounded, useArchivedStats, type ArchivedFigures } from "./archivedStats";
 
 const WHENS: ArchivedWhen[] = ["all", "7d", "30d", "90d", "older90d"];
 const SORTS: ArchivedSort[] = ["archived", "size", "active", "name"];
@@ -159,7 +159,7 @@ export function ArchivedManager() {
     const base = filtered ? totalsOf(shown) : all;
     parts.push(filtered ? t("archive.manage.filtered", { n: shown.length, total: facts.length }) : t("archive.manage.count", { n: facts.length }));
     if (support.size && base.measured) parts.push(base.measured < base.count ? t("archive.manage.stats.sizePartial", { size: formatSize(base.bytes, locale), measured: base.measured, n: base.count }) : t("archive.manage.stats.size", { size: formatSize(base.bytes, locale) }));
-    if (support.usage && base.withUsage) parts.push(t("archive.manage.stats.tokens", { tokens: formatCount(base.tokens, locale), turns: formatCount(base.turns, locale) }));
+    if (support.usage && base.withUsage) parts.push(t("archive.manage.stats.tokens", { tokens: formatTokenCount(base.tokens, locale), turns: formatCount(base.turns, locale) }));
     return parts.join(" · ");
   };
 
@@ -316,7 +316,7 @@ function Figures({ figures, support }: { figures: ArchivedFigures | null; suppor
   return (
     <span className="mr-1 flex min-w-20 flex-col items-end whitespace-nowrap text-right text-xs tabular-nums leading-tight text-muted" data-archived-figures="">
       {support.size && <span title={figures?.bytes === null ? t("archive.manage.row.noCopy") : figures?.files !== null && figures?.files !== undefined ? t("archive.manage.row.files", { n: figures.files }) : undefined}>{size}</span>}
-      {support.usage && tokens !== null && tokens > 0 && <span className="text-subtle" title={t("archive.manage.row.turns", { n: figures?.turns ?? 0 })}>{t("archive.manage.row.tokens", { tokens: formatCount(tokens, locale) })}</span>}
+      {support.usage && tokens !== null && tokens > 0 && <span className="text-subtle" title={t("archive.manage.row.turns", { n: figures?.turns ?? 0 })}>{t("archive.manage.row.tokens", { tokens: formatTokenCount(tokens, locale) })}</span>}
     </span>
   );
 }

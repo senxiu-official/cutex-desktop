@@ -1,5 +1,6 @@
 import { browserIdentityServices } from "./browser/identity/contract";
 import { cleanDeletedBrowserPartitions } from "./browser/identity/identities";
+import { cleanClearedAgentPartitions } from "./browser/identity/agents";
 import { ImageCache, currentImageCache, installImageCache } from "./imageCache";
 import { DEBUG_CHANNEL, debugEntries, type DebugRequest } from "../shared/debug";
 import { DebugMode } from "./debugMode";
@@ -8,12 +9,12 @@ import { devRendererUrl } from "./devRenderer";
 import { appWindows, markOwnerWindow, ownerWindow } from "./appWindows";
 import { localFileAction, localFileOpenInfo } from "./localFiles";
 import { runFileConfirm } from "./localFileRunPrompt";
+import { registerConfirm } from "./registeredMcpPrompt";
 import { createRemoteCopies } from "./remoteCopiesIpc";
-import { initialCaption, isOverlayColor, isSymbolColor } from "../shared/windowChrome";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell, webContents, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
-import { EVENT_CHANNEL, HOST_METHOD_NAMES, INVOKE_CHANNEL, SHELL_CHANNEL, TITLEBAR_HEIGHT, UPDATE_CHANNEL, WINDOW_CHANNEL, type DaemonApi, type DaemonEvents, type DesktopApi, type DesktopEvents, type HostApi, type InvokeMethod, type ShellRequest, type UpdateRequest, type WindowAction } from "../shared/ipc";
+import { EVENT_CHANNEL, HOST_METHOD_NAMES, INVOKE_CHANNEL, SHELL_CHANNEL, TITLEBAR_HEIGHT, UPDATE_CHANNEL, WINDOW_CHANNEL, type DaemonApi, type DaemonEvents, type DesktopApi, type DesktopEvents, type HostApi, type InvokeMethod, type ShellRequest, type UpdateRequest, type WindowAction, type WindowState } from "../shared/ipc";
 import { isCloseBehavior, isShellLocale, isUpdateCheckMinutes } from "../shared/shell";
 import { CutexApiError } from "@cutex-desktop/cutex-client";
 import { unsupportedFeatureOf, unsupportedMessage } from "../shared/unsupported";
@@ -32,6 +33,7 @@ import { KNOWN_ISSUES_CHANNEL, type KnownIssuesRequest } from "../shared/knownIs
 import { handleLaunchArtRequest, LaunchArtStore } from "./launchArt";
 import { LAUNCH_ART_CHANNEL, LAUNCH_ART_DIR, type LaunchArtRequest } from "../shared/launchArt";
 import { nativeImage } from "electron";
+import { shrinkImage } from "./imageShrink";
 import { randomUUID } from "node:crypto";
 import { DirectorAvatarStore, handleDirectorAvatarsRequest } from "./directorAvatars";
 import { DIRECTOR_AVATAR_DIR, DIRECTOR_AVATAR_PX, DIRECTOR_AVATARS_CHANNEL, type DirectorAvatarsRequest } from "../shared/directorAvatars";
@@ -53,6 +55,7 @@ import { DeskPetService } from "./deskPet";
 import { packArtOf } from "./deskPetPackArt";
 import { demoOwnerAlertRequested, OwnerAlerts } from "./ownerAlert";
 import { BoardWindow, demoBoardRequested } from "./board";
+import { PresenterManager } from "./presenter/session";
 import { DesktopNotifications } from "./notifications";
 import { ServiceNotifications } from "./serviceNotifications";
 import { sanitizeEventAlert, sanitizeRetract, sanitizeShellNotification } from "../shared/notificationLevels";
@@ -75,7 +78,7 @@ import { parseReleaseInfo } from "../shared/update";
 
 import type { HostBinding } from "../shared/hosts";
 import { admitHostBinding } from "./hostFence";
-import { addBrowserWindow, browserAppZoom, browserEmbeddable, browserHostEvent, installBrowser, syncBrowserHosts } from "./browser/install";
+import { addBrowserWindow, browserAppZoom, browserEmbeddable, browserHostEvent, installBrowser, setBrowserPresenter, syncBrowserHosts } from "./browser/install";
 import { ClientPresenceService, presenceIdentity } from "./clientPresence";
 import { RemoteCloseCountdown, type RemoteCloseView } from "../shared/remoteClose";
 import { DeskShell } from "./deskShell";
@@ -240,6 +243,10 @@ const board = new BoardWindow({
 });
 desktopShell.onOpenBoard = () => board.open();
 
+/** 演讲者视图 (main/presenter/session.ts): the presenter window of an owner tab's presentation (browser/install.ts). */
+const presenter = new PresenterManager({ locale: () => desktopShell.locale, appIcon: () => desktopShell.appIcon() });
+setBrowserPresenter(presenter);
+
 /**
  * Remote close (cutex `client-remote-close`, main/clientPresence.ts): the countdown is main's, so it
  * runs out also when no window can show it (hidden to the tray, never created, renderer gone). Its
@@ -397,6 +404,8 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "setClaudeAccountKey",
   "deleteClaudeAccount",
   "checkClaudeAccount",
+  "antigravityStatus",
+  "refreshAntigravityStatus",
   "kimiAccounts",
   "createKimiAccount",
   "renameKimiAccount",
@@ -441,14 +450,15 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "history",
   "historyMedia",
   "eventBlob",
+  "receivedImage",
   "imageAction",
   "subscribe",
   "notesList", "notesGet", "notesCreate", "notesUpdate", "notesDelete",
   "sideOpen", "sideList", "sideRead", "sideSend", "sideInterrupt", "sideRespond", "sideClose",
   "sessionSearch", "sessionSearchTurn",
-  "paScopeRules", "paScopeRulesSave", "paBrief", "paBriefSchedule", "paReminderCreate", "ownerPinCreate",
-  "paCreateOptions", "paList", "paGet", "paCreate", "paUpdate", "paAgenda", "paAudit", "paRequests", "paRequest", "paConfirm", "paCancel",
-  "paOwnerRequests", "paNotes", "paTemplates", "paTemplateConfirm", "paTemplateStop", "paTemplateRuns", "paCalendar", "paCalendarImport", "paCalendarClear",
+  "paScopeRules", "paScopeRulesSave", "paProjectScope", "paProjectScopeSave", "projectAssistingAssistants", "paProjectFolders", "paProjectFoldersSave", "paProjectActions", "paOwnerSettings", "paOwnerSettingsSave", "paProjectScopeEffective", "paProjectRules", "paProjectRulesSave", "paProjectRulesPreview", "paProjectRulesConfirmMigration", "paProjectRulesResolution", "paProjectRulesRestorePreview", "paProjectRulesRestore", "paRemoteOverview", "paRemoteProjects", "paRemoteRequestDecision", "paRemoteExpiredDecision", "paCommunications", "paCommunicationsPatch", "paCommunicationsRecent", "paBrief", "paBriefSchedule", "paReminderCreate", "ownerPinCreate",
+  "paCreateOptions", "paList", "paGet", "paCreate", "paUpdate", "paArchive", "paRestore", "paAgenda", "paAudit", "paRequests", "paRequest", "paConfirm", "paCancel",
+  "paOwnerRequests", "paNotes", "paTemplates", "paTemplateConfirm", "paTemplateStop", "paTemplateRuns", "paOwnSchedules", "paOwnScheduleUpdate", "paOwnScheduleDelete", "paOwnScheduleRuns", "paCalendar", "paCalendarImport", "paCalendarClear", "paCalendarSubscription", "paCalendarSubscriptionSet", "paCalendarSubscriptionSync", "paCalendarSubscriptionRemove",
   "unsubscribe",
   "submit",
   "interrupt",
@@ -458,6 +468,14 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "profileQuota",
   "profileResetCredits",
   "consumeResetCredit",
+  "profileResetSchedule",
+  "saveProfileResetSchedule",
+  "mentionGrantResolve",
+  "mentionGrantPrepare",
+  "mentionGrantList",
+  "mentionGrantGet",
+  "mentionGrantRevoke",
+  "mentionGrantSubmission",
   "createProfile",
   "profilePresets",
   "duplicateProfile",
@@ -532,6 +550,13 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "projectMcp",
   "agentMcp",
   "setAgentMcpDisabled",
+  "registeredMcp",
+  "registerMcpService",
+  "setRegisteredMcpGrants",
+  "deleteMcpService",
+  "registeredMcpAudit",
+  "setAgentRegisteredMcp",
+  "revertMemberSettings",
   "asks",
   "ask",
   "askIdLookup",
@@ -580,6 +605,9 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "patchUsersMe",
   "usersMeDevices",
   "usersMeRemoveDevice",
+  "agentAvatarPicture",
+  "peerAgentAvatarPicture",
+  "putAgentAvatar",
   "userAvatar",
   "userLayout",
   "putUserLayout",
@@ -683,6 +711,10 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "relayPairing",
   "setRelayPairing",
   "approvePairingRequest",
+  "relayEnrollments",
+  "approveRelayEnrollment",
+  "relayCertificates",
+  "revokeRelayCertificate",
   "denyPairingRequest",
   "clientTokens",
   "revokeClientToken",
@@ -768,7 +800,9 @@ ipcMain.handle(INVOKE_CHANNEL, async (event, method: InvokeMethod, args: unknown
   try {
     // 提示词增强: the call belongs to this renderer (main/textRewrite.ts RewriteOwner), never to a renderer-supplied value.
     const callArgs = method === "textRewrite" || method === "structuredTextRewrite" ? [args?.[0], event.sender] : args;
-    const result = (await fn.apply(daemon, callArgs)) as Awaited<ReturnType<DesktopApi[typeof method]>>;
+    // 外部 MCP 登记: main's own review dialog over the asking window (main/registeredMcpPrompt.ts); the renderer cannot supply or skip it.
+    const sentArgs = method === "registerMcpService" ? [args?.[0], args?.[1], args?.[2], args?.[3] === true, registerConfirm(() => BrowserWindow.fromWebContents(event.sender), () => desktopShell.locale)] : callArgs;
+    const result = (await fn.apply(daemon, sentArgs)) as Awaited<ReturnType<DesktopApi[typeof method]>>;
     // A reply from a connection that has since been replaced or closed must not reach the UI.
     fence.check();
     return result;
@@ -949,7 +983,7 @@ ipcMain.handle(KNOWN_ISSUES_CHANNEL, (event, request: KnownIssuesRequest) => {
 let launchArt: LaunchArtStore | null = null;
 ipcMain.handle(LAUNCH_ART_CHANNEL, (event, request: LaunchArtRequest) => {
   if (!isAppSender(event)) throw new Error("untrusted sender");
-  launchArt ??= new LaunchArtStore(join(app.getPath("userData"), LAUNCH_ART_DIR));
+  launchArt ??= new LaunchArtStore(join(app.getPath("userData"), LAUNCH_ART_DIR), undefined, (bytes, maxBytes) => shrinkImage((b) => nativeImage.createFromBuffer(b), bytes, { maxEdge: 4096, maxBytes, png: true })?.bytes ?? null);
   return handleLaunchArtRequest(launchArt, request, async () => {
     const options = { properties: ["openDirectory"] as "openDirectory"[] };
     // On the window the owner is using (a desk on another display included).
@@ -1117,11 +1151,16 @@ ipcMain.handle(FRAMES_CHANNEL, async (event, request: FrameRequest) => {
   }
 });
 
-ipcMain.handle(WINDOW_CHANNEL, (event, kind: "control" | "chrome" | "background" | "scheme" | "desk", arg: unknown) => {
+ipcMain.handle(WINDOW_CHANNEL, (event, kind: "control" | "chrome" | "background" | "scheme" | "desk" | "state", arg: unknown) => {
   if (!isAppSender(event)) throw new Error("untrusted sender");
   const main = BrowserWindow.fromWebContents(event.sender);
   if (!main) return;
   if (kind === "desk") return deskRequest(event.sender.id, arg);
+  // The drawn window buttons' state (maximised / full screen) of this window or one of its desks.
+  if (kind === "state") {
+    const win = typeof arg === "string" ? desks.resolve(event.sender.id, arg) : main;
+    return win && !win.isDestroyed() ? ({ maximized: win.isMaximized(), fullscreen: win.isFullScreen() } satisfies WindowState) : null;
+  }
   if (kind === "control") {
     // A desk's own controls name it; main acts only on a desk this window opened and that is still open.
     const named = arg !== null && typeof arg === "object" ? (arg as { action?: unknown; deskId?: unknown }) : null;
@@ -1140,14 +1179,8 @@ ipcMain.handle(WINDOW_CHANNEL, (event, kind: "control" | "chrome" | "background"
       desks.setBackground(arg);
       saveWindowBackground(arg);
     }
-  } else if (kind === "chrome" && process.platform === "win32") {
-    const { color, symbolColor } = arg as { color: string; symbolColor: string };
-    // The fill may be transparent (#rrggbbaa, docs/design/029); the symbols stay opaque (shared/windowChrome).
-    if (isOverlayColor(color) && isSymbolColor(symbolColor)) {
-      main.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_HEIGHT });
-      desks.setChrome({ color, symbolColor });
-    }
   }
+  // "chrome" (the native caption buttons' colours): Windows draws its own buttons now (owner 2026-12-02), nothing to do.
 });
 
 /** WINDOW_CHANNEL desk ops from the main window's renderer (shared/ipc.ts DeskBridge). */
@@ -1172,7 +1205,7 @@ function deskRequest(senderId: number, arg: unknown): unknown {
 
 /** The app window only: the big alert window and the 项目看板 have their own channels (main/ownerAlert.ts, main/board.ts). */
 function isAppSender(event: IpcMainInvokeEvent): boolean {
-  if (ownerAlerts.isAlertSender(event.sender) || board.isBoardSender(event.sender)) return false;
+  if (ownerAlerts.isAlertSender(event.sender) || board.isBoardSender(event.sender) || presenter.isPresenterSender(event.sender)) return false;
   return !!mainWindow && event.sender === mainWindow.webContents
     && !!event.senderFrame && event.senderFrame === mainWindow.webContents.mainFrame
     && isAppUrl(event.senderFrame.url);
@@ -1196,10 +1229,11 @@ function createWindow(): void {
     title: "Cutex",
     icon: desktopShell.appIcon(),
     autoHideMenuBar: true,
-    // Custom title bar (TitleBar.tsx). Windows keeps native caption buttons via the overlay, its fill
-    // transparent so the window bar shows through (docs/design/029; the renderer sets the symbols' colour); macOS keeps traffic lights; Linux draws its own buttons.
+    // Custom title bar (TitleBar.tsx). Windows and Linux: the app draws the window buttons (components/WindowControls;
+    // owner 2026-12-02: a capsule like the bars beside it — docs/design/029); macOS keeps traffic lights. Windows keeps
+    // its frame (resize edges, shadow, Aero Snap by dragging), only the title bar is hidden.
     ...(process.platform === "win32"
-      ? { titleBarStyle: "hidden" as const, titleBarOverlay: { ...initialCaption(nativeTheme.shouldUseDarkColors), height: TITLEBAR_HEIGHT } }
+      ? { titleBarStyle: "hidden" as const }
       : process.platform === "darwin"
         ? { titleBarStyle: "hiddenInset" as const }
         : { frame: false }),
@@ -1266,6 +1300,13 @@ function createWindow(): void {
   markOwnerWindow(mainWindow);
   setWindowAppDetails(mainWindow, appIconIco);
   desktopShell.attach(mainWindow);
+  // The drawn window buttons (components/WindowControls): maximised / restored, hidden in full screen.
+  // What each event says (on Windows isFullScreen() still holds the old value inside enter / leave-full-screen).
+  const windowState = (change: Partial<WindowState>) => mainWindow && !mainWindow.isDestroyed() && sendEvent("windowState", { maximized: mainWindow.isMaximized(), fullscreen: mainWindow.isFullScreen(), ...change });
+  mainWindow.on("maximize", () => windowState({ maximized: true }));
+  mainWindow.on("unmaximize", () => windowState({ maximized: false }));
+  mainWindow.on("enter-full-screen", () => windowState({ fullscreen: true }));
+  mainWindow.on("leave-full-screen", () => windowState({ fullscreen: false }));
   mainWindow.on("closed", () => {
     // Every window counts for window-all-closed: the pet must not keep the app alive.
     deskPet?.dispose();
@@ -1356,6 +1397,7 @@ app.on("web-contents-created", (_event, contents) => contents.setWebRTCIPHandlin
 
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
+  try { cleanClearedAgentPartitions(app.getPath("userData"), app.getPath("sessionData")); } catch { /* Retried at the next start. */ }
   try { cleanDeletedBrowserPartitions(app.getPath("userData"), app.getPath("sessionData")); }
   catch { console.warn("browser identity partition cleanup will retry at startup"); }
   const imageCache = new ImageCache(join(app.getPath("userData"), "image-cache"));

@@ -127,6 +127,15 @@ export function clearQueueInsert(host: string, session: string, token: object) {
     return kept.length === list.length ? s : { byView: { ...s.byView, [key]: kept } };
   });
 }
+/** A request the owner cancelled before any of it was accepted (lib/steerRetries): the row is a plain queued message again. */
+export function releaseQueueInsert(host: string, session: string, token: object) {
+  const key = viewKey(host, session);
+  useQueueInsertFeedback.setState((s) => {
+    const list = s.byView[key] ?? EMPTY;
+    const kept = list.filter((f) => f.token !== token);
+    return kept.length === list.length ? s : { byView: { ...s.byView, [key]: kept } };
+  });
+}
 export function dismissQueueInsert(host: string, session: string, token: object) {
   const key = viewKey(host, session);
   useQueueInsertFeedback.setState((s) => ({ byView: { ...s.byView, [key]: (s.byView[key] ?? EMPTY).flatMap((f) => f.token !== token || f.state === "requesting" ? [f] : f.state === "unknown" ? [{ ...f, hidden: true }] : []) } }));

@@ -6,7 +6,7 @@ import { moduleMetadata } from "../../../shared/moduleMetadata";
 
 /** Places a contributed slot shows up in, in the order a row lists them. Slots that only add to another place
  *  (reference menus, overlays, the status surface, internal panels) are not listed on their own. */
-export const MODULE_PLACES = ["nav", "page", "shelf", "status", "toolbar", "composer", "timeline", "codeBlock", "projectTab", "desktop", "tray", "settingsPage", "settingsSection", "quickSwitch", "notifyMethod", "profileField", "identityMenu"] as const;
+export const MODULE_PLACES = ["nav", "page", "shelf", "status", "toolbar", "composer", "timeline", "codeBlock", "projectTab", "projectCard", "desktop", "tray", "settingsPage", "settingsSection", "quickSwitch", "notifyMethod", "profileField", "identityMenu"] as const;
 export type ModulePlace = (typeof MODULE_PLACES)[number];
 
 const PLACE_OF_SLOT: Readonly<Record<string, ModulePlace>> = {
@@ -23,6 +23,8 @@ const PLACE_OF_SLOT: Readonly<Record<string, ModulePlace>> = {
   "timeline.intro": "timeline",
   "timeline.codeBlockAction": "codeBlock",
   "project.tab": "projectTab",
+  "project.page": "projectTab",
+  "project.overviewCard": "projectCard",
   "desktop.widget": "desktop",
   "pane.desktop": "desktop",
   "tray.entry": "tray",

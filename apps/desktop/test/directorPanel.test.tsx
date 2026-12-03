@@ -2,7 +2,7 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { directorZh } from "../src/renderer/src/modules/project-view/directorI18n";
+import { directorZh } from "../src/renderer/src/modules/projects/directorI18n";
 
 // The store double is too thin for the avatar stack (agent looks, Profile pictures): icons are stubbed.
 vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
@@ -35,9 +35,9 @@ vi.mock("../src/renderer/src/i18n", () => ({
   }),
 }));
 const { DirectorPanel } =
-  await import("../src/renderer/src/modules/project-view/DirectorPanel");
+  await import("../src/renderer/src/modules/projects/DirectorPanel");
 const { scopeIds, handoverAttention } =
-  await import("../src/renderer/src/modules/project-view/directorModel");
+  await import("../src/renderer/src/modules/projects/directorModel");
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -571,6 +571,33 @@ describe("Director panel: hidden when there is nothing to act on", () => {
     const future = new Date(Date.now() + 86400_000).toISOString();
     mock.api.projectDirector!.mockResolvedValue(ok({ ...director(), changes: [change(old), change("invalid", "bad"), change(future, "future"), { ...change(new Date().toISOString(), "prepared"), state: "prepared" }] }));
     await mount();
+    expect(el.innerHTML).toBe("");
+  });
+});
+
+// 成员 › 主管交接历史 (owner 2026-12-03, project page v2): title over the card, 3 per list until 展开, nothing without records.
+describe("the 成员 page's 主管交接历史", () => {
+  const mountPage = async () => {
+    await act(async () => root.render(h(DirectorPanel, { hostId: "local", projectId: "p", nameOf: (id: string | null) => id, page: true })));
+  };
+  const handover = (i: number) => ({ id: `h${i}`, askId: `ask-${i}`, from: "old", to: "new", revision: 0, state: i === 4 ? "pending" : "accepted", provenanceKnown: true });
+  it("shows the latest 3 (pending first), all after 展开; hides itself without records", async () => {
+    mock.api.directorHandovers!.mockResolvedValue(ok({ items: [0, 1, 2, 3, 4].map(handover) }));
+    mock.api.directorStartReviews!.mockResolvedValue(ok({ items: [] }));
+    await mountPage();
+    const panel = el.querySelector("[data-testid=director-panel]")!;
+    expect(panel.getAttribute("data-page")).toBe("");
+    expect(panel.querySelector("h3")!.textContent).toContain(directorZh["projects.director.pageTitle"]);
+    const asks = () => [...el.querySelectorAll("article b")].map((b) => b.textContent);
+    expect(asks()).toEqual(["ask-4", "ask-0", "ask-1"]);
+    // Empty lists are not drawn on the page.
+    expect(el.textContent).not.toContain(directorZh["projects.director.starts"]);
+    await act(async () => (el.querySelector("[data-testid=director-panel-all]") as HTMLButtonElement).click());
+    expect(asks()).toHaveLength(5);
+    mock.api.directorHandovers!.mockResolvedValue(ok({ items: [] }));
+    act(() => root.unmount());
+    root = createRoot(el);
+    await mountPage();
     expect(el.innerHTML).toBe("");
   });
 });

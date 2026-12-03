@@ -67,7 +67,7 @@ describe("open a service link", () => {
   it("a remote host's link with the browser module off: module-off, never its host URL in the system browser (owner 2026-11-23)", async () => {
     shownHost = "ssh-eva";
     sideOpen.mockReturnValue({ status: "unavailable", reason: "module-off" });
-    openService.mockResolvedValue({ url: "http://hosta:26180", localUrl: "http://127.0.0.1:26180/" });
+    openService.mockResolvedValue({ url: "http://workstation:26180", localUrl: "http://127.0.0.1:26180/" });
     expect(await openServiceRef(refOf("cutex:service/web/a", "ssh-eva"), "page")).toEqual({ status: "unavailable", reason: "module-off" });
     expect(openService).not.toHaveBeenCalled();
     expect(openExternal).not.toHaveBeenCalled();

@@ -143,3 +143,49 @@ export const ARM_MOTION = `function(kind, x, y, direction) {
   };
   return {read,cleanup:()=>tree.removeEventListener(type,listener,true)};
 }`;
+/** Structural facts for the send gate, read through this world's own prototype accessors (a form
+ * control named e.g. "elements" or "querySelector" cannot shadow them). Bounded by `cap`. */
+export const COMMIT_FACTS = `function(cap) {
+  if (!this.isConnected) return { error: 'stale_ref' };
+  if (this.nodeType !== 1) return { tag: null, type: null, domRole: null, editable: false, formOwner: false, formHasSubmit: false, formTextFields: 0 };
+  const get = (proto, name, target) => { const d = Object.getOwnPropertyDescriptor(proto, name); return d && d.get ? d.get.call(target) : undefined; };
+  const tagOf = el => String(get(Element.prototype, 'localName', el) || '');
+  const attr = (el, name) => Element.prototype.getAttribute.call(el, name);
+  const TEXT = ['text','search','email','url','tel','password','number'];
+  const typeOf = el => { const tag = tagOf(el);
+    if (tag === 'input') return String(get(HTMLInputElement.prototype, 'type', el) || 'text');
+    if (tag === 'button') return String(get(HTMLButtonElement.prototype, 'type', el) || 'submit');
+    return null; };
+  const isSubmit = el => { const tag = tagOf(el), type = typeOf(el);
+    return tag === 'button' && type === 'submit' || tag === 'input' && (type === 'submit' || type === 'image'); };
+  const tag = tagOf(this), type = typeOf(this);
+  const isTextInput = tag === 'input' && TEXT.includes(type);
+  const editable = isTextInput || tag === 'textarea' || get(HTMLElement.prototype, 'isContentEditable', this) === true;
+  const explicitRole = (attr(this, 'role') || '').trim().toLowerCase().split(/\\s+/)[0] || null;
+  const domRole = explicitRole || (tag === 'button' || tag === 'input' && ['submit','image','button','reset'].includes(type) ? 'button'
+    : (tag === 'a' || tag === 'area') && Element.prototype.hasAttribute.call(this, 'href') ? 'link' : null);
+  let form = null;
+  if (tag === 'input') form = get(HTMLInputElement.prototype, 'form', this);
+  else if (tag === 'button') form = get(HTMLButtonElement.prototype, 'form', this);
+  else if (tag === 'textarea') form = get(HTMLTextAreaElement.prototype, 'form', this);
+  else if (tag === 'select') form = get(HTMLSelectElement.prototype, 'form', this);
+  let formHasSubmit = false, formTextFields = 0;
+  if (form) {
+    const elements = get(HTMLFormElement.prototype, 'elements', form);
+    const length = Math.min(Number(get(HTMLCollection.prototype, 'length', elements)) || 0, cap);
+    for (let i = 0; i < length; i++) {
+      const el = HTMLCollection.prototype.item.call(elements, i);
+      if (!el) continue;
+      if (isSubmit(el)) formHasSubmit = true;
+      else if (tagOf(el) === 'input' && TEXT.includes(typeOf(el))) formTextFields++;
+    }
+    // Image buttons are submit buttons but are not listed in form.elements.
+    if (!formHasSubmit) {
+      const root = Node.prototype.getRootNode.call(form);
+      const images = (get(Node.prototype, 'nodeType', root) === 9 ? Document : DocumentFragment).prototype.querySelectorAll.call(root, 'input[type="image" i]');
+      const count = Math.min(get(NodeList.prototype, 'length', images) || 0, cap);
+      for (let i = 0; i < count && !formHasSubmit; i++) if (get(HTMLInputElement.prototype, 'form', NodeList.prototype.item.call(images, i)) === form) formHasSubmit = true;
+    }
+  }
+  return { tag, type, domRole, editable, formOwner: !!form, formHasSubmit, formTextFields };
+}`;

@@ -1,6 +1,7 @@
 // Task rows in the conversation (DESIGN §4.18): cutex task-service tool calls, delegation (委托)
 // tool calls and task deliveries rendered as one mechanical line — verb, [avatar] counterpart,
 // colored #N, title.
+import { ATTACHMENT_FORWARD_DENIED, toolAttachmentRefs } from "@cutex-desktop/cutex-client/attachmentRefs";
 import { onHostSwitch } from "./hostSwitch";
 import { findById, isSessionRef } from "./shortIds";
 import type { ExternalMessage, RawItem } from "./timeline";
@@ -39,6 +40,7 @@ const AGENT_TOOL_VERB: Record<string, TaskVerb | "close" | "management"> = {
   agent_respond: "questionAnswer",
   agent_tell: "tell",
   alarm_set: "alarmSet",
+  owner_notify: "ownerNotify",
   set_alarm: "alarmSet",
   agent_create: "agentCreate",
   agent_archive: "agentArchive",
@@ -75,11 +77,14 @@ export type TaskVerb =
   | "delegationResume"
   | "delegationAwait"
   | "delegationRead"
+  /** delegation_read with view "details" (cutex B batch, 2026-12-03): a status look, no result read and no receipt. */
+  | "delegationDetails"
   | "overlengthRead"
   | "delegationProgress"
   | "questionAnswer"
   | "tell"
   | "alarmSet"
+  | "ownerNotify"
   | "agentCreate"
   | "agentArchive";
 
@@ -296,6 +301,8 @@ function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): 
       // The full text of an overlength message (doc- id; r214 name document_read).
       return row(kind, none, str(r?.text) ?? str(a.id) ?? str(a.document_id));
     case "delegationRead":
+      // view "details": the delegation's status, not its result — 查看委托状态, never 读取委托结果 / a result text.
+      if (str(a.view) === "details" || str(r?.view) === "details") return { ...row("delegationDetails", none, null), delegation: delegationRef(delegationId(a, r), r) };
       return { ...row(kind, none, str(r?.text)), delegation: delegationRef(delegationId(a, r), r) };
     case "delegationProgress":
       return { ...row(kind, none, str(a.text)), delegation: delegationRef(delegationId(a, r), r) };
@@ -318,6 +325,9 @@ function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): 
       const message = str(a.message);
       return row(kind, party(str(a.to)), at && message ? `${at} · ${message}` : message);
     }
+    // 通知主人 · <text> (owner 2026-11-29): a compact row instead of 「调用工具 cutex.owner_notify」.
+    case "ownerNotify":
+      return row(kind, none, str(a.text) ?? str(a.message) ?? str(a.title));
     case "agentCreate": {
       const name = str(a.name) ?? str(obj(a.spec)?.name);
       // Management receipt: outcome.receipt.result.agent (older bodies: a flat cutex_session_id).
@@ -397,6 +407,8 @@ export function unfinishedCreateAction(item: RawItem): string | null {
  * The full text a failed tool call returned (its text content blocks, else the item-level error
  * message), for the expanded row and copying; null when the call didn't fail or said nothing.
  */
+export { ATTACHMENT_FORWARD_DENIED };
+
 export function toolErrorText(item: RawItem): string | null {
   const raw = obj(item.result);
   const blocks = Array.isArray(raw?.content) ? raw.content.map(obj).filter((b) => typeof b?.text === "string").map((b) => b!.text as string) : [];
@@ -423,6 +435,12 @@ function prettyJson(text: string): string {
 /** Cheap and pure renderer matching: parsing a row can populate transcript lookup caches. */
 export function isTaskServiceTool(item: RawItem): boolean {
   return item.type === "mcpToolCall" && item.server === "cutex" && Object.values(TASK_TOOLS).some((name) => name === item.tool);
+}
+
+/** The owner images an agent_delegate / agent_tell call forwards (owner-attachment-forward-v1; art- IDs are not images). */
+export function forwardedRefsOf(item: RawItem): string[] {
+  if (item.type !== "mcpToolCall" || item.server !== "cutex" || (item.tool !== "agent_delegate" && item.tool !== "agent_tell")) return [];
+  return toolAttachmentRefs(args(item));
 }
 
 export function isAgentTaskTool(item: RawItem): boolean {

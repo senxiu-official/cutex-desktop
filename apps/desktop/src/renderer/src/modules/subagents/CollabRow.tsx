@@ -1,6 +1,6 @@
 // Native collaboration rows retain the baseline layout and sub-agent navigation.
 import { useState, type ReactNode } from "react";
-import { ArrowDownLeft, ArrowUpRight, Bot, ChevronDown, ChevronRight, CircleStop, Hourglass, Loader2 } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, CircleStop, Hourglass, LoaderCircle } from "lucide-react";
 import { canOpenSubAgent, isClaudeTaskRef } from "../../lib/claudeTasks";
 import { useAgentFeatures } from "../../lib/agentFeaturesView";
 import { subAgentName, subAgentTooltip, useSubAgents } from "../../lib/subagents";
@@ -11,6 +11,7 @@ import type { RawItem } from "../../lib/timeline";
 import { ScriptText } from "../../components/ScriptText";
 import { openSubagentThread } from "../../lib/sideOpen";
 import { useUserLayoutToggle } from "../../lib/userLayoutToggle";
+import { SubagentIcon } from "../../components/AgentIcons";
 
 const COLLAB_VERB: Record<string, MessageKey> = {
   spawnAgent: "subagents.timeline.spawn",
@@ -56,7 +57,7 @@ function SubAgentChip({ threadId }: { threadId: string }) {
   if (isClaudeTaskRef(threadId))
     return (
       <span title={t("sub.claudeTask")} className="flex shrink-0 items-center gap-1 px-0.5 font-medium text-foreground">
-        <Bot size={13} className="text-subtle" />
+        <SubagentIcon size={13} className="text-subtle" />
         {agents.get(threadId)?.name ?? threadId.slice(threadId.lastIndexOf(":") + 1)}
       </span>
     );
@@ -69,7 +70,7 @@ function SubAgentChip({ threadId }: { threadId: string }) {
       }}
       className="flex shrink-0 items-center gap-1 rounded px-0.5 font-medium text-foreground hover:bg-surface-2 hover:text-accent"
     >
-      <Bot size={13} className="text-subtle" />
+      <SubagentIcon size={13} className="text-subtle" />
       {subAgentName(threadId, agents, meta)}
     </button>
   );
@@ -92,7 +93,7 @@ export function CollabRow({ item }: { item: RawItem }) {
   return (
     <div className="my-0.5 text-xs">
       <ToggleRow onToggle={() => prompt && setOpen(!open)}>
-        {running ? <Loader2 size={13} className="shrink-0 animate-spin text-accent" /> : <Icon size={13} className="shrink-0 text-subtle" />}
+        {running ? <LoaderCircle size={13} className="shrink-0 animate-spin text-accent" /> : <Icon size={13} className="shrink-0 text-subtle" />}
         <span className="shrink-0">{t(COLLAB_VERB[tool] ?? "subagents.timeline.other")}</span>
         {receivers.map((id) => (
           <SubAgentChip key={id} threadId={id} />
@@ -151,14 +152,14 @@ export function ClaudeAgentRow({ item, sessionId }: { item: RawItem; sessionId: 
   const label = role && role !== name ? `${name} · ${role}` : name;
   const chip = (
     <>
-      <Bot size={13} className="text-subtle" />
+      <SubagentIcon size={13} className="text-subtle" />
       <span className="truncate">{label}</span>
     </>
   );
   return (
     <div className="my-0.5 text-xs" data-claude-agent-row="">
       <ToggleRow onToggle={() => (prompt || result) && setOpen(!open)}>
-        {running ? <Loader2 size={13} className="shrink-0 animate-spin text-accent" /> : <ArrowUpRight size={13} className={`shrink-0 ${failed ? "text-danger" : "text-subtle"}`} />}
+        {running ? <LoaderCircle size={13} className="shrink-0 animate-spin text-accent" /> : <ArrowUpRight size={13} className={`shrink-0 ${failed ? "text-danger" : "text-subtle"}`} />}
         <span className="shrink-0">{t("subagents.timeline.spawn")}</span>
         {openable ? (
           <button

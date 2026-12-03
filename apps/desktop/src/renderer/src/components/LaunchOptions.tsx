@@ -1,7 +1,7 @@
 // Thread launch option controls (docs/launch-options.md): sandbox, approval, network, extra writable
 // roots. Used by the New Agent "Advanced" section and Settings → New thread defaults.
 import { useState } from "react";
-import { AlertTriangle, FolderPlus, X } from "lucide-react";
+import { TriangleAlert, FolderPlus, X } from "lucide-react";
 import { APPROVAL_POLICIES, SANDBOX_MODES, addWritableRoot, type ApprovalPolicy, type SandboxMode } from "../../../shared/launch";
 import { useI18n } from "../i18n";
 import { defaultCutexHome, exposesCutexHome } from "../lib/cutexHomeExposure";
@@ -49,7 +49,7 @@ export function WritableRootsEditor({ roots, onChange, disabled }: { roots: stri
         <div key={root} className="flex max-w-full items-center gap-1 rounded-md bg-surface-2 py-0.5 pr-0.5 pl-2">
           {exposes(root) && (
             <span title={warning} role="img" aria-label={warning} className="shrink-0 text-warn-text" data-testid="root-exposes-cutex">
-              <AlertTriangle size={11} />
+              <TriangleAlert size={11} />
             </span>
           )}
           <span className="truncate font-mono text-caption/[inherit]" title={root} style={{ direction: "rtl", textAlign: "left" }}>
@@ -63,7 +63,7 @@ export function WritableRootsEditor({ roots, onChange, disabled }: { roots: stri
       {confirm !== null && (
         <div role="status" className="flex w-60 flex-col items-end gap-1 rounded-md border border-warn/40 bg-warn/10 px-2 py-1 text-caption/[inherit] text-warn-text" data-testid="root-exposes-cutex-confirm">
           <span className="self-start">
-            <AlertTriangle size={11} className="mr-1 inline align-[-1px]" />
+            <TriangleAlert size={11} className="mr-1 inline align-[-1px]" />
             {warning}
           </span>
           <span className="max-w-full self-start truncate font-mono" title={confirm}>{shortenHome(confirm)}</span>

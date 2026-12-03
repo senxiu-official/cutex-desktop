@@ -4,6 +4,8 @@
 // activity line. Expanded: brief, progress notes, questions, the result, actions. The state comes
 // from lib/delegationStore through selectors (MemoEntry only re-renders on entry changes), else
 // from what the transcript says (purged delegations).
+import { ForwardedCount, ForwardedRefs } from "./ForwardedImages";
+import { forwardedRefsOf } from "../lib/taskRows";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
 import type { AskAnswerPage } from "../../../shared/ipc";
@@ -39,6 +41,8 @@ import { Markdown } from "./Markdown";
 import { SelectionActions, SelectionSourceScope } from "./SelectionActions";
 import type { SelectionAttribution } from "../lib/selectionMenu";
 import { Who } from "./Parties";
+import { useHoverCard } from "../lib/hoverCard";
+import { HoverPreview } from "./HoverCard";
 import { rawIdTitle, useModelName } from "../lib/modelDisplay";
 import { DelegationEndingSection, EndingBy, mayHaveEnding, useDelegationEnding, useEndingRequest } from "./DelegationEnding";
 
@@ -130,7 +134,7 @@ function FullBrief({ artifactId, hostId }: { artifactId: string; hostId: string 
  * binding's). `here`: the session whose timeline shows it (its own card jump is left out of ⋯).
  * `layout`: "card" = under the timeline line (indented, capped); "side" = the right-side detail.
  */
-export function DelegationDetailBody({ d, brief, here, host, layout = "card" }: { d: AskSummary; brief: string | null; here: string | null; host: string; layout?: "card" | "side" }) {
+export function DelegationDetailBody({ d, brief, here, host, layout = "card", images = [] }: { d: AskSummary; brief: string | null; here: string | null; host: string; layout?: "card" | "side"; /** Owner images the call forwarded (its own card only). */ images?: readonly string[] }) {
   const { t } = useI18n();
   const nameOf = useAgentNames();
   // The record's host, not the focus host: two hosts may run different cutex releases.
@@ -192,6 +196,7 @@ export function DelegationDetailBody({ d, brief, here, host, layout = "card" }: 
             </div>
             {artifact && <FullBrief artifactId={artifact} hostId={host} />}
           </SelectionSourceScope>
+          {here && images.length > 0 && <ForwardedRefs refs={images} hostId={host} sessionId={here} />}
         </Section>
       )}
       {notes.length > 0 && (
@@ -314,27 +319,42 @@ export function DelegationCard({ item, sessionId }: { item: RawItem; sessionId: 
   const title = d.title || call.title || call.brief || "";
   const waited = held && d.createdAt ? formatSpan(waitSeconds(d, now) ) : null;
   const ownerSteered = useOwnerSteered(askId, live && !!d.answerId);
+  // Hover (owner 2026-12-02): who · state, the title and the brief's first lines in the app's float, not an OS tooltip
+  // holding the whole brief. Off while the card is open (its body shows the brief in full).
+  const [hover, hoverCard] = useHoverCard((close) => (
+    <HoverPreview
+      testId={askId}
+      head={<>
+        <span className="inline-flex min-w-0 shrink">{d.remote ? <PeerParty text={peerPartyText(d.remote.targetName || targetName, d.target, d.remote.label)} label={d.remote.label} size={20} instanceId={asCrossHost(d.crossHost)?.peer.instanceId} hostId={host} /> : <Who id={d.target || null} name={targetName} size={20} />}</span>
+        <span className="ml-auto flex min-w-0 shrink-0 items-center"><DelegationStatusMark status={shown} name={targetName} trailing={time} /></span>
+      </>}
+      title={title}
+      text={call.brief && call.brief !== title ? call.brief : null}
+      onOpen={() => { close(); userToggle(() => setOpen(true)); }}
+    />
+  ), { disabled: open, label: title || t("delegation.label") });
   return (
-    <div className="my-2 min-w-0 max-w-full" data-ask-id={askId} data-delegation-card="" onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host, here: sessionId, views }))}>
-      <button onClick={() => userToggle(() => setOpen(!open))} className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-md py-0.5 text-left text-xs text-muted hover:text-foreground">
+    <div className="my-0.5 min-w-0 max-w-full" data-ask-id={askId} data-delegation-card="" onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host, here: sessionId, views }))}>
+      <button {...hover} onClick={() => userToggle(() => setOpen(!open))} className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-md text-left text-xs text-muted hover:text-foreground">
         <ArrowLeftRight size={13} className="shrink-0 text-subtle" />
         <span className="shrink-0">{t("delegation.label")}</span>
         <span className="inline-flex min-w-0 max-w-[30%] shrink-0">{d.remote ? <PeerParty text={peerPartyText(d.remote.targetName || targetName, d.target, d.remote.label)} label={d.remote.label} size={16} instanceId={asCrossHost(d.crossHost)?.peer.instanceId} hostId={host} /> : <Who id={d.target || null} name={targetName} size={16} />}</span>
         {model && <span className="min-w-0 max-w-[25%] truncate text-subtle" title={d.attempt?.model ? rawIdTitle(d.attempt.model, model) : undefined}>· {model}</span>}
         <DelegationTag askId={askId} />
+        <ForwardedCount item={item} />
         {/* Held (queued, waiting for quota …): why, on the card's one line — a second line under it went again when the
             delegation started and the history above jumped (owner 2026-10-24). The title stays on hover. */}
         {held && status.key !== "question" ? (
-          <span data-delegation-hold="" className={`min-w-0 truncate ${status.dangerText ? "text-danger" : "text-subtle"}`} title={title}>
+          <span data-delegation-hold="" className={`min-w-0 truncate ${status.dangerText ? "text-danger" : "text-subtle"}`}>
             {(status.key === "quota" || gateClosedCause(d) === "quota") && d.target ? <QuotaHoldLine host={host} d={d} waited={waited} /> : <DelegationHoldLine status={status} name={targetName} waited={waited} />}
           </span>
         ) : line ? (
-          <span className="min-w-0 truncate text-subtle" title={title}>
+          <span className="min-w-0 truncate text-subtle">
             {line}
             {tools && <span className="ml-1.5">· {tools}</span>}
           </span>
         ) : (
-          <span className="min-w-0 truncate text-foreground" title={title}>
+          <span className="min-w-0 truncate text-foreground">
             {title}
           </span>
         )}
@@ -354,7 +374,8 @@ export function DelegationCard({ item, sessionId }: { item: RawItem; sessionId: 
       {open && !live && <button className="ml-5 text-xs text-muted hover:text-foreground" onClick={() => {
         void loadCardDelegation(host, askId, sessionId, true);
       }}>{t("chat.retry")}</button>}
-      {open && <DelegationDetailBody d={d} brief={call.brief} here={sessionId} host={host} />}
+      {open && <DelegationDetailBody d={d} brief={call.brief} here={sessionId} host={host} images={forwardedRefsOf(item)} />}
+      {hoverCard}
     </div>
   );
 }

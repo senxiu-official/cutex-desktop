@@ -23,7 +23,7 @@ export interface MobileUsageReport {
 export interface MobileService {
   slug: string; displayName?: string; health: string; runtime: string; stopped?: boolean; archived?: boolean;
   /** null for a background service (cutex `worker`: no port, no page) and static files. */
-  url?: string | null; localUrl?: string | null; projectId?: string | null;
+  url?: string | null; localUrl?: string | null; projectId?: string | null; ownerCutexSessionId?: string | null; ownerScope?: "session" | "project";
 }
 export interface HumanSessionCreate {
   requestId: string; start: boolean; displayName?: string; profile?: string; cwd?: string;

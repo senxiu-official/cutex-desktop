@@ -1,5 +1,5 @@
 import { afterEach, it, expect } from "vitest";
-import { claudeAliasName } from "../src/renderer/src/lib/claudeModels";
+import { claudeAliasName } from "@cutex-desktop/cutex-client/models";
 import { forgetCatalogNames, modelLabel, setAliasNamer } from "../src/renderer/src/lib/modelDisplay";
 const t = ((key: string) => key) as Parameters<typeof claudeAliasName>[1];
 afterEach(() => { setAliasNamer(null); forgetCatalogNames(); });

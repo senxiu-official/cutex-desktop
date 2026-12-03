@@ -1,4 +1,5 @@
-// The ACP runtimes cutex runs behind its Codex-subset adapter: DSH (r265) and Kimi Code (r266, docs/design/049).
+// The ACP runtimes cutex runs behind its Codex-subset adapter: DSH (r265), Kimi Code (r266, docs/design/049) and Google
+// Antigravity (Gemini via the official `agy acp`, r308; owner: a third official runtime as smooth as Native and Claude).
 // Both behave the same in the desktop — explicit feature support for structural actions, no same-turn steer unless
 // declared, no Codex sandbox / approval presets, an optional host component, a capability that says the host can
 // start them — so the desktop branches on "ACP runtime" and reads the per-runtime facts from this one table.
@@ -7,8 +8,9 @@ import { COMPONENT_INDEX_FEATURE } from "../../../shared/componentIndex";
 import type { MessageKey } from "../i18n";
 import { DSH_NOT_RECOMMENDED } from "./dshNotice";
 import { KIMI_NOT_RECOMMENDED } from "./kimiNotice";
+import { ANTIGRAVITY_NOT_RECOMMENDED } from "./antigravityNotice";
 
-export const ACP_RUNTIMES = ["dsh", "kimi"] as const;
+export const ACP_RUNTIMES = ["dsh", "kimi", "antigravity"] as const;
 export type AcpRuntime = (typeof ACP_RUNTIMES)[number];
 
 export interface AcpRuntimeInfo {
@@ -34,6 +36,7 @@ export interface AcpRuntimeInfo {
 export const ACP_RUNTIME_INFO: Record<AcpRuntime, AcpRuntimeInfo> = {
   dsh: { protocol: "dsh-acp-subset", backend: "dsh", capability: "dsh-runtime", known: null, component: "dsh-runtime", label: "DSH", notRecommended: DSH_NOT_RECOMMENDED, notRecommendedText: "dsh.notRecommended" },
   kimi: { protocol: "kimi-acp-subset", backend: "kimi", capability: "kimi-runtime", known: "kimi-runtime-profiles", component: "kimi-runtime", label: "Kimi", notRecommended: KIMI_NOT_RECOMMENDED, notRecommendedText: "kimi.notRecommended" },
+  antigravity: { protocol: "antigravity-acp-subset", backend: "antigravity", capability: "antigravity-runtime", known: "antigravity-runtime-profiles", component: "antigravity-runtime", label: "Gemini", notRecommended: ANTIGRAVITY_NOT_RECOMMENDED, notRecommendedText: "antigravity.notRecommended" },
 };
 
 export function isAcpRuntime(runtime: unknown): runtime is AcpRuntime {

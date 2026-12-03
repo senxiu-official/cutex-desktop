@@ -1,7 +1,7 @@
 // Sidebar footer button next to 设置: hidden while the install is current; shows when the update
 // source has newer commits, runs the update after a confirm dialog (pull → install → build → package →
 // switch → relaunch; design 013) and shows the running step or the failure.
-import { ArrowUpCircle, Loader2, RotateCw, TriangleAlert } from "lucide-react";
+import { ArrowUpCircle, LoaderCircle, RotateCw, TriangleAlert } from "lucide-react";
 import { bridge } from "../bridge";
 import { useI18n, type MessageKey } from "../i18n";
 import { confirmDialog } from "../lib/contextMenu";
@@ -17,7 +17,7 @@ export function UpdateButton({ iconOnly = false }: { iconOnly?: boolean } = {}) 
     const label = status.state === "ready" ? t("update.restarting") : t(`update.step.${status.step ?? "pull"}` as MessageKey);
     return (
       <span data-update-button="" className={`ml-auto flex items-center gap-1.5 rounded py-1 text-accent ${iconOnly ? "px-1.5" : "px-2"}`} title={iconOnly ? [label, summary].filter(Boolean).join("\n") : summary}>
-        <Loader2 size={13} className="animate-spin" />
+        <LoaderCircle size={13} className="animate-spin" />
         {!iconOnly && label}
       </span>
     );

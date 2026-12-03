@@ -16,6 +16,7 @@ export function cardLabel(t: T, card: ProviderCard | ProviderCard["id"]): string
 /** The radio label of a login option. */
 export function optionLabel(t: T, option: AuthOption): string {
   if (option.auth === "kimiAccount") return t("agent-config.profiles.new.kind.kimi");
+  if (option.auth === "antigravitySubscription") return t("agent-config.profiles.new.kind.antigravity");
   if (option.auth === "apiKey" && option.id.startsWith("apiKey:")) {
     const group = option.id.slice("apiKey:".length);
     if (OWN_GROUP_COPY.has(group)) return t(`newProfile.auth.apiKey.${group}` as MessageKey);
@@ -28,13 +29,13 @@ export function optionLabel(t: T, option: AuthOption): string {
 export function cardChips(t: T, card: ProviderCard): string[] {
   if (card.id === "more") return card.options.flatMap((o) => o.groups.map((g) => g.label));
   const chip = (o: AuthOption) =>
-    o.auth === "kimiAccount" ? optionLabel(t, o) : o.auth === "apiKey" && o.id === "customOpenai" ? t("newProfile.auth.customOpenai") : o.auth === "anthropicCompatible" || o.auth === "customAnthropic" ? t("newProfile.auth.customAnthropic") : o.auth === "apiKey" || o.auth === "anthropicKey" ? t("newProfile.auth.apiKey") : t(`newProfile.auth.${o.auth}` as MessageKey);
+    o.auth === "kimiAccount" || o.auth === "antigravitySubscription" ? optionLabel(t, o) : o.auth === "apiKey" && o.id === "customOpenai" ? t("newProfile.auth.customOpenai") : o.auth === "anthropicCompatible" || o.auth === "customAnthropic" ? t("newProfile.auth.customAnthropic") : o.auth === "apiKey" || o.auth === "anthropicKey" ? t("newProfile.auth.apiKey") : t(`newProfile.auth.${o.auth}` as MessageKey);
   return [...new Set(card.options.filter((o) => !o.advanced).map(chip))];
 }
 
 /** The card's runtime line: cute-codex · Claude (Gemini: · 需填中转地址). */
 export function cardRuntimes(t: T, card: ProviderCard): string {
-  const relayOnly = card.id === "gemini" && card.options.every((o) => o.groups.every((g) => g.presets.every((p) => !p.baseUrl)));
+  const relayOnly = card.id === "gemini" && card.options.every((o) => o.auth === "apiKey" && o.groups.every((g) => g.presets.every((p) => !p.baseUrl)));
   return [...card.runtimes.map((r) => RUNTIME_LABEL[r]), ...(relayOnly ? [t("newProfile.card.relayRequired")] : [])].join(" · ");
 }
 
@@ -52,6 +53,8 @@ export function optionDescription(t: T, card: ProviderCard, option: AuthOption):
   switch (option.auth) {
     case "kimiAccount":
       return t("variants.credential.kimiNote");
+    case "antigravitySubscription":
+      return t("antigravity.create.what");
     case "apiKey": {
       if (option.id === "customOpenai") return t("newProfile.authDesc.customOpenai");
       const group = option.id.startsWith("apiKey:") ? option.id.slice("apiKey:".length) : null;

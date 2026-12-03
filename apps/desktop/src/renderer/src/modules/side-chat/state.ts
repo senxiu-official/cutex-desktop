@@ -26,10 +26,38 @@ const visible = new Map<string, number>();
 const watches = new Map<string, object>();
 const opens = new Map<string, Promise<string>>();
 const closing = new Set<string>();
+/** Instances whose in-flight open the owner gave up on (取消): the open's late result is closed, never shown. */
+const abandoned = new Set<string>();
 const leases = new Map<string, object>();
 function lease(key: string) { const token = leases.get(key) ?? {}; leases.set(key, token); return token; }
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
 export const isSideGone = (e: unknown) => /side_chat_not_found|side_chat_stale/.test(errorText(e));
+/**
+ * A request that did not reach the parent's runtime this time (owner 2026-12-02: 「先唤起这个 Maid」 mid-chat while
+ * the agent was online). For a Claude parent cutex opens a fresh adapter connection per Side request (300 ms connect
+ * plus a capabilities round trip) and reports any failure there as side_runtime_offline; a busy or restarting
+ * adapter, or a daemon reconnect, fails it too. From r311 cutex says side_runtime_unreachable (503, retryable) when
+ * the record has a running PID; a confirmed offline parent keeps side_runtime_offline. These are retried quietly;
+ * nothing else is.
+ */
+export const isSideTransient = (e: unknown) => /\bside_runtime_(?:offline|unreachable)\b|management API unreachable/.test(errorText(e));
+/** How long an open side chat keeps retrying before it says the parent is offline (it keeps trying after that). */
+export const SIDE_QUIET_RETRY_MS = 20_000;
+/** A send refused as offline is sent again once (same clientMessageId) after this pause. */
+export const SIDE_SEND_RETRY_MS = 1_500;
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+/** `attempt` again while it fails transiently, up to SIDE_QUIET_RETRY_MS; `alive` false = stop and rethrow. */
+async function quietly<T>(attempt: () => Promise<T>, alive: () => boolean): Promise<T> {
+  const started = Date.now();
+  for (let delay = 500; ; delay = Math.min(delay * 2, 4_000)) {
+    try { return await attempt(); }
+    catch (e) {
+      if (!isSideTransient(e) || !alive() || Date.now() - started >= SIDE_QUIET_RETRY_MS) throw e;
+      await pause(delay);
+      if (!alive()) throw e;
+    }
+  }
+}
 function patch(key: string, fields: Partial<SideView>) {
   const prior = useSides.getState().views[key];
   if (prior && prior.chat.status !== "closed") useSides.setState(s => ({ views: { ...s.views, [key]: { ...prior, ...fields } } }));
@@ -64,14 +92,26 @@ export function watchSide(hostId: string, chatId: string) {
   const key = sideKey(hostId, chatId);
   if (watches.has(key) || !live || !visible.has(key)) return;
   const token = {}, generation = epoch; watches.set(key, token);
+  const current = () => live && generation === epoch && visible.has(key) && watches.get(key) === token;
   void (async () => {
+    // A transient failure (isSideTransient) keeps the poll going: quiet for SIDE_QUIET_RETRY_MS, then the offline
+    // text shows while it keeps trying, and the next good read clears it. Any other error ends the poll as before.
+    let failingSince: number | null = null, delay = 500;
     try {
-      while (live && generation === epoch && visible.has(key) && watches.get(key) === token) {
+      while (current()) {
         const view = useSides.getState().views[key];
         if (!view || view.chat.status === "closed" || view.chat.status === "stale") break;
-        const { chat } = await services.daemonFor(hostId).sideRead(view.chat.sessionId, chatId, view.chat.revision, 25_000);
-        if (!live || generation !== epoch || watches.get(key) !== token) break;
-        receiveSide(hostId, chat);
+        try {
+          const { chat } = await services.daemonFor(hostId).sideRead(view.chat.sessionId, chatId, view.chat.revision, 25_000);
+          if (!live || generation !== epoch || watches.get(key) !== token) break;
+          failingSince = null; delay = 500;
+          receiveSide(hostId, chat);
+        } catch (e) {
+          if (!isSideTransient(e) || !current()) throw e;
+          failingSince ??= Date.now();
+          if (Date.now() - failingSince >= SIDE_QUIET_RETRY_MS) fail(key, e);
+          await pause(delay); delay = Math.min(delay * 2, 5_000);
+        }
       }
     } catch (e) {
       if (generation === epoch) {
@@ -87,7 +127,7 @@ export function showSide(hostId: string, chatId: string): () => void {
 }
 export async function loadSide(hostId: string, sessionId: string, chatId: string): Promise<void> {
   const key = sideKey(hostId, chatId), token = lease(key);
-  const { chat } = await services.daemonFor(hostId).sideRead(sessionId, chatId);
+  const { chat } = await quietly(() => services.daemonFor(hostId).sideRead(sessionId, chatId), () => leases.get(key) === token);
   if (leases.get(key) !== token) return;
   receiveSide(hostId, chat);
   watchSide(hostId, chatId);
@@ -96,7 +136,14 @@ export async function loadSide(hostId: string, sessionId: string, chatId: string
 export function openSideChat(instanceId: string, hostId: string, sessionId: string, input: SideOpenInput = {}, initialText = ""): Promise<string> {
   const existing = opens.get(instanceId); if (existing) return existing;
   const promise = (async () => {
-    const result = await services.daemonFor(hostId).sideOpen(sessionId, input);
+    // An offline refusal opened nothing, so asking again is safe (a parent still starting, a busy adapter).
+    const result = await quietly(() => services.daemonFor(hostId).sideOpen(sessionId, input), () => !abandoned.has(instanceId))
+      .catch(e => { if (abandoned.delete(instanceId)) throw new Error(SIDE_OPEN_CANCELLED); throw e; });
+    if (abandoned.delete(instanceId)) {
+      // A chat this open created is closed; an already open one it would have reattached to is left as it is.
+      if ("chat" in result) void closeSideChat(hostId, sessionId, result.chat.id);
+      throw new Error(SIDE_OPEN_CANCELLED);
+    }
     let chat: SideChat;
     if ("chat" in result) chat = result.chat;
     else if (result.error.code === SIDE_FORK_BLOCKED) throw new SideForkBlockedError(result.error.details.blockedBy);
@@ -112,6 +159,17 @@ export function openSideChat(instanceId: string, hostId: string, sessionId: stri
   opens.set(instanceId, promise);
   void promise.catch(() => { if (opens.get(instanceId) === promise) opens.delete(instanceId); });
   return promise;
+}
+export const SIDE_OPEN_CANCELLED = "side_open_cancelled";
+/**
+ * 取消 while 正在打开侧边对话…: the open may never answer (owner 2026-11-28: a Claude agent's Side open waits on the
+ * fork with no time limit, and the card had no control at all). The card stops waiting at once; if the open still
+ * answers later, the chat it created is closed.
+ */
+export function abandonSideOpen(instanceId: string) {
+  if (!opens.has(instanceId)) return;
+  abandoned.add(instanceId);
+  opens.delete(instanceId);
 }
 export async function closeSideInstance(instanceId: string, hostId: string, sessionId: string, chatId?: string): Promise<boolean> {
   closing.add(instanceId);
@@ -132,7 +190,17 @@ export async function sendSide(hostId: string, chatId: string): Promise<void> {
   const token = lease(key);
   patch(key, { sending: true, error: null, pendingMessage });
   try {
-    const { chat } = await services.daemonFor(hostId).sideSend(view.chat.sessionId, chatId, { text: pendingMessage.text, clientMessageId: pendingMessage.clientMessageId });
+    const request = () => services.daemonFor(hostId).sideSend(view.chat.sessionId, chatId, { text: pendingMessage.text, clientMessageId: pendingMessage.clientMessageId });
+    let sent: Awaited<ReturnType<typeof request>>;
+    try { sent = await request(); }
+    catch (e) {
+      // Once, with the same clientMessageId: a refusal before the runtime was reached sent nothing.
+      if (!isSideTransient(e) || leases.get(key) !== token) throw e;
+      await pause(SIDE_SEND_RETRY_MS);
+      if (leases.get(key) !== token) return;
+      sent = await request();
+    }
+    const { chat } = sent;
     if (leases.get(key) !== token) return;
     receiveSide(hostId, chat);
     patch(key, { pendingMessage: null });

@@ -7,8 +7,11 @@ export type UpgradeActor =
   | { kind: "agent"; hostId: string; sessionId: string; name: string | null; redacted: false }
   | { kind: "agent"; hostId: null; sessionId: null; name: null; redacted: true };
 export interface UpgradeContinuation {
-  state: "declared" | "waiting" | "ready" | "resuming" | "limited" | "cancelled";
-  roundNumber: number; maxRounds: number; maxElapsedSeconds: number;
+  state: "declared" | "waiting" | "ready" | "resuming" | "limited" | "paused" | "cancelled";
+  /** Older hosts' fixed cap (absent on delegation-continuation-stall-v1 hosts). */
+  roundNumber: number; maxRounds?: number; maxElapsedSeconds?: number;
+  /** delegation-continuation-stall-v1: wakes in a row without new progress, and how many pause it. */
+  emptyWakes?: number; stallThreshold?: number; legacyLimitMigratedAt?: string | null;
   waitingFor: { kind: "after"; delaySeconds: number } | { kind: "children"; children: { kind: "delegation" | "native"; id: string }[]; until: "all" | "any" } | null; nextWakeAt: string | null; limitReason: string | null; revision: number;
   /** r296: the pending approval (only to views allowed to decide). */
   approval?: (Omit<ContinuationApprovalRef, "allowedActions"> & { allowedActions?: ContinuationApprovalRef["allowedActions"] }) | null;
@@ -156,12 +159,15 @@ export interface ContinuationResumeRead {
   approval: ContinuationApprovalRef | null;
   /** The tree's limit reason and segment bounds (「已跑满 32 轮」 / 「已满 24 小时」); null when absent. */
   limit: { reason: "rounds" | "elapsed"; maxRounds: number; maxElapsedSeconds: number } | null;
+  /** delegation-continuation-stall-v1 tree: the no-progress count and the count that pauses (null: not given). */
+  stall?: { emptyWakes: number; threshold: number } | null;
 }
 
 /** r296 continuation approval as the approvals page shows it (validated in main). */
 export interface ContinuationApprovalRead {
   id: string; delegationId: string; projectId: string | null; revision: number; digest: string; authorityEpoch: number;
-  reason: "elapsed" | "rounds"; requestedAt: string; briefPreview: string; progressPreview: string | null;
+  /** `stall` / `quota`: a paused continuation (delegation-continuation-stall-v1); `elapsed` / `rounds`: older hosts. */
+  reason: "elapsed" | "rounds" | "stall" | "quota"; requestedAt: string; briefPreview: string; progressPreview: string | null;
   allowedActions: { approve: boolean; deny: boolean };
 }
 /** r296 owner decision on a continuation approval (main re-reads the approval before writing). */

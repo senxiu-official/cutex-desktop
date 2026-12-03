@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => ({ agentMcp: vi.fn(), setAgentMcpDisabled: vi.fn(), session: null as unknown }));
 vi.mock("../src/renderer/src/bridge", () => ({ bridge: { on: () => () => {} }, apiFor: () => ({ agentMcp: fx.agentMcp, setAgentMcpDisabled: fx.setAgentMcpDisabled }) }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (s: unknown) => unknown) => select({}), sidebarOf: () => ({ active: fx.session ? [fx.session] : [] }) }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (s: unknown) => unknown) => select({}), sidebarOf: () => ({ active: fx.session ? [fx.session] : [] }), featuresOf: () => new Set<string>() }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars && "name" in vars ? `${key}:${vars.name}` : key) }) }));
 vi.mock("../src/renderer/src/lib/hostSwitch", () => ({ captureHostAction: () => () => true, onHostReset: () => () => {}, onHostSwitch: () => () => {} }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({ closeDialog: vi.fn() }));

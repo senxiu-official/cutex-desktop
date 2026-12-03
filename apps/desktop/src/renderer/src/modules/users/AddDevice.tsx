@@ -345,7 +345,7 @@ function AddDevicePanel({ support, invites, host, onClose, onChanged }: { suppor
 }
 
 /** The live invite: QR + paste string + countdown; once a device applied, the request list above takes over. */
-function InviteCard({ created, listed, host, busy, onRenew, onAgain, legacy, legacyCode, onLegacyClose }: {
+export function InviteCard({ created, listed, host, busy, onRenew, onAgain, legacy, legacyCode, onLegacyClose }: {
   created: CreatedPairingInviteView;
   listed: PairingInviteView | undefined;
   host: string;

@@ -36,7 +36,7 @@ describe("BusMessage compact row layout", () => {
     const preview = html.match(/<span[^>]*data-testid="bus-message-preview"[^>]*>/)![0];
 
     expect(name).toContain('title="Kittiwake"');
-    expect(name).toContain('class="min-w-0 max-w-[16em] shrink-0 truncate whitespace-nowrap font-medium text-foreground"');
+    expect(name).toContain('class="min-w-0 max-w-[16em] shrink-0 truncate whitespace-nowrap font-semibold text-foreground"');
     expect(html).toContain(">Kittiwake</span>");
     expect(preview).toContain('class="min-w-0 flex-1 truncate text-subtle"');
     expect(html).not.toContain("message-body");

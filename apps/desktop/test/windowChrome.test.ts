@@ -49,7 +49,8 @@ describe("caption buttons' colours", () => {
     expect(initialCaption(false)).toEqual({ color: "#00000000", symbolColor: "#333333" });
     const main = readFileSync(join(__dirname, "../src/main/index.ts"), "utf8");
     expect(main).not.toMatch(/#1c1c1d|#f6f6f7/);
-    expect(main).toContain("initialCaption(nativeTheme.shouldUseDarkColors)");
-    expect(main).toContain("isOverlayColor(color) && isSymbolColor(symbolColor)");
+    // Since 2026-12-02 Windows draws its own window buttons (components/WindowControls): no overlay at all.
+    expect(main).not.toContain("titleBarOverlay");
+    expect(main).not.toContain("setTitleBarOverlay");
   });
 });

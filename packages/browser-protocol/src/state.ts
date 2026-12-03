@@ -4,7 +4,8 @@ import { parseBrowserHello, parseBrowserRequest, ProtocolError } from './validat
 
 export function hasSideEffects(operation: BrowserOperation): boolean {
   if (operation.kind === 'tab.act') return operation.action?.kind !== 'wait';
-  return operation.kind !== 'tab.snapshot' && operation.kind !== 'tab.find' && operation.kind !== 'tab.screenshot' && operation.kind !== 'tabs.list';
+  return operation.kind !== 'tab.snapshot' && operation.kind !== 'tab.find' && operation.kind !== 'tab.screenshot' && operation.kind !== 'tabs.list'
+    && operation.kind !== 'identities.list';
 }
 export function isTerminalRequestState(state: BrowserRequestState): boolean {
   return ['succeeded', 'failed', 'cancelled', 'outcome_unknown'].includes(state);

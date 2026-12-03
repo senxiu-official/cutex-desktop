@@ -3,12 +3,14 @@ import type { NewProfileStart } from "./lib/newProfileModel";
 import { BACKGROUND_WORK_METHOD, BackgroundWorkProjection, backgroundWorkChange } from "../../shared/backgroundWork";
 import { CLAUDE_DIAGNOSTICS_METHOD, claudeDiagnosticsChange, withoutClaudeDiagnostics } from "../../shared/claudeDiagnostics";
 import { runtimeUnreachableWire } from "../../shared/runtimeUnreachable";
+import { projectPauseReasons } from "../../shared/projectPause";
 import { usesInputLedger, usesOwnerCarries, usesInputDisposal } from "./lib/deliveryMode";
 import { applyInputLedgerNotification, applyInputLedgerSnapshot, bootstrapSnapshot, emptyInputLedgerSession, inputGetSnapshot, inputListSnapshot, inputLedgerReconnected, inputLedgerStreamReset, queueListSnapshot, type InputLedgerSession, type InputLedgerStep, type InputLedgerFetch, type InputLedgerSnapshot } from "./lib/inputLedger/alignment";
 import type { InputAction, InputDisposeResult, InputRecord } from "@cutex-desktop/protocol";
 import { OWNER_IDLE_BUSY_TIMELINE_FEATURE } from "@cutex-desktop/protocol";
 import { predictedOwnerSurface, retryRefusal, type LedgerOwnerOutbox } from "./lib/inputLedger/owner";
 import { acknowledgeLedgerOutbox, loadLedgerOutbox, persistLedgerOutbox } from "./lib/inputLedger/outbox";
+import { mentionGrantFailureOf } from "@cutex-desktop/cutex-client/mentions";
 import { addTombstone, hasTombstone, listTombstones, LOCAL_SEND_WHAT, pruneTombstones, tombstoneKey } from "./lib/inputLedger/nextUpTombstones";
 import type { InputActionResult } from "./lib/inputLedger/actionResult";
 import { projectNextUp, rowIdentity, shownInNextUp } from "./lib/inputLedger/nextUpRegistry";
@@ -34,10 +36,12 @@ import { create } from "zustand";
 import { eventMediaNotice } from "../../shared/mediaBlobs";
 import type { AdmissionRef, AsksPause, EventEnvelope, QueueAdmission, QueueItem, QueuePause, SessionResource, SubmitStrategy, UserInputSubmitResult } from "@cutex-desktop/protocol";
 import { snapshotWithHeld } from "./lib/pendingMetadata";
+import { paHostKeys, paShownName, usePaAgentsVersion } from "./lib/paNames";
 import type { ApprovalsReviewer, CollaborationModeMask, ThreadGoalStatus } from "@cutex-desktop/protocol/codex/v2";
-import { LAUNCH_REVIEWER_FEATURE, reviewerForCreate, type PermissionMode } from "./lib/permissionModes";
+import { LAUNCH_REVIEWER_FEATURE, reviewerForCreate, type PermissionMode } from "@cutex-desktop/cutex-client/permissions";
 import { claudeOnlyLaunch, codexOnlyLaunch } from "./lib/newAgentClaude";
 import type { ApprovalDecision, ApprovalDecisionOrigin, ApprovalDecisionResult, ApprovalRecord, DaemonApi, DaemonState, ExtraInput, HostsState, ModelOption, MutationResult, QuotaGauge, ServerRequestReply, SessionActionMethod, SidebarSnapshot, ServiceView } from "../../shared/ipc";
+import type { PaProjectCreationSelection } from "../../shared/personalAssistants";
 import type { ClaudeLaunchMode, LaunchOverrides } from "../../shared/launch";
 import { api, apiFor, bridge } from "./bridge";
 import { hostEpoch as connEpochOf, scopeHosts } from "../../shared/hosts";
@@ -53,11 +57,13 @@ import { applyApprovalChange, approvalChangeOf, approvalOfToolEvent, APPROVALS_F
 import { approvalHeading } from "./lib/approvalTitle";
 import { parseUnsupported } from "../../shared/unsupported";
 import { QUEUE_STEER_FEATURE, markShownInRow, queueActionNotice, queueMergeNotice, queueSteerNotice, queueSteerRaw } from "./lib/queueSteer";
-import { beginQueueInsert, clearQueueInsert, dismissQueueInsert, finishQueueInsert, hasQueueInsertRequest, insertFeedbackOf, linkQueueInsertDelivery, markQueueInsertDelivered, noteQueueInsertImageDelivery, queueInsertByToken, reconcileQueueInsert, setQueueInsertChecking, useQueueInsertFeedback } from "./lib/queueInsertFeedback";
+import { beginQueueInsert, clearQueueInsert, releaseQueueInsert, dismissQueueInsert, finishQueueInsert, hasQueueInsertRequest, insertFeedbackOf, linkQueueInsertDelivery, markQueueInsertDelivered, noteQueueInsertImageDelivery, queueInsertByToken, reconcileQueueInsert, setQueueInsertChecking, useQueueInsertFeedback } from "./lib/queueInsertFeedback";
 import { withoutDeliveredOwnerItems } from "./lib/legacyDelivery/ownerInputDelivery";
 import { OUTCOME_CHECK_DELAYS_MS, OUTCOME_EVENT_MIN_GAP_MS, OUTCOME_SLOW_POLLS_MS, rawErrorText, steerOutcome } from "./lib/legacyDelivery/steerOutcome";
 import { hasImageInput, imageDeliveryOf, imageSteerMode, refusesImageSteer } from "./lib/imageSteer";
 import { parseQueueSteerError } from "../../shared/queueSteer";
+import { SteerRetryCancelled } from "@cutex-desktop/cutex-client";
+import { runSteerRetry } from "./lib/steerRetries";
 import { mergedText, planQueueMerge, queueItemText } from "../../shared/queueMerge";
 import { QUOTA_NATIVE_FEATURE, QUOTA_UPDATED_EVENT, quotaEventProfiles } from "./lib/quota";
 import { newPendingSteer, recordedSteers, resolveChecked, settlePendingSteers, steerTurnIsLive, type PendingSteer, type SettleOptions, type SteerSettlement } from "./lib/legacyDelivery/pendingSteers";
@@ -120,6 +126,7 @@ import { isViewOf, viewKey, viewKeyParts, type ViewKey } from "./lib/viewKey";
 import { FrameBatch, isStreamDelta } from "./lib/streamBatch";
 import { forgetAgentPicture } from "./lib/agentPicture";
 import { readIssue, type ReadIssue } from "./lib/transientError";
+import { withEffectiveAvatar } from "./lib/sessionAvatarShape";
 
 /** Notices of the move refusals cutex names (shared/queueMove). */
 const QUEUE_MOVE_NOTICES: Record<QueueMoveErrorKind, MessageKey> = {
@@ -344,7 +351,10 @@ interface AppState {
    * cutex queues it (its default for images), that queue item is steered at once (queueSendNow, same
    * clientUserMessageId, never starting a turn); a refusal leaves it queued and says why.
    */
-  submit(text: string, strategy: SubmitStrategy, extra?: ExtraInput[], opts?: { keepFailed?: boolean; sessionId?: string; hostId?: string; joinDelegation?: OwnerJoinDelegation; steerImages?: boolean; startIfOffline?: boolean }): Promise<UserInputSubmitResult | null>;
+  submit(text: string, strategy: SubmitStrategy, extra?: ExtraInput[], opts?: { keepFailed?: boolean; sessionId?: string; hostId?: string; joinDelegation?: OwnerJoinDelegation; steerImages?: boolean; startIfOffline?: boolean;
+    /** mention-grants-v1: the message id the grants were prepared for, and the grants. A grant refusal rejects with
+     *  the host's reason (cutex-client mentions/grants mentionGrantFailureOf) and leaves no failed row: the composer keeps the draft. */
+    clientUserMessageId?: string; mentionGrants?: import("@cutex-desktop/cutex-client/mentions").MentionGrantsSubmit }): Promise<UserInputSubmitResult | null>;
   /*
    * PER-AGENT STATE (panes step 2): every map below is keyed by view key `<host>\n<session id>`
    * (lib/viewKey `viewKey(hostId, sessionId)`), so the same session id on two hosts never shares sends,
@@ -614,7 +624,7 @@ interface AppState {
    */
   refreshApprovalsOn(hostId: string): Promise<void>;
   /** Approve / deny; the record leaves the pending list at once (the host event confirms it). */
-  decideApproval(approvalId: string, decision: ApprovalDecision, note?: string, origin?: ApprovalDecisionOrigin): Promise<ApprovalDecisionResult>;
+  decideApproval(approvalId: string, decision: ApprovalDecision, note?: string, origin?: ApprovalDecisionOrigin, projectCreation?: PaProjectCreationSelection): Promise<ApprovalDecisionResult>;
   /**
    * History pages: prepend the next older page of turns to the agent's timeline (scrolled to the top).
    * `opts` (jumps, lib/jump.ts): another page size, a reader that may answer from the reference cache.
@@ -782,7 +792,7 @@ const backgroundRefresh = new Map<string, CoalescedRefresh>();
 const turnTriggers = new Map<string, TurnTriggerState>();
 /** Agent and project ids of a sidebar snapshot (lib/hostKeys claims), plus the sidebar's own group ids. */
 function snapshotIds(snapshot: SidebarSnapshot): Set<string> {
-  // 独立智能体 / 快速会话 / 其他项目 folds etc. stored before host keys: the first host that loads
+  // 独立智能体 / 快速对话 / 其他项目 folds etc. stored before host keys: the first host that loads
   // claims them (otherwise never claimed, they would be dropped with the legacy entries).
   const ids = new Set<string>(SIDEBAR_GROUP_IDS);
   for (const s of [...snapshot.active, ...snapshot.retired]) ids.add(s.cutexSessionId);
@@ -790,12 +800,16 @@ function snapshotIds(snapshot: SidebarSnapshot): Set<string> {
   return ids;
 }
 /** A sidebar snapshot as the app keeps it (archived defaults, untitled quick chats named). */
-function preparedSidebar(snapshot: SidebarSnapshot): SidebarSnapshot {
+function preparedSidebar(snapshot: SidebarSnapshot, hostId: string): SidebarSnapshot {
   // Note / badge writes still in flight stay drawn (lib/pendingMetadata).
-  const sidebar = snapshotWithHeld({ ...snapshot, retired: snapshot.retired.map(withRetiredDefaults) });
+  // One avatar shape for every session resource the store keeps (lib/sessionAvatarShape; main does it too).
+  const sidebar = snapshotWithHeld({ ...snapshot, active: snapshot.active.map(withEffectiveAvatar), retired: snapshot.retired.map((s) => withRetiredDefaults(withEffectiveAvatar(s))) });
   for (const s of [...sidebar.active, ...sidebar.retired]) {
     const untitled = untitledChatName(s, translate("chat.untitled"));
     if (untitled) s.displayName = untitled;
+    // A 个人助理's agent still named by cutex's placeholder (r299 `pa-<id>`): the PA's name (lib/paNames).
+    const pa = paShownName(hostId, s);
+    if (pa) s.displayName = pa;
   }
   return sidebar;
 }
@@ -832,7 +846,6 @@ export function setOpenRouter(route: typeof openRouter): void {
 export function routedElsewhere(hostId: string, sessionId: string): boolean {
   return !!openRouter?.(hostId, sessionId);
 }
-
 
 // Each app window sees its own selection through the hook (lib/windowScope, multi-window P3); getState / setState
 // are the active window's.
@@ -932,7 +945,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     const shown = sidebarOn(hostId);
     if (shown) return saveSidebar(hostId, shown);
     if (!kept) return;
-    showSidebar(hostId, preparedSidebar(backgroundWorkOn(hostId).project(kept)));
+    showSidebar(hostId, preparedSidebar(backgroundWorkOn(hostId).project(kept), hostId));
   };
   const archivedAsked = new Map<string, Promise<void>>();
   /** The host to open an agent on (lib/agentHostRoute): `preferred` unless only another host of the scope lists it. */
@@ -1398,7 +1411,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     persistLedgerOutbox(entry);
 
     try {
-      const result = await apiOn(host).submit(id, wireForSend(host, id, entry.text), entry.strategy, true, { clientUserMessageId: entry.inputId, extra: entry.extra, ...(joinDelegation ? { joinDelegation } : {}), ...(entry.interruptSend ? { interruptSend: entry.interruptSend } : {}) });
+      const result = await apiOn(host).submit(id, wireForSend(host, id, entry.text), entry.strategy, true, { clientUserMessageId: entry.inputId, extra: entry.extra, ...(joinDelegation ? { joinDelegation } : {}), ...(entry.interruptSend ? { interruptSend: entry.interruptSend } : {}), ...(entry.mentionGrants ? { mentionGrants: entry.mentionGrants } : {}) });
       if (current()) {
         if (result.input) await mergeLedgerReply(id, host, result.input, generation);
         else await getLedgerInput(id, host, entry.inputId);
@@ -1407,6 +1420,16 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       }
       return result;
     } catch (error) {
+      // A grant refusal is definite (nothing admitted): the row goes, the composer gets the draft back with the reason.
+      if (entry.mentionGrants && mentionGrantFailureOf(error)) {
+        acknowledgeLedgerOutbox(host, id, entry.inputId);
+        set(state => {
+          const bodies = { ...state.ledgerOwnerDrafts[key] };
+          delete bodies[entry.inputId];
+          return { ledgerOutbox: { ...state.ledgerOutbox, [key]: (state.ledgerOutbox[key] ?? []).filter(item => item.inputId !== entry.inputId) }, ledgerOwnerDrafts: { ...state.ledgerOwnerDrafts, [key]: bodies } };
+        });
+        throw error;
+      }
       if (current()) {
         set(state => ({ ledgerOutbox: { ...state.ledgerOutbox, [key]: (state.ledgerOutbox[key] ?? []).map(item => item.inputId === entry.inputId ? { ...item, phase: "unconfirmed", error: error instanceof Error ? error.message : String(error) } : item) } }));
         // An older runtime pin refuses the batch before interrupting (the draft was not sent either): said plainly.
@@ -1731,7 +1754,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       let answered = false;
       const probe = newPendingSteer(viewOn(sessionId, host)?.timeline ?? emptyTimeline(), entry.id, entry.text, entry.imageCount, null);
       const wireText = wireForSend(host, sessionId, entry.text);
-      const submitOptions = structuredClone({ extra: entry.extra as ExtraInput[], clientUserMessageId: entry.id, joinDelegation: entry.strategy === "auto" ? entry.joinDelegation : undefined });
+      const submitOptions = structuredClone({ extra: entry.extra as ExtraInput[], clientUserMessageId: entry.id, joinDelegation: entry.strategy === "auto" ? entry.joinDelegation : undefined, ...(entry.mentionGrants ? { mentionGrants: entry.mentionGrants } : {}) });
       try {
         const send = async () => {
         const result = await traceSendStage({ ...trace, stage: "ipc-submit" }, logSendTrace,
@@ -1780,6 +1803,8 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
           throw staleHost();
         }
         // No plain wording for it (a transport error, an unmapped cutex code): its own words go to 详情 only.
+        // A grant refusal: nothing was admitted; the composer puts the draft back with the reason beside its chip.
+        if (entry.mentionGrants && mentionGrantFailureOf(e)) { setOutbox(sessionId, host, (list) => removeOutbox(list, entry.id)); throw e; }
         const busyPending = entry.startIfOffline && isHostBusyActionPending(e);
         const raw = !busyPending && message === (e instanceof Error ? e.message : String(e));
         setOutbox(sessionId, host, (list) => (keepFailed || busyPending ? failOutbox(list, entry.id, raw ? rawErrorText(message) : message, raw) : removeOutbox(list, entry.id)));
@@ -2667,7 +2692,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       }, () => null);
       const sidebar = daemon.sidebar().then(snapshot => {
         if (!sliceCurrent(hostId, epoch) || !currentRead()) return;
-        patchSlice(hostId, epoch, { sidebar: shareSidebar(get().byHost[hostId]?.sidebar, preparedSidebar(backgroundWorkOn(hostId).project(snapshot))) });
+        patchSlice(hostId, epoch, { sidebar: shareSidebar(get().byHost[hostId]?.sidebar, preparedSidebar(backgroundWorkOn(hostId).project(snapshot), hostId)) });
         saveSidebar(hostId, snapshot);
         reconcileStartErrors(hostId, snapshot);
         reconcileStaleTurns(hostId, snapshot);
@@ -2705,7 +2730,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     try {
       const snapshot = await apiFor(hostId).sidebar();
       if (!sliceCurrent(hostId, epoch) || !currentRead()) return;
-      patchSlice(hostId, epoch, { sidebar: shareSidebar(get().byHost[hostId]?.sidebar, preparedSidebar(backgroundWorkOn(hostId).project(snapshot))) });
+      patchSlice(hostId, epoch, { sidebar: shareSidebar(get().byHost[hostId]?.sidebar, preparedSidebar(backgroundWorkOn(hostId).project(snapshot), hostId)) });
       saveSidebar(hostId, snapshot);
       reconcileStartErrors(hostId, snapshot);
       reconcileStaleTurns(hostId, snapshot);
@@ -2884,7 +2909,10 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       await performSessionAction(sessionId, "cutex/runtime/online", { openVisibleTerminal: false }, scope.host).catch(() => {});
     },
 
-    patchSessionResource(sessionId, hostId, fields) {
+    patchSessionResource(sessionId, hostId, given) {
+      // A metadata RPC result keeps the legacy avatar and the picture in `avatarPicture` (session-avatar-pictures): one
+      // avatar shape in the store (lib/sessionAvatarShape).
+      const fields = withEffectiveAvatar(given);
       const patch = (sidebar: SidebarSnapshot | null): SidebarSnapshot | null => {
         if (!sidebar) return sidebar;
         const over = (list: SessionResource[]) => (list.some((r) => r.cutexSessionId === sessionId) ? list.map((r) => (r.cutexSessionId === sessionId ? { ...r, ...fields } : r)) : list);
@@ -3029,8 +3057,8 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         // keep the last list
       }
     },
-    async decideApproval(approvalId, decision, note, origin) {
-      const result = await api.decideApproval(approvalId, decision, note, origin);
+    async decideApproval(approvalId, decision, note, origin, projectCreation) {
+      const result = await api.decideApproval(approvalId, decision, note, origin, projectCreation);
       if (result.ok) noteApprovalState(result.approval);
       // Decided here, or already decided / gone elsewhere: either way not pending any more.
       if (result.ok || result.error.code === "approval_not_pending" || result.error.code === "approval_not_found") set({ approvals: withoutApproval(get().approvals, approvalId) });
@@ -4020,7 +4048,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         if (!snapshot || !scope.current()) return;
         const shown = sidebarOn(hostId);
         if (shown && !shown.loading) return;
-        showSidebar(hostId, shareSidebar(shown, preparedSidebar(backgroundWorkOn(hostId).project(snapshot))));
+        showSidebar(hostId, shareSidebar(shown, preparedSidebar(backgroundWorkOn(hostId).project(snapshot), hostId)));
       };
       bridge.on("sidebarProgress", ({ hostId, epoch, loaded, total }) => {
         const current = connEpochOf(get().hosts, hostId);
@@ -4078,7 +4106,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         const before = get().sidebar;
         // Archived agents come as cutex's reduced projection (see retiredSession.ts).
         // Unchanged sessions keep their objects (lib/sidebarShare; perf §9): nothing re-renders for an identical refresh.
-        const sidebar = shareSidebar(before, preparedSidebar(backgroundWorkOn(scope.host).project(snapshot)));
+        const sidebar = shareSidebar(before, preparedSidebar(backgroundWorkOn(scope.host).project(snapshot), scope.host));
         if (sidebar !== before) set((state) => ({ sidebar, activity: activityOf(sidebar, state.activity) }));
         saveSidebar(scope.host, sidebar);
         reconcileStartErrors(scope.host, sidebar);
@@ -4210,7 +4238,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
           return null;
         }
         const interruptSend = steers.length ? selectionParams(steers, session.delivery) : null;
-        const entry: LedgerOwnerOutbox = { inputId: crypto.randomUUID(), sessionId: id, hostId: host, text, extra, strategy, predictedSurface: predictedOwnerSurface({ strategy }, ledgerSession(id, host).delivery, featuresOn(host).has(OWNER_IDLE_BUSY_TIMELINE_FEATURE)), ...(opts.joinDelegation ? { joinDelegation: opts.joinDelegation } : {}), ...(interruptSend ? { interruptSend } : {}), createdAt: new Date().toISOString(), phase: "sending" };
+        const entry: LedgerOwnerOutbox = { inputId: opts.clientUserMessageId ?? crypto.randomUUID(), sessionId: id, hostId: host, text, extra, strategy, ...(opts.mentionGrants ? { mentionGrants: opts.mentionGrants } : {}), predictedSurface: predictedOwnerSurface({ strategy }, ledgerSession(id, host).delivery, featuresOn(host).has(OWNER_IDLE_BUSY_TIMELINE_FEATURE)), ...(opts.joinDelegation ? { joinDelegation: opts.joinDelegation } : {}), ...(interruptSend ? { interruptSend } : {}), createdAt: new Date().toISOString(), phase: "sending" };
         set(state => ({ ledgerOutbox: { ...state.ledgerOutbox, [key]: [...(state.ledgerOutbox[key] ?? []), entry] }, ledgerOwnerDrafts: { ...state.ledgerOwnerDrafts, [key]: { ...state.ledgerOwnerDrafts[key], [entry.inputId]: entry } } }));
         return sendLedgerOwner(entry, opts.joinDelegation);
       }
@@ -4218,8 +4246,9 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       const resource = sidebar?.active.find((s) => s.cutexSessionId === id);
       const offline = resource ? resource.runtime.status !== "online" : false;
       const startIfOffline = opts.startIfOffline !== false && !opts.joinDelegation && offline && featuresOn(host).has("offline-submit");
-      const entry = newOutboxEntry(viewOn(id, host)?.timeline ?? null, { id: crypto.randomUUID(), text, extra, strategy, startIfOffline, joinDelegation: opts.joinDelegation, placement: placementFor(id, host, strategy, startIfOffline) });
+      const entry = newOutboxEntry(viewOn(id, host)?.timeline ?? null, { id: opts.clientUserMessageId ?? crypto.randomUUID(), text, extra, strategy, startIfOffline, joinDelegation: opts.joinDelegation, placement: placementFor(id, host, strategy, startIfOffline) });
       entry.admissionCheckpoint = viewOn(id, host)?.ownerInputCheckpoint;
+      if (opts.mentionGrants) entry.mentionGrants = opts.mentionGrants;
       const scope = captureHost(host);
       if (startIfOffline && resource) {
         const key = viewKey(host, id);
@@ -4331,6 +4360,10 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       try {
         if (!scope.current()) return false;
         await apiOn(scope.host).updateThreadSettings(id, threadId, patch);
+        // A model change on the live chat: what the list says of the models (image input above all) may follow the
+        // chat's model (DSH / Kimi read it from the running runtime), so read it again — the image switch, effort
+        // menu and window follow the new model at once. The runtime generation is unchanged, so nothing else would.
+        if (typeof patch.model === "string" && patch.model !== previous?.model && scope.current()) void get().loadModels(true, id, host);
         return scope.current();
       } catch (error) {
         if (!scope.current() || viewOn(id, host)?.timeline !== view.timeline) return false;
@@ -4418,10 +4451,18 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         const generation = ledgerSession(id, host).generation;
         const release = pinLedger(id, host);
         try {
-          const result = await apiOn(host).queuePromote(id, item.queueId, item.revision, true, joinDelegation, options?.ifIdle ? { ifIdle: options.ifIdle } : undefined);
+          // A busy host is asked again quietly (lib/steerRetries): same item, same revision — never sent twice.
+          const result = await runSteerRetry(host, id, item.clientUserMessageId, () => apiOn(host).queuePromote(id, item.queueId, item.revision, true, joinDelegation, options?.ifIdle ? { ifIdle: options.ifIdle } : undefined), current);
           if (current()) await mergeLedgerReply(id, host, result.result.input, generation);
         } catch (error) {
+          // 取消: nothing more was sent; the message stays queued.
+          if (error instanceof SteerRetryCancelled) { if (current()) notifyAgent(id, host, translate("queue.steer.retryCancelled")); return; }
           const read = current() ? await getLedgerInput(id, host, item.clientUserMessageId).then(() => true, () => false) : false;
+          // Already sent, or no longer queued (404 queue_item_not_found): its state is read again above; a calm note, no error.
+          const refusal = parseQueueSteerError(error instanceof Error ? error.message : String(error))?.kind;
+          if (refusal === "gone") { if (current()) notifyAgent(id, host, translate("queue.steer.gone")); return; }
+          // A delegation turn: the message simply waits its turn (no retry, no error).
+          if (refusal === "delegationTurn") { if (current()) notifyAgent(id, host, translate("queue.steer.delegationTurn")); return; }
           // The composer stays quiet about an unknown outcome only when its 接下来 row now says so itself
           // (不确定是否送达 · 重新发送 / 放弃); an unreadable record leaves the row as it was → the notice speaks.
           const held = read && current() ? ledgerSession(id, host).records.get(item.clientUserMessageId) : undefined;
@@ -4459,7 +4500,10 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         void resolveUnknownInsert(token);
       };
       try {
-        const promoted = await apiOn(host).queuePromote(id, item.queueId, item.revision, featuresOn(host).has(QUEUE_STEER_FEATURE), joinDelegation, options?.ifIdle ? { ifIdle: options.ifIdle } : undefined);
+        const steer = featuresOn(host).has(QUEUE_STEER_FEATURE);
+        const promote = () => apiOn(host).queuePromote(id, item.queueId, item.revision, steer, joinDelegation, options?.ifIdle ? { ifIdle: options.ifIdle } : undefined);
+        const scope = captureHost(host);
+        const promoted = steer ? await runSteerRetry(host, id, item.clientUserMessageId, promote, () => scope.current()) : await promote();
         const acceptedInput = (promoted.input ?? item.input) as { type: string }[];
         const text = queueItemText({ ...item, input: acceptedInput.filter((x) => x.type === "text") });
         const extra = acceptedInput.filter((x) => x.type !== "text");
@@ -4478,6 +4522,8 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         const sent = viewOn(id, host);
         if (sent) reconcileQueueInsert(host, id, (cid) => hasClientId(sent.timeline, cid));
       } catch (e) {
+        // 取消 while a busy host was asked again: the row is a plain queued message again.
+        if (e instanceof SteerRetryCancelled) { releaseQueueInsert(host, id, token); notifyAgent(id, host, translate("queue.steer.retryCancelled")); return; }
         const message = e instanceof Error ? e.message : String(e);
         const parsed = parseQueueSteerError(message);
         // A draft steered after cutex queued it (`ifIdle` fail): the turn ended first, so it simply waits
@@ -4488,7 +4534,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         }
         // A transport failure (no cutex answer) or cutex's own outcome-unknown: resynced, never resent.
         if (!parsed || parsed.kind === "outcomeUnknown" || parsed.kind === "unrecognized") return unknown(parsed ? parsed.detail : rawErrorText(message));
-        const state = parsed.kind === "changed" ? "changed" : "rejected";
+        const state = parsed.kind === "changed" || parsed.kind === "gone" ? "changed" : "rejected";
         // The row says it plainly; a native refusal's own words go to its 详情 tooltip.
         finishQueueInsert(host, id, token, state, state === "changed" ? undefined : queueSteerNotice(message, translate, { images, imageSteering }) ?? translate("queue.insert.rejected"), undefined, undefined, { detail: queueSteerRaw(message) || undefined });
       } finally {
@@ -4807,6 +4853,8 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       const view = agent ? viewOn(agent.id, agent.host) : undefined;
       if (!agent || !view) return;
       const { id, host } = agent;
+      // A project pause holds the member: cutex ignores a queue resume, so say why instead of doing nothing.
+      projectHoldCheck(get(), host, id);
 
       const scope = captureHost(host);
       if (ledgerOn(host)) { await apiOn(host).queueResume(id); await get().refreshInputs(id, host); refreshQueue(id, host); return; }
@@ -4834,6 +4882,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     async resumeAsks(id, hostId) {
       const host = hostId ?? hostOf(id);
       if (!featuresOn(host).has("asks-pause-v2")) return;
+      projectHoldCheck(get(), host, id);
       const { asksPaused } = await apiOn(host).asksResume(id);
       patchSession(id, { asksPaused }, host);
     },
@@ -4880,6 +4929,16 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     },
   };
 }));
+// 个人助理 names (lib/paNames): when a host's PA list changes, its agents still under cutex's placeholder name (or the
+// name this app showed for the PA before it was renamed) show the PA's name at once, without waiting for the next list.
+usePaAgentsVersion.subscribe(() => {
+  const app = useApp.getState();
+  for (const { hostId, sessionId } of paHostKeys().agents.values()) {
+    const session = sessionId ? sidebarOf(app, hostId)?.active.find((x) => x.cutexSessionId === sessionId) : undefined;
+    const name = session && paShownName(hostId, session);
+    if (name) app.patchSessionResource(session.cutexSessionId, hostId, { displayName: name });
+  }
+});
 
 // Pending inserts are kept across restarts (lib/pendingSteerStore).
 useApp.subscribe((s, prev) => {
@@ -4976,6 +5035,18 @@ export function pictureInUse(s: AppState, value: string, except: string): boolea
     for (const row of [...sidebar.active, ...sidebar.retired]) if (row.cutexSessionId !== except && row.avatar?.kind === "icon" && row.avatar.value === value) return true;
   }
   return false;
+}
+
+/**
+ * Throws 「项目已暂停」 when a project pause holds the member (shared/projectPause): the queue's and the delegations'
+ * resume cannot lift it — only 恢复项目 can (lib/projectPause) — so the caller's error path says so.
+ */
+function projectHoldCheck(s: HostReadSource, hostId: string, sessionId: string): void {
+  const snapshot = sidebarOf(s, hostId);
+  const first = projectPauseReasons(snapshot?.active.find((r) => r.cutexSessionId === sessionId))[0];
+  if (!first) return;
+  const name = (snapshot?.projects?.projects ?? []).find((p) => p.project_id === first.projectId)?.presentation?.display_name || first.projectId;
+  throw new Error(translate("projectPause.blocked", { project: name }));
 }
 
 export function sidebarOf(s: HostReadSource, hostId: string | null | undefined): SidebarSnapshot | null {

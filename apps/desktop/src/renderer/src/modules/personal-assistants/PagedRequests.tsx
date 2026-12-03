@@ -1,4 +1,4 @@
-// Requests of an updated host, newest first, paged on cutex's cursor with a state filter (one assistant's 请求 tab; a
+// Requests of an compatible host, newest first, paged on cutex's cursor with a state filter (one assistant's 请求 tab; a
 // project's 助理请求 tab through the owner query). Rows and their confirmation card are RequestList's. Reads the first
 // page again when `refreshKey` moves (a change event of the requests) and keeps the row that was open.
 import { useCallback, useEffect, useState, type ReactNode } from "react";

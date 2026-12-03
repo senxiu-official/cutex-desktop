@@ -48,3 +48,21 @@ it("preserves SHA-only native entries without registry version metadata", () => 
   expect(view.native.find(r => r.release === "malformed-sha")?.sha256Prefix).toBeNull();
   expect(adaptRuntimes({})).toEqual({native: [], claude: []});
 });
+
+// cutex r309 `claude-runtime-display-version`: a Claude entry's display version is the version it shows; CLI / SDK kept.
+describe("Claude display versions", () => {
+  it("adapt into version (+ cli / sdk); an older host keeps the release only", () => {
+    const view = adaptRuntimes({ claude: [
+      { release: "claude-r64", displayVersion: "2.1.331-r64", cliVersion: "2.1.331", sdkVersion: "0.2.188", selected: true },
+      { release: "claude-r63", displayVersion: "2.1.330-r63" },
+      { release: "claude-r40" },
+      { release: "claude-r39", displayVersion: "  " },
+    ] })!;
+    expect(view.claude.map((r) => [r.release, r.version, r.cliVersion, r.sdkVersion])).toEqual([
+      ["claude-r64", "2.1.331-r64", "2.1.331", "0.2.188"],
+      ["claude-r63", "2.1.330-r63", undefined, undefined],
+      ["claude-r40", null, undefined, undefined],
+      ["claude-r39", null, undefined, undefined],
+    ]);
+  });
+});

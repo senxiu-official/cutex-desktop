@@ -5,17 +5,12 @@
 // name (formal-agent-name-rename-v1, lib/agentRename); it is read fresh from the session, never cached, and
 // an alias stays as the owner set it. The session ID is the identity and never changes.
 import type { SessionResource } from "@cutex-desktop/protocol";
+import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 
 /** cutex SESSION_DISPLAY_NAME_MAX_CHARS. */
 export const DISPLAY_NAME_MAX = 64;
 
 type Named = Pick<SessionResource, "cutexSessionId" | "displayName"> & Partial<Pick<SessionResource, "formalAgentName" | "displayNameOverride" | "threadName">>;
-
-/** The agent's real name (what it is addressed by), whatever alias it shows. */
-export function realAgentName(session: Named): string {
-  if (!session.displayNameOverride) return session.displayName;
-  return session.formalAgentName || session.threadName || session.cutexSessionId;
-}
 
 /** The owner-set alias when it differs from the real name, else null. */
 export function agentAlias(session: Named): string | null {

@@ -6,12 +6,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { changelogJson, parseChangelog } from "../src/shared/changelog.ts";
+import { changelogJson, parseChangelog, withHantChangelog } from "../src/shared/changelog.ts";
+import { changelogHantConverters } from "./changelogHant.mjs";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
 const source = join(app, "../../CHANGELOG.md");
 const target = join(app, "src/renderer/src/modules/about/changelog.bundled.json");
-const next = changelogJson(parseChangelog(readFileSync(source, "utf8")));
+const next = changelogJson(withHantChangelog(parseChangelog(readFileSync(source, "utf8")), changelogHantConverters()));
 let prev = null;
 try {
   prev = readFileSync(target, "utf8");

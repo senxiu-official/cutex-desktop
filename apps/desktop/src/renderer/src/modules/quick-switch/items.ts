@@ -6,12 +6,16 @@ import type { ArtifactKind, ArtifactSummary } from "../../../../shared/artifactS
 import type { ServiceView } from "../../../../shared/ipc";
 import type { MessageKey } from "../../i18n";
 import type { AgentSignal } from "../../lib/agentAttention";
-import type { AgentRow, SidebarGroup } from "../../lib/sidebar";
+import type { AgentRow, ProjectGroup, SidebarGroup } from "../../lib/sidebar";
+import type { ItemId } from "../types";
+import { ICONS } from "@cutex-desktop/ui-icons";
+import { PROJECT_PAGE_META, tabIcon, tabId, tabTitleKey, type ProjectPageTab } from "../../lib/projectPages";
+import { hostKey } from "../../lib/hostKeys";
 import type { Icon, NavItem } from "../slots";
 import type { QsBadge, QsItem } from "./model";
 import type { ShelfPageInfo } from "./shelfPages";
 import { bindingLabel } from "../../lib/keybindings";
-import { realAgentName } from "../../lib/agentAlias";
+import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { withKey } from "../../lib/useKeybindings";
 
 export type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -170,6 +174,55 @@ export function pageItems(entries: readonly PageSource[], t: T): QsItem[] {
       target: "page" in item.target ? { kind: "page" as const, page: item.target.page, ...(item.target.params ? { params: item.target.params } : {}) } : { kind: "run" as const, run: item.target.run },
     };
   });
+}
+
+/**
+ * The projects of the scope (sidebar project groups) and each project's pages (project page v2, owner 2026-12-03):
+ * 「cutex-E」 opens its 概览, 「cutex-E › 委托」 that page. Listed after the sidebar's pages; the page rows only show
+ * on a query (they rank last in the empty list, past its cap).
+ */
+/** The core pages only (no module data): the default of `pagesOf`. */
+const CORE_PAGES = (): readonly ProjectPageTab[] => PROJECT_PAGE_META.map((meta) => ({ kind: "page" as const, meta }));
+
+/**
+ * `pagesOf(hostId)`: that host's page list as the project's title bar has it (lib/projectPages projectPageTabs: the core
+ * pages, module tabs and v1.35 `project.page` pages, owner 2026-12-03).
+ */
+export function projectItems(groups: readonly SidebarGroup[], focus: string, t: T, coordination: ReadonlySet<string> = new Set(), pagesOf: (hostId: string) => readonly ProjectPageTab[] = CORE_PAGES): QsItem[] {
+  // A 个人助理's coordination project (hostKey in `coordination`) is not listed: its assistant is.
+  const projects = groups.filter((g): g is ProjectGroup => g.kind === "project" && !coordination.has(hostKey(g.hostId ?? focus, g.id)));
+  const out: QsItem[] = [];
+  projects.forEach((g, i) => {
+    const hostId = g.hostId ?? focus;
+    const params = { project: g.id, ...(hostId === focus ? {} : { host: hostId }) };
+    const key = `project:${hostId}:${g.id}`;
+    out.push({
+      id: key,
+      kind: "page",
+      title: g.name,
+      subtitle: t("quick-switch.sub.project"),
+      terms: [g.id],
+      hostId,
+      rank: 1000 + i,
+      lead: { kind: "icon", icon: ICONS.project, tone: "page" },
+      target: { kind: "page", page: "projects.page" as ItemId, params },
+    });
+    pagesOf(hostId).forEach((p, k) => {
+      const page = tabId(p);
+      out.push({
+        id: `${key}:${page}`,
+        kind: "page",
+        title: `${g.name} › ${t(tabTitleKey(p))}`,
+        subtitle: t("quick-switch.sub.projectPage"),
+        terms: [g.id, page],
+        hostId,
+        rank: 100000 + i * 100 + k,
+        lead: { kind: "icon", icon: tabIcon(p) ?? ICONS.project, tone: "page" },
+        target: { kind: "page", page: "projects.page" as ItemId, params: { ...params, tab: page } },
+      });
+    });
+  });
+  return out;
 }
 
 /** 新建空页 at the end of the Shelf pages (lib/sideActions newPage: also the first page, when there is none). */

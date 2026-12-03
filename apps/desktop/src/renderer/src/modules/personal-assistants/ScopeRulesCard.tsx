@@ -1,23 +1,30 @@
-// 范围规则 (owner 2026-11-27): each project's role for this assistant — 只看 / 协调 / 代你确认 (代你确认 off unless a rule
-// says so) — set per project or by a rule over a scope: 全部项目, a project group (a sidebar folder such as 「科研
-// Research」), a host. The most specific scope wins. Every project shows its role in effect and which rule set it; a
-// save that turns 代你确认 on for projects lists them first and asks again. Contract: ./phase1Contract (cutex shared types).
+// 各项目的角色 (范围规则, owner 2026-11-27): each project's role for this assistant — 只看 / 协调 / 代你确认 (代你确认 off
+// unless a rule says so) — set per project or by a rule over a scope: 全部项目, a project group (a sidebar folder such as
+// 「科研 Research」), a host. The most specific scope wins. Every project shows its role in effect and which rule set it;
+// a save that turns 代你确认 on for projects lists them first and asks again. Contract: ./phase1Contract.
+// Owner 2026-11-29: it lives in 权限 under 项目范围 (./ScopeAndRoles), adds rules through the same scope picker
+// (./scopePicker), and on hosts with 项目范围 lists the projects in that scope (`projects`); what it means is in the ⓘ.
 import { useEffect, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
-import { Button, Section, Select } from "../../components/settings/Form";
+import { Button, InfoTip, Section, Select } from "../../components/settings/Form";
 import type { PaView } from "../../../../shared/personalAssistants";
-import { openMenuFrom, type MenuEntry } from "../../lib/contextMenu";
-import { assistantRefs, newActionId, paErrorCode, refKey, STALE_CODES, type PaProjectRef } from "../../lib/personalAssistants";
+import { openMenuFrom } from "../../lib/contextMenu";
+import { scopeMenu, type ScopeChoice } from "./scopePicker";
+import { assistantRefs, paErrorCode, refKey, STALE_CODES, type PaProjectRef } from "../../lib/personalAssistants";
+import { useRetryId } from "./retryId";
 import { useUiPrefs } from "../../lib/prefs";
 import { phase1 } from "./phase1Api";
 import { PA_ROLES, type PaRole, type PaScope, type PaScopeRule, type PaScopeRuleSet } from "./phase1Contract";
-import { paErrorText, projectName, type PaHost } from "./paHooks";
-import { affectedBy, effectiveRoles, groupScopes, newlyConfirmForYou, newRuleId, refreshGroupRule, withProjectRole } from "./scopeRules";
+import { paErrorText, projectName, usePaTick, type PaHost } from "./paHooks";
+/** cutex: at most 128 rules. */
+const SCOPE_RULES_MAX = 128;
+import { affectedBy, effectiveRoles, folderMembers, groupScopes, newlyConfirmForYou, newRuleId, refreshGroupRule, withProjectRole } from "./scopeRules";
 
 const roleKey = (r: PaRole) => `personal-assistants.role.${r}` as MessageKey;
 
-export function ScopeRulesCard({ hostId, view, hosts, readOnly }: { hostId: string; view: PaView; hosts: readonly PaHost[]; readOnly: boolean }) {
+/** `projects`: the projects to show roles for (the 项目范围 in effect); absent = the assistant's own project list. */
+export function ScopeRulesCard({ hostId, view, hosts, readOnly, projects }: { hostId: string; view: PaView; hosts: readonly PaHost[]; readOnly: boolean; projects?: readonly PaProjectRef[] }) {
   const { t } = useI18n();
   const a = view.assistant;
   const host = hosts.find((h) => h.hostId === hostId);
@@ -27,7 +34,7 @@ export function ScopeRulesCard({ hostId, view, hosts, readOnly }: { hostId: stri
   const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
   const [confirming, setConfirming] = useState<PaProjectRef[] | null>(null);
   const { sidebarSections } = useUiPrefs();
-  const refs = useMemo(() => assistantRefs(a), [a]);
+  const refs = useMemo(() => (projects ? [...projects] : assistantRefs(a)), [a, projects]);
   const online = !!host?.online;
   const load = () =>
     phase1.scopeRules(hostId, host?.featureSet, a.id).then(
@@ -37,15 +44,29 @@ export function ScopeRulesCard({ hostId, view, hosts, readOnly }: { hostId: stri
   useEffect(() => {
     if (online) void load();
   }, [hostId, a.id, online, host?.featureSet]); // eslint-disable-line react-hooks/exhaustive-deps -- read on open
+  // Rules changed elsewhere (cutex announces them as `assistant`): read again unless the owner has an unsaved draft.
+  const tick = usePaTick(hostId, a.id, "assistant");
+  const saveId = useRetryId("scope-rules");
+  useEffect(() => {
+    if (!tick || !online || !set) return;
+    if (JSON.stringify(draft) === JSON.stringify(set.rules)) void load();
+    else setNote({ tone: "warn", text: t("personal-assistants.form.changedElsewhere") });
+  }, [tick]); // eslint-disable-line react-hooks/exhaustive-deps -- only on a change event
   const where = (ref: PaProjectRef) => hosts.find((h) => h.instanceId === ref.instanceId);
   const groups = useMemo(() => groupScopes(sidebarSections, (id) => hosts.find((h) => h.hostId === id)?.instanceId ?? null, refs), [sidebarSections, hosts, refs]);
   // A folder that changed since the rule was saved: its members are re-read for the draft (saved with the next save).
   const rules = useMemo(() => draft.map((r) => refreshGroupRule(r, groups)), [draft, groups]);
   const effective = useMemo(() => effectiveRoles(rules, refs), [rules, refs]);
-  if (set === undefined && online) return <Section title={t("personal-assistants.scope.title")}><div className="py-1.5 text-ui/[inherit] text-subtle">{t("personal-assistants.rail.loading")}</div></Section>;
+  const title = (
+    <span className="inline-flex items-center">
+      {t("personal-assistants.scope.title")}
+      <InfoTip>{t("personal-assistants.scope.info")}</InfoTip>
+    </span>
+  );
+  if (set === undefined && online) return <Section title={title}><div className="py-1.5 text-ui/[inherit] text-subtle">{t("personal-assistants.rail.loading")}</div></Section>;
   if (!set) {
     return (
-      <Section title={t("personal-assistants.scope.title")}>
+      <Section title={title}>
         <div className="py-1.5 text-ui/[inherit] text-subtle" data-pa-scope-unsupported="">{note?.text ?? t(online ? "personal-assistants.scope.unsupported" : "personal-assistants.scope.offline")}</div>
       </Section>
     );
@@ -67,7 +88,9 @@ export function ScopeRulesCard({ hostId, view, hosts, readOnly }: { hostId: stri
     setNote(null);
     setConfirming(null);
     try {
-      const next = await phase1.saveScopeRules(hostId, a.id, { actionId: newActionId("scope-rules"), expectedRevision: set.revision, rules });
+      const input = { expectedRevision: set.revision, rules };
+      const next = await phase1.saveScopeRules(hostId, a.id, { actionId: saveId.next(input), ...input }).catch((e: unknown) => { saveId.settle(e); throw e; });
+      saveId.settle();
       setSet(next);
       setDraft(next.rules);
       setNote({ tone: "ok", text: t("personal-assistants.form.saved") });
@@ -88,20 +111,23 @@ export function ScopeRulesCard({ hostId, view, hosts, readOnly }: { hostId: stri
   const broad = rules.filter((r) => r.scope.kind !== "project");
   const setRule = (id: string, role: PaRole) => setDraft(rules.map((r) => (r.id === id ? { ...r, role } : r)));
   const has = (s: PaScope) => broad.some((r) => JSON.stringify(scopeId(r.scope)) === JSON.stringify(scopeId(s)));
-  const addable = ([
-    { kind: "all" } as PaScope,
-    ...groups,
-    ...[...new Set(refs.map((r) => r.instanceId))].map((instanceId): PaScope => ({ kind: "host", instanceId })),
-  ] as PaScope[]).filter((s) => !has(s));
+  // The shared picker (./scopePicker): a folder rule keeps its members as refs (the host does not know this app's folders).
+  const instanceOf = (id: string) => hosts.find((h) => h.hostId === id)?.instanceId ?? null;
+  const asScope = (c: ScopeChoice): PaScope => c.kind === "group" ? { kind: "group", groupId: c.groupId, name: c.name, members: folderMembers(sidebarSections.find((x) => x.id === c.groupId)?.members ?? [], instanceOf) } : c;
   const openAdd = (el: HTMLElement) =>
-    openMenuFrom(el, addable.length
-      ? addable.map((s): MenuEntry => ({ label: scopeText(s), hint: t("personal-assistants.scope.covers", { n: affectedBy(rules, { id: "_", scope: s, role: "coordinate" }, refs).length }), onSelect: () => setDraft([...rules, { id: newRuleId(), scope: s, role: "coordinate" }]) }))
-      : [{ label: t("personal-assistants.scope.nothingToAdd"), note: true, disabled: true, onSelect: () => {} }]);
+    openMenuFrom(el, scopeMenu(t, {
+      hosts: [...new Set(refs.map((r) => r.instanceId))].map((instanceId) => ({ instanceId, label: hosts.find((h) => h.instanceId === instanceId)?.label ?? instanceId })),
+      folders: sidebarSections,
+      taken: (c) => has(asScope(c)),
+      hint: (c) => t("personal-assistants.scope.covers", { n: affectedBy(rules, { id: "_", scope: asScope(c), role: "coordinate" }, refs).length }),
+      onPick: (c) => setDraft([...rules, { id: newRuleId(), scope: asScope(c), role: "coordinate" }]),
+      full: rules.length >= SCOPE_RULES_MAX ? t("personal-assistants.scope.full", { n: SCOPE_RULES_MAX }) : null,
+    }));
   const roleOptions = PA_ROLES.map((r) => ({ value: r, label: t(roleKey(r)) }));
   const off = readOnly || busy || !!confirming;
   return (
     <div data-pa-scope-rules="">
-      <Section title={t("personal-assistants.scope.title")} hint={t("personal-assistants.scope.hint")} actions={<Button primary disabled={off || !changed} onClick={save}>{t("personal-assistants.form.save")}</Button>}>
+      <Section title={title} actions={<Button primary disabled={off || !changed} onClick={save}>{t("personal-assistants.form.save")}</Button>}>
         {note && <div className={`mb-2 text-caption/[inherit] ${note.tone === "ok" ? "text-subtle" : note.tone === "warn" ? "text-warn" : "text-danger"}`} role="status" data-pa-scope-note={note.tone}>{note.text}</div>}
         {confirming && (
           <div className="mb-3 rounded-lg border border-attention/40 bg-attention/5 px-3 py-2" role="alertdialog" data-pa-scope-confirm={confirming.length}>

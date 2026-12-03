@@ -4,6 +4,7 @@
 import type { ApprovalRecord } from "../../../shared/ipc";
 import type { MessageKey } from "../i18n";
 import { approvalFacts } from "./approvals";
+import { readProjectRolesCard } from "../../../shared/personalAssistants";
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 type Titled = Pick<ApprovalRecord, "kind" | "summary"> & { details?: ApprovalRecord["details"] };
@@ -66,6 +67,14 @@ export function localizedApprovalTitle(record: Titled, t: Translate): string | n
     case "workflow_run": {
       const name = text(d.name, 80);
       return name ? t("approvals.title.workflowRun", { name }) : null;
+    }
+    case "personal_assistant_project_roles": {
+      // Rows and notices: plain text (the card itself names the agents, modules/approvals/ProjectRolesTitle).
+      const card = readProjectRolesCard(record);
+      if (!card) return null;
+      const project = card.projectRef.projectId;
+      const op = card.operation.kind;
+      return t(op === "replaceDirector" ? "approvals.title.projectRoles.replace" : op === "grantOperator" ? "approvals.title.projectRoles.grant" : "approvals.title.projectRoles.revoke", { project });
     }
     default:
       return null;

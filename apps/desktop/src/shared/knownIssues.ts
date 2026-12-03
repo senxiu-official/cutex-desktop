@@ -165,6 +165,20 @@ export function parseKnownIssues(raw: unknown): KnownIssuesDoc | null {
   return { schema: 1, issues };
 }
 
+/**
+ * The version of a connected cutex that `appliesTo.cutex` ranges compare against, from its `cutexBuild`
+ * (/v2/capabilities): a public build's release label is its version (`release: "0.2.6"`); our own builds
+ * name the release `r306` and carry the package version (`version: "0.1.5"`), which is used instead. Null
+ * (shown: an unknown version counts as inside) for no build info (cutex before r224, not connected) or a
+ * build whose version is not a version. Ranges are public versions; an own build's package version never
+ * runs ahead of the public line, so ranges below it are safe, ranges above it may still show there.
+ */
+export function cutexRangeVersion(build: { version?: string | null; release?: string | null } | null | undefined): string | null {
+  if (!build) return null;
+  for (const v of [build.release, build.version]) if (typeof v === "string" && parseVersion(v)) return v.trim();
+  return null;
+}
+
 /** The entries that apply to the running desktop / connected cutex versions (unknown versions: all). */
 export function applicableIssues(doc: KnownIssuesDoc, versions: { desktop?: string | null; cutex?: string | null }): KnownIssueEntry[] {
   return doc.issues.filter((e) => (!e.appliesTo?.desktop || inRange(e.appliesTo.desktop, versions.desktop)) && (!e.appliesTo?.cutex || inRange(e.appliesTo.cutex, versions.cutex)));

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { AvatarMode, SessionAvatar } from "@cutex-desktop/protocol";
+import { useAgentAvatar, useAgentPictureUrl } from "../lib/agentAvatar";
 import { avatarColor, hashColor } from "../lib/avatar";
 import { agentPictureOf } from "../lib/agentPicture";
 import { useDirectorAvatarUrl } from "../lib/directorAvatars";
@@ -70,6 +71,13 @@ export function Avatar({ name, color, avatar, avatarMode: draftMode, picture, si
   const projectIcons = useProjectIcons();
   const festival = useSeasonalHeadwear(seasonalHeadwear);
   const look = useAgentLook(seed);
+  // No avatar from the caller: the agent's own, from the one source (lib/agentAvatar; a personal assistant's 头像 too).
+  const own = useAgentAvatar(avatar === undefined ? seed : null);
+  if (avatar === undefined) avatar = own;
+  // A picture kept by cutex (session-avatar-pictures): read once per host + version through main
+  // (lib/agentPictureRemote); its legacy avatar is drawn while it loads or when it cannot be read.
+  const remote = useAgentPictureUrl(avatar, seed);
+  if (avatar?.kind === "picture" && !remote) avatar = avatar.fallback ?? null;
   // An agent the snapshots do not hold (being created, another host, deleted; owner 2026-11-01): its letter tile with the
   // initials the sidebar gives it and the model colour if the caller knows it (lib/agentHint useHintLook), never a picked
   // emoji / portrait (its Profile and project are unknown) nor a person's round letter on a fill.
@@ -90,7 +98,7 @@ export function Avatar({ name, color, avatar, avatarMode: draftMode, picture, si
   const projectWorn = useProjectStyleWorn(seed, !!avatar);
   const worn = mode === "inherit" ? undefined : projectWorn;
   const fromPack = usePortraitImage(portraitFor(index, avatar ?? planned, seed, look?.family, style.kind === "portrait" ? style.portraitThemes : [], worn)?.picture, size);
-  const stored = (picture !== undefined ? picture : agentPictureOf(avatar)) ?? portrait ?? (portraitRefOf(avatar) ? fromPack : null);
+  const stored = (picture !== undefined ? picture : (agentPictureOf(avatar) ?? remote)) ?? portrait ?? (portraitRefOf(avatar) ? fromPack : null);
   const dot = useMinorDot(seed, avatar, stored);
   const [broken, setBroken] = useState<string | null>(null);
   // The themes' pick never turns a minor agent's dot into a face (仅重要智能体 still decides).

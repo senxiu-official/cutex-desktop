@@ -5,7 +5,7 @@ import { DEFAULT_CLAUDE_ACCOUNT } from "../../../shared/claudeAccounts";
 import type { CutexRefusal, ProfileCreateKind, ProfileCreateRequest, ProfileItem, ProfilePreset } from "../../../shared/ipc";
 import type { MessageKey } from "../i18n";
 import { createUrlFields, FALLBACK_PRESETS, presetById } from "./profilePresets";
-import { DSH_DEFAULT_MODEL } from "./dshModels";
+import { DSH_DEFAULT_MODEL } from "@cutex-desktop/cutex-client/models";
 
 /** cutex capability: profiles carry `providerFamily`; mid-session switching stays within one family. */
 export const PROFILE_FAMILY_FEATURE = "profile-switch-family";

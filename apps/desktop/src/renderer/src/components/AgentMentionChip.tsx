@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { agentIndex } from "../lib/agentLook";
-import { agentMentionMarkdown, parseAgentMentionHref } from "../lib/agentMentions";
-import { realAgentName } from "../lib/agentAlias";
+import { agentMentionMarkdown, parseAgentMentionHref, realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { useApp } from "../store";
 import { archivedUnread } from "../lib/useArchivedAgents";
 import { useI18n } from "../i18n";
@@ -121,7 +120,8 @@ export function AgentMentionChip({ id, name, host = null, interactive = true, on
           <Avatar seed={id} name={currentName} avatar={entry.session.avatar} avatarMode={entry.session.avatarMode} size={MENTION_AVATAR} status={{ presence }} />
         </span>
       </span>}
-      <span data-agent-mention-name className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap">@{currentName}</span>
+      {/* An entity in running text: semibold (owner 2026-12-03); the composer token stays regular weight. */}
+      <span data-agent-mention-name className={`${interactive ? "font-semibold " : ""}min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap`}>@{currentName}</span>
     </span>
   );
 }

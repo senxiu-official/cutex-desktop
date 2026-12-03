@@ -1,7 +1,7 @@
 import { Cpu, SlidersHorizontal } from "lucide-react";
 import { useI18n } from "../i18n";
-import type { ProfileMentionToken } from "../lib/profileMentions";
-import { shortProfileRef, useMentionProfile } from "../lib/profileMentionLabel";
+import { profileMentionLabel, type ProfileMentionToken } from "@cutex-desktop/cutex-client/mentions";
+import { useMentionProfile } from "../lib/profileMentionLabel";
 import { ProfileAvatar } from "./ProfileAvatar";
 
 /**
@@ -14,8 +14,7 @@ export function ProfileMentionChip({ token, hostId }: { token: ProfileMentionTok
   const { profile, settled } = useMentionProfile(hostId, token.profile);
   const unknown = !!token.profile && !profile;
   // The current name by ID (a rename shows the new name); not found: the name written with the reference, else a short ID.
-  const name = token.profile ? (profile ? profile.name || shortProfileRef(profile.id) : token.name ? shortProfileRef(token.name) : shortProfileRef(token.profile)) : null;
-  const label = [name, token.model, token.effort].filter(Boolean).join(" · ");
+  const { name, label } = profileMentionLabel(token, profile);
   const hover = [name ? (unknown ? `${t("mention.unknownProfile")} · ${name}` : t("mention.profileChip", { name })) : null, token.model, token.effort].filter(Boolean).join(" · ");
   return <span data-profile-mention-chip="" data-profile-mention-state={!token.profile ? "model" : profile ? "resolved" : settled ? "unknown" : "loading"}
     role="img" aria-label={hover} title={hover} className="inline-flex max-w-full items-baseline gap-1 rounded border border-accent/25 bg-accent/10 px-1 text-foreground">

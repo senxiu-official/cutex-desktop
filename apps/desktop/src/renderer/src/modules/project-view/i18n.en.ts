@@ -1,15 +1,13 @@
 // English strings of ./i18n.ts, apart from the zh-CN source so they stay out of the entry chunk: they load with the
 // en catalog (i18n/index.tsx), only when the UI or a search needs English (0.2.0 beta perf audit, 2026-10-24).
-import { directorEn } from "./directorI18n.en";
 import type { zhCN } from "./i18n";
 
 export const en: Record<keyof typeof zhCN, string> = {
-  ...directorEn,
-  "project-view.title": "Project view",
-  "project-view.description": "View a project’s {{agent}} work, delegations, jobs and recent activity; open it from the {{shelf}}, quick switcher or project menu",
+  "project-view.title": "Project page",
+  "project-view.description": "Opens the project page in the {{shelf}} to see a project’s {{agent}} work and delegations; with no project picked it follows the current conversation’s project. Open it from the {{shelf}}, quick switcher or project menu",
   "project-view.tabTitle": "Project · {name}",
   "project-view.todayTitle": "Today",
-  "project-view.todayTooltip": "Today: the personal assistant's confirmations, work in progress, brief and reminders (its coordination project is not one of yours, so no project view here)",
+  "project-view.todayTooltip": "Today: the personal assistant's confirmations, work in progress, brief and reminders (its coordination project is not one of yours, so no project page here)",
   "project-view.pick": "Choose a project",
   "project-view.follow": "Follow the current conversation",
   "project-view.followHint": "Shows the project of the conversation in focus",

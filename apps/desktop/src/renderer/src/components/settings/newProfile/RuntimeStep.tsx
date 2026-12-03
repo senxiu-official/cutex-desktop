@@ -4,6 +4,7 @@
 import { useI18n } from "../../../i18n";
 import { CLAUDE_RUNTIME_COMPONENT, DSH_RUNTIME_COMPONENT } from "../../../lib/componentCard";
 import { relayHost, RUNTIME_LABEL, type Resolved } from "../../../lib/newProfileModel";
+import { CodexInfoTip } from "../../CodexInfoTip";
 import { ComponentNotice } from "../../ComponentCard";
 import { CreationRuntimeTag } from "../../CreationRuntimeTag";
 import { Tag } from "../../Tag";
@@ -17,10 +18,10 @@ export function RuntimeStep({ resolved, address, hostId }: { resolved: Resolved;
     <div className="pb-2">
       <div className="rounded-md border border-border px-3" data-runtime-step={runtime}>
         <div className="flex min-h-10 flex-wrap items-center gap-2.5 py-1.5">
-          <span className="w-24 flex-none text-sm font-medium">{RUNTIME_LABEL[runtime]}</span>
+          <span className="inline-flex w-24 flex-none items-center text-sm font-medium">{RUNTIME_LABEL[runtime]}{runtime === "codex" && <CodexInfoTip />}</span>
           <CreationRuntimeTag runtime={runtime} />
           <span className="min-w-40 flex-1 text-xs text-subtle">
-            {runtime === "kimi" ? t("variants.runtime.kimi.what") : t(`newProfile.runtime.desc.${runtime}`)}
+            {runtime === "kimi" || runtime === "antigravity" ? t(`variants.runtime.${runtime}.what`) : t(`newProfile.runtime.desc.${runtime}`)}
             {resolved.option.auth === "chatgpt" && <span className="block">{t("newProfile.runtime.chatgptLogin")}</span>}
             {relay && <span className="block" data-relay-note="">{t(runtime === "claude" ? "newProfile.relayNote.claude" : "newProfile.relayNote.codex")}</span>}
           </span>

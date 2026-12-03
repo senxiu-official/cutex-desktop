@@ -12,7 +12,7 @@ import { useTrackOverlay } from "../../lib/openOverlays";
 import { sidebarOf, useApp } from "../../store";
 import { LOCAL_HOST_ID } from "../../../../shared/hosts";
 import { pickerGroups, recentGrants, type PickerAgent } from "./agentPicker";
-import { isQuickChat } from "../../lib/sidebar";
+import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { EntityIcon, EntityMention } from "../../components/EntityIcon";
 import { useStaggeredCount } from "../../lib/useStagger";

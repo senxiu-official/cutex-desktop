@@ -14,9 +14,11 @@ export interface StandardToolModel {
   resultFields?: { name: string; value: string }[];
   summary: string;
   fields: { name: string; value: string }[];
+  /** agent_list's `agents` length; null = the call did not return `agents` (sections without directory). */
   agentCount: number | null;
   agents: { id: string; name: string; status: string | null }[];
-  /** Delegation notices waiting for this agent (`pending_notices` of a newer agent_list); absent on older hosts. */
+  /** agent_list's `pending_notices`. null = not in this answer (not requested, or an older host): say nothing about
+   *  notices. `total: 0` = checked, none waiting. (cutex agent_list sections, 2026-12-03.) */
   pendingNotices?: PendingNotices | null;
 }
 export type PendingNoticeKind = "answer" | "question" | "state";
@@ -72,7 +74,7 @@ export function standardToolRow(item: RawItem): StandardToolModel | null {
 
 function pendingNoticesOf(result: Record<string, unknown> | null): PendingNotices | null {
   const p = record(result?.pending_notices);
-  if (!p || typeof p.total !== "number" || p.total <= 0) return null;
+  if (!p || typeof p.total !== "number" || !Number.isFinite(p.total) || p.total < 0) return null;
   const counts = record(p.counts);
   const count = (k: PendingNoticeKind) => typeof counts?.[k] === "number" ? counts[k] as number : 0;
   const entries = Array.isArray(p.entries) ? p.entries.flatMap((v, i) => {

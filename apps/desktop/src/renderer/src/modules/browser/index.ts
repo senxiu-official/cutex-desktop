@@ -54,6 +54,9 @@ export default defineModule({
       // conversation’s pages.
       placement: { home: "browser", order: 100, fixedPage: { titleKey: "browser.myBrowser", icon: "globe" } },
       parseParams: parseBrowserParams,
+      // An owner tab main reserved is one page: opening its key again (WhatsApp's tile, 打开 WhatsApp) shows that tab, not a
+      // second card on the same page (owner 2026-12-02). Every other open is a tab of its own, as before.
+      dedupeKey: (p) => (p.ownerTab && p.tabKey ? `owner:${p.tabKey}` : crypto.randomUUID()),
       init: initBrowser,
       restore: restoreBrowser,
       toRef: browserRef,

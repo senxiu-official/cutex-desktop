@@ -65,7 +65,7 @@ describe("native prompts in regional Traditional Chinese", () => {
     for (const id of REGIONAL) {
       const p = browserPermissionPromptText(id, permission);
       expect(p.message).toBe("https://example.com 想使用：相機、讀取剪貼簿");
-      expect(p.detail).toContain(`這個分頁在${id === "zh-Hant-TW" ? "智慧體" : "智能體"}專用的登入池裡。`);
+      expect(p.detail).toContain(`這個分頁在${id === "zh-Hant-TW" ? "智慧體" : "智能體"}的瀏覽器身分裡，不是你的身分。`);
       expect(p.allow).toBe("允許");
       expect(browserDownloadDialogTitle(id, undefined)).toBe("儲存下載");
       expect(browserDownloadDialogTitle(id, "")).toBe(`${id === "zh-Hant-TW" ? "智慧體" : "智能體"}想下載一個檔案——選擇儲存位置，或取消`);

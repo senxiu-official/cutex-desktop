@@ -53,6 +53,17 @@ describe("agentFeaturesOf / lacks", () => {
     expect(strategyFor(steerAction("interruptSend", noSteer), true)).toBe("interrupt");
     expect(strategyFor(steerAction("steer", noSteer), false)).toBe("auto");
   });
+
+  // dsh-runtime 2026-12-01: during an active turn DSH answers `strategy: auto` with 502 (native -32601) and takes
+  // `queue`. The composer's send and 插话 (button or shortcut) on a busy DSH / Kimi chat go out as queue — with or
+  // without the runtime's feature map (ACP runtimes need explicit support).
+  it("a busy DSH / Kimi chat queues send and 插话", () => {
+    const acp = (protocol: string, features: Record<string, unknown> | null) => agentFeaturesOf({ native: { schema: { protocol, capabilities: features ? { features } : {} } } } as never);
+    for (const f of [acp("dsh-acp-subset", { turnSteer: false, imageInput: true }), acp("dsh-acp-subset", null), acp("kimi-acp-subset", { turnSteer: false })]) {
+      expect(strategyFor(steerAction("send", f), true)).toBe("queue");
+      expect(strategyFor(steerAction("steer", f), true)).toBe("queue");
+    }
+  });
 });
 
 describe("unsupported errors", () => {

@@ -11,6 +11,7 @@
 import type { PortraitProvider } from "../../lib/launchPortraits";
 import { PORTRAIT_ORDER } from "../../lib/launchPortraits";
 import type { HomeEntry } from "./store";
+import { coverDbActive, coverRecord, writeCoverRecord } from "./coverDb";
 
 /** Which provider's portrait the art background shows: Codex first, then the launcher's order. */
 export const ART_PREFERENCE: readonly PortraitProvider[] = ["codex", ...PORTRAIT_ORDER.filter((p) => p !== "codex")];
@@ -81,9 +82,17 @@ export function backdropId(b: DeskBackdrop): string {
 
 // ── The remembered background (this device) ─────────────────────────────────────────────────────
 
+/** Without IndexedDB (./coverDb): the whole background, image included, in localStorage (the way before 2026-12-02). */
 export const BACKDROP_CACHE_KEY = "cutex-desktop.deskBackdrop";
-/** Longest cover data URL kept (characters ≈ bytes): localStorage is small and shared with everything else. */
+/** With IndexedDB: which background it is (no image; the image is in ./coverDb). */
+export const BACKDROP_META_KEY = "cutex-desktop.deskBackdrop.v2";
+/** Longest cover data URL kept in localStorage (characters ≈ bytes): it is small and shared with everything else. */
 export const COVER_CACHE_MAX = 900_000;
+/** Longest cover data URL kept in IndexedDB: a host cover is at most 2 MB (≈ 2.8M characters); anything past this is
+ *  not a host cover and is scaled down like before. */
+export const COVER_DB_MAX = 4_000_000;
+/** The cap that applies this run. */
+export const coverCacheMax = (): number => (coverDbActive() ? COVER_DB_MAX : COVER_CACHE_MAX);
 
 function storage(): Storage | null {
   try {
@@ -112,10 +121,33 @@ export function parseBackdrop(raw: string | null): DeskBackdrop | null {
 
 let cached: DeskBackdrop | null | undefined;
 
-/** The remembered background (read once per window, then kept in memory). */
+/** The remembered background (read once per window, then kept in memory). With IndexedDB: the pointer from
+ *  localStorage, its image from ./coverDb (loaded before the first render); an old-key entry is moved over first. */
 export function cachedBackdrop(): DeskBackdrop | null {
-  if (cached === undefined) cached = parseBackdrop(storage()?.getItem(BACKDROP_CACHE_KEY) ?? null);
-  return cached;
+  if (cached !== undefined) return cached;
+  const s = storage();
+  if (!coverDbActive()) return (cached = parseBackdrop(s?.getItem(BACKDROP_CACHE_KEY) ?? null));
+  const legacy = s?.getItem(BACKDROP_CACHE_KEY) ?? null;
+  if (legacy !== null) {
+    // First start with IndexedDB: move the old entry over (the old key goes once the image is committed).
+    const old = parseBackdrop(legacy);
+    if (old) write(old);
+    else removeLegacy();
+    return (cached = old);
+  }
+  const meta = parseBackdrop(s?.getItem(BACKDROP_META_KEY) ?? null);
+  if (meta?.kind !== "cover") return (cached = meta);
+  const image = coverRecord();
+  const dataUrl = image && image.hostId === meta.hostId && image.etag === meta.etag ? image.dataUrl : null;
+  return (cached = { kind: "cover", hostId: meta.hostId, etag: meta.etag, dataUrl, ...(dataUrl && image?.exact ? { exact: true } : {}) });
+}
+
+function removeLegacy(): void {
+  try {
+    storage()?.removeItem(BACKDROP_CACHE_KEY);
+  } catch {
+    // nothing to do
+  }
 }
 
 /** A remembered cover that is the host's image as it is, for `hostId` + `etag` (stands in for reading it). */
@@ -128,6 +160,17 @@ function write(b: DeskBackdrop): void {
   cached = b;
   const s = storage();
   if (!s) return;
+  if (coverDbActive()) {
+    // The pointer now (read synchronously at the next start), the image in IndexedDB; the old key once committed.
+    const pointer = b.kind === "cover" ? { kind: "cover", hostId: b.hostId, etag: b.etag } : b;
+    try {
+      s.setItem(BACKDROP_META_KEY, JSON.stringify(pointer));
+    } catch {
+      return;
+    }
+    void writeCoverRecord(b.kind === "cover" && b.dataUrl ? { hostId: b.hostId, etag: b.etag, dataUrl: b.dataUrl, exact: b.exact === true } : null).then((ok) => ok && removeLegacy());
+    return;
+  }
   try {
     s.setItem(BACKDROP_CACHE_KEY, JSON.stringify(b));
   } catch {
@@ -182,13 +225,14 @@ let pending: string | null = null;
 export async function rememberBackdrop(b: DeskBackdrop, shrink: CoverShrinker = canvasShrink): Promise<void> {
   const before = cachedBackdrop();
   if (sameBackdrop(before, b) && (b.kind !== "cover" || !b.dataUrl || before?.kind !== "cover" || before.dataUrl)) return;
-  if (b.kind !== "cover" || !b.dataUrl || b.dataUrl.length <= COVER_CACHE_MAX) return write(b);
+  const max = coverCacheMax();
+  if (b.kind !== "cover" || !b.dataUrl || b.dataUrl.length <= max) return write(b);
   const id = backdropId(b);
   if (pending === id) return;
   pending = id;
   try {
-    const small = await shrink(b.dataUrl, COVER_CACHE_MAX).catch(() => null);
-    write({ kind: "cover", hostId: b.hostId, etag: b.etag, dataUrl: small && small.length <= COVER_CACHE_MAX ? small : null, exact: false });
+    const small = await shrink(b.dataUrl, max).catch(() => null);
+    write({ kind: "cover", hostId: b.hostId, etag: b.etag, dataUrl: small && small.length <= max ? small : null, exact: false });
   } finally {
     pending = null;
   }

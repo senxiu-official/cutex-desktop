@@ -84,7 +84,7 @@ describe("「复制到…」 dialog", () => {
   };
   const click = async (sel: string) => { await act(async () => $(sel)!.click()); await settle(); };
   const open = async () => {
-    await act(async () => root.render(h(SkillCopyDialog, { api, hostLabel: "SAMPLEHOSTA", source: "codex", skill: { id: "codex:pdf", name: "pdf" }, onClose: () => {} })));
+    await act(async () => root.render(h(SkillCopyDialog, { api, hostLabel: "WORKSTATION", source: "codex", skill: { id: "codex:pdf", name: "pdf" }, onClose: () => {} })));
     await settle();
   };
   beforeEach(() => {

@@ -9,7 +9,7 @@ import { applyContrast, applyDarkPalette, applyLightPalette, applyTheme, DARK_PA
 import { applyAccent, isAccentPreset, loadAccent, parseAccentPref } from "../accent";
 import { appIconLook, applyAppIcon, isKnownAppIcon, loadAppIcon } from "../appIcon";
 import { DEFAULT_APP_ICON } from "../../../../shared/appIcons";
-import { getTermOverrides, replaceTermOverrides, subscribeTerms } from "../terms";
+import { getTermOverrides, parseOverrides, replaceTermOverrides, subscribeTerms } from "../terms";
 import { LANGUAGES } from "../languages";
 import { getUiPrefs, setUiPref, subscribeUiPrefs, type UiPrefs } from "../prefs";
 import { getOnboarding, setOnboardingSeen, subscribeOnboarding } from "../onboarding";
@@ -20,7 +20,13 @@ import { mainWorkspaceSets, replaceMainWorkspaceSets, type WsSet } from "../work
 import { shelfTemplateParts, writeShelfTemplatePart } from "../paneFile";
 import { appModules } from "../../modules/app";
 import { registerSyncCategory, type SyncCategory, type SyncContext, type Translate } from "./registry";
-import type { SyncValue, SyncValues } from "./model";
+import { lackingKeys, sameValue, type SyncValue, type SyncValues } from "./model";
+
+// Each category's `lacking` (lib/settingsSync/registry): the synced fields its `write` would actually change here, so
+// 「本机设置和同步设置不一样」 never shows for a value this device cannot take or already covers (owner 2026-11-29).
+/** The default comparison over only the fields `usable` accepts. */
+const lackingWhere = (local: SyncValues, synced: SyncValues, usable: (key: string, v: SyncValue) => boolean): string[] =>
+  lackingKeys(local, synced).filter((k) => usable(k, synced[k]!));
 
 const THEMES: readonly ThemePref[] = ["system", "light", "dark"];
 const CONTRASTS: readonly ContrastPref[] = ["standard", "high", "max"];
@@ -40,6 +46,9 @@ export const appearanceCategory: SyncCategory = {
     // 应用图标: a style this build lacks leaves this device on its own (lib/appIcon).
     if (isKnownAppIcon(v.appIcon) && v.appIcon !== loadAppIcon()) applyAppIcon(v.appIcon);
   },
+  lacking: (local, synced) => lackingWhere(local, synced, (k, v) =>
+    k === "theme" ? !!one(v, THEMES) : k === "contrast" ? !!one(v, CONTRASTS) : k === "lightPalette" ? !!one<LightPalette>(v, LIGHT_PALETTES)
+      : k === "darkPalette" ? !!one<DarkPalette>(v, DARK_PALETTES) : k === "accent" ? !!str(v) : k === "appIcon" ? isKnownAppIcon(v) : false),
   summary(v, t) {
     const theme = one(v.theme, THEMES); const accent = str(v.accent); const contrast = one(v.contrast, CONTRASTS);
     return join([
@@ -58,6 +67,12 @@ export const languageCategory: SyncCategory = {
   write(v) {
     if ("terms" in v && v.terms && typeof v.terms === "object") replaceTermOverrides(v.terms);
     if (isLocale(v.locale) && v.locale !== currentLocale()) requestLocale(v.locale);
+  },
+  lacking(local, synced) {
+    const out: string[] = [];
+    if (isLocale(synced.locale) && synced.locale !== local.locale) out.push("locale");
+    if ("terms" in synced && synced.terms && typeof synced.terms === "object" && !sameValue(parseOverrides(synced.terms) as unknown as SyncValue, parseOverrides(local.terms) as unknown as SyncValue)) out.push("terms");
+    return out;
   },
   subscribe: subscribeTerms,
   summary(v, t) {
@@ -82,6 +97,11 @@ export const modulesCategory: SyncCategory = {
       const def = host.modules.find((m) => m.id === id);
       if (def && !def.required && typeof on === "boolean" && host.isEnabled(id) !== on) void host.setEnabled(id, on);
     }
+  },
+  // A module this device lacks is offered for download, not counted as a difference.
+  lacking(local, synced) {
+    const host = appModules();
+    return lackingWhere(local, synced, (id, on) => typeof on === "boolean" && host.modules.some((m) => m.id === id && !m.required));
   },
   summary: (v, t) => (Object.keys(v).length ? t("settingsSync.sum.modules", { on: Object.values(v).filter((x) => x === true).length, total: Object.keys(v).length }) : ""),
 };
@@ -115,6 +135,14 @@ export const sidebarDisplayCategory: SyncCategory = {
       setUiPref(k, next as never);
     }
   },
+  lacking(local, synced) {
+    const p = getUiPrefs();
+    return lackingWhere(local, synced, (k, next) => {
+      if (!(SIDEBAR_DISPLAY_KEYS as readonly string[]).includes(k)) return false;
+      const cur = p[k as (typeof SIDEBAR_DISPLAY_KEYS)[number]] as unknown;
+      return next === null ? NULLABLE.has(k) : cur === null || typeof next === typeof cur;
+    });
+  },
   subscribe: subscribeUiPrefs,
   summary: (v, t) => (Object.keys(v).length ? t("settingsSync.sum.options", { n: Object.keys(v).length }) : ""),
 };
@@ -142,6 +170,16 @@ export const onboardingCategory: SyncCategory = {
     const asked = g.asked || v.guidesAsked === true;
     if (more.some((id) => !g.seen.includes(id)) || asked !== g.asked) replaceGuideState({ seen: [...new Set([...g.seen, ...more])], asked });
   },
+  // Only what the synced side has seen and this device has not (seeing more here is no difference: it only grows).
+  lacking(local, synced) {
+    const out: string[] = [];
+    if (typeof synced.doneRevision === "number" && synced.doneRevision > (typeof local.doneRevision === "number" ? local.doneRevision : 0)) out.push("doneRevision");
+    if (typeof synced.lastWhatsNew === "string" && synced.lastWhatsNew !== local.lastWhatsNew) out.push("lastWhatsNew");
+    const seen = new Set(Array.isArray(local.guidesSeen) ? local.guidesSeen : []);
+    if (Array.isArray(synced.guidesSeen) && synced.guidesSeen.some((id) => typeof id === "string" && !seen.has(id))) out.push("guidesSeen");
+    if (synced.guidesAsked === true && local.guidesAsked !== true) out.push("guidesAsked");
+    return out;
+  },
   subscribe: (l) => { const a = subscribeOnboarding(l); const b = subscribeGuides(l); return () => { a(); b(); }; },
   summary(v, t) {
     return join([
@@ -160,6 +198,10 @@ export const scaleCategory: SyncCategory = {
     const a = getAppearance();
     const patch = Object.fromEntries(SCALE_KEYS.filter((k) => k in v && typeof v[k] === typeof a[k]).map((k) => [k, v[k]])) as Partial<Appearance>;
     if (Object.keys(patch).length) setAppearance(patch);
+  },
+  lacking(local, synced) {
+    const a = getAppearance();
+    return lackingWhere(local, synced, (k, v) => (SCALE_KEYS as readonly string[]).includes(k) && typeof v === typeof a[k as (typeof SCALE_KEYS)[number]]);
   },
   subscribe: subscribeAppearance,
   summary(v, t) {
@@ -191,6 +233,16 @@ export const workspaceSetsCategory: SyncCategory = {
     }
     replaceMainWorkspaceSets(sets);
   },
+  lacking(local, synced, ctx) {
+    if (!Array.isArray(synced.sets)) return [];
+    const known = new Set(ctx.hosts.map((h) => h.instanceId));
+    const held = (synced.sets as { id?: unknown; at?: unknown; members?: unknown }[]).flatMap((s) => {
+      if (!s || typeof s.id !== "string" || !Array.isArray(s.members)) return [];
+      const members = (s.members as { host?: unknown; id?: unknown }[]).filter((m) => typeof m?.host === "string" && known.has(m.host) && typeof m.id === "string").map((m) => ({ host: m.host, id: m.id }));
+      return members.length ? [{ id: s.id, at: typeof s.at === "number" ? s.at : 0, members }] : [];
+    });
+    return sameValue(held as unknown as SyncValue, (local.sets ?? []) as SyncValue) ? [] : ["sets"];
+  },
   summary: (v, t) => (Array.isArray(v.sets) && v.sets.length ? t("settingsSync.sum.workspaceSets", { n: v.sets.length }) : ""),
 };
 
@@ -205,6 +257,7 @@ export const shelfTemplateCategory: SyncCategory = {
   write(v, ctx) {
     for (const [instanceId, part] of Object.entries(v)) { const hostId = local(instanceId, ctx); if (hostId) writeShelfTemplatePart(hostId, part); }
   },
+  lacking: (localValues, synced, ctx) => lackingWhere(localValues, synced, (instanceId) => !!local(instanceId, ctx)),
   summary: (v, t) => (Object.keys(v).length ? t("settingsSync.sum.shelfTemplates", { n: Object.keys(v).length }) : ""),
 };
 

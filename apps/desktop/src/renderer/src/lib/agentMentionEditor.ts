@@ -1,4 +1,4 @@
-import { composerMentionTokens } from "./composerMentionTokens";
+import { composerMentionTokens } from "@cutex-desktop/cutex-client/mentions";
 
 export interface MentionSelection { start: number; end: number }
 interface Point { node: Node; offset: number }
@@ -41,16 +41,20 @@ function segments(root: Node): Segment[] {
   return result;
 }
 
+/** The editor's attribute when artifact links are chips in it (mention-grants-v1). */
+export const ARTIFACT_CHIPS = "data-artifact-chips";
+
 export function agentMentionEditorValue(root: Node): string {
   return segments(root).map(segment => segment.text).join("");
 }
 
 /** Expand selections through tokens; a collapsed offset inside a token snaps after it. */
-export function atomicMentionSelection(value: string, start: number, end = start): MentionSelection {
+/** `artifacts`: artifact links are atoms too (an editor marked `data-artifact-chips`, see composerMentionTokens). */
+export function atomicMentionSelection(value: string, start: number, end = start, artifacts = false): MentionSelection {
   start = Math.max(0, Math.min(value.length, Number.isFinite(start) ? Math.trunc(start) : 0));
   end = Math.max(start, Math.min(value.length, Number.isFinite(end) ? Math.trunc(end) : start));
   const collapsed = start === end;
-  for (const token of composerMentionTokens(value)) {
+  for (const token of composerMentionTokens(value, artifacts)) {
     if (collapsed && start > token.start && start < token.end) return { start: token.end, end: token.end };
     if (!collapsed && start > token.start && start < token.end) start = token.start;
     if (!collapsed && end > token.start && end < token.end) end = token.end;
@@ -82,12 +86,12 @@ export function readMentionSelection(root: HTMLElement): MentionSelection | null
   const value = agentMentionEditorValue(root);
   const start = pointOffset(root, range.startContainer, range.startOffset, range.collapsed);
   const end = pointOffset(root, range.endContainer, range.endOffset, true);
-  return atomicMentionSelection(value, start, end);
+  return atomicMentionSelection(value, start, end, root.hasAttribute(ARTIFACT_CHIPS));
 }
 
 export function writeMentionSelection(root: HTMLElement, start: number, end = start): MentionSelection {
   const value = agentMentionEditorValue(root);
-  const snapped = atomicMentionSelection(value, start, end);
+  const snapped = atomicMentionSelection(value, start, end, root.hasAttribute(ARTIFACT_CHIPS));
   const parts = segments(root);
   function locate(offset: number): Point {
     let cursor = 0;

@@ -35,6 +35,9 @@ export const browserTimelineZhCN = {
   "browser.timeline.refused.external": "被拦下：这个地址现在不对{{agent}}开放——可能是外部网页已关闭、局域网 / tailnet / 私有地址、cutex 的控制端口，或浏览器外网中转还没就绪（打开内嵌浏览器标签可看到具体原因）。想给你看的页面或图片，可以作为成果发布。",
   "browser.timeline.refused.serviceProxy": "被拦下：这台主机不是你这台电脑，它的 127.0.0.1 在这里打不开。只能用 cutex:service/<服务名>/ 链接（先登记服务）。",
   "browser.timeline.refused.disabled": "被拦下：桌面应用的内嵌浏览器没开，或这个 Profile 没开浏览器工具。",
+  "browser.timeline.askedToShow": "这个标签没显示在屏幕上，{{agent}}没法在里面输入或左键点击；已请你显示它",
+  "browser.timeline.show": "显示这个标签",
+  "browser.timeline.movingToBackground": "这个标签不在屏幕上，已移到后台运行（页面重新打开）；{{agent}}会重新读取后再操作",
 } as const;
 export const browserTimelineEn: Record<keyof typeof browserTimelineZhCN, string> = {
   "browser.timeline.list": "List granted tabs", "browser.timeline.read": "Read page structure", "browser.timeline.find": "Find page elements",
@@ -55,6 +58,9 @@ export const browserTimelineEn: Record<keyof typeof browserTimelineZhCN, string>
   "browser.timeline.refused.external": "Refused: this address isn't open to the {{agent}} right now — websites may be off, it may be a LAN / tailnet / private address or a cutex control port, or the browser's internet proxy isn't ready (the in-app browser tab shows the exact reason). A page or picture meant for you can be published as an artifact.",
   "browser.timeline.refused.serviceProxy": "Refused: this host is not your computer, so its 127.0.0.1 cannot be opened here. Only cutex:service/<service name>/ links work (register the service first).",
   "browser.timeline.refused.disabled": "Refused: the desktop app’s built-in browser is off, or this Profile has browser tools off.",
+  "browser.timeline.askedToShow": "This tab isn't on screen, so the {{agent}} can't type or click in it; you were asked to show it",
+  "browser.timeline.show": "Show this tab",
+  "browser.timeline.movingToBackground": "This tab isn't on screen, so it moved to the background (the page reopened); the {{agent}} reads it again before acting",
 };
 export type BrowserTimelineKey = keyof typeof browserTimelineZhCN;
 
@@ -130,10 +136,16 @@ const ERRORS = new Set(["invalid_request", "unsupported_operation", "permission_
   "cancelled", "outcome_unknown", "request_conflict", "request_result_not_retained", "approval_required", "approval_denied", "lease_limit",
   "lease_conflict", "busy", "idempotency_capacity_exceeded", "scope_unsupported", "scope_invalid", "external_pages_unavailable", "service_proxy_required", "message_too_large", "invalid_result",
   "unsupported_provider", "navigation_failed", "service_unavailable", "service_auth_failed", "browser_identity_unavailable",
+  "identity_not_allowed", "identity_unknown", "identity_ambiguous", "no_matching_tab",
   "script_runtime_unavailable", "script_running", "script_timeout", "kernel_lost", "agent_paused", "turn_ended", "step_limit"]);
 export interface BrowserToolView {
   tool: BrowserTimelineTool; title: string; summary: BrowserTimelineKey; state: "running" | "done" | "failed";
-  errorCode: string | null; image: MessageImage | null; imageState: "none" | "ready" | "not-loaded" | "unavailable" | "invalid";
+  errorCode: string | null;
+  /** Main asked the owner to show the tab (owner_asked_to_show, a write on an owner-pool tab that is not on screen). */
+  askedToShow: boolean;
+  /** Owner 2026-12-02: main moved the tab into its background carrier for this write (busy, moving_to_background). */
+  movingToBackground: boolean;
+  image: MessageImage | null; imageState: "none" | "ready" | "not-loaded" | "unavailable" | "invalid";
   /** The call stopped for the owner (approval_required) or the owner declined it: not shown as a failure. */
   approval: "required" | "denied" | null;
   /** browser_script: each browser step it ran (from its result), one row each. */
@@ -168,7 +180,7 @@ export function browserToolView(item: RawItem): BrowserToolView | null {
   const summary = `browser.timeline.${suffix}` as BrowserTimelineKey;
   const result = object(item.result) ? item.result : {};
   const blocks = item.type === "mcpToolCall" ? result.content : item.contentItems;
-  let image: MessageImage | null = null, imageState: BrowserToolView["imageState"] = "none", errorCode: string | null = null;
+  let image: MessageImage | null = null, imageState: BrowserToolView["imageState"] = "none", errorCode: string | null = null, askedToShow = false, movingToBackground = false;
   let imageCount = 0, steps: BrowserStepView[] = [];
   if (Array.isArray(blocks) && blocks.length <= 8) for (const block of blocks) {
     if (!object(block)) continue;
@@ -189,6 +201,10 @@ export function browserToolView(item: RawItem): BrowserToolView | null {
         const value: unknown = JSON.parse(block.text);
         const error = object(value) && object(value.error) ? value.error : null;
         if (typeof error?.code === "string" && ERRORS.has(error.code)) errorCode = error.code;
+        // cutex passes main's checked detail word as error.details.reason.
+        const details = error && object(error.details) ? error.details : null;
+        if (details?.reason === "owner_asked_to_show" && (errorCode === "target_hidden" || errorCode === "unsupported_operation")) askedToShow = true;
+        if (details?.reason === "moving_to_background" && errorCode === "busy") movingToBackground = true;
         if (name === "browser_script" && object(value) && steps.length === 0) steps = scriptSteps(value.steps);
       } catch { /* Page text is not diagnostic output. */ }
     }
@@ -199,7 +215,7 @@ export function browserToolView(item: RawItem): BrowserToolView | null {
   const running = item.status === "inProgress" || item.status === "running";
   const failed = item.success === false || result.isError === true || item.error != null || ["failed", "errored", "declined"].includes(String(item.status)) || errorCode !== null;
   const approval = running ? null : errorCode === "approval_required" ? "required" : errorCode === "approval_denied" ? "denied" : approvalOutcome(item);
-  return { tool: name, title, summary, state: running ? "running" : failed ? "failed" : "done", errorCode, image, imageState, approval, steps };
+  return { tool: name, title, summary, state: running ? "running" : failed ? "failed" : "done", errorCode, askedToShow, movingToBackground, image, imageState, approval, steps };
 }
 
 /** A late full-item response must never replace another item's row. */

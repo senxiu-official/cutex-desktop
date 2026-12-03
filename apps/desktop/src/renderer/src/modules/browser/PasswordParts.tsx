@@ -10,6 +10,7 @@ import type { BrowserFillOfferView, BrowserPasswordPromptChoice, BrowserPassword
 import { identityRequest, useIdentity } from "./identities";
 import { forgetPasswordUi, passwordErrorKey, passwordTabKey, usePasswordUi } from "./passwordUi";
 import { browserCache } from "./browserCache";
+import { identityDisplayName } from "./identityLabel";
 
 const siteOf = (origin: string) => { try { return new URL(origin).host; } catch { return origin; } };
 
@@ -37,7 +38,7 @@ export function PasswordPromptCard({ prompt, onHide }: { prompt: BrowserPassword
     catch (e) { setError(t(passwordErrorKey(e))); }
     finally { setBusy(false); }
   }
-  const name = identity?.name ?? t("browser.identity.defaultName");
+  const name = identity ? identityDisplayName(identity, t) : t("browser.identity.defaultName");
   return (
     <div role="dialog" aria-label={t(prompt.kind === "update" ? "browser.password.updateTitle" : "browser.password.saveTitle", { identity: name })} data-browser-password-prompt={prompt.kind}
       className="float absolute top-1 right-2 z-30 w-[19rem] max-w-[calc(100%-1rem)] p-3 text-xs">

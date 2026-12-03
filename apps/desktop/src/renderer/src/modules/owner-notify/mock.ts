@@ -82,6 +82,14 @@ const mockOwnerNotes: OwnerNotification[] = [
     channels: ["desktop", "phone"],
     text: "消息没能送达（tsa_7c1e9 → mika）：event_too_large: the message message (912340 bytes of text, 913002 bytes as a model item) is larger than the recipient accepts (786432)",
   }),
+  // A 定期任务 run that could not be submitted (cutex assistantRecurringFailed + recurringHealth; the PA mock's own 9:00
+  // inbox schedule on Kai's session), and an older record of the same kind with only its two-language text.
+  record({
+    notificationId: "ntf-s3", agentId: "kai", agentName: "小爱", origin: "system", systemKind: "assistantRecurringFailed", createdAt: iso(300), level: "attention", channels: ["desktop"],
+    recurringHealth: { event: "failed", cause: "runtimeOnline:transient", sourceKey: "schedule:schedule-297f18e38a174b8cb5576e9e60d8fbe8", sourceRevision: 2, runId: "schedule-run-f257fcc1f715b382e053556145e700ec5be62e159de6e7fe49e42dedc2c01214", at: iso(300), session: "kai" },
+    text: "周期任务提交失败 / Recurring submission failed: schedule:schedule-297f18e38a174b8cb5576e9e60d8fbe8 (revision 2).\n启动或连接暂不可用。 / Starting or connecting is temporarily unavailable.\nRun: schedule-run-f257fcc1f715b382e053556145e700ec5be62e159de6e7fe49e42dedc2c01214. This records submission, not task success or owner receipt.",
+  }),
+  record({ notificationId: "ntf-s4", agentId: "kai", agentName: "小爱", origin: "system", systemKind: "assistantRecurringFailed", createdAt: iso(86_400), state: "acknowledged", acknowledgedAt: iso(86_000), level: "attention", text: "周期任务提交失败 / Recurring submission failed: schedule:schedule-297f18e38a174b8cb5576e9e60d8fbe8 (revision 2).\n启动或连接暂不可用。 / Starting or connecting is temporarily unavailable.\nRun: schedule-run-f257fcc1f715b382e053556145e700ec5be62e159de6e7fe49e42dedc2c01214. This records submission, not task success or owner receipt." }),
   record({ notificationId: "ntf-s2", agentId: "mika", origin: "system", createdAt: iso(7200), state: "acknowledged", acknowledgedAt: iso(7000), level: "attention", delegation: "ask-17", text: "委托 ask-17（整理 composer 快捷键，交给 Mika）已经 14 天没有变化（状态 running）。需要的话接受、追问或关闭它；它在关闭 30 天后归档。" }),
   // Long text: a path without spaces, a wide code line and many lines (wraps, clamps, 「展开」).
   record({

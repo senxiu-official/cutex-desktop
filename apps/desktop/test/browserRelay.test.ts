@@ -14,7 +14,7 @@ const grant = () => ({ deviceId: "device", guestId: "guest", cutexSessionId: "se
 const activePending = (): RelayLease => ({ ...lease(), leaseId: "pending" });
 const instances: BrowserRelay[] = [];
 afterEach(() => { for (const instance of instances.splice(0)) instance.stop(); vi.useRealTimers(); });
-function fixture(options: { execute?: (command: RelayCommand, context: RelayExecutionContext) => Promise<any>; inventory?: RelayLease[]; first?: unknown; streamType?: string; response?: (route: string, body: any, count: number) => Response | Promise<Response> | undefined; requestTimeoutMs?: number; errorDetail?: boolean } = {}) {
+function fixture(options: { execute?: (command: RelayCommand, context: RelayExecutionContext) => Promise<any>; inventory?: RelayLease[]; first?: unknown; streamType?: string; response?: (route: string, body: any, count: number) => Response | Promise<Response> | undefined; requestTimeoutMs?: number; errorDetail?: boolean; capabilities?: string[] } = {}) {
   let controller: ReadableStreamDefaultController<Uint8Array>, regCount = 0, mono = 0, wall = 100_000;
   let leases = [lease()]; const requests: { route: string; headers: Headers; body: any }[] = [], states: unknown[] = [], audits: unknown[] = [];
   const execute = vi.fn(options.execute ?? (async () => ({ kind: "tab.act", pageGeneration: 1 })));
@@ -35,10 +35,21 @@ function fixture(options: { execute?: (command: RelayCommand, context: RelayExec
   });
   const client = new CutexClient({ baseUrl: "http://relay-fixture.test", token: "PRIVATE_CREDENTIAL" }, { fetch });
   const revokeLocal = vi.fn((id: string) => { leases = leases.filter(value => value.leaseId !== id); });
-  const relay = new BrowserRelay({ hostId: "host", deviceId: "device", client, execute, localLeases: () => leases, revokeLocal, onState: value => states.push(value), onAudit: value => audits.push(value), monotonicNow: () => mono, wallNow: () => wall, reconnectDelayMs: 10, requestTimeoutMs: options.requestTimeoutMs, errorDetail: () => options.errorDetail === true }); instances.push(relay);
+  const relay = new BrowserRelay({ hostId: "host", deviceId: "device", client, execute, localLeases: () => leases, revokeLocal, onState: value => states.push(value), onAudit: value => audits.push(value), monotonicNow: () => mono, wallNow: () => wall, reconnectDelayMs: 10, requestTimeoutMs: options.requestTimeoutMs, errorDetail: () => options.errorDetail === true, ...(options.capabilities ? { capabilities: () => options.capabilities! } : {}) }); instances.push(relay);
   return { relay, execute, requests, states, audits, revokeLocal, client, setMono: (v: number) => { mono = v; }, setWall: (v: number) => { wall = v; }, setLeases: (v: RelayLease[]) => { leases = v; }, send: (value: unknown) => controller.enqueue(new TextEncoder().encode(envelope(value))), raw: (value: string) => controller.enqueue(new TextEncoder().encode(value)), disconnect: () => controller.close(), results: () => requests.filter(r => r.route.endsWith("/result")).map(r => r.body) };
 }
 describe("strict relay wire", () => {
+  it("registration repeats only the capabilities main supports; negotiated needs both a connection and the repeat (r308)", async () => {
+    const plain = fixture(); expect(plain.relay.negotiated("browser-identities-v1")).toBe(false);
+    await plain.relay.start();
+    expect(plain.requests.find(r => r.route.endsWith("/register"))!.body).not.toHaveProperty("capabilities");
+    expect(plain.relay.negotiated("browser-identities-v1")).toBe(false);
+    const f = fixture({ capabilities: ["browser-identities-v1", "browser-identities-v1"] });
+    await f.relay.start();
+    expect(f.requests.find(r => r.route.endsWith("/register"))!.body.capabilities).toEqual(["browser-identities-v1"]);
+    expect(f.relay.negotiated("browser-identities-v1")).toBe(true);
+    expect(f.relay.negotiated("browser-other")).toBe(false);
+  });
   it("audits the execution stage and original deadline without adding wire fields", async () => {
     const f = fixture({ execute: async (_c, ctx) => { f.setMono(25); ctx.stage?.("grant_http"); throw new BrowserRelayError("deadline_exceeded"); } });
     await f.relay.start(); f.send(command()); await flush();

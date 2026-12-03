@@ -1,4 +1,4 @@
-// 个人助理 (cutex older personal-assistants-local-v1): main's fixed routes (bodies rebuilt from checked fields, replies
+// 个人助理 (cutex compatible personal-assistants-local-v1): main's fixed routes (bodies rebuilt from checked fields, replies
 // checked), the renderer's pure model ({instance, project} refs, overlaps and their dismissal key, refusal codes,
 // request groups) and the store's write paths (one action id kept across a lost reply, revisions as shown).
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,7 @@ const view = (a = assistant()) => ({ assistant: a, overlaps: [], moreOverlaps: f
 const calls: { method: string; args: unknown[] }[] = [];
 let createReply: () => Promise<unknown> = () => Promise.resolve(null);
 vi.mock("../src/renderer/src/lib/hostLists", () => ({
-  // An older host (no r296 features).
+  // An compatible host (no r296 features).
   hostDataNow: () => null,
   hostApi: () =>
     new Proxy({}, {
@@ -27,6 +27,7 @@ vi.mock("../src/renderer/src/lib/hostLists", () => ({
         if (method === "paGet") return Promise.resolve(view());
         if (method === "paRequests") return Promise.resolve({ items: [], nextCursor: null });
         if (method === "paUpdate") return Promise.resolve(view(assistant({ revision: 4 })));
+        if (method === "paArchive") return Promise.resolve({ assistantId: args[0], sessionId: "s-1", actionId: (args[1] as { actionId: string }).actionId, state: "archived", revision: 4, defaultInvalidationReason: "assistantArchived" });
         return Promise.resolve(null);
       },
     }),
@@ -93,7 +94,7 @@ describe("main: fixed personal assistant routes", () => {
 
 describe("renderer model", async () => {
   const m = await import("../src/renderer/src/lib/personalAssistants");
-  it("project refs: {instance, project}; older stores only the home's ids", () => {
+  it("project refs: {instance, project}; compatible stores only the home's ids", () => {
     const a = assistant({}, { projectIds: ["desktop", "waveline"] });
     expect(m.assistantRefs(a)).toEqual([{ instanceId: "inst-a", projectId: "desktop" }, { instanceId: "inst-a", projectId: "waveline" }]);
     expect(m.homeProjectIds([{ instanceId: "inst-b", projectId: "lab" }, { instanceId: "inst-a", projectId: "waveline" }, { instanceId: "inst-a", projectId: "desktop" }], "inst-a")).toEqual(["desktop", "waveline"]);
@@ -154,5 +155,72 @@ describe("store write paths", () => {
     await store.updateAssistant("local", assistant(), { kind: "enabled", enabled: false }, "act-1");
     expect(calls.at(-1)).toEqual({ method: "paUpdate", args: ["pa-1", { actionId: "act-1", expectedRevision: 3, change: { kind: "enabled", enabled: false } }] });
     expect(store.usePa.getState().byHost.local!.assistants[0]!.revision).toBe(4);
+  });
+});
+
+// r301 (nextup-delivery-study, 2026-11-28): whole-assistant archive / restore, lifecycle and name sync on list rows.
+describe("r301 lifecycle and name sync", () => {
+  it("reads lifecycle and a name conflict; older rows have neither", async () => {
+    const { readPaList, readPaLifecycleReceipt } = await import("../src/shared/personalAssistants");
+    const list = readPaList({ homeInstanceId: "inst-a", nextCursor: null, items: [
+      { ...assistant(), lifecycle: "archived", nameSync: { state: "conflict", code: "assistant_name_collision", message: "taken", details: { name: "Life", holders: [{ cutexSessionId: "s-9", name: "Life" }], holderSessionIds: ["s-9"] } } },
+      { ...assistant({ id: "pa-2" }), lifecycle: "active", nameSync: null },
+      assistant({ id: "pa-3" }),
+    ] });
+    expect(list.items[0]).toMatchObject({ lifecycle: "archived", nameSync: { state: "conflict", code: "assistant_name_collision", holders: [{ cutexSessionId: "s-9", name: "Life" }] } });
+    expect(list.items[1]).toMatchObject({ lifecycle: "active", nameSync: null });
+    expect("lifecycle" in list.items[2]!).toBe(false);
+    expect(() => readPaList({ homeInstanceId: "inst-a", items: [{ ...assistant(), lifecycle: "gone" }] })).toThrow();
+    expect(readPaLifecycleReceipt({ assistantId: "pa-1", sessionId: null, actionId: "a", state: "active", revision: 5, defaultInvalidationReason: null }).state).toBe("active");
+    expect(() => readPaLifecycleReceipt({ assistantId: "pa-1", actionId: "a", state: "deleted", revision: 5 })).toThrow();
+  });
+
+  it("archive and restore are POSTs with the action id and the revision shown", async () => {
+    const { client, calls } = fakeClient((_m, path) => ({ assistantId: "pa-1", sessionId: "s-1", actionId: "act", state: path.endsWith("/archive") ? "archived" : "active", revision: 4, defaultInvalidationReason: null }));
+    const api = personalAssistantsApi(client);
+    expect((await api.paArchive("pa-1", { actionId: "act", expectedRevision: 3 })).state).toBe("archived");
+    await api.paRestore("pa-1", { actionId: "act", expectedRevision: 4 });
+    expect(calls.map((c) => [c.method, c.path, c.opts.body])).toEqual([
+      ["POST", "/v2/personal-assistants/pa-1/archive", { actionId: "act", expectedRevision: 3 }],
+      ["POST", "/v2/personal-assistants/pa-1/restore", { actionId: "act", expectedRevision: 4 }],
+    ]);
+  });
+
+  it("renames an r301 assistant by name only (its dynamic scope untouched); older hosts resend the project set", async () => {
+    const store = await import("../src/renderer/src/lib/personalAssistantStore");
+    const { paUpdateBody } = await import("../src/shared/personalAssistants");
+    store.resetPaStore();
+    await store.renameAssistant("local", { ...assistant(), lifecycle: "active" }, "小爱");
+    expect(calls.at(-1)!.args[1]).toMatchObject({ expectedRevision: 3, change: { kind: "name", name: "小爱" } });
+    await store.renameAssistant("local", assistant(), "小爱");
+    expect(calls.at(-1)!.args[1]).toMatchObject({ change: { kind: "settings", name: "小爱", projectIds: ["desktop"] } });
+    expect(paUpdateBody({ actionId: "a", expectedRevision: 1, change: { kind: "name", name: "小爱" } }).change).toEqual({ kind: "name", name: "小爱" });
+    expect(() => paUpdateBody({ actionId: "a", expectedRevision: 1, change: { kind: "name", name: " " } })).toThrow();
+  });
+
+  it("archiving this desktop's default assistant clears the default; another host's default stays", async () => {
+    const store = await import("../src/renderer/src/lib/personalAssistantStore");
+    const d = await import("../src/renderer/src/modules/personal-assistants/defaultAssistant");
+    store.resetPaStore();
+    d.setDefaultAssistant({ hostId: "remote", assistantId: "pa-1" });
+    await store.setAssistantArchived("local", assistant(), true, "arch-1");
+    expect(d.getDefaultAssistant()).toEqual({ hostId: "remote", assistantId: "pa-1" });
+    expect(calls.find((c) => c.method === "paArchive")!.args).toEqual(["pa-1", { actionId: "arch-1", expectedRevision: 3 }]);
+    d.setDefaultAssistant({ hostId: "local", assistantId: "pa-1" });
+    await store.setAssistantArchived("local", assistant(), true, "arch-2");
+    expect(d.getDefaultAssistant()).toBeNull();
+  });
+});
+
+describe("r301 folder catalog event", () => {
+  it("ticks every assistant's projectScope area of that host", async () => {
+    const store = await import("../src/renderer/src/lib/personalAssistantStore");
+    store.resetPaStore();
+    await store.refreshHost("local");
+    store.onPaFoldersChanged("local");
+    store.onPaFoldersChanged("local");
+    expect(store.usePa.getState().byHost.local!.ticks["pa-1"]?.projectScope).toBe(2);
+    store.onPaFoldersChanged("unknown");
+    expect(store.usePa.getState().byHost.unknown).toBeUndefined();
   });
 });

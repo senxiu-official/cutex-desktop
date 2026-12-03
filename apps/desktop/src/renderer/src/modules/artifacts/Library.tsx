@@ -7,7 +7,7 @@ import { isImeComposing } from "../../lib/ime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReadIssueLine } from "../../components/ReadIssueLine";
 import { readIssue, retryDelay, type ReadIssue } from "../../lib/transientError";
-import { ArrowLeft, ArrowLeftRight, ArrowUpRight, LayoutGrid, List, Loader2, Search, Star, Upload } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowUpRight, LayoutGrid, List, LoaderCircle, Search, Star, Upload } from "lucide-react";
 import { ARTIFACT_AUDIENCE_FEATURE, ARTIFACT_FILE_KINDS, ARTIFACT_KINDS, ARTIFACT_PURPOSE_FILTERS, ARTIFACT_PURPOSES, artifactRef, type ArtifactKind, type ArtifactPurpose, type ArtifactPurposeFilter, type ArtifactView, type ArtifactList, type ArtifactScope, type ArtifactSummary } from "../../../../shared/artifactStore";
 import { useI18n } from "../../i18n";
 import { contextMenu } from "../../lib/contextMenu";
@@ -306,7 +306,7 @@ function PublishForm({ hostId, scope, open, onDone, audience }: { hostId: string
           {t("artifacts.cancel")}
         </button>
         <button type="submit" disabled={!path.trim() || busy} className={btn({ variant: "primary" })}>
-          {busy && <Loader2 size={12} className="animate-spin" />}
+          {busy && <LoaderCircle size={12} className="animate-spin" />}
           {t("artifacts.publishSubmit")}
         </button>
       </div>

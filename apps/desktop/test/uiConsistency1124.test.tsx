@@ -50,7 +50,7 @@ const { zhCN } = await import("../src/renderer/src/i18n/zh-CN");
 const { en } = await import("../src/renderer/src/i18n/en");
 const { newInstanceKey } = await import("../src/renderer/src/lib/openModifiers");
 const { RowMoreButton } = await import("../src/renderer/src/components/RowMoreButton");
-const { LinuxControls } = await import("../src/renderer/src/components/WindowControls");
+const { WindowButtons } = await import("../src/renderer/src/components/WindowControls");
 const { ProfileInUse } = await import("../src/renderer/src/components/settings/ProfileInUse");
 
 let host: HTMLDivElement;
@@ -202,8 +202,8 @@ describe("#5 row-end ⋯ and window buttons", () => {
     }
   });
 
-  it("Linux drawn window buttons have names and tips, and act", () => {
-    render(h(LinuxControls, {}));
+  it("drawn window buttons (Windows, Linux) have names and tips, and act", () => {
+    render(h(WindowButtons, {}));
     const labels = [...host.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), b.getAttribute("data-tip")]);
     expect(labels).toEqual(["window.minimize", "window.maximize", "window.close"].map((k) => [translate(k as never), translate(k as never)]));
     act(() => host.querySelectorAll("button")[2]!.click());

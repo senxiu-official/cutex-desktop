@@ -203,10 +203,10 @@ RWRH9INhAb2gACJAg/h5EBjbudos2LXj6K+5hRBEGeVLDKaKzE+FICmS
 ```
 
 The commands below use the tested public set: desktop
-[0.2.10](https://github.com/senxiu-official/cutex-desktop/releases/tag/v0.2.10), cutex
-[0.2.6](https://github.com/senxiu-official/cutex/releases/tag/v0.2.6), and cute-codex Native
-[0.172.0-r70](https://github.com/senxiu-official/cute-codex/releases/tag/cute-codex-v0.172.0-r70).
-Optional host components in this set are [Claude runtime claude-r59](https://github.com/senxiu-official/cutex/releases/tag/component-claude-runtime-claude-r59)
+[0.2.7](https://github.com/senxiu-official/cutex-desktop/releases/tag/v0.2.7), cutex
+[0.2.5](https://github.com/senxiu-official/cutex/releases/tag/v0.2.5), and cute-codex Native
+[0.169.0-r65](https://github.com/senxiu-official/cute-codex/releases/tag/cute-codex-v0.169.0-r65).
+Optional host components in this set are [Claude runtime claude-r55](https://github.com/senxiu-official/cutex/releases/tag/component-claude-runtime-claude-r55)
 and [Job Service 0.1.3](https://github.com/senxiu-official/cutex/releases/tag/component-job-service-0.1.3).
 Install whichever components you need.
 
@@ -222,12 +222,12 @@ backup when prompted about a one-way migration. Follow the documented store-rest
 
 | | Linux / Windows | macOS (desktop only) |
 |---|---|---|
-| `VERSION` (cutex) | `0.2.6` | not used |
-| `DESKTOP_VERSION` (desktop) | `0.2.10` | `0.2.10` |
-| `NATIVE` (binary/archive version) | `0.172.0-r70` | not used |
-| `NATIVE_TAG` (cute-codex release tag) | `cute-codex-v0.172.0-r70` | not used |
+| `VERSION` (cutex) | `0.2.5` | not used |
+| `DESKTOP_VERSION` (desktop) | `0.2.7` | `0.2.7` |
+| `NATIVE` (binary/archive version) | `0.169.0-r65` | not used |
+| `NATIVE_TAG` (cute-codex release tag) | `cute-codex-v0.169.0-r65` | not used |
 
-The binaries, `cute-codex-build.json` and archive file names use `0.172.0-r70`.
+The binaries, `cute-codex-build.json` and archive file names use `0.169.0-r65`.
 `NATIVE_TAG` is the complete release tag; keep its `cute-codex-v` prefix in download URLs.
 
 ### B.1 Download and verify
@@ -263,7 +263,7 @@ Linux:
 ```sh
 mkdir -p ~/cutex-download
 cat > ~/cutex-download/cutex-install.env <<'ENV'
-VERSION=0.2.6 DESKTOP_VERSION=0.2.10 NATIVE=0.172.0-r70 NATIVE_TAG=cute-codex-v0.172.0-r70 PLATFORM=linux-x64
+VERSION=0.2.5 DESKTOP_VERSION=0.2.7 NATIVE=0.169.0-r65 NATIVE_TAG=cute-codex-v0.169.0-r65 PLATFORM=linux-x64
 PUB=RWRH9INhAb2gACJAg/h5EBjbudos2LXj6K+5hRBEGeVLDKaKzE+FICmS
 # cutex's own default install base: $CUTEX_INSTALL_BASE, else $XDG_DATA_HOME/cutex, else ~/.local/share/cutex
 CUTEX_BASE=${CUTEX_INSTALL_BASE:-${XDG_DATA_HOME:-$HOME/.local/share}/cutex}
@@ -285,7 +285,7 @@ execution policy):
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\cutex-download" | Out-Null
 @'
-$Version = '0.2.6'; $DesktopVersion = '0.2.10'; $Native = '0.172.0-r70'; $NativeTag = 'cute-codex-v0.172.0-r70'; $Platform = 'windows-x64'
+$Version = '0.2.5'; $DesktopVersion = '0.2.7'; $Native = '0.169.0-r65'; $NativeTag = 'cute-codex-v0.169.0-r65'; $Platform = 'windows-x64'
 $Pub = 'RWRH9INhAb2gACJAg/h5EBjbudos2LXj6K+5hRBEGeVLDKaKzE+FICmS'
 $Dl = "$env:USERPROFILE\cutex-download"
 # cutex's own default install base: $env:CUTEX_INSTALL_BASE, else %LOCALAPPDATA%\cutex
@@ -309,7 +309,7 @@ macOS (the desktop only):
 ```sh
 mkdir -p ~/cutex-download
 cat > ~/cutex-download/cutex-install.env <<'ENV'
-DESKTOP_VERSION=0.2.10
+DESKTOP_VERSION=0.2.7
 PUB=RWRH9INhAb2gACJAg/h5EBjbudos2LXj6K+5hRBEGeVLDKaKzE+FICmS
 # hw.optional.arm64 is 1 on Apple silicon, also in a Rosetta terminal (where uname -m says x86_64)
 ARCH=$( [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && echo arm64 || echo x64 )
@@ -396,7 +396,7 @@ Linux:
 cd ~/cutex-download
 mkdir -p cutex-$VERSION && tar -xzf cutex-$VERSION-$PLATFORM.tar.gz -C cutex-$VERSION
 cp manifest.json manifest.json.minisig cutex-$VERSION/
-cutex-$VERSION/cutex --version            # cutex release 0.2.6, with its build commit
+cutex-$VERSION/cutex --version            # cutex release 0.2.5, with its build commit
 cutex-$VERSION/cutex service install --channel release --no-start
 ls "$RELEASE_DIR"                          # cutex  cutex-mcp  manifest.json  manifest.json.minisig
 mkdir -p ~/.local/bin && ln -sfn "$CUTEX_BASE/current/cutex" ~/.local/bin/cutex
@@ -436,7 +436,7 @@ Check:
 - `cutex service status` (Linux): `units` shows `ActiveState: inactive` for both services. If
   either is already `active`, another cutex on this account owns these unit names: stop and ask the
   person (rule 4).
-- `cutex upgrade status` prints `installed  0.2.6`; `cutex upgrade status --json` shows
+- `cutex upgrade status` prints `installed  0.2.5`; `cutex upgrade status --json` shows
   `"managed": true`; its installed sequence must agree with the signed release metadata. (Its `serviceManager` field may say `none` while
   `cutex service status` says `systemd`; that is fine.)
 - The last line prints `"home": "fresh"` (section 5.2 explains the record).
@@ -471,7 +471,7 @@ if (Test-Path "$env:N\codex-app-server.exe") { "natives $Native already installe
 & "$env:N\codex-app-server.exe" --version
 ```
 
-Check: `codex-app-server --version` reports the 0.172.0-r70 runtime, and `cute-codex-build.json` records version `0.172.0-r70` and the native commit from the signed manifest.
+Check: `codex-app-server --version` reports the 0.169.0-r65 runtime, and `cute-codex-build.json` records version `0.169.0-r65` and the native commit from the signed manifest.
 
 Now save the Python script of section 5.3 (the block under "Write the manifest") as
 `~/cutex-download/write-manifest.py` (Windows: `%USERPROFILE%\cutex-download\write-manifest.py`).
@@ -507,7 +507,7 @@ py "$Dl\write-manifest.py"
 cutex human install-runtime "$env:RELEASE_DIR\manifests\default.json"
 ```
 
-Check: `native commit ok`; the script prints `<install base>/releases/0.2.6/manifests/default.json`;
+Check: `native commit ok`; the script prints `<install base>/releases/0.2.5/manifests/default.json`;
 `install-runtime` prints `native_home` = `~/.cutex/codex-home` and `bundle_manifest` = that same
 file. It verifies every pinned file, so an error here names the file that is wrong.
 
@@ -796,7 +796,7 @@ cargo build --locked --release -p codex-cli -p codex-app-server --bin codex --bi
 ```
 
 Check: `target/release/codex-app-server --version` prints `codex-app-server <version>` (for example
-`0.172.0-r70`). Remember that version; section 5 uses it. Compiler `warning:` lines are expected
+`0.169.0-r65`). Remember that version; section 5 uses it. Compiler `warning:` lines are expected
 in this and the other builds; only `error:` lines (and a non-zero exit) mean the build failed.
 
 ### 3.2 Build the code-mode host
@@ -1172,7 +1172,7 @@ cutex component status claude-runtime
 ```
 
 `<install base>` is the one of section B.1 (Linux default `~/.local/share/cutex`; Windows
-`%LOCALAPPDATA%\cutex`), `<version>` the one named in the error (for example `claude-r59`).
+`%LOCALAPPDATA%\cutex`), `<version>` the one named in the error (for example `claude-r55`).
 
 Updates and removal: a backend update (section 9) also downloads the Claude runtime version that
 belongs to the new cutex release and selects it for **new** Claude agents. Existing agents keep the

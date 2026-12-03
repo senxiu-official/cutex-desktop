@@ -43,7 +43,7 @@ export function entriesCompact({ windowWidth, workspaces }: { windowWidth: numbe
   return windowWidth < ENTRIES_NARROW_PX || (workspaces >= 2 && windowWidth < ENTRIES_TWO_WORKSPACES_PX);
 }
 
-/** The number in a badge (「⚠ 7」 → 7); null without one. */
+/** The number in a badge (「7」 → 7); null without one. */
 export function badgeCount(badge: Badge): number | null {
   const m = badge?.text?.match(/\d+/);
   return m ? Number(m[0]) : null;
@@ -121,6 +121,7 @@ function moreMenu(t: T, entries: readonly Entry[], pinned: readonly string[], ba
       label: item.title ?? t(item.titleKey),
       icon: <Icon size={14} />,
       hint: disabled ? undefined : (badges[item.id]?.text ?? undefined),
+      attention: !disabled && !!badges[item.id]?.text && badges[item.id]?.attention === true,
       disabled,
       title: disabled ? unavailableWhy(t, entry) : undefined,
       onSelect: () => runBarEntry(item, undefined, anchor),

@@ -1,7 +1,7 @@
 import { BrowserAgentCursor } from "./BrowserAgentCursor";
 import { isImeComposing } from "../../lib/ime";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CornerDownLeft, Globe, LoaderCircle, Monitor, MoreHorizontal, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CornerDownLeft, Globe, LoaderCircle, Monitor, MoreHorizontal, Presentation, RotateCw, X } from "lucide-react";
 import { openMenuFrom } from "../../lib/contextMenu";
 import { browserPageMenu } from "./pageMenu";
 import { dataFlags, useSizeFlags, widthBelow } from "../../lib/sizeFlags";
@@ -27,8 +27,9 @@ import { classifyAddress } from "./addressInput";
 import { AddressSuggestions, NewTabPage } from "./AddressExtras";
 import { FillOfferList, PasswordKey, PasswordPromptCard } from "./PasswordParts";
 import { passwordTabKey, usePasswordUi } from "./passwordUi";
-import { BrowserIdentityChip } from "./IdentityNotes";
-import { browserIdentityPartition, DEFAULT_BROWSER_IDENTITY_ID, isBrowserIdentityId } from "../../../../shared/browserIdentity";
+import { BrowserAgentLabel, BrowserIdentityChip } from "./IdentityNotes";
+import { mountPartitionAllowed } from "./identityLabel";
+import { DEFAULT_BROWSER_IDENTITY_ID } from "../../../../shared/browserIdentity";
 import { browserRefusalAction, browserHistoryShortcut } from "../../../../shared/browser";
 import { BrowserBackgroundView } from "./BrowserBackgroundView";
 import { BROWSER_PREVIEW_BACKGROUND } from "./thumbnails";
@@ -40,13 +41,18 @@ import { btn } from "../../components/Button";
 import { BrowserLoginPoolPill, BrowserLoginWarning } from "./BrowserLoginHint";
 import { BrowserBlockedNavigation } from "./BrowserBlockedNavigation";
 import { BrowserOwnerNotice } from "./BrowserOwnerNotice";
+import { BrowserSendConfirm } from "./BrowserSendConfirm";
+import { ensureSendConfirms, useSendConfirm } from "./sendConfirms";
 import { browserLoginOrigin, openOwnerLoginCopy } from "./loginHint";
 import { browserCache } from "./browserCache";
 import { sideOpenFrom } from "../../lib/shelfTarget";
-import { BROWSER_TAB, SERVICE_TAB } from "./browserState";
+import { BROWSER_TAB, isOwnerAgentIdentity, SERVICE_TAB } from "./browserState";
+import type { BrowserMountIdentity } from "../../../../shared/browser";
 import { registerViewCache } from "./viewCache";
 import { useHostServices } from "../../lib/serviceLinkView";
 import { useServiceStartWait, waitsForService } from "./serviceStartWait";
+import { onBrowserTabShow, takePendingBrowserTabShow } from "./showTab";
+import { ownerWindowOf } from "../../lib/ownerWindow";
 
 const BUTTON = "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-subtle enabled:hover:bg-hover enabled:hover:text-foreground disabled:opacity-35";
 /** A narrow 地址行 keeps back, reload, the address and ⋯; 前进 moves into ⋯ (analysis widths: below 640 px). */
@@ -111,8 +117,9 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
   const loginOrigin = agentPool && ready ? browserLoginOrigin(currentUrl, view?.loginOrigin) : null;
   const loginScope = `${hostId}:${epoch}:${tabKey}:${view?.guestId}:${view?.pageGeneration}:${loginOrigin}`;
   const granted = ready && view?.control?.state === "granted";
-  // Agent tabs run in main's offscreen background carrier unless the owner brought one to the front.
-  const wantBackground = !!instance.state.agentOpened && !instance.state.front;
+  // Agent tabs run in main's offscreen background carrier unless the owner brought one to the front. Owner 2026-12-02: so
+  // do an agent's opens into an owner identity and owner tabs main carries for the agent holding them.
+  const wantBackground = !instance.state.front && (!!instance.state.agentOpened || !!instance.state.carried || (!!instance.state.ownerPool && !!instance.state.pendingOpen));
   const background = view?.carrier === "background";
   const hold = useRef<ReturnType<typeof createBrowserHold> | null>(null);
   // One shell hold, two reasons: the agent's lease (counted against sideKeepMounted) and a page that plays (uncapped).
@@ -211,9 +218,15 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
     // Long live URLs may be displayed but cannot silently exceed the state / reference budget.
     const url = safeBrowserUrl(view.url) ?? "about:blank";
     const confirmed = instance.state.pendingOpen && view.confirmedOpen === instance.state.pendingOpen;
-    if (url !== instance.state.url || view.title !== instance.state.title || confirmed || (view.pool === "agent" && !instance.state.agentOpened)) {
-      const state = { ...instance.state, url, title: view.title, ...(view.pool === "agent" ? { agentOpened: true as const } : {}) };
-      if (confirmed) delete state.pendingOpen;
+    // An owner tab main carries in the background (an agent's open there, or moved for the agent): stays background here
+    // until 「显示到前台」; back in front (the hand-over done), it is an ordinary owner tab again.
+    const carry = view.pool === "owner" && view.status === "attached" && view.carrier === "background" && !instance.state.carried && !instance.state.front;
+    const uncarry = view.pool === "owner" && view.status === "attached" && view.carrier !== "background" && !view.handover && !!instance.state.carried && !instance.state.pendingOpen;
+    if (url !== instance.state.url || view.title !== instance.state.title || confirmed || carry || uncarry || (view.pool === "agent" && !instance.state.agentOpened)) {
+      const state = { ...instance.state, url, title: view.title, ...(view.pool === "agent" ? { agentOpened: true as const } : {}), ...(carry ? { carried: true as const } : {}) };
+      if (confirmed) { delete state.pendingOpen; delete state.ownerPool; }
+      if (uncarry) { delete state.carried; delete state.front; }
+      if (carry && !wantBackground) guestLifecycle.keepNext(hostId!, tabKey); // the card remounts as background: keep the tab
       props.setState(state);
     }
   }, [view, instance.state.url, instance.state.title, props.setState]);
@@ -240,7 +253,7 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
       }
       // A refused front hand-over (e.g. the agent's action ran too long): main still carries the
       // page in the background. Show it there again with the reason, never close it.
-      if (state.agentOpened && state.front && !state.pendingOpen) {
+      if ((state.agentOpened || state.carried) && state.front && !state.pendingOpen) {
         carriedError.current = browserError(reason);
         guestLifecycle.keepNext(hostId, tabKey);
         const next = { ...state }; delete next.front;
@@ -253,7 +266,8 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
     };
     if (latest.current.instance.state.newOwner) {
       return reserveNewOwnerTab(api, latest.current.instance.state.newIdentity ?? currentIdentityId(), () => browserActivation.get() && browserHostCurrent(hostId, epoch), key => {
-        const state = { ...latest.current.instance.state, tabKey: key }; delete state.newOwner; delete state.newIdentity;
+        const asked = latest.current.instance.state.newIdentity;
+        const state = { ...latest.current.instance.state, tabKey: key, ...(isOwnerAgentIdentity(asked) ? { agentIdentity: asked } : {}) }; delete state.newOwner; delete state.newIdentity;
         latest.current.setState(state);
       }, mountFailure);
     }
@@ -266,15 +280,17 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
       // neither metadata updates, hidden state nor card moves may replace this element or its src.
       const agentPool = mount.pool === "agent" || latest.current.instance.state.agentOpened;
       // An owner tab lives in its 浏览器身份's pool (main chose it at reservation; the default one is today's pool).
-      const ownerIdentity = isBrowserIdentityId(mount.browserIdentityId) ? mount.browserIdentityId : DEFAULT_BROWSER_IDENTITY_ID;
-      const expectedPartition = agentPool ? `persist:browser-agent-${hostId}` : browserIdentityPartition(ownerIdentity, hostId);
+      // r308: an agent tab also in its own or a one-time partition; the old shared pool is the owner identity 智能体共用（旧）.
+      const partitionOk = mountPartitionAllowed(mount, hostId, !!agentPool);
       // Main's background carrier: no element at all; the card shows its live thumbnail.
       if (mount.carrier === "background") {
-        if (mount.tabKey !== tabKey || mount.pool !== "agent" || mount.partition !== `persist:browser-agent-${hostId}`) throw new Error("Invalid browser mount reservation");
+        // An agent tab, or an owner tab main carries (for the agent holding it, or in 演讲者视图's audience window).
+        const carriedOwner = mount.pool === "owner" && !!latest.current.instance.state.carried && mountPartitionAllowed(mount, hostId, false);
+        if (mount.tabKey !== tabKey || !(carriedOwner || mount.pool === "agent" && mountPartitionAllowed(mount, hostId, true))) throw new Error("Invalid browser mount reservation");
         if (mount.recovery) setError(mount.recovery);
         return;
       }
-      if (mount.tabKey !== tabKey || mount.partition !== expectedPartition || !/^about:blank#cutex-browser-attach=[a-f0-9]{64}$/.test(mount.src)) throw new Error("Invalid browser mount reservation");
+      if (mount.tabKey !== tabKey || !partitionOk || !/^about:blank#cutex-browser-attach=[a-f0-9]{64}$/.test(mount.src)) throw new Error("Invalid browser mount reservation");
       if (mount.recovery) setError(mount.recovery);
       // From the container's own document: in a desk window that desk embeds the guest (multi-window P5), so main
       // knows the tab's window (its prompts, visibility, focus) from the guest itself, never from a renderer flag.
@@ -294,7 +310,13 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
       container.appendChild(element);
     }, mountFailure, () => browserActivation.get() && browserHostCurrent(hostId, epoch),
       latest.current.instance.state.agentOpened ? { agentOpened: true, ...(latest.current.instance.state.pendingOpen ? { pendingOpen: latest.current.instance.state.pendingOpen } : {}),
-        ...(wantBackground ? { carrier: "background" as const } : {}) } : undefined, desktopLoopbackRetry.current);
+        ...(wantBackground ? { carrier: "background" as const } : {}) }
+        // r308: an agent's open in an owner identity: the pending open alone (visible, no carrier).
+        : latest.current.instance.state.ownerPool && latest.current.instance.state.pendingOpen ? { pendingOpen: latest.current.instance.state.pendingOpen, ...(wantBackground ? { carrier: "background" as const } : {}) }
+        // Owner 2026-12-02: an owner tab main carries for the agent holding it (its card re-renders as background).
+        : latest.current.instance.state.carried && wantBackground ? { carrier: "background" as const }
+        // r308: an owner tab in an agent's identity (替它登录, 智能体共用（旧）).
+        : latest.current.instance.state.agentIdentity ? { agentIdentity: latest.current.instance.state.agentIdentity } : undefined, desktopLoopbackRetry.current);
     desktopLoopbackRetry.current = undefined;
     return () => {
       offReady();
@@ -313,6 +335,13 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
     setError(null);
     guestLifecycle.keepNext(hostId, tabKey);
     props.setState({ ...instance.state, front: true });
+  }
+  // 演讲者视图 ended: the card takes its page back from the audience window (the same front hand-over).
+  const returning = view?.presenter === "returning" && background && !view.handover;
+  useEffect(() => { if (returning) toFront(); }, [returning]); // eslint-disable-line react-hooks/exhaustive-deps
+  function presenter(op: "presenterStart" | "presenterEnd" | "presenterFocus"): void {
+    if (!hostId || !bridge.browser) return;
+    void run(() => bridge.browser!.forHost(hostId)[op](tabKey));
   }
   /** Owner: hand this agent tab back to main's background carrier (same lease, page reopens there). */
   function toBackground(): void {
@@ -405,6 +434,9 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
   const blockedNavigation = view?.status === "attached" ? view.blockedNavigation ?? null : null;
   // What main stopped that the owner may still allow (untrusted LAN certificate, a page download / popup): one line each.
   const ownerNotices = view?.status === "attached" ? view.ownerNotices ?? [] : [];
+  // r308 发送、提交前问我: the agent action main holds in this tab (the host's open ones read once after a reload).
+  const sendConfirm = useSendConfirm(hostId, tabKey);
+  useEffect(() => ensureSendConfirms(hostId, epoch), [hostId, epoch]);
   const rawReason = error ?? (blockedNavigation && view?.error === "private_address_blocked" ? undefined : view?.error);
   const reason = rawReason === dismissedError ? null : rawReason;
   const reasonKey = reason ? browserErrorKey(reason) : null;
@@ -438,7 +470,29 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
   async function openOwnerNotice(id: string): Promise<void> {
     if (!hostId || !bridge.browser) throw Error("browser_unavailable");
     await bridge.browser.forHost(hostId).openOwnerNotice(tabKey, id);
+    // 「显示这个标签」: this card is on screen (the owner clicked in it); the click also puts the focus in the page so the
+    // agent's typing reaches it (main checks the page holds the app's keyboard focus).
+    if (view?.status === "attached" && view.ownerNotices?.some(notice => notice.id === id && notice.kind === "show")) focusGuest();
   }
+  function focusGuest(): void {
+    const guest = host.current?.querySelector<HTMLElement>("webview[data-browser-guest]");
+    guest?.focus();
+  }
+  // 「显示这个标签」 from the message record or the Maid row (showTab.ts): the card was just revealed; redeem this tab's
+  // show notice (main clears it) and put the focus in the page once the card is laid out.
+  const showLatest = useRef<() => void>(() => {});
+  showLatest.current = () => {
+    const notice = view?.status === "attached" ? view.ownerNotices?.find(item => item.kind === "show") : undefined;
+    if (notice) void openOwnerNotice(notice.id).catch(() => focusGuest());
+    else focusGuest();
+  };
+  useEffect(() => {
+    if (!hostId) return;
+    // The card's own window (a desk window draws it there, multi-window P5).
+    const run = () => ownerWindowOf(host.current).requestAnimationFrame(() => showLatest.current());
+    if (takePendingBrowserTabShow(hostId, tabKey)) run();
+    return onBrowserTabShow((h, k) => { if (h !== hostId || k !== tabKey) return false; run(); return true; });
+  }, [hostId, tabKey]);
   async function dismissLogin(): Promise<void> {
     if (!hostId || !bridge.browser || !loginOrigin || !loginCurrent() || browserCache.get(hostId, tabKey)?.loginOrigin !== loginOrigin) throw Error("stale_browser");
     await bridge.browser.forHost(hostId).dismissLoginWarning(tabKey, loginOrigin);
@@ -488,7 +542,10 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
           <button type="button" className={BUTTON} title={t("browser.reload")} aria-label={t("browser.reload")} disabled={!hostAvailable || (!ready && !recoverable) || working} onClick={reload}><RotateCw size={14} /></button>
         )}
         <div className={`relative ml-0.5 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-ctl border border-border bg-background pr-0.5 pl-2 focus-within:border-subtle ${!hostAvailable || !bridge.browser ? "opacity-60" : ""}`}>
-          {view?.pool !== "agent" && <BrowserIdentityChip identityId={view?.browserIdentityId} narrow={!!addressFlags.narrow} />}
+          {/* r308: an agent-driven tab (or an agent identity) says who and which identity; an owner tab its identity chip. */}
+          {view?.lease || view?.identity?.kind === "own" || view?.identity?.kind === "once"
+            ? <BrowserAgentLabel view={view} narrow={!!addressFlags.narrow} />
+            : view?.pool !== "agent" && <BrowserIdentityChip identityId={view?.browserIdentityId} narrow={!!addressFlags.narrow} />}
           <span className="flex size-4 shrink-0 items-center justify-center text-subtle" aria-hidden="true">
             {view?.loading ? <LoaderCircle size={13} className="animate-spin" /> : view?.favicon ? <img src={view.favicon} alt="" width={14} height={14} referrerPolicy="no-referrer" /> : <Globe size={13} />}
           </span>
@@ -502,20 +559,27 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
           <button type="submit" data-browser-go="" title={t("browser.go")} aria-label={t("browser.go")} disabled={!hostAvailable || (!ready && !recoverable) || working || preview}
             className="flex size-6 shrink-0 items-center justify-center rounded-md text-subtle enabled:hover:bg-hover enabled:hover:text-foreground disabled:opacity-35"><CornerDownLeft size={13} /></button>
         </div>
-        {agentPool && <span className="ml-1 flex min-w-0 shrink items-center"><BrowserLoginPoolPill key={loginScope} disabled={!ready || working} openOwner={openOwner} /></span>}
+        {/* The old shared agent pool's pill, only from a main that doesn't name the tab's identity (r308 labels it). */}
+        {agentPool && !view?.identity && <span className="ml-1 flex min-w-0 shrink items-center"><BrowserLoginPoolPill key={loginScope} disabled={!ready || working} openOwner={openOwner} /></span>}
         {/* Main's page zoom for this tab; click resets it (the page's own Ctrl+wheel / = / − / 0 stay in the guest). */}
         {view?.zoom && view.zoom !== 1 && (
           <button type="button" data-browser-zoom="" className="ml-1 flex h-6 shrink-0 items-center rounded-chip bg-surface-2 px-1.5 text-caption text-muted hover:bg-hover hover:text-foreground"
             title={t("browser.zoom.reset")} aria-label={t("browser.zoom.reset")} onClick={resetZoom}>{Math.round(view.zoom * 100)}%</button>
         )}
         {pageMessage && <span role={pageMessage.failed ? "alert" : "status"} className={`ml-1 max-w-40 min-w-0 truncate text-meta ${pageMessage.failed ? "text-danger" : "text-subtle"}`} title={pageMessage.text}>{pageMessage.text}</span>}
+        {view?.presenter === "available" && !background && (
+          <button type="button" data-browser-presenter-start="" className="ml-1 flex h-6 shrink-0 items-center gap-1 rounded-chip bg-surface-2 px-1.5 text-caption text-muted hover:bg-hover hover:text-foreground disabled:opacity-40"
+            data-tip={t("browser.presenter.startHint")} aria-label={t("browser.presenter.start")} disabled={(!ready && !preview) || working} onClick={() => presenter("presenterStart")}>
+            <Presentation size={12} aria-hidden="true" />{!addressFlags.narrow && t("browser.presenter.start")}</button>
+        )}
         <button type="button" data-browser-page-menu="" className={BUTTON} data-tip={t("browser.page.menu")} aria-label={t("browser.page.menu")} aria-haspopup="menu" onClick={(event) => openMenuFrom(event.currentTarget, pageMenu())}><MoreHorizontal size={14} /></button>
       </form>
       {blockedNavigation && <BrowserBlockedNavigation key={`${hostId}:${tabKey}:${blockedNavigation.id}`} blocked={blockedNavigation}
         disabled={!ready && !preview} open={() => openBlockedNavigation(blockedNavigation.id)} />}
+      {sendConfirm && <BrowserSendConfirm key={sendConfirm.confirmId} entry={sendConfirm} />}
       {ownerNotices.map(notice => <BrowserOwnerNotice key={`${hostId}:${tabKey}:${notice.id}`} notice={notice}
         disabled={!ready && !preview} open={() => openOwnerNotice(notice.id)} />)}
-      {loginOrigin && <BrowserLoginWarning key={loginScope} disabled={!ready || working} openOwner={openOwner} dismiss={dismissLogin} />}
+      {loginOrigin && <BrowserLoginWarning key={loginScope} disabled={!ready || working} openOwner={openOwner} dismiss={dismissLogin} identity={view?.identity} />}
       {view?.sitePermission && <p role={view.sitePermission.state === "waiting" || view.sitePermission.state === "held" ? "status" : "alert"} data-browser-site-permission={view.sitePermission.state}
         className={`shrink-0 border-b border-border px-3 py-2 text-xs ${view.sitePermission.state === "waiting" || view.sitePermission.state === "held" ? "text-foreground" : "text-warn"}`}>
         {t(view.sitePermission.state === "waiting" ? "browser.sitePermission.waiting" : view.sitePermission.state === "held" ? "browser.sitePermission.held" : view.sitePermission.state === "hidden" ? "browser.blocked.permissionHidden" : "browser.blocked.permissionTimeout",
@@ -538,10 +602,34 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
         <button type="button" className={BUTTON} aria-label={t("common.close")} title={t("common.close")} onClick={() => setAltAddress(null)}><X size={14} /></button>
       </p>}
       {!safeBrowserUrl(currentUrl) && <p role="status" className="shrink-0 border-b border-border px-3 py-1 text-xs text-subtle">{t("browser.longUrl")}</p>}
+      {/* 演讲者页: the deck's own presenter page is this tab (or the deck itself, audience only); the audience is its own window. */}
+      {view?.presenter === "page" && hostId && (
+        <div role="status" data-browser-presenter="page" data-browser-presenter-lost={view.presenterDisplayLost ? "" : undefined}
+          className={`flex shrink-0 items-center gap-2 border-b border-border px-3 py-1 text-xs ${view.presenterDisplayLost ? "text-warn" : "text-subtle"}`}>
+          <Presentation size={12} aria-hidden="true" className="shrink-0" />
+          <span className="min-w-0 flex-1 truncate" title={t(view.presenterDisplayLost ? "browser.presenter.pageLost" : view.presenterWindow ? "browser.presenter.pageWindow" : "browser.presenter.page")}>{t(view.presenterDisplayLost ? "browser.presenter.pageLost" : view.presenterWindow ? "browser.presenter.pageWindow" : "browser.presenter.page")}</span>
+          <button type="button" className={`${btn({ size: "sm" })} shrink-0`} disabled={working} onClick={() => presenter("presenterFocus")} data-browser-presenter-focus=""
+            data-tip={t("browser.presenter.reshowHint")}>{t("browser.presenter.reshow")}</button>
+          <button type="button" className={`${btn({ size: "sm" })} shrink-0`} disabled={working} onClick={() => presenter("presenterEnd")} data-browser-presenter-end="">{t("browser.presenter.end")}</button>
+        </div>
+      )}
       <div className="relative min-h-0 flex-1">
         <div ref={host} data-browser-viewport className="absolute inset-0" style={{ visibility: !hostAvailable || crashed || invalidated ? "hidden" : "visible" }} />
         <BrowserAgentCursor key={`${view?.guestId ?? "none"}:${view?.pageGeneration ?? 0}`} cue={view?.cursor} granted={!!granted && view?.control?.state === "granted"} visible={props.visible && !background && hostAvailable && !crashed && !invalidated} viewport={host} />
-        {background && hostId && <BrowserBackgroundView hostId={hostId} tabKey={tabKey} title={view?.title || currentUrl} handover={!!view?.handover}
+        {background && hostId && (view?.presenter === "active" || view?.presenter === "returning") && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center" data-browser-presenter={view.presenter}>
+            <Presentation size={28} strokeWidth={1.4} className="text-subtle" aria-hidden="true" />
+            <p role="status" className="max-w-md text-sm text-foreground">{t(view.presenter === "active" ? "browser.presenter.active" : "browser.presenter.returning")}</p>
+            {view.presenter === "active" && <>
+              <p className="max-w-md text-xs text-subtle">{t("browser.presenter.activeHint")}</p>
+              <div className="flex gap-2">
+                <button type="button" className={btn()} disabled={working} onClick={() => presenter("presenterFocus")} data-browser-presenter-focus="">{t("browser.presenter.focus")}</button>
+                <button type="button" className={btn()} disabled={working} onClick={() => presenter("presenterEnd")}>{t("browser.presenter.end")}</button>
+              </div>
+            </>}
+          </div>
+        )}
+        {background && hostId && !view?.presenter && <BrowserBackgroundView hostId={hostId} tabKey={tabKey} title={view?.title || currentUrl} handover={!!view?.handover}
           operating={!!view?.control?.operating} agentName={view?.lease?.agentName} onFront={toFront} />}
         {granted && !background && hostId && view && <BrowserOwnerCapture key={view.guestId} hostId={hostId} tabKey={tabKey} guestId={view.guestId} viewport={host}
           failed={() => setCaptureFailed(true)} />}
@@ -550,7 +638,7 @@ export function BrowserBody(props: SideBodyProps<BrowserState>) {
         {pwPrompt && pwShown(pwPrompt.promptId) && <PasswordPromptCard prompt={pwPrompt} onHide={() => setPwHidden(pwPrompt.promptId)} />}
         {pwOffer && pwShown(pwOffer.offerId) && !background && <FillOfferList offer={pwOffer} onHide={() => setPwHidden(pwOffer.offerId)} />}
         {newTabPage && hostId && <NewTabPage identityId={tabIdentity} hostId={hostId} onOpen={(url) => go(url)} />}
-        {!previewBackground && !newTabPage && (preview || !hostAvailable || !bridge.browser || recoverable || (blank && !background)) && (
+        {!previewBackground && !newTabPage && !(preview && background) && (preview || !hostAvailable || !bridge.browser || recoverable || (blank && !background)) && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-xs text-subtle">
             <Globe size={24} strokeWidth={1.4} />
             <p className="max-w-sm">{preview ? t("browser.preview") : !hostAvailable ? t("browser.noHost") : !bridge.browser ? t("browser.unavailable") : crashed ? t("browser.crashed") : recoverable ? t("browser.unavailable") : t("browser.blank")}</p>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DshProfileOptions, ProfileDetail, ProfileModelsView, ProfilePatch } from "../../../../shared/ipc";
 import { useI18n } from "../../i18n";
-import { DSH_DEFAULT_MODEL, DSH_EFFORTS, dshModelIds } from "../../lib/dshModels";
+import { DSH_DEFAULT_MODEL, DSH_EFFORTS, dshModelIds } from "@cutex-desktop/cutex-client/models";
 import { useTargetApi } from "../../lib/targetHost";
 import { Select, SettingRow } from "./Form";
 

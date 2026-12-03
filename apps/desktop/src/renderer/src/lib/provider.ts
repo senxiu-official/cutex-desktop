@@ -49,6 +49,8 @@ function category(v: unknown): Provider | null {
 }
 
 export function profileProvider(p: Pick<ProfileItem, "name" | "authKind" | "cliKind" | "baseUrl" | "appearance"> & Partial<Pick<ProfileItem, "model" | "modelProvider">>): Provider | null {
+  // r308: an Antigravity-kind Profile is Gemini whatever category cutex files it under.
+  if (p.cliKind === "antigravity") return "gemini";
   // cutex (profile-provider-category-v2) puts the effective value on the profile and under appearance.
   const effective = (p as { effectiveProviderCategory?: unknown }).effectiveProviderCategory ?? (p.appearance as { effectiveProviderCategory?: unknown } | undefined)?.effectiveProviderCategory;
   // A value from cutex is the answer, even one this build has no logo for (a provider added

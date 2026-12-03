@@ -14,6 +14,7 @@ import { defineModule } from "../slots";
 import { ProjectUsersTab } from "./ProjectUsersTab";
 import { DEVICES_ANCHOR, PEERS_ANCHOR, USERS_ANCHOR } from "./shared";
 import { lazyPage } from "../../lib/lazyPage";
+import { startRelayEnrollmentWatch } from "./relayEnrollStore";
 
 // Loaded on first open (lib/lazyPage).
 const UsersPeoplePart = lazyPage(() => import("./UsersPage").then((m) => m.UsersPeoplePart));
@@ -26,6 +27,8 @@ export default defineModule({
   titleKey: "users.title",
   descriptionKey: "users.description",
   requires: { capabilities: [USERS_FEATURE] },
+  // 中继开通: watch connected owner-local hosts for a phone's relay certificate request (notification + 设置 dot).
+  activate: (ctx) => startRelayEnrollmentWatch(ctx),
   contributes: {
     // Before 设置 (500): who sees the project, beside its members.
     "project.tab": [{ id: "users.projectTab", tab: "users", order: 450, titleKey: "users.project.tab", Body: ProjectUsersTab }],

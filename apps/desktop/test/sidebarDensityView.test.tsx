@@ -17,7 +17,7 @@ vi.mock("../src/renderer/src/modules/react", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useOpenPage: () => null,
   usePageOf: () => null,
-  useSlot: (slot: string) => (slot === "pane.kind" ? paneKinds.list : []),
+  useSlot: (slot: string) => (slot === "main.page" ? paneKinds.list : []),
 }));
 
 import type { SessionResource } from "@cutex-desktop/protocol";
@@ -27,7 +27,7 @@ import { useApp } from "../src/renderer/src/store";
 import { I18nProvider } from "../src/renderer/src/i18n";
 import { services } from "../src/renderer/src/modules/app";
 import { Sidebar } from "../src/renderer/src/components/Sidebar";
-import { PROJECT_VIEW_KIND } from "../src/renderer/src/lib/sidebarProjectView";
+import { PROJECTS_PAGE } from "../src/renderer/src/lib/projectFollow";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {
@@ -57,7 +57,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  paneKinds.list = [{ item: { id: PROJECT_VIEW_KIND }, mode: "show" }];
+  paneKinds.list = [{ item: { id: PROJECTS_PAGE }, mode: "show" }];
   setUiPref("restOpen", []);
   setUiPref("offlineFoldOpen", []);
   useApp.setState({
@@ -139,16 +139,16 @@ describe("a big project in the sidebar", () => {
     expect(names()[0]).toBe("worker-04");
   });
 
-  it("the header's Project 视图 button opens the project's pane", async () => {
-    const open = vi.spyOn(services.panes, "open").mockReturnValue({ status: "opened", kind: PROJECT_VIEW_KIND, paneId: null, instanceId: "x" });
+  it("the header's 项目视图 button opens the project page in the Shelf (2026-12-03)", async () => {
+    const open = vi.spyOn(services.side, "open").mockReturnValue({ status: "opened", instanceId: "x", where: "card", pageId: null, reused: true });
     await render(h(Sidebar));
     const button = container.querySelector<HTMLButtonElement>("[data-open-project-view]")!;
     expect(button).toBeTruthy();
     await act(async () => button.click());
-    expect(open).toHaveBeenCalledWith(PROJECT_VIEW_KIND, { hostId: "local", projectId: "scp" }, { focus: true });
+    expect(open).toHaveBeenCalledWith("page:projects.page", { project: "scp", host: "local" }, { focus: true, reveal: true });
   });
 
-  it("no button while no module contributes the pane kind", async () => {
+  it("no button while the project page is not offered", async () => {
     paneKinds.list = [];
     await render(h(Sidebar));
     expect(container.querySelector("[data-open-project-view]")).toBeNull();

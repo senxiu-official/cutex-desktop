@@ -3,7 +3,8 @@
 // many, 「及索引」 when MEMORY.md changed too, the +/− counts. Expanded: each file with its diff (as a file change row),
 // and 「在记忆页打开」 when the files are this conversation's project memory (the host's memory `dir`).
 import { useEffect, useMemo, useState } from "react";
-import { BookMarked, ChevronDown, ChevronRight, Loader2, X } from "lucide-react";
+import { EVENT_ICONS } from "../../lib/eventIcons";
+import { ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
 import type { ProjectMemoryView } from "../../../../shared/ipc";
 import type { RawItem } from "../../lib/timeline";
 import { changeAsDiff, countChange } from "../../lib/turnSummary";
@@ -15,6 +16,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { UnifiedDiff } from "../../components/UnifiedDiff";
 import { services } from "../app";
 import { memoryEditsOf, memoryRow, sameMemoryDir, type MemoryChangeKind, type MemoryEdit, type MemoryRowModel } from "./memoryEdits";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 const VERB: Record<MemoryRowModel["verb"], MessageKey> = {
   add: "projects.memoryEdit.add",
@@ -103,7 +105,7 @@ export function MemoryEditRow({ item, items, sessionId }: { item: RawItem; sessi
     <div className="my-0.5 min-w-0 max-w-full text-xs" data-tool-row="memoryEdit" data-memory-verb={row.verb}>
       <div className="flex min-w-0 max-w-full items-center gap-1.5 text-muted">
         <button aria-expanded={open} onClick={() => userToggle(() => setOpen(!open))} className="flex min-w-0 items-center gap-1.5 hover:text-foreground">
-          {running ? <Loader2 size={13} className="shrink-0 animate-spin text-accent" /> : failed ? <X size={13} className="shrink-0 text-danger" /> : <BookMarked size={13} className="shrink-0 text-accent" />}
+          {running ? <LoaderCircle size={13} className="shrink-0 animate-spin text-accent" /> : failed ? <X size={13} className="shrink-0 text-danger" /> : <EVENT_ICONS.memory size={13} className="shrink-0 text-accent" data-event-icon="memory" />}
           <span className="shrink-0 font-medium">{t(VERB[row.verb])}</span>
           {labels && <span data-memory-names="" className="min-w-0 truncate text-subtle" title={title}>· {labels}</span>}
           {open ? <ChevronDown size={13} className="shrink-0" /> : <ChevronRight size={13} className="shrink-0" />}
@@ -145,7 +147,7 @@ export function MemoryEditRow({ item, items, sessionId }: { item: RawItem; sessi
               onClick={() => services.ui.openPage("projects.page", { project: own.projectId, tab: "memory", ...hostPageParam(hostId) })}
               className="text-accent hover:underline"
             >
-              {t("projects.memoryEdit.open")} →
+              {t("projects.memoryEdit.open")}<Icon name="go" size="xs" inline className="ml-1" />
             </button>
           )}
         </div>

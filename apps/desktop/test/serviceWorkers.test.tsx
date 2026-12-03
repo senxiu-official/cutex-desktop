@@ -80,7 +80,8 @@ describe("worker menu", () => {
   });
   it("the idle preset defaults to forever (✓) with the worker's own hint", () => {
     const idle = rows(worker("photo-indexer")).find((e) => e.label === "services.idleStop")!;
-    expect(idle.submenu!.map((e) => e.label)).toEqual(["services.idleStop.1h", "services.idleStop.24h", "services.idleStop.7d", "✓ services.idleStop.forever"]);
+    expect(idle.submenu!.map((e) => e.label)).toEqual(["services.idleStop.1h", "services.idleStop.24h", "services.idleStop.7d", "services.idleStop.forever"]);
+    expect(idle.submenu!.map((e) => !!(e as { checked?: boolean }).checked)).toEqual([false, false, false, true]);
     expect(idle.submenu![0]!.info).toBe("services.worker.idleStop.hint");
   });
   it("a managed web service keeps 打开 first and its plain 停止", () => {

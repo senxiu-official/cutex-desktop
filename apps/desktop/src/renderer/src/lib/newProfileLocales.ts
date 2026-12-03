@@ -260,7 +260,7 @@ const ROWS: Record<Key, Row> = {
     "Ретранслятор должен пересылать Anthropic-совместимый API",
   ],
   "newProfile.runtime.tag.only": ["Einzige", "Única", "Unique", "Unico", "唯一", "유일", "Único", "Единственная"],
-  "newProfile.runtime.desc.codex": ["Neue {{agents}} laufen mit cute-codex", "Los nuevos {{agents}} usan cute-codex", "Les nouveaux {{agents}} utilisent cute-codex", "I nuovi {{agents}} usano cute-codex", "新しい{{agents}}は cute-codex で動きます", "새 {{agents}}는 cute-codex로 실행됩니다", "Novos {{agents}} rodam no cute-codex", "Новые {{agents}} работают на cute-codex"],
+  "newProfile.runtime.desc.codex": ["Neue {{agents}} laufen mit Codex", "Los nuevos {{agents}} usan Codex", "Les nouveaux {{agents}} utilisent Codex", "I nuovi {{agents}} usano Codex", "新しい{{agents}}は Codex で動きます", "새 {{agents}}는 Codex로 실행됩니다", "Novos {{agents}} rodam no Codex", "Новые {{agents}} работают на Codex"],
   "newProfile.runtime.desc.claude": ["Neue {{agents}} laufen mit Claude Code", "Los nuevos {{agents}} usan Claude Code", "Les nouveaux {{agents}} utilisent Claude Code", "I nuovi {{agents}} usano Claude Code", "新しい{{agents}}は Claude Code で動きます", "새 {{agents}}는 Claude Code로 실행됩니다", "Novos {{agents}} rodam no Claude Code", "Новые {{agents}} работают на Claude Code"],
   "newProfile.runtime.desc.dsh": ["DeepSeeks eigene Laufzeit", "El runtime propio de DeepSeek", "Le runtime propre à DeepSeek", "Il runtime di DeepSeek", "DeepSeek 独自のランタイム", "DeepSeek 자체 런타임", "O runtime próprio da DeepSeek", "Собственная среда выполнения DeepSeek"],
   "newProfile.runtime.chatgptLogin": [

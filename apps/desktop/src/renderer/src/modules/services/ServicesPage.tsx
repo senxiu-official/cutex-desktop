@@ -32,7 +32,7 @@ import { PageBody, PageToolbar } from "../../components/Page";
 import { compareOrganizedServices, isOrganizeUnsupported, projectServiceList, serviceSection, type ServiceSection } from "./model";
 import { ServiceLogs } from "../../components/ServiceLogs";
 import { Segmented, Select } from "../../components/settings/Form";
-import { ProjectLabel, StatusCell } from "../../components/StatusIcon";
+import { ProjectLabel, StatusIcon } from "../../components/StatusIcon";
 import { ServiceCards, type ServiceCardRow } from "./ServiceCards";
 import { ServiceOwnerFlyout } from "../../components/ServiceOwnerFlyout";
 import { ServiceClaimStrip } from "../../components/ServiceClaimStrip";
@@ -41,6 +41,10 @@ import { serviceScope, type ServiceScope } from "../../lib/projectServices";
 import { isSupervised, isWorker, serviceHealthKey } from "../../lib/serviceWorker";
 import { WorkerBadge } from "../../components/WorkerBadge";
 import type { PageParams } from "../slots";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { useSizeFlags, widthAtLeast } from "../../lib/sizeFlags";
+import { useClock } from "../../lib/time";
+import { absoluteAt, relativeAt } from "./serviceTime";
 
 type HealthScope = "all" | "running" | "down";
 type Visibility = "active" | "hidden" | "archived";
@@ -48,6 +52,14 @@ type ViewMode = "cards" | "details";
 type GroupMode = "purpose" | "project";
 type ScopeFilter = "all" | ServiceScope;
 type Row = HostItem<ServiceView>;
+/**
+ * The details list fits its width (owner 2026-12-03: 「这个服务页面居然需要左右滑动条才能展示完全」): `full` one row of
+ * columns; `medium` the address under the name and 空闲后休眠 under 保留; `compact` a two-line row (status, name,
+ * address / 保留 · 空闲后休眠 · 最近访问), no header. Thresholds are the fixed columns plus room for the name; the project
+ * page has no 负责人 column (every service is that project's).
+ */
+type Fit = "full" | "medium" | "compact";
+const FIT_FLAGS = { w32: widthAtLeast(32), w40: widthAtLeast(40), w44: widthAtLeast(44), w54: widthAtLeast(54) };
 const VIEW_KEY = "cutex.services.view.v1";
 const inHealth = (s: ServiceView, scope: HealthScope) => scope === "all" || (scope === "running" ? serviceStatus(s) === "running" : serviceStatus(s) !== "running");
 const inScope = (s: ServiceView, filter: ScopeFilter) => filter === "all" || serviceScope(s) === filter;
@@ -56,7 +68,7 @@ const inVisibility = (s: ServiceView, visibility: Visibility) => (visibility ===
 /** `params.q`: start searched (a background service opened from elsewhere is shown here, lib/serviceWorker). */
 export function ServicesPage({ params }: { params?: PageParams } = {}) {
   const q = typeof params?.q === "string" ? params.q : undefined;
-  return <PageBody><ServicesTable initialQuery={q} key={q ?? ""} /></PageBody>;
+  return <PageBody width="wide"><ServicesTable initialQuery={q} key={q ?? ""} /></PageBody>;
 }
 
 export function ProjectServicesTab({ hostId, projectId }: { hostId: string; projectId: string }) {
@@ -121,7 +133,7 @@ function ServiceOrganizer({ row, hostName, done, error }: { row: Row; hostName: 
         onCompositionEnd={(e) => { if (e.currentTarget.ownerDocument.activeElement !== e.currentTarget) void patch({ note: e.currentTarget.value.trim() || null }); }}
         className="w-full rounded border border-border bg-background px-2 py-1 text-foreground" /></label>
       <label className="grid gap-1 text-subtle">{t("services.sortOrder")}<input type="number" defaultValue={s.sortOrder ?? 0} onBlur={(e) => void patch({ sortOrder: Number(e.currentTarget.value) || 0 })} className="w-20 rounded border border-border bg-background px-2 py-1 text-foreground" /></label>
-      <button onClick={done} className="press-icon rounded px-2 py-1 text-muted hover:bg-surface-2 hover:text-foreground">×</button>
+      <button onClick={done} aria-label={t("common.close")} className="press-icon rounded px-2 py-1 text-muted hover:bg-surface-2 hover:text-foreground"><Icon name="close" size="xs" /></button>
     </div>
   );
 }
@@ -136,7 +148,12 @@ function ServicesHostIssue({ hostId, issue, label }: { hostId: string; issue: Re
 }
 
 function ServicesTable({ project, initialQuery }: { project?: { hostId: string; projectId: string }; initialQuery?: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const now = useClock();
+  const [fitRef, fitFlags] = useSizeFlags(FIT_FLAGS);
+  // full: the fixed columns (project 34rem, + 负责人 and host marks on 所有服务) and 10rem for the name; medium: 18.5rem
+  // (+ 9.5rem) and 12rem. A page body is at most 48rem wide (components/Page), so a project page fits `full`.
+  const fit: Fit = (project ? fitFlags.w44 : fitFlags.w54) ? "full" : (project ? fitFlags.w32 : fitFlags.w40) ? "medium" : "compact";
   const hosts = useProjectHosts(project, useListHosts());
   const projectId = project?.projectId;
   const refresh = useApp((s) => s.refreshServices);
@@ -233,17 +250,68 @@ function ServicesTable({ project, initialQuery }: { project?: { hostId: string; 
     }
   };
 
-  const columns: Column<Row>[] = [
-    ...(supportsOrganize ? [{ key: "select", header: "", width: "2rem", cell: (r: Row) => organizable(r) ? <input type="checkbox" checked={selected.has(r.key)} onChange={() => toggleSet(setSelected, selected, r.key)} aria-label={r.item.displayName || r.item.slug} /> : null }] : []),
-    { key: "status", header: t("table.status"), width: hosts.marks ? "7.5rem" : "6.5rem", cell: (r) => <span className={`flex min-w-0 items-center gap-1.5 ${stale(r) ? "opacity-50" : ""}`}><RowHost host={hosts.look(r.hostId)} show={hosts.marks} /><StatusCell kind={serviceStatus(r.item)} label={t(serviceHealthKey(r.item))} title={serviceHealthTitle(t(serviceHealthKey(r.item)), r.item, t)} /></span> },
-    { key: "name", header: t("table.service"), cell: (r) => <button disabled={stale(r) || r.item.archived} onClick={() => isWorker(r.item) ? toggleLogs(r.key) : void openService(r.item, r.hostId).catch((e: unknown) => setError(String(e)))} title={isWorker(r.item) ? t("services.worker.nameHint") : (r.item.url ?? undefined)} className="press flex max-w-full items-center gap-1 truncate rounded-sm text-left enabled:hover:underline disabled:cursor-default disabled:text-subtle">{r.item.starred && <Star size={12} className="fill-current text-warn-text" />}<span className="truncate">{r.item.displayName || r.item.slug}</span><RemoteAccessMark on={r.item.remoteAccess} />{isWorker(r.item) && <WorkerBadge />}</button> },
-    { key: "retention", header: t("services.retention"), width: "7rem", cell: (r) => <span className="text-xs text-muted">{r.item.lifetime === "persistent" ? t(`services.purpose.${serviceSection(r.item)}` as MessageKey) : !ttlEnabled(r) ? "—" : r.item.effectiveIdleTtlMinutes == null ? t("services.idleTtl.0") : `${r.item.effectiveIdleTtlMinutes}m`}</span> },
-    { key: "owner", header: t("table.owner"), width: "10rem", cell: (r) => { const p = projectOf(r); if (p) return <span data-service-scope="project" title={scopeTitle(r)} className="flex min-w-0 items-center gap-1 text-xs text-muted"><ProjectBadge icon={projectIcon(icons, r.hostId, p.id)} badge={p.badge || p.name.slice(0, 1)} color={p.color} size="sm" /><span className="truncate">{t("services.ownerScope.project", { project: p.name })}</span></span>; const owner = ownerOf(r); return owner ? <button onClick={() => openHostAgent(r.hostId, owner.row.cutexSessionId)} title={owner.retired ? t("services.owner.retiredHint") : undefined} data-service-owner-retired={owner.retired || undefined} className="press flex min-w-0 items-center gap-1 rounded-sm text-xs text-muted hover:text-foreground"><Avatar name={owner.row.displayName} avatar={owner.row.avatar} seed={owner.row.cutexSessionId} size={16} /><span className="truncate">{owner.retired ? t("services.owner.retired", { name: owner.row.displayName }) : owner.row.displayName}</span></button> : <span className="text-xs text-subtle">—</span>; } },
-    { key: "url", header: t("services.url"), width: "13rem", cell: (r) => isWorker(r.item) ? <span className="block truncate text-caption/[inherit] text-subtle">{t("services.worker.noPage", { tag: t("services.worker.badge") })}</span> : <span className="block truncate font-mono text-caption/[inherit] text-subtle" title={r.item.url ?? undefined}>{r.item.url ?? "—"}</span> },
-    { key: "port", header: t("table.port"), width: "4rem", align: "right", cell: (r) => <span className="font-mono text-caption/[inherit] text-subtle">{r.item.port ? `:${r.item.port}` : "—"}</span> },
-    ...(served.some((host) => host.features.has(SERVICES_IDLE_PRESETS_FEATURE)) ? [{ key: "idleStop", header: t("services.idleStop"), width: "11rem", cell: (r: Row) => idleEnabled(r) && isSupervised(r.item) && r.item.lifetime === "persistent" ? <span title={t("services.idleStop.hint")} className="text-xs text-muted"><span>{t(`services.idleStop.${r.item.idleStopPreset ?? "forever"}`)}</span>{(r.item.stoppedIdleAt ?? r.item.idleStopAt) && <span className="block text-caption text-subtle">{new Date((r.item.stoppedIdleAt ?? r.item.idleStopAt)!).toLocaleString()}</span>}{r.item.idleWakeFailedAt && <span className="block text-caption text-warn-text">{t("services.idleWakeFailed")}</span>}</span> : <span>—</span> }] : []),
-    { key: "traffic", header: t("services.lastTraffic"), width: "8rem", cell: (r) => <span className="text-caption/[inherit] text-subtle">{r.item.lastTrafficAt ? new Date(r.item.lastTrafficAt).toLocaleString() : "—"}</span> },
-    { key: "menu", header: "", width: "2rem", cell: (r) => <RowMoreButton label={t("services.more")} disabled={stale(r)} onOpen={(e) => openMenuFrom(e.currentTarget, menu(r))} data-service-row-more="" /> },
+  const showOwner = !project;
+  const showIdle = served.some((host) => host.features.has(SERVICES_IDLE_PRESETS_FEATURE));
+  const head = (text: string) => <span className="block truncate whitespace-nowrap" title={text}>{text}</span>;
+  const select = (r: Row) => organizable(r) ? <input type="checkbox" checked={selected.has(r.key)} onChange={() => toggleSet(setSelected, selected, r.key)} aria-label={r.item.displayName || r.item.slug} /> : null;
+  const statusTitle = (r: Row) => serviceHealthTitle(t(serviceHealthKey(r.item)), r.item, t);
+  const statusDot = (r: Row) => <span className={`flex shrink-0 items-center gap-1 ${stale(r) ? "opacity-50" : ""}`} title={statusTitle(r)} aria-label={t(serviceHealthKey(r.item))} role="img"><RowHost host={hosts.look(r.hostId)} show={hosts.marks} /><StatusIcon kind={serviceStatus(r.item)} /></span>;
+  // The service's name: an entity in a row, semibold.
+  const name = (r: Row) => <button data-service-name="" disabled={stale(r) || r.item.archived} onClick={() => isWorker(r.item) ? toggleLogs(r.key) : void openService(r.item, r.hostId).catch((e: unknown) => setError(String(e)))} title={isWorker(r.item) ? t("services.worker.nameHint") : (r.item.url ?? undefined)} className="press flex min-w-0 max-w-full items-center gap-1 rounded-sm text-left font-semibold enabled:hover:underline disabled:cursor-default disabled:text-subtle">{r.item.starred && <Star size={12} className="shrink-0 fill-current text-warn-text" />}<span className="truncate">{r.item.displayName || r.item.slug}</span><RemoteAccessMark on={r.item.remoteAccess} />{isWorker(r.item) && <WorkerBadge />}</button>;
+  // 端口 is part of the address (a service without a URL shows its port).
+  const address = (r: Row) => isWorker(r.item) ? <span className="block truncate text-caption/[inherit] text-subtle">{t("services.worker.noPage", { tag: t("services.worker.badge") })}</span> : <span data-service-address="" className="block min-w-0 truncate font-mono text-caption/[inherit] text-subtle" title={r.item.url ?? undefined}>{r.item.url ?? (r.item.port ? `:${r.item.port}` : "—")}</span>;
+  const retention = (r: Row) => r.item.lifetime === "persistent" ? t(`services.purpose.${serviceSection(r.item)}` as MessageKey) : !ttlEnabled(r) ? "—" : r.item.effectiveIdleTtlMinutes == null ? t("services.idleTtl.0") : `${r.item.effectiveIdleTtlMinutes}m`;
+  /** 空闲后休眠: the preset, then when it sleeps (or slept) as a relative time, the absolute one on hover. */
+  const idle = (r: Row, inline = false) => {
+    if (!(idleEnabled(r) && isSupervised(r.item) && r.item.lifetime === "persistent")) return null;
+    const at = r.item.stoppedIdleAt ?? r.item.idleStopAt;
+    const when = relativeAt(at, now, locale);
+    return (
+      <span data-service-idle="" title={t("services.idleStop.hint")} className={inline ? "inline-flex min-w-0 items-center gap-1" : "block min-w-0 text-xs text-muted"}>
+        <span className="truncate">{t(`services.idleStop.${r.item.idleStopPreset ?? "forever"}`)}</span>
+        {when && <span title={absoluteAt(at)} className={inline ? "text-subtle" : "block truncate text-caption text-subtle"}>{inline ? `· ${when}` : when}</span>}
+        {r.item.idleWakeFailedAt && <span className={inline ? "text-warn-text" : "block truncate text-caption text-warn-text"}>{t("services.idleWakeFailed")}</span>}
+      </span>
+    );
+  };
+  const traffic = (r: Row) => r.item.lastTrafficAt ? <span data-service-traffic="" title={absoluteAt(r.item.lastTrafficAt)} className="whitespace-nowrap">{relativeAt(r.item.lastTrafficAt, now, locale)}</span> : <span>—</span>;
+  const owner = (r: Row) => { const p = projectOf(r); if (p) return <span data-service-scope="project" title={scopeTitle(r)} className="flex min-w-0 items-center gap-1 text-xs text-muted"><ProjectBadge icon={projectIcon(icons, r.hostId, p.id)} badge={p.badge || p.name.slice(0, 1)} color={p.color} size="sm" /><span className="truncate">{t("services.ownerScope.project", { project: p.name })}</span></span>; const o = ownerOf(r); return o ? <button onClick={() => openHostAgent(r.hostId, o.row.cutexSessionId)} title={o.retired ? t("services.owner.retiredHint") : undefined} data-service-owner-retired={o.retired || undefined} className="press flex min-w-0 items-center gap-1 rounded-sm text-xs text-muted hover:text-foreground"><Avatar name={o.row.displayName} avatar={o.row.avatar} seed={o.row.cutexSessionId} size={16} /><span className="truncate">{o.retired ? t("services.owner.retired", { name: o.row.displayName }) : o.row.displayName}</span></button> : <span className="text-xs text-subtle">—</span>; };
+  const more = (r: Row) => <RowMoreButton label={t("services.more")} disabled={stale(r)} onOpen={(e) => openMenuFrom(e.currentTarget, menu(r))} data-service-row-more="" />;
+  const selectColumn: Column<Row>[] = supportsOrganize ? [{ key: "select", header: "", width: "2rem", cell: select }] : [];
+  const menuColumn: Column<Row> = { key: "menu", header: "", width: "2rem", cell: more };
+  const ownerColumn = (width: string): Column<Row>[] => (showOwner ? [{ key: "owner", header: head(t("table.owner")), width, cell: owner }] : []);
+  const columns: Column<Row>[] = fit === "full" ? [
+    ...selectColumn,
+    { key: "status", header: "", width: hosts.marks ? "3.5rem" : "2rem", cell: statusDot },
+    { key: "name", header: head(t("table.service")), cell: name },
+    { key: "retention", header: head(t("services.retention")), width: "5rem", cell: (r) => <span className="block truncate text-xs text-muted">{retention(r)}</span> },
+    ...ownerColumn("8rem"),
+    { key: "url", header: head(t("services.url")), width: "11rem", cell: address },
+    ...(showIdle ? [{ key: "idleStop", header: head(t("services.idleStop")), width: "6.5rem", cell: (r: Row) => idle(r) ?? <span>—</span> }] : []),
+    { key: "traffic", header: head(t("services.lastTraffic")), width: "5.5rem", cell: (r) => <span className="block truncate text-caption/[inherit] text-subtle">{traffic(r)}</span> },
+    menuColumn,
+  ] : fit === "medium" ? [
+    ...selectColumn,
+    { key: "status", header: "", width: hosts.marks ? "3.5rem" : "2rem", cell: statusDot },
+    { key: "name", header: head(t("table.service")), cell: (r) => <span className="flex min-w-0 flex-col py-1">{name(r)}{address(r)}</span> },
+    { key: "retention", header: head(t("services.retention")), width: "6.5rem", cell: (r) => <span className="flex min-w-0 flex-col py-1 text-xs text-muted"><span className="truncate">{retention(r)}</span>{idle(r)}</span> },
+    ...ownerColumn("8rem"),
+    { key: "traffic", header: head(t("services.lastTraffic")), width: "6rem", cell: (r) => <span className="block truncate text-caption/[inherit] text-subtle">{traffic(r)}</span> },
+    menuColumn,
+  ] : [
+    ...selectColumn,
+    { key: "main", header: "", cell: (r) => (
+      <span data-service-compact="" className="flex min-w-0 flex-col gap-0.5 py-1.5">
+        <span className="flex min-w-0 items-center gap-1.5">{statusDot(r)}<span className="min-w-0 shrink">{name(r)}</span><span className="ml-auto min-w-0 max-w-[50%] shrink">{address(r)}</span></span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption/[inherit] text-subtle">
+          <span>{retention(r)}</span>
+          {idle(r, true) && <><span aria-hidden>·</span>{idle(r, true)}</>}
+          {r.item.lastTrafficAt && <><span aria-hidden>·</span><span>{t("services.lastTraffic")} {traffic(r)}</span></>}
+          {showOwner && <><span aria-hidden>·</span><span className="min-w-0 max-w-full">{owner(r)}</span></>}
+        </span>
+      </span>
+    ) },
+    menuColumn,
   ];
 
   return (
@@ -266,7 +334,7 @@ function ServicesTable({ project, initialQuery }: { project?: { hostId: string; 
       {loaded && all.length === 0 && <p className="text-sm text-subtle">{t(projectId === undefined ? "services.none" : "services.projectNone")}</p>}
       {all.length > 0 && groups.length === 0 && <p className="text-sm text-subtle">{t("services.noMatch")}</p>}
       {rows.length > 0 && view === "cards" && !project && <ServiceCards rows={rows as ServiceCardRow[]} hostName={(row) => hosts.look(row.hostId)?.label ?? row.hostId} ownerName={(row) => { const p = projectOf(row); if (p) return t("services.ownerScope.project", { project: p.name }); const owner = ownerOf(row); return !owner ? t("services.reveal.someAgent") : owner.retired ? t("services.owner.retired", { name: owner.row.displayName }) : owner.row.displayName; }} ownerEntity={(row) => { const p = projectOf(row); if (p) return { kind: "project", id: p.id, hostId: row.hostId }; const owner = ownerOf(row); return owner ? { kind: "agent", id: owner.row.cutexSessionId, name: owner.row.displayName } : null; }} ownerTitle={(row) => scopeTitle(row) ?? (ownerOf(row)?.retired ? t("services.owner.retiredHint") : undefined)} stale={stale} tileEnabled={tileEnabled} organizable={organizable} menu={menu} logs={(row) => logs.has(row.key) ? <ServiceLogs slug={row.item.slug} hostId={row.hostId} /> : null} refresh={refresh} error={setError} />}
-      {groups.length > 0 && (view === "details" || !!project) && <DataTable columns={columns} groups={groups} rowKey={(r) => r.key} foldPrefix="services" onRowContextMenu={(e, r) => !stale(r) && contextMenu(() => menu(r))(e)} after={(r) => editing.has(r.key) ? <tr className="border-b border-border/60"><td colSpan={columns.length} className="px-2 py-2"><ServiceOrganizer row={r} hostName={hosts.look(r.hostId)?.label ?? r.hostId} done={() => toggleEditing(r.key)} error={setError} /></td></tr> : logs.has(r.key) ? <tr className="border-b border-border/60"><td colSpan={columns.length} className="px-2 py-2"><ServiceLogs slug={r.item.slug} hostId={r.hostId} /></td></tr> : null} />}
+      {groups.length > 0 && (view === "details" || !!project) && <div ref={fitRef} data-services-fit={fit} className="min-w-0"><DataTable columns={columns} groups={groups} hideHeader={fit === "compact"} rowKey={(r) => r.key} foldPrefix="services" onRowContextMenu={(e, r) => !stale(r) && contextMenu(() => menu(r))(e)} after={(r) => editing.has(r.key) ? <tr className="border-b border-border/60"><td colSpan={columns.length} className="px-2 py-2"><ServiceOrganizer row={r} hostName={hosts.look(r.hostId)?.label ?? r.hostId} done={() => toggleEditing(r.key)} error={setError} /></td></tr> : logs.has(r.key) ? <tr className="border-b border-border/60"><td colSpan={columns.length} className="px-2 py-2"><ServiceLogs slug={r.item.slug} hostId={r.hostId} /></td></tr> : null} /></div>}
     </>
   );
 }

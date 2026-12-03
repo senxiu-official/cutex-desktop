@@ -19,7 +19,6 @@ const projectView = {
   "project-view.stream.includeOwnerTurns": "Включать ходы, начатые мной",
   "project-view.stream.emptyAutonomous": "Других событий пока нет. Выберите «Ходы», чтобы включить ходы, начатые вами.",
   "project-view.title": "Обзор проекта",
-  "project-view.description": "Панель: чем занят каждый {{agent}} проекта, кто кому поручил задачу, фоновая работа и последние события. Открывается в {{shelf}}; также из ⌘K и меню проекта",
   "project-view.tabTitle": "Проект · {name}",
   "project-view.pick": "Выбрать проект",
   "project-view.follow": "Следовать за текущим диалогом",

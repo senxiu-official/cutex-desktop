@@ -4,12 +4,13 @@
 // POLL_MS. The daemons replicate among themselves; this desktop follows one primary host's directory (the local host
 // when it supports sync, else the first registered one by id): it sends that host its outbox (create / update /
 // delete, repeated unchanged after a lost reply) and merges the answer into the identity file (./identities.ts).
-// Only names, colours and existence travel. Each host has its own on / off switch (PUT sync). A remote deletion's
+// Names, colours, icons and existence travel. A host without `browser-identity-look-v1` gets the nearest of its six colours
+// (this desktop keeps its own, ./identities.ts applyDirectory) and no icon; a picture never leaves this desktop. Each host has its own on / off switch (PUT sync). A remote deletion's
 // local data waits for the owner's 清除 here (owner gesture + the pending item, checked together in main).
 import type { BrowserIdentityCleanup, BrowserIdentitySyncHost, BrowserIdentitySyncHostState, BrowserIdentitySyncState } from "../../../shared/browserIdentity";
-import { isBrowserIdentityColor } from "../../../shared/browserIdentity";
+import { BROWSER_IDENTITY_LOOK_FEATURE, browserIdentitySyncColor, isBrowserIdentityColor, type BrowserIdentityColor } from "../../../shared/browserIdentity";
 import type { BrowserIdentitySyncService } from "./contract";
-import type { BrowserIdentityDirectory, DirectoryOutboxEntry } from "./identities";
+import type { BrowserIdentityDirectory, BrowserIdentitySyncLook, DirectoryOutboxEntry } from "./identities";
 
 export const BROWSER_IDENTITY_SYNC_FEATURE = "browser-identity-sync-v1";
 export const BROWSER_IDENTITY_SYNC_POLL_MS = 30_000;
@@ -51,6 +52,8 @@ type HostError = "notOwner" | "waiting" | "error" | null;
 interface HostRecord {
   target: BrowserIdentitySyncTarget;
   features: boolean | null;
+  /** It takes every colour and an icon (BROWSER_IDENTITY_LOOK_FEATURE), not only r297's six colours. */
+  anyColor?: boolean;
   registeredKey: string | null;
   snapshot: BrowserIdentityDirectory | null;
   error: HostError;
@@ -67,6 +70,14 @@ const PEERS_IGNORED = new Set(["needsDesktop", "disabled", "unsupported"]);
 const codeOf = (error: unknown): string => (error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string" ? (error as { code: string }).code : "");
 const statusOf = (error: unknown): number => (error && typeof error === "object" && typeof (error as { status?: unknown }).status === "number" ? (error as { status: number }).status : 0);
 
+/** A row's mark (`browser-identity-look-v1`): the initial or a well-formed icon name; anything else reads as unset (local stays). */
+function directoryLook(v: unknown): BrowserIdentitySyncLook | undefined {
+  const o = v as Record<string, unknown> | null;
+  if (!o || typeof o !== "object") return undefined;
+  if (o.kind === "initial") return { kind: "initial" };
+  return o.kind === "icon" && typeof o.icon === "string" && /^[a-z0-9-]{1,32}$/.test(o.icon) ? { kind: "icon", icon: o.icon } : undefined;
+}
+
 /** Strict enough read of a directory snapshot; anything else is a daemon we do not understand. */
 export function parseBrowserIdentityDirectory(raw: unknown): BrowserIdentityDirectory {
   const bad = () => new Error("browser_identity_directory_invalid");
@@ -77,7 +88,8 @@ export function parseBrowserIdentityDirectory(raw: unknown): BrowserIdentityDire
   const int = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
   const identities = o.identities.map((r: Record<string, unknown>) => {
     if (!r || typeof r.id !== "string" || typeof r.name !== "string" || !(r.color === null || isBrowserIdentityColor(r.color)) || !int(r.revision)) throw bad();
-    return { id: r.id, name: r.name, color: r.color as BrowserIdentityDirectory["identities"][number]["color"], revision: r.revision as number };
+    const look = directoryLook(r.look);
+    return { id: r.id, name: r.name, color: r.color as BrowserIdentityDirectory["identities"][number]["color"], ...(look ? { look } : {}), revision: r.revision as number };
   });
   const deleted = o.deleted.map((d: Record<string, unknown>) => {
     if (!d || typeof d.id !== "string" || !int(d.revision) || typeof d.requiresLocalCleanupConfirmation !== "boolean") throw bad();
@@ -221,6 +233,7 @@ export class BrowserIdentitySync implements BrowserIdentitySyncService {
     if (r.features === null) {
       const caps = await client.capabilities();
       r.features = (caps?.featureList ?? []).includes(BROWSER_IDENTITY_SYNC_FEATURE);
+      r.anyColor = (caps?.featureList ?? []).includes(BROWSER_IDENTITY_LOOK_FEATURE);
     }
     if (!r.features) return;
     const proof = instanceId ? this.options.proof(hostId, instanceId) : null;
@@ -250,6 +263,7 @@ export class BrowserIdentitySync implements BrowserIdentitySyncService {
   /** Sends the outbox in order (the primary host); r.snapshot ends as its latest answer. */
   private async send(r: HostRecord): Promise<void> {
     const { local } = this.options, { client } = r.target;
+    const wire = (color: BrowserIdentityColor) => (r.anyColor ? color : browserIdentitySyncColor(color));
     let snapshot = r.snapshot!;
     for (let guard = 0; guard < 128 && !this.disposed; guard++) {
       const entry = local.directoryOutbox()[0];
@@ -258,12 +272,16 @@ export class BrowserIdentitySync implements BrowserIdentitySyncService {
       // Fixed at the first send, so a repeat after a lost reply is the same operation.
       const sent: DirectoryOutboxEntry = entry.sent ? entry
         : { ...entry, sent: true, ...(entry.kind === "create" ? {} : { expectedRevision: entry.expectedRevision ?? remoteRevision }) };
+      // An older host takes no icon: a change that was only the icon has nothing for it.
+      const look = r.anyColor && sent.look ? { look: sent.look } : {};
+      if (sent.kind === "update" && sent.name === undefined && sent.color === undefined && !look.look) { local.directoryOutboxUpdate(entry.mutationId, null); continue; }
       if (!entry.sent) local.directoryOutboxUpdate(entry.mutationId, sent);
       const body = sent.kind === "create"
-        ? { kind: "create", mutationId: sent.mutationId, id: sent.id, name: sent.name, color: sent.color }
+        ? { kind: "create", mutationId: sent.mutationId, id: sent.id, name: sent.name, color: sent.color && wire(sent.color), ...look }
         : { kind: sent.kind, mutationId: sent.mutationId, id: sent.id, expectedRevision: sent.expectedRevision,
             ...(sent.kind === "update" && sent.name !== undefined ? { name: sent.name } : {}),
-            ...(sent.kind === "update" && sent.color !== undefined ? { color: sent.color } : {}) };
+            ...(sent.kind === "update" && sent.color !== undefined ? { color: wire(sent.color) } : {}),
+            ...(sent.kind === "update" ? look : {}) };
       try {
         snapshot = parseBrowserIdentityDirectory(await client.browserIdentities("POST", "mutations", body));
         local.directoryOutboxUpdate(sent.mutationId, null);
@@ -280,6 +298,7 @@ export class BrowserIdentitySync implements BrowserIdentitySyncService {
           local.directoryOutboxUpdate(sent.mutationId, {
             mutationId: freshMutationId(), kind, id: sent.id, tries,
             ...(sent.name !== undefined ? { name: sent.name } : {}), ...(sent.color !== undefined ? { color: sent.color } : {}),
+            ...(sent.look ? { look: sent.look } : {}),
           });
           continue;
         }

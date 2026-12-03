@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EventEnvelope } from "@cutex-desktop/protocol";
-import { applyEvent, orderedEntries, timelineFromThreadRead, turnErrorText } from "../src/renderer/src/lib/timeline";
+import { applyEvent, orderedEntries, timelineFromThreadRead, turnErrorText, turnRateLimited } from "../src/renderer/src/lib/timeline";
+import { translate } from "../src/renderer/src/i18n";
 import { turnErrorPlacement, turnInterruptedPlacement } from "../src/renderer/src/lib/turnErrors";
 
 function native(method: string, params: unknown): EventEnvelope {
@@ -82,5 +83,36 @@ describe("interrupted turns", () => {
     ];
     const placed = turnInterruptedPlacement(["a", "a", "b"], turns);
     expect([...placed.keys()]).toEqual([1]);
+  });
+});
+
+// Runtime parity (owner goal 2026-12-01): a provider rate limit reads the same on every runtime, and a DSH failure that
+// carries only code / status (dsh-runtime: `code: "RATE_LIMIT"`, `status: 429`) is no longer an empty / missing row.
+describe("rate-limited turns, every runtime", () => {
+  const RL = translate("turn.error.rateLimited");
+  const first = (text: string | null) => text?.split("\n")[0];
+  it("Native (codexErrorInfo 429), DSH (code / status only), Kimi (message + code), Claude (provider words)", () => {
+    const native = { message: "exceeded retry limit, last status: 429 Too Many Requests", codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 429 } } };
+    const dsh = { code: "RATE_LIMIT", status: 429 };
+    const kimi = { message: "429 Too Many Requests: rate limit reached for kimi-k2.5", code: "RATE_LIMIT", status: 429 };
+    const claude = { message: 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}' };
+    for (const e of [native, dsh, kimi, claude]) {
+      expect(turnRateLimited(e)).toBe(true);
+      expect(first(turnErrorText(e))).toBe(RL);
+    }
+    // The provider's own words follow; a DSH error without them is the plain line alone.
+    expect(turnErrorText(kimi)).toBe(RL + "\n429 Too Many Requests: rate limit reached for kimi-k2.5");
+    expect(turnErrorText(dsh)).toBe(RL);
+  });
+  it("leaves other failures as they were; a code-only error still shows its code", () => {
+    for (const e of [{ message: "context window exceeded" }, { message: "server error", codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 502 } } }, { message: "status 4290 seen" }]) expect(turnRateLimited(e)).toBe(false);
+    expect(turnErrorText({ message: "context window exceeded" })).toBe("context window exceeded");
+    expect(turnErrorText({ code: "PROVIDER_ERROR", status: 503 })).toBe("PROVIDER_ERROR · status 503");
+    expect(turnErrorText({ code: "PROVIDER_ERROR" })).toBe("PROVIDER_ERROR");
+    expect(turnErrorText({})).toBeNull();
+  });
+  it("a DSH failed turn with only code / status gets an error row (it had none)", () => {
+    const state = timelineFromThreadRead({ thread: { id: "th", turns: [{ id: "t1", status: "failed", items: [userItem], error: { code: "RATE_LIMIT", status: 429 } }] } });
+    expect(state.turns[0]).toMatchObject({ status: "failed", error: RL });
   });
 });

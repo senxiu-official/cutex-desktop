@@ -1,18 +1,43 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Session } from "electron";
 import {
-  BROWSER_IDENTITY_NAME_MAX, browserIdentityPartition, DEFAULT_BROWSER_IDENTITY_ID as DEFAULT_ID, DEFAULT_BROWSER_IDENTITY_PREFS,
-  isBrowserIdentityColor, isBrowserIdentityId, parseBrowserIdentityRequest,
+  BROWSER_IDENTITY_NAME_MAX, browserAgentPartition, browserIdentityPartition, DEFAULT_BROWSER_IDENTITY_ACCESS, DEFAULT_BROWSER_IDENTITY_ID as DEFAULT_ID,
+  DEFAULT_BROWSER_IDENTITY_PREFS, browserIdentitySyncColor, isBrowserIdentityColor, isBrowserIdentityIcon, isBrowserIdentityId, LEGACY_AGENT_IDENTITY_ID as LEGACY_ID,
+  parseBrowserIdentityAccess, parseBrowserIdentityRequest, type BrowserIdentityAccess, type BrowserIdentityChange, type BrowserIdentityIcon,
+  type BrowserIdentityLook, type BrowserIdentityLookChange, type BrowserIdentityPickedImage,
   type BrowserClearDataRequest, type BrowserIdentityColor, type BrowserIdentityPrefs, type BrowserIdentityState,
   type BrowserIdentityStorage, type BrowserIdentityView, type BrowserIdentityCleanup,
 } from "../../../shared/browserIdentity";
 import { writeFileAtomic } from "../../fileWrites";
 import type { BrowserIdentityService, EmitBrowserIdentityEvent } from "./contract";
+import type { BrowserIdentityImages } from "./images";
 import { browserIdentityHostId, diskEntry, parseIdentityPartition, partitionBytes, partitionDirectory, partitionInventory } from "./disk";
 
-type Identity = Omit<BrowserIdentityView, "isDefault" | "hosts" | "openTabs">;
+/** A mark other than the initial, as the identity file keeps it (a picture by the hash of its stored version, ./images.ts). */
+type StoredLook = { kind: "icon"; icon: BrowserIdentityIcon } | { kind: "image"; hash: string };
+type Identity = Omit<BrowserIdentityView, "isDefault" | "hosts" | "openTabs" | "legacy" | "look"> & { look?: StoredLook };
+/** 跨主机同步's mark (cutex `browser-identity-look-v1`): an icon travels; a picture stays on this desktop, so the directory
+ *  sees the initial for it. A host without that feature never gets it (./sync.ts). */
+export type BrowserIdentitySyncLook = { kind: "initial" } | { kind: "icon"; icon: string };
+const syncLook = (look: StoredLook | undefined): BrowserIdentitySyncLook => (look?.kind === "icon" ? { kind: "icon", icon: look.icon } : { kind: "initial" });
+const sameSyncLook = (a: BrowserIdentitySyncLook, b: BrowserIdentitySyncLook) => a.kind === b.kind && (a.kind === "initial" || a.icon === (b as { icon: string }).icon);
+/** The first directory's push carries an icon; the initial is the unset value there anyway. */
+const pushedLook = (look: StoredLook | undefined): { look?: BrowserIdentitySyncLook } => (look?.kind === "icon" ? { look: syncLook(look) } : {});
+/**
+ * A directory row's mark merged into this desktop's. Omitted: never set there, this desktop's stays. `initial`: cleared
+ * there, so an icon goes; a picture stays (it is this desktop's own, and the directory sees the initial for it). An icon
+ * this desktop draws is taken (over a picture too); one from a newer desktop that this one does not know leaves its own.
+ */
+function mergedLook(remote: BrowserIdentitySyncLook | undefined, local: StoredLook | undefined): StoredLook | undefined {
+  if (!remote) return local;
+  if (remote.kind === "initial") return local?.kind === "image" ? local : undefined;
+  if (!isBrowserIdentityIcon(remote.icon)) return local;
+  return local?.kind === "icon" && local.icon === remote.icon ? local : { kind: "icon", icon: remote.icon };
+}
+/** 「智能体共用（旧）」 (r308): the old shared agent pool, listed with the owner identities. `removed`: the owner removed it. */
+type Legacy = Omit<Identity, "id"> & { removed?: true };
 type Cell = { identityId: string; hostId: string };
 
 /** 跨主机同步 (./sync.ts): one change waiting for the primary host's directory. `sent`: tried at least once, so a
@@ -23,6 +48,7 @@ export interface DirectoryOutboxEntry {
   id: string;
   name?: string;
   color?: BrowserIdentityColor;
+  look?: BrowserIdentitySyncLook;
   expectedRevision?: number;
   sent?: true;
   tries?: number;
@@ -35,7 +61,7 @@ export interface BrowserIdentityDirectory {
   desktopRegistered: boolean;
   syncEnabled: boolean;
   revision: number;
-  identities: { id: string; name: string; color: BrowserIdentityColor | null; revision: number }[];
+  identities: { id: string; name: string; color: BrowserIdentityColor | null; look?: BrowserIdentitySyncLook; revision: number }[];
   deleted: { id: string; revision: number; requiresLocalCleanupConfirmation: boolean }[];
   peers: { instanceId: string; label: string; state: string; confirmedRevision: number | null; confirmedAt: string | null }[];
 }
@@ -53,6 +79,8 @@ interface IdentityFile {
   pendingHosts: string[];
   /** 跨主机同步; absent before the first directory was seen. */
   directory?: DirectoryFile;
+  /** Absent: the defaults (nobody but the owner may use it). */
+  legacy?: Legacy;
 }
 
 /** Identities this desktop creates itself; synced rows from other hosts may go beyond it (up to MAX_STORED). */
@@ -60,17 +88,42 @@ const MAX_IDENTITIES = 64;
 const MAX_STORED = 2048;
 const MAX_FILE_BYTES = 1024 * 1024;
 const FILE = "browser-identities.json";
-const DEFAULT: Identity = { id: DEFAULT_ID, name: "个人", color: null, initial: "个", createdAt: 0, updatedAt: 0, revision: 0 };
+const defaultAccess = (): BrowserIdentityAccess => ({ ...DEFAULT_BROWSER_IDENTITY_ACCESS, chosen: [] });
+const DEFAULT: Identity = { id: DEFAULT_ID, name: "个人", color: null, initial: "个", createdAt: 0, updatedAt: 0, revision: 0, access: defaultAccess() };
+const LEGACY: Legacy = { name: "智能体共用（旧）", color: "slate", initial: "旧", createdAt: 0, updatedAt: 0, revision: 0, access: defaultAccess() };
+/** Stored access: absent (before r308) = the defaults; anything malformed refuses the file. */
+function storedAccess(v: unknown): BrowserIdentityAccess {
+  if (v === undefined) return defaultAccess();
+  const access = parseBrowserIdentityAccess(v);
+  if (!access) throw Error("invalid_browser_identity_storage");
+  return access;
+}
+function parseLegacy(v: unknown): Legacy | undefined {
+  if (v === undefined) return undefined;
+  const o = v as Partial<Legacy>;
+  if (!o || typeof o !== "object" || typeof o.name !== "string" || !o.name.trim() || [...o.name].length > BROWSER_IDENTITY_NAME_MAX || /[\x00-\x1f\x7f]/.test(o.name)
+    || !isBrowserIdentityColor(o.color) || !validInitial(o.initial) || !validTime(o.createdAt) || !validTime(o.updatedAt) || !validTime(o.revision)
+    || o.revision >= Number.MAX_SAFE_INTEGER || o.removed !== undefined && o.removed !== true) throw Error("invalid_browser_identity_storage");
+  return { name: o.name, color: o.color, initial: o.initial, createdAt: o.createdAt, updatedAt: o.updatedAt, revision: o.revision, access: storedAccess(o.access), ...storedLook(o.look), ...(o.removed ? { removed: true as const } : {}) };
+}
 const blank = (): IdentityFile => ({
   version: 1, current: DEFAULT_ID, identities: [DEFAULT], prefs: { ...DEFAULT_BROWSER_IDENTITY_PREFS },
   tombstones: [], pendingPartitions: [], knownHosts: [], pendingHosts: [],
 });
 const validTime = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const validInitial = (v: unknown): v is string => typeof v === "string" && [...v].length === 1 && !/[\s\x00-\x1f\x7f]/.test(v);
+/** A stored look: absent = the initial; anything malformed refuses the file. */
+function storedLook(v: unknown): { look?: StoredLook } {
+  if (v === undefined) return {};
+  const o = v as Record<string, unknown> | null;
+  if (o && typeof o === "object" && o.kind === "icon" && Object.keys(o).length === 2 && isBrowserIdentityIcon(o.icon)) return { look: { kind: "icon", icon: o.icon } };
+  if (o && typeof o === "object" && o.kind === "image" && Object.keys(o).length === 2 && typeof o.hash === "string" && /^[a-f0-9]{16}$/.test(o.hash)) return { look: { kind: "image", hash: o.hash } };
+  throw Error("invalid_browser_identity_storage");
+}
 
 class IdentityStorage {
   private readonly file: string;
-  private readonly available: boolean;
+  readonly available: boolean;
   data: IdentityFile;
   constructor(private readonly userData: string) {
     this.file = join(userData, FILE);
@@ -91,11 +144,11 @@ class IdentityStorage {
             || !item.name.trim() || [...item.name].length > BROWSER_IDENTITY_NAME_MAX || /[\x00-\x1f\x7f]/.test(item.name)
             || !validInitial(item.initial) || !validTime(item.createdAt) || !validTime(item.updatedAt)
             || !validTime(item.revision) || item.revision >= Number.MAX_SAFE_INTEGER
-            || (item.id === DEFAULT_ID ? item.color !== null : !isBrowserIdentityColor(item.color)))
+            || !(isBrowserIdentityColor(item.color) || item.id === DEFAULT_ID && item.color === null))
             throw Error("invalid_browser_identity_storage");
           ids.add(item.id);
           const { id, name, color, initial, createdAt, updatedAt, revision } = item;
-          return { id, name, color, initial, createdAt, updatedAt, revision };
+          return { id, name, color, initial, createdAt, updatedAt, revision, access: storedAccess(item.access), ...storedLook(item.look) };
         });
         if (!ids.has(DEFAULT_ID) || !input.pendingPartitions.every(value => typeof value === "string" && parseIdentityPartition(value))
           || !input.knownHosts.every(browserIdentityHostId) || !(input.pendingHosts ?? []).every(browserIdentityHostId)
@@ -109,6 +162,7 @@ class IdentityStorage {
           pendingHosts: [...new Set(input.pendingHosts ?? [])],
           tombstones: input.tombstones.map(({ id, updatedAt, revision }) => ({ id, updatedAt, revision })),
           ...(input.directory !== undefined ? { directory: parseDirectoryFile(input.directory, ids) } : {}),
+          ...(input.legacy !== undefined ? { legacy: parseLegacy(input.legacy) } : {}),
         };
       }
       this.available = true;
@@ -130,6 +184,13 @@ class IdentityStorage {
   }
 }
 
+/** An outbox mark as this desktop writes it: the initial, or an icon it draws. */
+function validSyncLook(v: unknown): v is { kind: "initial" } | { kind: "icon"; icon: BrowserIdentityIcon } {
+  const o = v as Record<string, unknown> | null;
+  if (!o || typeof o !== "object") return false;
+  return o.kind === "initial" ? Object.keys(o).length === 1 : o.kind === "icon" && Object.keys(o).length === 2 && isBrowserIdentityIcon(o.icon);
+}
+
 function parseDirectoryFile(raw: unknown, live: ReadonlySet<string>): DirectoryFile {
   const bad = () => Error("invalid_browser_identity_storage");
   if (!raw || typeof raw !== "object") throw bad();
@@ -139,9 +200,10 @@ function parseDirectoryFile(raw: unknown, live: ReadonlySet<string>): DirectoryF
     if (!e || !MUTATION_ID.test(e.mutationId) || !["create", "update", "delete"].includes(e.kind) || !isBrowserIdentityId(e.id)
       || e.name !== undefined && (typeof e.name !== "string" || !e.name.trim() || [...e.name].length > BROWSER_IDENTITY_NAME_MAX || /[\x00-\x1f\x7f]/.test(e.name))
       || e.color !== undefined && !isBrowserIdentityColor(e.color) || e.expectedRevision !== undefined && !validTime(e.expectedRevision)
+      || e.look !== undefined && !validSyncLook(e.look)
       || e.sent !== undefined && e.sent !== true || e.tries !== undefined && !validTime(e.tries)) throw bad();
-    const { mutationId, kind, id, name, color, expectedRevision, sent, tries } = e;
-    return { mutationId, kind, id, ...(name !== undefined ? { name } : {}), ...(color !== undefined ? { color } : {}),
+    const { mutationId, kind, id, name, color, look, expectedRevision, sent, tries } = e;
+    return { mutationId, kind, id, ...(name !== undefined ? { name } : {}), ...(color !== undefined ? { color } : {}), ...(look ? { look: look.kind === "icon" ? { kind: "icon" as const, icon: look.icon } : { kind: "initial" as const } } : {}),
       ...(expectedRevision !== undefined ? { expectedRevision } : {}), ...(sent ? { sent } : {}), ...(tries !== undefined ? { tries } : {}) };
   });
   const cleanups = o.cleanups.map(c => {
@@ -156,6 +218,16 @@ function parseDirectoryFile(raw: unknown, live: ReadonlySet<string>): DirectoryF
 const mutationId = () => randomBytes(16).toString("hex");
 const firstChar = (name: string) => [...name][0] ?? "?";
 const validRemoteName = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0 && [...v].length <= BROWSER_IDENTITY_NAME_MAX && !/[\x00-\x1f\x7f]/.test(v);
+
+/** The old shared agent pool's partition directories (「智能体共用（旧）」), configured or not. */
+function legacyInventory(sessionData: string): Cell[] {
+  const root = join(sessionData, "Partitions");
+  if (!diskEntry(sessionData)?.isDirectory() || !diskEntry(root)?.isDirectory()) return [];
+  return readdirSync(root, { withFileTypes: true }).flatMap(entry => {
+    const m = entry.isDirectory() ? /^browser-agent-(.+)$/.exec(entry.name) : null;
+    return m && browserIdentityHostId(m[1]) ? [{ identityId: LEGACY_ID, hostId: m[1]! }] : [];
+  });
+}
 
 /** Called before any Electron session can open a partition. Failure leaves the pending entry blocked. */
 export function cleanDeletedBrowserPartitions(userData: string, sessionData: string): void {
@@ -201,6 +273,9 @@ interface IdentityOptions {
   emit: EmitBrowserIdentityEvent;
   /** 跨主机同步: a change waits in the outbox / a cleanup item changed (./sync.ts drains and republishes). */
   directoryChanged?(): void;
+  /** Identity pictures (./images.ts) and main's native file picker for them (null: cancelled); absent = no pictures. */
+  images?: BrowserIdentityImages;
+  pickImageFile?(): Promise<string | null>;
   now?: () => number;
 }
 
@@ -233,20 +308,97 @@ export class BrowserIdentities implements BrowserIdentityService {
     catch (error) { if (requireInventory) throw error; }
     const union = new Map(this.activeCells);
     for (const cell of inventory) union.set(browserIdentityPartition(cell.identityId, cell.hostId), cell);
-    return [...union.values()].filter(cell =>
+    const owner = [...union.values()].filter(cell =>
       this.has(cell.identityId) && !this.storageFile.data.pendingPartitions.includes(browserIdentityPartition(cell.identityId, cell.hostId)));
+    if (this.legacyRecord().removed) return owner;
+    let legacy: Cell[] = [];
+    try { legacy = legacyInventory(this.options.sessionData); } catch (error) { if (requireInventory) throw error; }
+    return [...owner, ...legacy];
   }
 
   private view(row: Identity, tabs = this.options.tabs(), cells = this.cells()): BrowserIdentityView {
+    const { look: stored, ...rest } = row;
+    const look = this.lookView(row.id, stored);
     return {
-      ...row, isDefault: row.id === DEFAULT_ID, hosts: cells.filter(cell => cell.identityId === row.id).map(cell => cell.hostId).sort(),
+      ...rest, ...(look ? { look } : {}), access: { ...row.access, chosen: row.access.chosen.map(c => ({ ...c })) }, isDefault: row.id === DEFAULT_ID,
+      hosts: cells.filter(cell => cell.identityId === row.id).map(cell => cell.hostId).sort(),
       openTabs: tabs.filter(tab => tab.identityId === row.id).length,
+      ...(row.id === LEGACY_ID ? { legacy: true as const } : {}),
     };
+  }
+
+  /** The view's mark; a picture whose file is gone draws as the initial. */
+  private lookView(id: string, look: StoredLook | undefined): BrowserIdentityLook | undefined {
+    if (look?.kind === "icon") return { kind: "icon", icon: look.icon };
+    if (look?.kind !== "image") return undefined;
+    const src = this.options.images?.src(id, look.hash);
+    return src ? { kind: "image", src } : undefined;
+  }
+
+  /** Main's native picker → the squared picture, held for the next create / update; null when the owner cancelled. */
+  async pickImage(): Promise<BrowserIdentityPickedImage | null> {
+    const { images, pickImageFile } = this.options;
+    if (!images || !pickImageFile) throw Error("unsupported_operation");
+    const path = await pickImageFile();
+    return path ? images.read(path) : null;
+  }
+
+  /** A look change as stored; a picture is written for `id` now (its token is used once). */
+  private storeLook(id: string, change: BrowserIdentityLookChange): { look?: StoredLook } {
+    if (change.kind === "initial") return {};
+    if (change.kind === "icon") return { look: { kind: "icon", icon: change.icon } };
+    const images = this.options.images;
+    if (!images) throw Error("unsupported_operation");
+    return { look: { kind: "image", hash: images.save(id, images.take(change.token)) } };
+  }
+
+  /** After a save: the picture file of an identity whose look is no longer a picture (or that is gone). */
+  private dropImage(id: string, before: StoredLook | undefined, after: StoredLook | undefined): void {
+    if (before?.kind === "image" && after?.kind !== "image") this.options.images?.drop(id);
+  }
+
+  private legacyRecord(): Legacy { return this.storageFile.data.legacy ?? LEGACY; }
+  private legacyRow(): Identity { const { removed: _removed, ...rest } = this.legacyRecord(); return { id: LEGACY_ID, ...rest }; }
+  /** Usable by the owner (and, as its access allows, agents): not removed and the settings file is readable. */
+  legacyAvailable(): boolean { return !this.legacyRecord().removed && this.storageFile.available; }
+  /** Listed when it holds data or tabs, or the owner already opened it to agents. */
+  private legacyListed(tabs: readonly { hostId: string; identityId?: string }[], cells: Cell[]): boolean {
+    if (!this.legacyAvailable()) return false;
+    const access = this.legacyRecord().access;
+    return access.assistants !== "none" || access.directors || cells.some(c => c.identityId === LEGACY_ID) || tabs.some(t => t.identityId === LEGACY_ID);
   }
 
   state(): BrowserIdentityState {
     const tabs = this.options.tabs(), cells = this.cells();
-    return { identities: this.storageFile.data.identities.map(row => this.view(row, tabs, cells)), current: this.current() };
+    const identities = this.storageFile.data.identities.map(row => this.view(row, tabs, cells));
+    if (this.legacyListed(tabs, cells)) identities.push(this.view(this.legacyRow(), tabs, cells));
+    return { identities, current: this.current() };
+  }
+
+  /** An owner identity's (or 「智能体共用（旧）」's) name and access, for main's admission of agents. */
+  accessOf(id: string): { id: string; name: string; access: BrowserIdentityAccess; legacy: boolean } | undefined {
+    if (id === LEGACY_ID) return this.legacyAvailable() ? { id, name: this.legacyRecord().name, access: this.legacyRecord().access, legacy: true } : undefined;
+    const row = this.storageFile.data.identities.find(r => r.id === id);
+    return row ? { id, name: row.name, access: row.access, legacy: false } : undefined;
+  }
+
+  /** Every identity an agent could be allowed into (the caller filters by access). */
+  accessList(): { id: string; name: string; access: BrowserIdentityAccess; legacy: boolean }[] {
+    const rows = this.storageFile.data.identities.map(r => ({ id: r.id, name: r.name, access: r.access, legacy: false }));
+    return this.legacyAvailable() ? [...rows, { id: LEGACY_ID, name: this.legacyRecord().name, access: this.legacyRecord().access, legacy: true }] : rows;
+  }
+
+  async setAccess(id: string, expectedRevision: number, access: BrowserIdentityAccess): Promise<BrowserIdentityView> {
+    const before = id === LEGACY_ID ? (this.legacyAvailable() ? this.legacyRow() : undefined) : this.storageFile.data.identities.find(r => r.id === id);
+    if (!before) throw Error("browser_identity_unavailable");
+    if (before.revision !== expectedRevision) throw Error("revision_conflict");
+    const row: Identity = { ...before, access: { ...access, chosen: access.chosen.map(c => ({ ...c })) }, updatedAt: Math.max(this.now(), before.updatedAt + 1), revision: before.revision + 1 };
+    const data = this.storageFile.data;
+    // Desktop-local: never enqueued for 跨主机同步.
+    if (id === LEGACY_ID) { const { id: _id, ...rest } = row; this.storageFile.save({ ...data, legacy: rest }); }
+    else this.storageFile.save({ ...data, identities: data.identities.map(identity => identity.id === id ? row : identity) });
+    this.changed();
+    return this.view(row);
   }
 
   changed(): void {
@@ -259,6 +411,12 @@ export class BrowserIdentities implements BrowserIdentityService {
   }
 
   partition(identityId: string, hostId: string): string {
+    if (identityId === LEGACY_ID) {
+      if (!this.legacyAvailable()) throw Error("browser_identity_unavailable");
+      if (!this.options.hostIds().includes(hostId)) throw Error("stale_connection");
+      if (this.busy.has(LEGACY_ID)) throw Error("browser_identity_unavailable");
+      return browserAgentPartition(LEGACY_ID, hostId);
+    }
     this.require(identityId);
     if (!this.options.hostIds().includes(hostId)) throw Error("stale_connection");
     const partition = browserIdentityPartition(identityId, hostId);
@@ -274,6 +432,13 @@ export class BrowserIdentities implements BrowserIdentityService {
     catch { /* Retired or unavailable. */ }
   }
 
+  /** 「智能体共用（旧）」's partition while it is usable (attach / network admission of the agent-class pool). */
+  legacyOfPartition(partition: string): { key: string; hostId: string } | undefined {
+    const m = /^persist:browser-agent-(.+)$/.exec(partition);
+    if (!m || !this.legacyAvailable() || this.busy.has(LEGACY_ID) || !this.options.hostIds().includes(m[1]!)) return;
+    return browserAgentPartition(LEGACY_ID, m[1]!) === partition ? { key: LEGACY_ID, hostId: m[1]! } : undefined;
+  }
+
   used(partition: string): void {
     const cell = this.identityOfPartition(partition);
     if (!cell || this.activeCells.has(partition)) return;
@@ -281,34 +446,53 @@ export class BrowserIdentities implements BrowserIdentityService {
     this.changed();
   }
 
-  async create(name: string, color: BrowserIdentityColor, initial?: string): Promise<BrowserIdentityView> {
+  async create(name: string, color: BrowserIdentityColor, initial?: string, look?: BrowserIdentityLookChange): Promise<BrowserIdentityView> {
     const data = this.storageFile.data;
     if (data.identities.length >= MAX_IDENTITIES) throw Error("browser_identity_limit");
-    const now = this.now();
-    const row: Identity = { id: randomBytes(16).toString("hex"), name, color, initial: initial ?? [...name][0]!, createdAt: now, updatedAt: now, revision: 1 };
-    this.storageFile.save({ ...data, identities: [...data.identities, row], ...this.enqueue(data, { kind: "create", id: row.id, name, color }) });
+    const now = this.now(), id = randomBytes(16).toString("hex");
+    const row: Identity = { id, name, color, initial: initial ?? [...name][0]!, createdAt: now, updatedAt: now, revision: 1, access: defaultAccess(), ...(look ? this.storeLook(id, look) : {}) };
+    this.storageFile.save({ ...data, identities: [...data.identities, row], ...this.enqueue(data, { kind: "create", id: row.id, name, color, ...pushedLook(row.look) }) });
     this.changed();
     this.options.directoryChanged?.();
     return this.view(row);
   }
 
-  async update(id: string, expectedRevision: number, change: { name?: string; color?: BrowserIdentityColor; initial?: string }): Promise<BrowserIdentityView> {
+  async update(id: string, expectedRevision: number, change: BrowserIdentityChange): Promise<BrowserIdentityView> {
+    if (id === LEGACY_ID) {
+      if (!this.legacyAvailable()) throw Error("browser_identity_unavailable");
+      const before = this.legacyRow();
+      if (before.revision !== expectedRevision) throw Error("revision_conflict");
+      const { id: _id, look: _look, ...kept } = before;
+      const look = change.look ? this.storeLook(LEGACY_ID, change.look) : before.look ? { look: before.look } : {};
+      const rest = { ...kept, ...look, name: change.name ?? before.name, color: change.color ?? before.color, initial: change.initial ?? before.initial,
+        updatedAt: Math.max(this.now(), before.updatedAt + 1), revision: before.revision + 1 };
+      this.storageFile.save({ ...this.storageFile.data, legacy: rest });
+      this.dropImage(LEGACY_ID, before.look, rest.look);
+      this.changed();
+      return this.view({ id: LEGACY_ID, ...rest });
+    }
     const before = this.require(id);
     if (before.revision !== expectedRevision) throw Error("revision_conflict");
+    const { look: _look, ...kept } = before;
     const row: Identity = {
-      ...before, name: change.name ?? before.name, color: id === DEFAULT_ID ? null : change.color ?? before.color,
+      ...kept, ...(change.look ? this.storeLook(id, change.look) : before.look ? { look: before.look } : {}),
+      name: change.name ?? before.name, color: change.color ?? before.color,
       initial: change.initial ?? before.initial, updatedAt: Math.max(this.now(), before.updatedAt + 1), revision: before.revision + 1,
     };
     const data = this.storageFile.data;
-    const synced = { ...(row.name !== before.name ? { name: row.name } : {}), ...(row.color && row.color !== before.color ? { color: row.color } : {}) };
+    const look = syncLook(row.look);
+    const synced = { ...(row.name !== before.name ? { name: row.name } : {}), ...(row.color && row.color !== before.color ? { color: row.color } : {}),
+      ...(change.look && !sameSyncLook(syncLook(before.look), look) ? { look } : {}) };
     this.storageFile.save({ ...data, identities: data.identities.map(identity => identity.id === id ? row : identity),
       ...(Object.keys(synced).length ? this.enqueue(data, { kind: "update", id, ...synced }) : {}) });
+    this.dropImage(id, before.look, row.look);
     this.changed();
     if (Object.keys(synced).length) this.options.directoryChanged?.();
     return this.view(row);
   }
 
   async setCurrent(id: string): Promise<BrowserIdentityState> {
+    if (id === LEGACY_ID) throw Error("legacy_identity");
     this.require(id);
     const data = this.storageFile.data;
     if (data.current !== id) {
@@ -328,21 +512,21 @@ export class BrowserIdentities implements BrowserIdentityService {
   }
 
   async storage(id: string): Promise<BrowserIdentityStorage[]> {
-    this.require(id);
+    this.requireListed(id);
     const output: BrowserIdentityStorage[] = [];
     const configured = this.options.hostIds();
     for (const { hostId } of this.cells().filter(cell => cell.identityId === id)) {
       let siteDataBytes: number | null = null, cacheBytes: number | null = null;
       if (!configured.includes(hostId)) {
         // A leftover of a removed host: measured on disk (opening its session would recreate it).
-        try { siteDataBytes = await partitionBytes(partitionDirectory(this.options.sessionData, id, hostId)); } catch { /* not measurable */ }
+        try { siteDataBytes = await partitionBytes(this.directoryOf(id, hostId)); } catch { /* not measurable */ }
         output.push({ hostId, siteDataBytes, cacheBytes: null, removedHost: true });
         continue;
       }
       try {
         const partition = this.partition(id, hostId);
         cacheBytes = await this.options.session(partition).getCacheSize();
-        const total = await partitionBytes(partitionDirectory(this.options.sessionData, id, hostId));
+        const total = await partitionBytes(this.directoryOf(id, hostId));
         siteDataBytes = Math.max(0, total - cacheBytes);
       } catch { /* A missing/removed host or inaccessible disk is not measurable. */ }
       output.push({ hostId, siteDataBytes, cacheBytes });
@@ -390,10 +574,16 @@ export class BrowserIdentities implements BrowserIdentityService {
     this.changed();
   }
 
+  private requireListed(id: string): void { if (id === LEGACY_ID ? !this.legacyAvailable() : !this.has(id)) throw Error("browser_identity_unavailable"); }
+  private partitionOf(id: string, hostId: string): string { return id === LEGACY_ID ? browserAgentPartition(LEGACY_ID, hostId) : browserIdentityPartition(id, hostId); }
+  private directoryOf(id: string, hostId: string): string {
+    return id === LEGACY_ID ? join(this.options.sessionData, "Partitions", `browser-agent-${hostId}`) : partitionDirectory(this.options.sessionData, id, hostId);
+  }
+
   private async wipe(id: string): Promise<string[]> {
-    const cells = this.cells(true).filter(cell => cell.identityId === id);
+    const cells = this.cells(true).filter(cell => cell.identityId === id && (id !== LEGACY_ID || this.options.hostIds().includes(cell.hostId)));
     this.options.close(id);
-    const partitions = cells.map(({ hostId }) => browserIdentityPartition(id, hostId));
+    const partitions = cells.map(({ hostId }) => this.partitionOf(id, hostId));
     for (const partition of partitions) this.options.revoke(partition);
     for (const partition of partitions) {
       const target = this.options.session(partition);
@@ -407,7 +597,7 @@ export class BrowserIdentities implements BrowserIdentityService {
   }
 
   async signOut(id: string): Promise<void> {
-    this.require(id);
+    this.requireListed(id);
     if (this.busy.has(id)) throw Error("browser_identity_busy");
     this.busy.add(id);
     try { await this.wipe(id); }
@@ -430,6 +620,7 @@ export class BrowserIdentities implements BrowserIdentityService {
   }
 
   async clearLeftover(id: string, hostId: string): Promise<void> {
+    if (id === LEGACY_ID) throw Error("browser_identity_unavailable");
     this.require(id);
     if (this.busy.has(id)) throw Error("browser_identity_busy");
     if (this.options.hostIds().includes(hostId)) throw Error("host_configured");
@@ -455,6 +646,19 @@ export class BrowserIdentities implements BrowserIdentityService {
   }
 
   async remove(id: string): Promise<void> {
+    if (id === LEGACY_ID) {
+      // Its logins go; the entry stays gone (agents can never name it again). Not synced, so no tombstone.
+      if (!this.legacyAvailable()) throw Error("browser_identity_unavailable");
+      if (this.busy.has(id)) throw Error("browser_identity_busy");
+      this.busy.add(id);
+      try {
+        await this.wipe(id);
+        const { look, ...record } = this.legacyRecord();
+        this.storageFile.save({ ...this.storageFile.data, legacy: { ...record, access: defaultAccess(), removed: true } });
+        this.dropImage(LEGACY_ID, look, undefined);
+      } finally { this.busy.delete(id); this.changed(); }
+      return;
+    }
     this.require(id);
     if (id === DEFAULT_ID) throw Error("default_identity");
     if (this.busy.has(id)) throw Error("browser_identity_busy");
@@ -471,6 +675,7 @@ export class BrowserIdentities implements BrowserIdentityService {
         ...this.enqueue(data, { kind: "delete", id }),
       });
       for (const partition of partitions) this.activeCells.delete(partition);
+      this.dropImage(id, row.look, undefined);
       this.options.directoryChanged?.();
     } finally { this.busy.delete(id); this.changed(); }
   }
@@ -485,7 +690,7 @@ export class BrowserIdentities implements BrowserIdentityService {
     if (change.kind === "update") {
       // Not yet sent: one update per identity carries the latest name / colour.
       const waiting = outbox.find(e => e.id === change.id && !e.sent && (e.kind === "update" || e.kind === "create"));
-      if (waiting) return { directory: { ...dir, outbox: outbox.map(e => e === waiting ? { ...e, ...(change.name ? { name: change.name } : {}), ...(change.color ? { color: change.color } : {}) } : e) } };
+      if (waiting) return { directory: { ...dir, outbox: outbox.map(e => e === waiting ? { ...e, ...(change.name ? { name: change.name } : {}), ...(change.color ? { color: change.color } : {}), ...(change.look ? { look: change.look } : {}) } : e) } };
     }
     if (change.kind === "delete") {
       const unsentCreate = outbox.some(e => e.id === change.id && e.kind === "create" && !e.sent);
@@ -531,14 +736,20 @@ export class BrowserIdentities implements BrowserIdentityService {
     const outbox = [...dir.outbox];
     const identities: Identity[] = [];
     const removals: Identity[] = [];
+    const lookChanges: { id: string; before: StoredLook | undefined; after: StoredLook | undefined }[] = [];
     for (const row of data.identities) {
       if (deleted.has(row.id) && !this.busy.has(row.id)) { removals.push(row); continue; }
       const r = remote.get(row.id);
       if (r && !waiting.has(row.id) && validRemoteName(r.name)) {
-        const color = row.id === DEFAULT_ID ? null : isBrowserIdentityColor(r.color) ? r.color : row.color;
-        if (r.name !== row.name || color !== row.color) {
+        // A null colour is the default's untouched one (no change ever clears a colour): this desktop's pick stays. An older
+        // host keeps only the nearest of its six colours: that one also leaves this desktop's own colour as it is.
+        const color = isBrowserIdentityColor(r.color) && !(row.color && r.color === browserIdentitySyncColor(row.color)) ? r.color : row.color;
+        const look = mergedLook(r.look, row.look);
+        if (r.name !== row.name || color !== row.color || look !== row.look) {
           changed = true;
-          identities.push({ ...row, name: r.name, color, initial: row.initial === firstChar(row.name) ? firstChar(r.name) : row.initial,
+          const { look: _look, ...kept } = row;
+          if (look !== row.look) lookChanges.push({ id: row.id, before: row.look, after: look });
+          identities.push({ ...kept, ...(look ? { look } : {}), name: r.name, color, initial: row.initial === firstChar(row.name) ? firstChar(r.name) : row.initial,
             updatedAt: Math.max(now, row.updatedAt + 1), revision: row.revision + 1 });
           continue;
         }
@@ -550,14 +761,15 @@ export class BrowserIdentities implements BrowserIdentityService {
       if (!validRemoteName(r.name) || !isBrowserIdentityColor(r.color)) continue;
       if (identities.length >= MAX_STORED) { limit = true; continue; }
       changed = true;
-      identities.push({ id: r.id, name: r.name, color: r.color, initial: firstChar(r.name), createdAt: now, updatedAt: now, revision: 1 });
+      identities.push({ id: r.id, name: r.name, color: r.color, initial: firstChar(r.name), createdAt: now, updatedAt: now, revision: 1, access: defaultAccess(),
+        ...(r.look?.kind === "icon" && isBrowserIdentityIcon(r.look.icon) ? { look: { kind: "icon" as const, icon: r.look.icon } } : {}) });
     }
     if (!dir.attached) {
       // The first directory: this desktop's identities (existing ids) and deletions join it.
       for (const row of identities) {
         if (remote.has(row.id) || deleted.has(row.id) || waiting.has(row.id)) continue;
-        if (row.id === DEFAULT_ID) outbox.push({ mutationId: mutationId(), kind: "update", id: DEFAULT_ID, name: row.name, expectedRevision: 0 });
-        else outbox.push({ mutationId: mutationId(), kind: "create", id: row.id, name: row.name, color: row.color! });
+        if (row.id === DEFAULT_ID) outbox.push({ mutationId: mutationId(), kind: "update", id: DEFAULT_ID, name: row.name, ...(row.color ? { color: row.color } : {}), ...pushedLook(row.look), expectedRevision: 0 });
+        else outbox.push({ mutationId: mutationId(), kind: "create", id: row.id, name: row.name, color: row.color!, ...pushedLook(row.look) });
       }
       for (const t of data.tombstones) {
         if (deleted.has(t.id) || waiting.has(t.id)) continue;
@@ -574,6 +786,7 @@ export class BrowserIdentities implements BrowserIdentityService {
       this.options.close(row.id);
       for (const partition of partitions) { this.options.revoke(partition); this.activeCells.delete(partition); }
       tombstones.push({ id: row.id, updatedAt: Math.max(now, row.updatedAt + 1), revision: d.revision });
+      this.dropImage(row.id, row.look, undefined);
       if (current === row.id) current = DEFAULT_ID;
       if (!partitions.length) continue;
       if (d.requiresLocalCleanupConfirmation) cleanups.push({ identityId: row.id, name: row.name, color: row.color, deletionRevision: d.revision, partitions });
@@ -582,6 +795,7 @@ export class BrowserIdentities implements BrowserIdentityService {
     if (changed || removals.length || !dir.attached || outbox.length !== dir.outbox.length) {
       this.storageFile.save({ ...data, identities, tombstones, current, pendingPartitions,
         directory: { attached: true, outbox: outbox.slice(-OUTBOX_MAX), cleanups } });
+      for (const c of lookChanges) this.dropImage(c.id, c.before, c.after);
       this.changed();
       if (removals.length) this.options.directoryChanged?.();
     }

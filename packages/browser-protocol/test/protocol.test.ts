@@ -182,3 +182,37 @@ void badScreenshot;
 // @ts-expect-error No arbitrary script execution operation.
 const badEval: BrowserOperation = { kind: 'tab.eval', code: '1' };
 void badEval;
+
+describe('browser-identities-v1 (r308)', () => {
+  it('tabs.open takes an optional identity string without control characters', () => {
+    expect(parseBrowserOperation({ kind: 'tabs.open', url: 'https://example.com/', identity: 'own' })).toEqual({ kind: 'tabs.open', url: 'https://example.com/', identity: 'own' });
+    expect(parseBrowserOperation({ kind: 'tabs.open', url: 'https://example.com/', identity: '工作邮箱' })).toMatchObject({ identity: '工作邮箱' });
+    for (const identity of ['', 'a\nb', 'x'.repeat(65), 7]) expectCode(() => parseBrowserOperation({ kind: 'tabs.open', url: 'https://example.com/', identity }), 'invalid_request');
+  });
+  it('a direct claim carries a reason and an optional url hint; the reserved claim stays bare', () => {
+    expect(parseBrowserOperation({ kind: 'tabs.claim' })).toEqual({ kind: 'tabs.claim' });
+    expect(parseBrowserOperation({ kind: 'tabs.claim', reason: 'Reply to the thread' })).toEqual({ kind: 'tabs.claim', reason: 'Reply to the thread' });
+    expect(parseBrowserOperation({ kind: 'tabs.claim', reason: 'r', urlHint: 'https://mail.example.com/' })).toMatchObject({ urlHint: 'https://mail.example.com/' });
+    for (const bad of [{ kind: 'tabs.claim', reason: '' }, { kind: 'tabs.claim', reason: 'a\u0007' }, { kind: 'tabs.claim', reason: 'r', urlHint: 'mail.example.com' }, { kind: 'tabs.claim', urlHint: 'https://a.example/' }])
+      expectCode(() => parseBrowserOperation(bad), 'invalid_request');
+  });
+  it('identities.list is a bare operation and its result lists bounded entries', () => {
+    expect(parseBrowserOperation({ kind: 'identities.list' })).toEqual({ kind: 'identities.list' });
+    expectCode(() => parseBrowserOperation({ kind: 'identities.list', all: true }), 'invalid_request');
+    const ok = result({ kind: 'identities.list', identities: [
+      { id: 'own', kind: 'own', name: 'own', confirmSends: false, signedInSites: ['example.com'] },
+      { id: 'once', kind: 'once', name: 'once', confirmSends: false },
+      { id: '0123456789abcdef0123456789abcdef', kind: 'owner', name: '工作邮箱', confirmSends: true },
+    ] });
+    expect(parseBrowserMessage(ok)).toEqual(ok);
+    expect(() => parseBrowserMessage(result({ kind: 'identities.list', identities: [{ id: 'x', kind: 'guest', name: 'x', confirmSends: false }] } as never))).toThrow();
+    expect(() => parseBrowserMessage(result({ kind: 'identities.list', identities: [{ id: 'x', kind: 'own', name: 'x', confirmSends: false, signedInSites: Array(51).fill('a.example') }] }))).toThrow();
+  });
+  it('a tab summary may name its identity', () => {
+    const tab = { guestId: 'g1', url: 'https://example.com/', title: 'T', pageGeneration: 1 };
+    for (const identity of [{ kind: 'owner', name: '工作邮箱' }, { kind: 'own' }, { kind: 'once' }] as const)
+      expect(parseBrowserMessage(result({ kind: 'tabs.open', tab: { ...tab, identity } }))).toMatchObject({ result: { tab: { identity } } });
+    for (const identity of [{ kind: 'owner' }, { kind: 'own', name: 'x' }, { kind: 'agent' }])
+      expect(() => parseBrowserMessage(result({ kind: 'tabs.list', tabs: [{ ...tab, identity } as never] }))).toThrow();
+  });
+});

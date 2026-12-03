@@ -5,7 +5,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SESSION_SANDBOX_EXTRAS_FEATURE, type PreloadBridge } from "../src/shared/ipc";
-import { effectivePermissions, liveExtrasApply } from "../src/renderer/src/lib/permissionModes";
+import { effectivePermissions, liveExtrasApply } from "@cutex-desktop/cutex-client/permissions";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
 import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
 import { en } from "../src/renderer/src/i18n/en";

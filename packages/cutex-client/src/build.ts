@@ -1,5 +1,5 @@
 // cutex build identity: `GET /v2/capabilities` `cutexBuild` (cutex `build_info.rs`, r224+), which
-// replaced `cutexVersion` / `gitSha`. `version` is the Cargo version (never bumped, not a release id);
+// replaced `cutexVersion` / `gitSha`. `version` is the product SemVer;
 // release / commit / builtAt are null on builds that did not set CUTEX_RELEASE / CUTEX_COMMIT /
 // CUTEX_BUILD_TIME (dev builds).
 
@@ -30,14 +30,18 @@ export function readCutexBuild(caps: unknown): CutexBuild | null {
 }
 
 /**
- * Short build label in the desktop's `commit · date` style: `r224 · 5f30a7c`, `5f30a7c` (commit
- * only) or `r224` (release only), plus ` · <builtAt date>` when known. Null for a build without
- * release and commit (callers show "dev build"). The channel is not part of it (see
- * `cutexBuildChannelTag`).
+ * Product version and commit, plus the build date when known. Older internal
+ * builds used a fixed Cargo version, so use their release label when available.
+ * Unstamped development builds still fall back to the commit or "dev build".
  */
 export function cutexBuildLabel(build: CutexBuild | null | undefined): string | null {
   if (!build) return null;
-  const parts = [build.release, build.commit?.slice(0, 7) ?? null].filter((p): p is string => !!p);
+  // Builds held from older snapshots or caches can lack `version`.
+  const version = typeof build.version === "string" ? build.version : "";
+  const release = build.release;
+  const matchesRelease = release && (version === release || version.endsWith(`-${release}`));
+  const versionLabel = matchesRelease || (!release && /^\d+\.\d+\.\d+-r\d+$/.test(version)) ? version : release;
+  const parts = [versionLabel, build.commit?.slice(0, 7) ?? null].filter((p): p is string => !!p);
   if (parts.length === 0) return null;
   const date = build.builtAt ? build.builtAt.slice(0, 16).replace("T", " ") : null;
   return [...parts, ...(date ? [date] : [])].join(" · ");

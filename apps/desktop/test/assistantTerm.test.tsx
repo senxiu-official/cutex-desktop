@@ -77,12 +77,12 @@ describe("where the term shows", () => {
     const div = document.createElement("div");
     document.body.append(div);
     const root = createRoot(div);
-    await act(async () => root.render(h(I18nProvider, null, h(AssistantChoice, { hostId: "hostb" }))));
+    await act(async () => root.render(h(I18nProvider, null, h(AssistantChoice, { hostId: "remote" }))));
     const button = div.querySelector<HTMLButtonElement>("[data-new-agent-assistant-open]")!;
     expect(button.textContent).toBe("创建个人助理");
     expect(div.textContent).toContain("个人助理");
     await act(async () => button.click());
-    expect(opened).toEqual([["personal-assistants.page", { view: "new", host: "hostb" }]]);
+    expect(opened).toEqual([["personal-assistants.page", { view: "new", host: "remote" }]]);
     act(() => root.unmount());
   });
 });

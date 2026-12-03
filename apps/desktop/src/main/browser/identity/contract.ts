@@ -10,7 +10,7 @@ import type { BrowserWindow, Session } from "electron";
 import type {
   BrowserClearDataRequest, BrowserHistoryDelete, BrowserHistoryEntry, BrowserHistoryPage, BrowserHistoryQuery, BrowserIdentityColor,
   BrowserIdentityEvent, BrowserIdentityPrefs, BrowserIdentityState, BrowserIdentityStorage, BrowserIdentityView, BrowserPasswordPromptChoice,
-  BrowserPasswordStoreStatus, BrowserSavedLoginView, BrowserTopSite, BrowserIdentitySyncState,
+  BrowserPasswordStoreStatus, BrowserSavedLoginView, BrowserTopSite, BrowserIdentitySyncState, BrowserIdentityAccess, BrowserIdentityChange, BrowserIdentityLookChange, BrowserIdentityPickedImage,
 } from "../../../shared/browserIdentity";
 
 export type EmitBrowserIdentityEvent = (event: BrowserIdentityEvent) => void;
@@ -18,9 +18,11 @@ export type EmitBrowserIdentityEvent = (event: BrowserIdentityEvent) => void;
 /** Package A. Identity list (`userData/browser-identities.json`), partitions, cleanup, storage, clearing. */
 export interface BrowserIdentityService {
   state(): BrowserIdentityState;
-  create(name: string, color: BrowserIdentityColor, initial?: string): Promise<BrowserIdentityView>;
+  create(name: string, color: BrowserIdentityColor, initial?: string, look?: BrowserIdentityLookChange): Promise<BrowserIdentityView>;
   /** Refuses with `revision_conflict` when expectedRevision is not the current one. */
-  update(id: string, expectedRevision: number, change: { name?: string; color?: BrowserIdentityColor; initial?: string }): Promise<BrowserIdentityView>;
+  update(id: string, expectedRevision: number, change: BrowserIdentityChange): Promise<BrowserIdentityView>;
+  /** Main's native picker → a squared picture for the next create / update (null: cancelled); `unsupported_operation` without pictures. */
+  pickImage(): Promise<BrowserIdentityPickedImage | null>;
   setCurrent(id: string): Promise<BrowserIdentityState>;
   signOut(id: string): Promise<void>;
   /** signOut on one configured host (`stale_connection` otherwise). */
@@ -38,7 +40,15 @@ export interface BrowserIdentityService {
   partition(identityId: string, hostId: string): string;
   /** Reverse lookup used by attach / network admission; undefined for a non-identity partition (the agent pool). */
   identityOfPartition(partition: string): { identityId: string; hostId: string } | undefined;
+  /** r308: who besides the owner may use an owner identity (or 「智能体共用（旧）」); revision-guarded. */
+  setAccess(id: string, expectedRevision: number, access: BrowserIdentityAccess): Promise<BrowserIdentityView>;
+  accessOf(id: string): BrowserIdentityAccessRow | undefined;
+  /** Owner identities and 「智能体共用（旧）」 (while usable), for main's admission of agents. */
+  accessList(): BrowserIdentityAccessRow[];
+  /** 「智能体共用（旧）」's partition while usable (the old shared agent pool). */
+  legacyOfPartition(partition: string): { key: string; hostId: string } | undefined;
 }
+export interface BrowserIdentityAccessRow { id: string; name: string; access: BrowserIdentityAccess; legacy: boolean }
 
 /** Package C1. One store per (identity, host): `userData/browser-history/<identityId>/<hostId>.sqlite` (node:sqlite). */
 export interface BrowserHistoryService {
@@ -129,6 +139,8 @@ export interface BrowserIdentityServices {
   sync?: BrowserIdentitySyncService;
   history?: BrowserHistoryService;
   passwords?: BrowserPasswordService;
+  /** r308: agents' own and one-time browser identities (./agents.ts). */
+  agents?: import("./agents").BrowserAgentIdentities;
   /** Extension / sync hooks (no implementation yet). */
   onIdentitySession: OnIdentitySession[];
   /** To the app renderer (main/index.ts sets it; a no-op before the window exists). */

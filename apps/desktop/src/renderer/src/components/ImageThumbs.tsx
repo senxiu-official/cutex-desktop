@@ -6,6 +6,9 @@
 import { useContext, useEffect, useReducer, useState, type ReactNode, type MouseEventHandler } from "react";
 import { createPortal } from "react-dom";
 import { Copy, Download, Image as ImageIcon, SquarePen, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { useAttachmentForward } from "../lib/useAttachmentRefs";
+import { copyText } from "../lib/menus";
 import { PanZoomImage, usePanZoom } from "./PanZoom";
 import { captionBand } from "./WindowControls";
 import { ImageEditor } from "./ImageEditor";
@@ -346,10 +349,17 @@ export function MessageImages({ images, hostId, messageId, pending = false, sent
   // Only the matching optimistic send can supply a preview. Never borrow another
   // row's image, a previous host connection's bytes, or substitute for a failed read.
   const previews = messageId && preview.scope === scope && preview.images.length === images.length ? preview.images : [];
+  // owner-attachment-forward-v1: an image with a reference offers 复制引用 (hover button, menu; the ref on hover).
+  const forward = useAttachmentForward(hostId);
+  const copyRef = (ref: string) => {
+    copyText(ref);
+    useApp.getState().notify(t("attachRef.copied"));
+  };
   return (
     <div className="flex max-w-[75%] flex-wrap justify-end gap-1.5">
       {images.map((img, i) => {
         const pathText = img.kind === "path" && img.delivery === "pathText";
+        const ref = forward ? img.attachmentRef : undefined;
         const thumb = <ImageThumb
           key={i}
           image={img}
@@ -358,6 +368,7 @@ export function MessageImages({ images, hostId, messageId, pending = false, sent
           className="rounded-xl border border-border"
           imgClassName="max-h-40 max-w-60 object-cover"
           bounds={{ maxWidth: 240, maxHeight: 160, contentBox: true }}
+          {...(ref ? { title: t("attachRef.tip", { ref }), menuExtra: () => [{ label: t("attachRef.copy"), onSelect: () => copyRef(ref) }] } : {})}
           rememberSize
           fallback={
             img.kind === "path" && (
@@ -368,10 +379,17 @@ export function MessageImages({ images, hostId, messageId, pending = false, sent
             )
           }
         />;
-        return pathText ? <div key={i} className="flex flex-col items-end gap-1" data-path-text-image="">
+        const shown = ref ? <span key={i} className="group/ref relative inline-flex" data-attachment-ref={ref}>
           {thumb}
+          <button type="button" onClick={(e) => { e.stopPropagation(); copyRef(ref); }} data-tip={t("attachRef.tip", { ref })} aria-label={t("attachRef.copy")}
+            className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-md bg-black/55 text-white/90 opacity-0 transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover/ref:opacity-100">
+            <Icon name="imageRef" size="sm" aria-hidden />
+          </button>
+        </span> : thumb;
+        return pathText ? <div key={i} className="flex flex-col items-end gap-1" data-path-text-image="">
+          {shown}
           <span className="text-xs text-subtle" title={img.path}>{t("image.pathText")}</span>
-        </div> : thumb;
+        </div> : shown;
       })}
     </div>
   );

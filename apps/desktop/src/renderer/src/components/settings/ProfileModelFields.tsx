@@ -2,8 +2,7 @@
 // by its save bar: 默认模型与推理 (model, effort, reasoning summary) and 上下文与压缩 (上下文窗口 + 自动压缩, the
 // same two controls on every runtime — components/settings/ContextCompactionRows, lib/contextCompaction). A row the
 // runtime or host does not offer stays in place, greyed, with one line saying why.
-import { claudeCatalogChoices, foldClaudeModels, presentClaudeRow, type FoldedModel } from "../../lib/claudeModels";
-import { profileUnsetShown, rowResolution, skippedLines, unsetChoice } from "../../lib/effortDisplay";
+import { profileUnsetShown, skippedLines, unsetChoice } from "../../lib/effortDisplay";import { rowResolution, claudeCatalogChoices, foldClaudeModels, presentClaudeRow, type FoldedModel } from "@cutex-desktop/cutex-client/models";
 import type { CatalogModel, ProfileConfig, ProfileDetail, ProfileModelsView, ProfilePatch, ReasoningSummaryMode } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
 import { formatWindow } from "../../lib/contextPresets";
@@ -158,7 +157,7 @@ export function ProfileContextRows({ kind, detail, models, cfg, patch, setOrDrop
   const amount = (n: number) => formatTokens(n, locale);
   const reason = (code: string) => { const r = contextReasonMessage(code); return t(r.key as MessageKey, r.vars); };
   const v1Host = features.has(MODEL_CONTEXT_V1_FEATURE);
-  if (kind === "dsh" || kind === "kimi") return <UnsupportedContextRows reason={m(kind === "dsh" ? "unsupportedDsh" : "unsupportedKimi")} />;
+  if (kind === "dsh" || kind === "kimi" || kind === "antigravity") return <UnsupportedContextRows reason={m(kind === "dsh" ? "unsupportedDsh" : kind === "kimi" ? "unsupportedKimi" : "unsupportedAntigravity")} />;
   const blocked = contextBlocked(detail);
   if (blocked) return <UnsupportedContextRows reason={reason(blocked)} />;
   // P13 B: 默认 labels with the number the backend resolved for the (draft) default model, never a computed or

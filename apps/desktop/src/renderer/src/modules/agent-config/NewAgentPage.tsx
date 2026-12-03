@@ -2,7 +2,7 @@ import { CreationRuntimeTag } from "../../components/CreationRuntimeTag";
 import { NewAgentRuntimePicker } from "./NewAgentRuntimePicker";
 import { dshLaunchFromForm } from "../../lib/dshLaunch";
 import { profileRuntimeAvailable } from "../../lib/profileKind";
-import { createVariantId, defaultVariantOf, variantEffort, variantCreateRefusalKey, variantsOf, variantsOn } from "../../lib/profileVariants";
+import { createVariantId, variantEffort, variantCreateRefusalKey } from "../../lib/profileVariants";import { defaultVariantOf, primaryVariantOwnsDefaults, variantsOf, variantsOn, rowResolution, runtimeModelChoices, claudeCatalogChoices, claudeShortName, isClaudeCatalog } from "@cutex-desktop/cutex-client/models";
 // New agent (DESIGN §3.1): cutex `POST /v2/human/agents` — name, project, directory, profile,
 // start now, and (human-create-session) floating per-thread launch options beside the composer.
 // One agent = one cutex session = one native thread. With cutex `project-optional-director` the
@@ -20,9 +20,7 @@ import { isImeComposing } from "../../lib/ime";
 import { effectiveDefaultEffort } from "../../../../shared/effortFallback";
 import { displayWidth, isBadgeLabelError, projectBadgeWidth } from "../../lib/badgeWidth";
 import { BadgeTextInput } from "../../components/BadgeTextInput";
-import { claudeCatalogChoices, claudeShortName, isClaudeCatalog } from "../../lib/claudeModels";
-import { effortText, effortTip, launchEffortShown, rowResolution, resolutionShown, unsetChoice } from "../../lib/effortDisplay";
-import { unlistedModel } from "../../lib/models";
+import { effortText, effortTip, launchEffortShown, resolutionShown, unsetChoice } from "../../lib/effortDisplay";import { unlistedModel } from "../../lib/models";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MenuLayersContext, menuLayerContains, useMenuLayers } from "../../lib/menuLayers";
 import type { SessionAvatar } from "@cutex-desktop/protocol";
@@ -40,6 +38,8 @@ import { useTrackOverlay } from "../../lib/openOverlays";
 import { profileColor } from "../../lib/profileLook";
 import { saveAgentPicture } from "../../lib/agentPicture";
 import { AgentAvatarPicker } from "../../components/AgentAvatarPicker";
+import { AVATAR_COLOR_FEATURE, HUMAN_AGENT_AVATAR_MODE_FEATURE } from "../../lib/avatar";
+import { PROJECT_COLOR_HEX_FEATURE } from "../../lib/projectColors";
 import { EntityIcon } from "../../components/EntityIcon";
 import { projectEntity } from "../../lib/entityIcon";
 import { pickDirectory, useFolderPickBlocked, useImagePickBlocked } from "../../lib/remoteMode";
@@ -62,8 +62,7 @@ import { useHostScope } from "../../lib/useHostScope";
 import { ComponentNotice } from "../../components/ComponentCard";
 import { CLAUDE_RUNTIME_COMPONENT, componentBlocks } from "../../lib/componentCard";
 import { ACP_RUNTIME_INFO, acpRuntimeAvailable, isAcpRuntime, type AcpRuntime } from "../../lib/acpRuntimes";
-import { runtimeEfforts, runtimeModelChoices, variantCatalogModels, variantCatalogView } from "../../lib/runtimeChoices";
-import { useComponentState } from "../../lib/componentView";
+import { runtimeEfforts, variantCatalogModels, variantCatalogView } from "../../lib/runtimeChoices";import { useComponentState } from "../../lib/componentView";
 import { claudeLaunchFromForm, claudeLaunchModes, effectiveProfile, HUMAN_AGENT_CLAUDE_FEATURE, isClaudeCreatorRefusal, isClaudeProfile, shownClaudeMode } from "../../lib/newAgentClaude";
 import { NewAgentStepError, NO_PROGRESS, runNewAgentSteps, type NewAgentProgress, type NewAgentStep } from "../../lib/newAgentSteps";
 import { isHostBusyActionPending } from "../../lib/hostBusyActions";
@@ -89,10 +88,11 @@ import { ChipDivider, EffortPicker, ProfileQuota } from "../../components/Compos
 import { ComposerTools } from "../../components/ComposerTools";
 import { Menu, Popover } from "../../components/Menu";
 import { ModelPicker } from "../../components/ModelPicker";
-import { LAUNCH_FOR_MODE, LAUNCH_REVIEWER_FEATURE, PERMISSION_MODES, permissionModeOfLaunch, reviewerForCreate } from "../../lib/permissionModes";
+import { LAUNCH_FOR_MODE, LAUNCH_REVIEWER_FEATURE, PERMISSION_MODES, permissionModeOfLaunch, reviewerForCreate } from "@cutex-desktop/cutex-client/permissions";
 import { Button, FormFields, Segmented, SettingRow, Select, TextInput, Toggle } from "../../components/settings/Form";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { MEMORY_INJECTION_FEATURE } from "../../../../shared/memoryInjection";
+import { SESSION_AVATAR_FEATURE, uploadAgentPicture } from "../../lib/agentPictureUpload";
 
 const INDEPENDENT = "";
 /** cutex can give a cwd-less, project-less `POST /v2/human/agents` a scratch workspace. Not
@@ -203,6 +203,8 @@ export function NewAgentPage({ params }: { params: PageParams }) {
 interface NewAgentDraft {
   name: string;
   avatar: SessionAvatar | null;
+  /** 跟随 Profile (cutex human-agent-avatar-mode): created with avatarMode inherit. Absent in older drafts = off. */
+  avatarFollow?: boolean;
   picture: string | null;
   task: string;
   images: (DraftImage & { bytes: number })[];
@@ -247,6 +249,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   const byHost = useApp((s) => s.byHost);
   const [name, setName] = useState(restored?.name ?? "");
   const [avatar, setAvatar] = useState<SessionAvatar | null>(restored?.avatar ?? null);
+  const [avatarFollow, setAvatarFollow] = useState(restored?.avatarFollow === true);
   const [picture, setPicture] = useState<string | null>(restored?.picture ?? null);
   const [task, setTask] = useState(restored?.task ?? "");
   const [images, setImages] = useState<(DraftImage & { bytes: number })[]>(restored?.images ?? []);
@@ -388,7 +391,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   const chosenVariant = variantList ? (variantList.find((v) => !!variantPick && variantPick.profile === chosen?.id && v.id === variantPick.id) ?? defaultVariantOf(chosen)) : null;
   /** Not the profile's own runtime: its model / effort come from the variant's defaults, not the profile catalog. */
   // The variant owns the defaults (no Profile model fields): a secondary variant, or a Kimi-kind Profile's own kimi variant.
-  const secondaryVariant = !!chosenVariant && (!chosenVariant.primary || chosenVariant.runtime === "kimi");
+  const secondaryVariant = !!chosenVariant && (!chosenVariant.primary || primaryVariantOwnsDefaults(chosenVariant.runtime));
   const modelName = useModelName();
   const [modelSignal, setModelSignal] = useState(0);
   const [catalogResult, setCatalogResult] = useState<{ host: string; profile: string; data: ProfileModelsView } | null>(null);
@@ -531,6 +534,9 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
     /** The project of 「新项目…」 exists (this attempt or an earlier one): say so if the agent step fails. */
     let madeProject: { id: string; name: string } | null = null;
     let avatarProfile = chosen ?? null;
+    // human-agent-avatar-mode (r318): 跟随 Profile is created inherit, a picked face fixed (never a Profile face first);
+    // older hosts get neither (the face is written after creation as before).
+    const createAvatarMode: "inherit" | "fixed" | null = !features.has(HUMAN_AGENT_AVATAR_MODE_FEATURE) ? null : avatarFollow ? "inherit" : avatar ? "fixed" : null;
     try {
       if ((!project || newProject) && cwd.trim()) {
         if (remote) setUiPref("remoteAgentCwd", { ...getUiPrefs().remoteAgentCwd, [hostId]: cwd.trim() });
@@ -572,7 +578,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
             const reviewer = dsh ? { launch: dshLaunchFromForm(launch, launchTouched), fallback: null } : reviewerForCreate(launchFromForm(launch, launchTouched), permissionModeOfLaunch(launch.sandbox, launch.approvalPolicy, launch.approvalsReviewer), features.has(LAUNCH_REVIEWER_FEATURE));
             // The variant the page showed, sent explicitly (auto-pick: cutex's pick takes its default variant).
             const variantId = createVariantId(chosenVariant, autoOk ? auto.send : profile);
-            const created = await api.createAgent({ name: name.trim(), projectId: target ?? undefined, cwd: cwd.trim() || undefined, profile: (autoOk ? auto.send : profile) || undefined, ...(variantId ? { variantId } : {}), ...(memoryOk && !memoryOn ? { memoryInjection: false } : {}), start: startNow, launch: !canLaunch ? undefined : claude ? claudeLaunchFromForm(launch, launchTouched, claudeMode && claudeModes?.includes(claudeMode) ? claudeMode : null, claudeModes) : reviewer.launch });
+            const created = await api.createAgent({ name: name.trim(), ...(createAvatarMode ? { avatarMode: createAvatarMode } : {}), projectId: target ?? undefined, cwd: cwd.trim() || undefined, profile: (autoOk ? auto.send : profile) || undefined, ...(variantId ? { variantId } : {}), ...(memoryOk && !memoryOn ? { memoryInjection: false } : {}), start: startNow, launch: !canLaunch ? undefined : claude ? claudeLaunchFromForm(launch, launchTouched, claudeMode && claudeModes?.includes(claudeMode) ? claudeMode : null, claudeModes) : reviewer.launch });
             const id = created.cutexSessionId;
             // Design 028 (c): the profile default effort the model does not offer was replaced.
             const fallback = created.effortFallback;
@@ -590,6 +596,8 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
           // can win cutex's store CAS against this write (「头像保存失败：… session store revision conflict」): retried
           // briefly while the agent still has no avatar (lib/metadataRetry), never shown when a retry fixes it.
           saveAppearance: async (id) => {
+            // 跟随 Profile: cutex resolves the face from the Profile (created with avatarMode inherit); nothing to store.
+            if (createAvatarMode === "inherit") return;
             const styled = avatar ? null : newAgentStyleAvatar(id, hostId, target, avatarProfile ? modelFamily(avatarProfile) : null, avatarProfile?.id ?? null);
             const chosenAvatar = avatar ?? (portraitRefOf(styled) ? styled : null);
             if (!chosenAvatar) return;
@@ -599,15 +607,19 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
               catch { throw new Error(t("info.avatar.pictureSaveFailed")); }
             }
             const initial = (await api.sidebar()).active.find((r) => r.cutexSessionId === id);
-            if (!initial || initial.avatarMode != null || initial.avatar) return;
+            // Created `fixed` (a face picked, human-agent-avatar-mode) still has no avatar: this write gives it one.
+            const untouched = (r: { avatar?: unknown; avatarMode?: string | null }) => !r.avatar && (r.avatarMode == null || (createAvatarMode === "fixed" && r.avatarMode === "fixed"));
+            if (!initial || !untouched(initial)) return;
             await writeMetadataRetrying({
               write: (fresh) => {
                 const current = fresh ?? initial;
-                if (current.avatarMode != null || current.avatar) return Promise.resolve();
+                if (!untouched(current)) return Promise.resolve();
+                // session-avatar-pictures (r304): a cropped picture goes up to cutex (avatarMode fixed with it).
+                if (picture && avatar && features.has(SESSION_AVATAR_FEATURE)) return uploadAgentPicture(hostId, id, current.revision, picture);
                 return api.sessionAction(id, "cutex/session/metadata/update", { avatar: chosenAvatar, expectedRevision: current.revision, ...(features.has("session-avatar-mode") ? { avatarMode: "fixed" } : {}) });
               },
               reread: async () => (await api.sidebar()).active.find((r) => r.cutexSessionId === id) ?? null,
-              before: { avatar: null, avatarMode: null },
+              before: { avatar: null, avatarMode: createAvatarMode === "fixed" ? "fixed" : null },
               fenced: true,
               changed: () => new Error(t("menu.metadataConflict")),
             });
@@ -758,7 +770,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   /** Settings → Profiles (添加 or the list) on the form's host; the draft waits in lib/newAgentReturn. */
   const toProfiles = (create: boolean) => {
     if (locked) return;
-    const form: NewAgentDraft = { name, avatar, picture, task, images, pickedSkills, project, cwd, cwdTouched, profile, portraitSelected, start, memoryInjection: memoryOn, launch, launchTouched, claudeMode, projectName, projectBadge, projectColorName, projectIconChoice, asDirector };
+    const form: NewAgentDraft = { name, avatar, avatarFollow, picture, task, images, pickedSkills, project, cwd, cwdTouched, profile, portraitSelected, start, memoryInjection: memoryOn, launch, launchTouched, claudeMode, projectName, projectBadge, projectColorName, projectIconChoice, asDirector };
     keepNewAgentDraft({ hostId, params, form });
     // Host pages open on the form's host (the settings host picker; reset when Settings closes).
     if (hostId !== scope.focus) setSettingsHost(hostId);
@@ -883,12 +895,12 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
                       <div className="mt-3 border-t border-border pt-2">
                         <SettingRow agents="none" source="host" label={t("agent-config.newAgent.projectName")} info={t("projects.icon.hint")}>
                           <div className="flex items-center gap-2">
-                            <ProjectIconPicker value={projectIconChoice} onIcon={setProjectIconChoice} badge={projectBadge.trim() || autoBadge(projectName, projectBadgeWidth(features)) || "?"} color={projectColorName} onColor={setProjectColorName} />
+                            <ProjectIconPicker value={projectIconChoice} onIcon={setProjectIconChoice} badge={projectBadge.trim() || autoBadge(projectName, projectBadgeWidth(features)) || "?"} color={projectColorName} onColor={setProjectColorName} colorHex={features.has(PROJECT_COLOR_HEX_FEATURE)} />
                             <TextInput width="w-48" value={projectName} onChange={setProjectName} />
                           </div>
                         </SettingRow>
                         <SettingRow agents="none" source="host" label={t("projects.badge")} info={t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint")}><BadgeTextInput value={projectBadge} onChange={setProjectBadge} maxWidth={projectBadgeWidth(features)} onCompositionChange={setProjectBadgeComposing} aria-label={t("projects.badge")} placeholder={autoBadge(projectName, projectBadgeWidth(features))} className="w-20 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent" /></SettingRow>
-                        <SettingRow agents="none" source="host" label={t("projects.color")}><ProjectColorPicker value={projectColorName} onChange={setProjectColorName} /></SettingRow>
+                        <SettingRow agents="none" source="host" label={t("projects.color")}><ProjectColorPicker value={projectColorName} onChange={setProjectColorName} hex={features.has(PROJECT_COLOR_HEX_FEATURE)} preview={{ badge: projectBadge.trim() || autoBadge(projectName, projectBadgeWidth(features)) || "?", icon: projectIconChoice }} /></SettingRow>
                       </div>
                     )}
                     <SettingRow agents="newAgents" source="host" label={t("agent-config.newAgent.start")} hint={hasTask ? t("agent-config.newAgent.taskStarts") : undefined}>
@@ -1046,8 +1058,9 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
                   className="min-w-0 w-full bg-transparent text-sm outline-none placeholder:text-subtle" />
               </label>
               <AgentAvatarPicker name={name} color={chosen ? profileColor(chosen) : null} value={avatar} picture={picture} director={canDirect && asDirector} family={chosen ? modelFamily(chosen) : null}
-                hint={{ hostId, projectId: project || null, model: chosen?.model ?? null, cliKind: chosen?.cliKind ?? null }}
-                onOpen={() => setPanel(null)} onChange={(value, nextPicture) => { if (!locked) { setAvatar(value); setPicture(nextPicture ?? null); } }} />
+                hint={{ hostId, projectId: project || null, model: chosen?.model ?? null, cliKind: chosen?.cliKind ?? null }} combine={features.has(AVATAR_COLOR_FEATURE)}
+                follow={features.has(HUMAN_AGENT_AVATAR_MODE_FEATURE) ? { on: avatarFollow, onChange: (on) => { if (!locked) setAvatarFollow(on); } } : null}
+                onOpen={() => setPanel(null)} onChange={(value, nextPicture) => { if (!locked) { setAvatar(value); setPicture(nextPicture ?? null); setAvatarFollow(false); } }} />
             </div>
           </fieldset>
 

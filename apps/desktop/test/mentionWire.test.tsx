@@ -28,8 +28,8 @@ vi.mock("../src/renderer/src/components/Avatar", () => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { mentionWireText, mentionPlainText, mentionRichText, noteMentionWire, wireForSend, resetMentionWireForTest, MENTION_WIRE_KEY } = await import("../src/renderer/src/lib/mentionWire");
-const { agentMentionMarkdown } = await import("../src/renderer/src/lib/agentMentions");
+const { mentionWireText, mentionPlainText, mentionRichText, noteMentionWire, wireForSend, resetMentionWireForTest } = await import("../src/renderer/src/lib/mentionWire");
+const { agentMentionMarkdown, MENTION_WIRE_KEY } = await import("@cutex-desktop/cutex-client/mentions");
 const { MentionText } = await import("../src/renderer/src/components/MentionText");
 
 const ASTRA = "cutex.00000000-0000-4000-8000-000000000002";
@@ -64,6 +64,11 @@ describe("the wire text", () => {
     expect(mentionWireText(chip("Other", OTHER), "local", ME)).toBe(`[@Other](cutex:agent/${OTHER})`);
     mocks.state.entries.get(ASTRA).session.displayName = "Astra Prime";
     expect(mentionWireText(chip("Astra", ASTRA), "local", ME)).toBe(`[@Astra Prime](cutex:agent/${ASTRA})`);
+  });
+  it("a 项目 reference goes out as written, beside a rewritten agent link; a link inside its name is its text", () => {
+    const ref = `[project: "p-zeta", name: "zeta ${chip("Astra", ASTRA).replaceAll('"', '\\"')}", director: none]`;
+    mocks.state.entries.get(ASTRA).session.displayName = "Astra Prime";
+    expect(mentionWireText(`${chip("Astra", ASTRA)} 看 ${ref}`, "local", ME)).toBe(`[@Astra Prime](cutex:agent/${ASTRA}) 看 ${ref}`);
   });
   it("an owner-set 显示名称 never goes out: the agent gets its own name (owner 2026-11-05)", () => {
     Object.assign(mocks.state.entries.get(ASTRA).session, { displayName: "小星", displayNameOverride: "小星" });

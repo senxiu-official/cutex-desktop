@@ -265,7 +265,7 @@ describe("the active turn's divider is never shown twice", () => {
     const turnOf = (turnId: string) => ({ kind: "ask" as const, askId: "ask-1", turnId, inputIds: [], startedAt: new Date().toISOString() });
     const at = (turnId: string) => Object.assign(fx.state, { inputs: { [key]: { ...ledger([]), delivery: delivery("turn", 2, { turn: turnOf(turnId) }) } } });
     const read = (items: unknown[]) => timelineFromThreadRead({ thread: { id: "thread-s1", turns: [{ id: "t0", status: "completed", startedAt: 1699999000, completedAt: 1699999100, items: [{ type: "agentMessage", id: "old", text: "old reply" }] }, { id: "t1", status: "inProgress", startedAt: 1700000000, items }] } } as never);
-    const headers = () => [...host.querySelectorAll(".border-b.my-2")].map((h) => h.closest("[data-tl-row]")?.getAttribute("data-turn-id") ?? (h.closest("[data-tl-row]") ? "row" : "end"));
+    const headers = () => [...host.querySelectorAll("[data-turn-header]")].map((h) => h.closest("[data-tl-row]")?.getAttribute("data-turn-id") ?? (h.closest("[data-tl-row]") ? "row" : "end"));
     const working = read([{ type: "agentMessage", id: "a1", text: "reply text" }]);
     at("t1");
     await show(working);

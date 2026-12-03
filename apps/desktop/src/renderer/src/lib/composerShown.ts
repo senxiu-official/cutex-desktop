@@ -9,9 +9,8 @@
 //   else 「—」: 不支持 when the model lists no levels, otherwise 未上报.
 // - model: the thread's model; else the last name seen for this agent; else the catalog's default row.
 
-import { claudeIdInfo } from "./claudeModels";
+import { claudeIdInfo, type AliasResolution, type ReasoningResolution } from "@cutex-desktop/cutex-client/models";
 import { explicitLevel, levelShown, noneShown, resolutionShown, type EffortShown } from "./effortDisplay";
-import type { AliasResolution, ReasoningResolution } from "../../../shared/modelResolution";
 
 const remembered = new Map<string, string>();
 const key = (...parts: (string | null | undefined)[]) => parts.map((p) => p ?? "").join("\u0000");

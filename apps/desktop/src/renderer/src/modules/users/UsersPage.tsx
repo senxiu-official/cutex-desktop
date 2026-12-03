@@ -15,7 +15,8 @@ import { create as createStore } from "zustand";
 import { ChevronDown, ChevronRight, Fingerprint, MonitorSmartphone } from "lucide-react";
 import { PEERS_FEATURE } from "../../../../shared/peers";
 import { shownUserName, USERS_P2_ACCESS_FEATURE, type PersonKeyRecord, type UserGrant, type UserRecord, type UsersList } from "../../../../shared/users";
-import { ProjectColorPicker } from "../../components/ProjectColorPicker";
+import { ColorChoices } from "../../components/ColorChoices";
+import { projectColor } from "../../lib/sidebar";
 import { AddButton, ArmedRemove, Banner, Button, ErrorNote, FormFields, IconButton, ListRow, Loading, Notice, RefreshButton, Section, SettingRow, SettingsGroup, TextField, TextInput, Toggle } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
 import { useApp } from "../../store";
@@ -247,7 +248,9 @@ function UserEditor({ user, list, write, onDeleted }: { user: UserRecord; list: 
         </SettingRow>
       )}
       <SettingRow agents="none" source="host" label={t("users.color")}>
-        <ProjectColorPicker value={user.color ?? ""} onChange={(c) => void patch({ color: c })} />
+        {/* cutex keeps a user's colour as #rrggbb only (users.rs validate_color): the shared hex range, no named project colours.
+            An older record's name (cyan…) is shown as its colour. */}
+        <ColorChoices value={user.color ? projectColor(user.color) : null} onChange={(c) => void patch({ color: c })} />
       </SettingRow>
       {!user.isOwner && <GrantEditor user={user} onSave={(grant) => patch({ grant })} />}
       {!user.isOwner && <IssueTokenHint userId={user.id} />}

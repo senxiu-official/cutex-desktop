@@ -7,14 +7,41 @@
 // 「今日」 (owner 2026-11-27): the assistant-only right view of an assistant's conversation (pane kind below; a
 // context-following project view shows it for an assistant), a band over the conversation in portrait / narrow windows,
 // and the title-bar button: click = the default assistant's conversation, right-click = a popover of what waits.
-import { CalendarCheck, ConciergeBell } from "lucide-react";
+import { requestToolMatches, requestToolStandalone } from "./requestTool";
+import { projectActionOfTool } from "./projectActionTool";
+import { CalendarCheck } from "lucide-react";
 import { PERSONAL_ASSISTANTS_FEATURE } from "../../../../shared/personalAssistants";
 import { pageTitle } from "../react";
 import { defineModule } from "../slots";
 import { lazyPage } from "../../lib/lazyPage";
+import { registerPageHead } from "../../lib/pageHeads";
+
+// The page's title-bar head: 「个人助理 › 岸宝 ⌄」 and the tabs (project page v2 stage 4, owner 2026-12-03).
+registerPageHead("personal-assistants.page", lazyPage(() => import("./PaHead").then((m) => m.PaHead)));
 import { useAssistantsBadge } from "./useAssistantsBadge";
 import { TodayBand } from "./TodayBand";
-import { parseTodayParams, TODAY_KIND, todayState, useTodayTitle } from "./todayModel";
+import { allAssistants, parseTodayParams, TODAY_KIND, todayState, useTodayTitle } from "./todayModel";
+import { setPaDefaultAccess } from "../../lib/paDefaultAccess";
+import { usePa } from "../../lib/personalAssistantStore";
+import { defaultRow, getDefaultAssistant, setDefaultAssistant } from "./defaultAssistant";
+import { setPaOpeners } from "../../lib/paOpen";
+import { PA_REQUEST_UPDATE_VIEW, PA_REQUEST_VIEW } from "../../lib/paRequestNotice";
+
+// The shell's opens of the 个人助理 surface (lib/paOpen): on the right or in the main area, on what a link asks for.
+setPaOpeners({
+  shelf: (params) => void import("./alauneScope").then((m) => m.openAlaUneShelf(params)),
+  main: (params) => void import("./alauneScope").then((m) => m.openAlaUneMain(params)),
+});
+
+// A 个人助理 row's 设为默认助理 (lib/menus): the same default as the title-bar button.
+setPaDefaultAccess({
+  isDefault: (hostId, assistantId) => {
+    const d = defaultRow(allAssistants(usePa.getState().byHost), getDefaultAssistant());
+    return !!d && d.hostId === hostId && d.assistant.id === assistantId;
+  },
+  setDefault: (hostId, assistantId) => setDefaultAssistant({ hostId, assistantId }),
+});
+import { AssistantNavIcon } from "./AssistantNavIcon";
 
 // The title-bar button's click and right-click load what they open on first use.
 const openDefaultAssistant = () => import("./todayOpen").then((m) => m.openDefaultAssistant());
@@ -24,6 +51,10 @@ const openTodayMenu = (anchor: HTMLElement) => void import("./todayMenu").then((
 const AssistantsPage = lazyPage(() => import("./AssistantsPage").then((m) => m.AssistantsPage));
 const ProjectRequestsTab = lazyPage(() => import("./ProjectRequestsTab").then((m) => m.ProjectRequestsTab));
 const TodayPaneBody = lazyPage(() => import("./TodayPane").then((m) => m.TodayPaneBody));
+const RequestToolRow = lazyPage(() => import("./RequestToolRow").then((m) => m.RequestToolRow));
+const ProjectActionRow = lazyPage(() => import("./ProjectActionRow").then((m) => m.ProjectActionRow));
+const RequestNoticeRow = lazyPage(() => import("./RequestNoticeRow").then((m) => m.RequestNoticeRow));
+const RequestUpdateRow = lazyPage(() => import("./RequestUpdateRow").then((m) => m.RequestUpdateRow));
 
 export default defineModule({
   id: "personal-assistants",
@@ -31,12 +62,24 @@ export default defineModule({
   descriptionKey: "personal-assistants.description",
   requires: { capabilities: [PERSONAL_ASSISTANTS_FEATURE] },
   contributes: {
-    "nav.primary": [{ id: "personal-assistants.nav", order: 20, icon: ConciergeBell, titleKey: "personal-assistants.nav", unavailable: "hide", target: { run: openDefaultAssistant }, activePages: ["personal-assistants.page"], menu: { open: openTodayMenu, hintKey: "personal-assistants.menu.hint" }, useBadge: useAssistantsBadge }],
+    "nav.primary": [{ id: "personal-assistants.nav", order: 20, icon: AssistantNavIcon, titleKey: "personal-assistants.nav", unavailable: "hide", target: { run: openDefaultAssistant }, activePages: ["personal-assistants.page"], menu: { open: openTodayMenu, hintKey: "personal-assistants.menu.hint" }, useBadge: useAssistantsBadge }],
     "main.page": [{ id: "personal-assistants.page", Page: AssistantsPage, useTitle: pageTitle("personal-assistants.nav") }],
+    // A request the assistant drafted is its card in the assistant's conversation (./RequestToolRow, owner 2026-11-29):
+    // confirmed there; it stands outside folded tool groups. A running or refused call keeps the ordinary tool row.
+    "timeline.tool": [
+      { id: "personal-assistants.requestTool", order: 90, match: requestToolMatches, Row: RequestToolRow, standalone: requestToolStandalone },
+      // r307: the assistant's project creation, one status line (other pa_project_manage results keep the ordinary row).
+      { id: "personal-assistants.projectAction", order: 91, match: (item) => projectActionOfTool(item) !== null, Row: ProjectActionRow },
+    ],
+    // A request as its Director receives it (cutex r303+ request view; owner 2026-11-30): the assistant's bubble.
+    "timeline.received": [
+      { id: "personal-assistants.requestNotice", order: 150, schemas: [PA_REQUEST_VIEW], Row: RequestNoticeRow },
+      { id: "personal-assistants.requestUpdate", order: 150, schemas: [PA_REQUEST_UPDATE_VIEW], Row: RequestUpdateRow },
+    ],
     "pane.kind": [
       {
         id: TODAY_KIND,
-        titleKey: "personal-assistants.todayView.title",
+        titleKey: "personal-assistants.nav",
         icon: CalendarCheck,
         instances: "single",
         binding: "follow",

@@ -3,8 +3,7 @@ import { act, createElement as h, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentMentionInput, type AgentMentionInputHandle, type AgentMentionInputProps } from "../src/renderer/src/components/AgentMentionInput";
-import { profileMentionText } from "../src/renderer/src/lib/profileMentions";
-import { agentMentionMarkdown } from "../src/renderer/src/lib/agentMentions";
+import { profileMentionText, agentMentionMarkdown } from "@cutex-desktop/cutex-client/mentions";
 import { agentMentionEditorValue, atomicMentionSelection } from "../src/renderer/src/lib/agentMentionEditor";
 
 vi.mock("../src/renderer/src/components/AgentMentionChip", () => ({

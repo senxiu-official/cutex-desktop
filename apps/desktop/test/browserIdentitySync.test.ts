@@ -73,6 +73,23 @@ describe("identity file: directory side", () => {
     expect(reopened.directoryOutbox()).toEqual([]);
   });
 
+  it("the default 个人's colour syncs: sent with the first import and later changes, kept over the untouched null, taken from a host that set one", async () => {
+    const f = fixture();
+    await f.ids.update(DEFAULT_ID, 0, { color: "orange" });
+    f.ids.applyDirectory(directory());
+    expect(f.ids.directoryOutbox().map(({ kind, id, name, color }) => [kind, id, name, color])).toEqual([["update", DEFAULT_ID, "个人", "orange"]]);
+    for (const e of f.ids.directoryOutbox()) f.ids.directoryOutboxUpdate(e.mutationId, null);
+    // The directory still says null (never coloured there): this desktop's pick stays.
+    f.ids.applyDirectory(directory({ identities: [{ id: DEFAULT_ID, name: "个人", color: null, revision: 1 }] }));
+    expect(f.ids.state().identities[0]!.color).toBe("orange");
+    const revision = f.ids.state().identities[0]!.revision;
+    await f.ids.update(DEFAULT_ID, revision, { color: "teal" });
+    expect(f.ids.directoryOutbox().map(({ kind, id, color }) => [kind, id, color])).toEqual([["update", DEFAULT_ID, "teal"]]);
+    for (const e of f.ids.directoryOutbox()) f.ids.directoryOutboxUpdate(e.mutationId, null);
+    f.ids.applyDirectory(directory({ identities: [{ id: DEFAULT_ID, name: "个人", color: "indigo", revision: 3 }] }));
+    expect(f.ids.state().identities[0]!.color).toBe("indigo");
+  });
+
   it("a remote deletion blocks the identity at once and keeps its data until 清除 of that exact deletion", async () => {
     const f = fixture();
     const work = await f.ids.create("Work", "teal");
@@ -200,7 +217,7 @@ describe("sync service", () => {
     let enabled = true;
     const local = host(["browser-identity-sync-v1"], (call) => {
       if (call.route === "sync") enabled = (call.body as { enabled: boolean }).enabled;
-      return directory({ syncEnabled: enabled, peers: [{ instanceId: "ci-2", label: "Samplehostb", state: "synced", confirmedRevision: 1, confirmedAt: "2026-11-26T01:00:00Z" }] });
+      return directory({ syncEnabled: enabled, peers: [{ instanceId: "ci-2", label: "Remote", state: "synced", confirmedRevision: 1, confirmedAt: "2026-11-26T01:00:00Z" }] });
     });
     let gesture = false;
     const confirm = vi.spyOn(f.ids, "confirmCleanup").mockResolvedValue();

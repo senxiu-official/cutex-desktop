@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CODEX_FEATURES, type AgentFeatures } from "../src/renderer/src/lib/agentFeatures";
-import { claudeModeOf, claudeModePatch, claudeModesOf, claudePermissionOf, claudeToolSwitches, planApprovalPatch, planKeepMode } from "../src/renderer/src/lib/claudePermissionModes";
+import { claudeModeOf, claudeModePatch, claudeModesOf, claudePermissionOf, claudeToolSwitches, planApprovalPatch, planKeepMode } from "@cutex-desktop/cutex-client/permissions";
 import { CLAUDE_RULE_DECISION, approvalKeyAction, toInteraction, type InteractionModel } from "../src/renderer/src/lib/interactions";
 import type { ThreadSettingsView } from "../src/renderer/src/lib/timeline";
 

@@ -1,4 +1,5 @@
 import { DEFAULT_APP_ICON } from "../../../shared/appIcons";
+import { GEMINI_PLAYGROUND_MODELS } from "./mockGeminiModels";
 import { ownerDispositionSupport } from "../../../shared/ownerDispositions";
 import { mockAnsweredAsksFeatures, mockAnsweredAsksPage } from "./mockAnsweredAsks";
 import type { BrowserSitePermissionForget } from "../../../shared/browser";
@@ -13,6 +14,7 @@ import { mockQuotaAttribution, mockQuotaHistory, QUOTA_BURN } from "./mockQuotaH
 import { OVERLOAD_RETRY_SCENE, OVERLOAD_RETRY_SESSION, overloadRetryResource, overloadRetryThread, overloadRetryAdmission } from "./mockOverloadRetry";
 import { TURN_ERROR_SCENE, TURN_ERROR_SESSIONS, turnErrorResource, turnErrorThread } from "./mockTurnError";
 import { installSteerPreflightMock } from "./mockSteerPreflight";
+import { installSteerBusyMock } from "./mockSteerBusy";
 // Browser-preview bridge: lets the renderer run in a plain browser (vite dev server) with canned
 // data, for UI work without Electron or a daemon. Never used inside Electron (preload sets
 // window.cutex first).
@@ -43,15 +45,16 @@ import { classifySshPrompt, type SshPromptAnswer, type SshPromptView } from "../
 import { fileNameType } from "../../../shared/localFiles";
 import { MOCK_BASE_FEATURES, MOCK_NEW_FEATURES, mockScenarioFeatures } from "./mockFeatures";
 import { mockNameHistory, mockRename, mockRestoreRefusal, seedMockNames } from "./mockAgentRename";
-import { mockAttentionApi, mockAttentionTurnEnded, mockAttentionTurnStarted, mockAttentionUnbound, startMockAttention } from "./mockAttention";
+import { mockAttentionApi, mockAttentionTurnEnded, mockAttentionTurnStarted, mockAttentionUnbound, mockPaNeedsChanged, setMockPaNeeds, startMockAttention } from "./mockAttention";
 import { mockCreatorPathsRefusal, mockReapprovePaths } from "./mockCreatorPaths";
 import { mockRetiredModelRefusal, mockRetiredModelSave } from "./mockRetiredModel";
 import { mockPromote } from "./mockQuickChatPromote";
 import { mockProjectColor } from "./mockProjectColor";
-import { bindNewSession, variantApi, variantCreate, variantFields, variantPatch, VARIANTS_SCENE } from "./mockProfileVariants";
+import { AGY_SCENE, bindNewSession, variantApi, variantCreate, variantFields, variantPatch, VARIANTS_SCENE } from "./mockProfileVariants";
 import { applyExclusive, MODEL_CONTEXT_V1_SCENE, v1Effective, v1ItemFields, v1ModelsFields } from "./mockModelContextV1";
 import { bApplyModelPatch, bProfileDefaults, bReset, bRowFields, bSeed, MODEL_CONTEXT_B_SCENE, type BRow } from "./mockModelContextB";
 import type { ResetCredit, ResetCreditsView } from "../../../shared/resetCredits";
+import { resetScheduleBody, resetScheduleViewOf, type ResetSchedulePolicy, type ResetScheduleView } from "../../../shared/resetCreditSchedule";
 import { MODULE_MOCKS } from "./mockModules";
 import { mockClaudeRules, mockRememberClaudeRules, mockSetClaudeRules, soraPendingApproval } from "./mockClaudePermissions";
 import { mockLaunchArt } from "./mockLaunchArt";
@@ -68,6 +71,7 @@ import { IMAGE_SWITCH_SCENE, imageSwitchMedia, imageSwitchThread, installDevImag
 import { MENTION_AGENTS_SCENE, MENTION_REMOTE_ID, installDevMentionAgents, mentionAgentsThread } from "./devMentionAgents";
 import { IMAGE_PATH_STEER_SCENE, IMAGE_PATH_STEER_READABLE, IMAGE_PATH_STEER_UNAVAILABLE, imagePathSteerThread } from "./devImagePathSteer";
 import { mockDeskBridge } from "./mockDesks";
+import { mockPresenterBridge } from "./mockPresenter";
 import { mockSessionSearch, type MockSearchTurn } from "./mockSessionSearch";
 import { MOCK_DIAG_KAI_ITEMS, MOCK_DIAG_SORA_TURNS, mockDiagOnlineRefusal, startMockDiagTaskEvents, withMockClaudeDiagnostics } from "./mockClaudeDiagnostics";
 
@@ -105,6 +109,10 @@ const LEGACY = typeof location !== "undefined" && new URLSearchParams(location.s
 /** `?tellRevision`: Eva's demo sends come from agent_tell calls, one a delegation revision (lib/sentToolPairs). */
 const TELL_REVISION_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("tellRevision");
 const TELL_NO_ID = typeof location !== "undefined" && new URLSearchParams(location.search).has("tellNoId");
+const BUBBLES_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("bubbles");
+const PACREATE_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("pacreate");
+/** `?pa=xh` (modules/personal-assistants/mock.ts): Kai's conversation shows its cross-host request deliveries. */
+const XH_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).get("pa") === "xh";
 /** `&tellGap=<ms>`: how long a call stays running after its bus event (default 0.7 s; longer to look at the gap). */
 const TELL_GAP_MS = (typeof location !== "undefined" && Number(new URLSearchParams(location.search).get("tellGap"))) || 700;
 const INPUT_LEDGER = typeof location !== "undefined" && inputLedgerMockEnabled(location.search);
@@ -202,9 +210,14 @@ const MOCK_SETTINGS: Record<string, Record<string, unknown>> = {
   omega: { model: "deepseek-v4-flash", modelProvider: "deepseek", effort: "high", ...full },
   gamma: { model: "gpt-5.5", modelProvider: "openai", effort: "medium", approvalPolicy: "on-request", approvalsReviewer: "auto_review", sandboxPolicy: { type: "workspaceWrite", writableRoots: [], networkAccess: true, excludeTmpdirEnvVar: false, excludeSlashTmp: false } },
   GLM: { model: "glm-5.3", modelProvider: "zai", effort: "high", ...full },
+  Gemini: { model: "gemini-4-argon", modelProvider: "gemini", effort: "medium" },
   claude: { model: "sonnet", modelProvider: "anthropic", effort: "high", ...full, ...EFFORT_SETTINGS },
+  // r308 ?agy: a Gemini agent on the host's Google sign-in.
+  "gemini-google": { model: "gemini-3.5-pro", modelProvider: "antigravity", effort: "high" },
   // A DSH chat whose model was changed after creation (created on deepseek-flash): threadSettings is the live one.
   dsh: { model: "deepseek-v4-pro", modelProvider: "dsh", effort: "high" },
+  // ?kimiAgent: a Kimi Code chat (workspace-write, enforced by Kimi's own tool approval).
+  kimi: { model: "kimi-k2.5", modelProvider: "kimi", effort: "high", approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite", writableRoots: [], networkAccess: true } },
 };
 /** session-sandbox-extras view of a mock agent (from its profile's live thread settings). */
 function mockSandboxExtras(sessionId: string): SessionSandboxExtras {
@@ -216,10 +229,17 @@ function mockSandboxExtras(sessionId: string): SessionSandboxExtras {
 }
 const effortsOf = (...e: string[]) => e;
 const RAW_MODELS: Record<string, Omit<ModelOption, "inputModalities">[]> = {
+  // Model-menu ordering study (2026-11-28): a 79-model relay catalogue, as cutex sorts it (dev/mockGeminiModels).
+  Gemini: GEMINI_PLAYGROUND_MODELS,
   // DSH 0.2.1-rc.3 model/list as cutex r265 returns it (C1): deepseek-flash takes images, deepseek-v4-pro is text only.
   dsh: [
     { id: "deepseek-flash", model: "deepseek-flash", displayName: "deepseek-flash", description: "DSH", efforts: effortsOf("off", "low", "high", "max"), defaultEffort: "high", isDefault: true },
     { id: "deepseek-v4-pro", model: "deepseek-v4-pro", displayName: "deepseek-v4-pro", description: "DSH", efforts: effortsOf("off", "low", "high", "max"), defaultEffort: "high", isDefault: false },
+  ],
+  // ?kimiAgent: k2.5 takes images, turbo is text only.
+  kimi: [
+    { id: "kimi-k2.5", model: "kimi-k2.5", displayName: "kimi-k2.5", description: "Kimi", efforts: effortsOf("low", "high"), defaultEffort: "high", isDefault: true },
+    { id: "kimi-k2-turbo", model: "kimi-k2-turbo", displayName: "kimi-k2-turbo", description: "Kimi", efforts: effortsOf("low", "high"), defaultEffort: "high", isDefault: false },
   ],
   omega: [
     { id: "deepseek-v4-flash", model: "deepseek-v4-flash", displayName: "DeepSeek V4 Flash", description: "便宜、快", efforts: effortsOf("low", "medium", "high", "max"), defaultEffort: "high", isDefault: true },
@@ -266,8 +286,21 @@ const RAW_MODELS: Record<string, Omit<ModelOption, "inputModalities">[]> = {
   ],
 };
 const MOCK_MODELS: Record<string, ModelOption[]> = Object.fromEntries(
-  Object.entries(RAW_MODELS).map(([p, list]) => [p, list.map((m) => ({ ...m, inputModalities: p === "gamma" || p === "claude" || m.id === "deepseek-flash" ? ["text", "image"] : ["text"] }))]),
+  Object.entries(RAW_MODELS).map(([p, list]) => [p, list.map((m) => ({ ...m, inputModalities: p === "gamma" || p === "claude" || m.id === "deepseek-flash" || m.id === "kimi-k2.5" ? ["text", "image"] : ["text"], ...(p === "gamma" && !LEGACY ? mockSpeedTiers(m) : {}) }))]),
 );
+/** Speed tiers (owner 2026-12-02; native r71 `serviceTiers`): every Fast model; GPT-6.1-Sol and GPT-6-Astra also list
+ *  Ultrafast. Only GPT-6.1-Sol carries `usageMultiplier` (a backend field still to come), so both tips show. */
+function mockSpeedTiers(m: Pick<ModelOption, "id" | "fastTier">): Pick<ModelOption, "speedTiers"> {
+  if (!m.fastTier) return {};
+  const ultra = m.id === "gpt-6.1-sol" || m.id === "gpt-6-astra";
+  const x = (n: number) => (m.id === "gpt-6.1-sol" ? n : null);
+  return { speedTiers: [
+    { id: "priority", kind: "fast", name: "Fast", description: "Priority processing", usageMultiplier: x(2) },
+    ...(ultra ? [{ id: "ultrafast", kind: "ultrafast" as const, name: "Ultrafast", description: "Up to 4.5× faster token generation", usageMultiplier: x(6) }] : []),
+  ] };
+}
+/** Agents running at a paid speed (`runtimeDefaults.serviceTier`): the sidebar's ⚡ / ⚡⚡. */
+const MOCK_SPEED: Record<string, string> = { eva: "ultrafast", lead: "priority", wren: "priority", "appe-dir": "ultrafast" };
 /** Agents whose (mock) runtime predates deepseek-v4-pro: `listModels` leaves it out (批量换模型 greys them). */
 const MOCK_OLDER_RUNTIME: ReadonlySet<string> = new Set(["helper", "scratch"]);
 const inHours = (h: number) => Math.round(Date.now() / 1000 + h * 3600);
@@ -285,6 +318,11 @@ const QUOTA_5H_RAW = typeof location !== "undefined" ? new URLSearchParams(locat
 const QUOTA_5H_PARAM = QUOTA_5H_RAW === null ? NaN : Number(QUOTA_5H_RAW);
 const QUOTA_5H = Number.isFinite(QUOTA_5H_PARAM) ? Math.min(100, Math.max(0, QUOTA_5H_PARAM)) : null;
 const MOCK_QUOTA: Record<string, QuotaGauge[]> = {
+  // r308 ?agy: cutex sends fallback labels; the app names the fixed ids (lib/quota).
+  "gemini-google": [
+    gauge("gemini-five-hour", "Gemini", { windowLabel: "5h", remainingPercent: 71, resetAt: inHours(3.1) }),
+    gauge("gemini-weekly", "Gemini", { windowLabel: "Weekly", remainingPercent: 46, resetAt: inHours(90) }),
+  ],
   GLM: [
     gauge("primary", "GLM", { windowLabel: "5h", remainingPercent: 62, resetAt: inHours(2.3) }),
     gauge("extra-0", "GLM", { windowLabel: "7d", remainingPercent: 18, resetAt: inHours(70) }),
@@ -339,6 +377,44 @@ function mockResetCredits(profile: string): ResetCreditsView {
   if (profile === "GLM") return { ...base, provider: "glm", supported: false, unsupportedReason: "zcodeOnly", availableCount: null, detailsComplete: false };
   return { ...base, provider: null, supported: false, unsupportedReason: "provider", availableCount: null, detailsComplete: false };
 }
+// profile-reset-credit-schedule mock (fakes only): gamma's ChatGPT account uses its credits 60 min before expiry; the
+// workstation uses the same account automatically too, alpha could not be read; a short history. Claude / API-key
+// Profiles: not supported (hidden). `?resetSchedule=off|at` starts in that mode; `?resetScheduleStale`: the first save
+// meets a revision conflict (changed elsewhere).
+const mockScheduleQuery = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
+let mockSchedule: { revision: number; policy: ResetSchedulePolicy } = (() => {
+  const start = mockScheduleQuery.get("resetSchedule");
+  const now = Math.round(Date.now() / 1000);
+  if (start === "off") return { revision: 3, policy: { mode: "off" } };
+  if (start === "at") return { revision: 3, policy: { mode: "at", creditId: "rc_mock_2", at: now + 86400 * 2 } };
+  return { revision: 3, policy: { mode: "beforeExpiry", minutes: 60 } };
+})();
+let mockScheduleStale = mockScheduleQuery.has("resetScheduleStale");
+function mockResetSchedule(profile: string): ResetScheduleView | null {
+  if (profile !== "gamma") return resetScheduleViewOf({ supported: false, revision: 0, policy: { mode: "off" }, pairedHosts: [], credits: [], history: [] });
+  const now = Math.round(Date.now() / 1000);
+  const p = mockSchedule.policy;
+  const planned = (c: ResetCredit) => (c.expiresAt === null ? null : p.mode === "beforeExpiry" ? c.expiresAt - p.minutes * 60 : p.mode === "at" && p.creditId === c.id ? p.at : null);
+  return resetScheduleViewOf({
+    supported: true, revision: mockSchedule.revision, policy: p,
+    pairedHosts: [
+      { instanceId: "ci-mock-pa-ssh-7a3f01c2", label: "workstation", status: "enabled" },
+      { instanceId: "ci-7373682d616533653437623100000000", label: "alpha", status: "unknown" },
+      { instanceId: "ci-0d1a7c0ffee0d1a7c0ffee0d1a7c0ffe", label: "old-laptop", status: "disabled" },
+    ],
+    credits: mockResetCredits("gamma").credits.map((c) => ({ ...c, scheduledAt: planned(c) })),
+    history: [
+      { creditId: "rc_mock_0", state: "reset", at: now - 86400 * 6 },
+      { creditId: "rc_mock_x", state: "skippedRedeemed", at: now - 86400 * 13 },
+      { creditId: "rc_mock_y", state: "nothingToReset", at: now - 86400 * 20 },
+      { creditId: "rc_mock_z", state: "expired", at: now - 86400 * 34 },
+      { creditId: "rc_mock_w", state: "unknownOutcome", at: now - 86400 * 41 },
+      { creditId: "rc_mock_u", state: "expiredUnknown", at: now - 86400 * 48 },
+      { creditId: "", state: "accountChanged", at: now - 86400 * 52 },
+      { creditId: "rc_mock_v", state: "reset", at: now - 86400 * 55 },
+    ],
+  });
+}
 const mockAbandoned = new Set<string>();
 const REVIEW_TEXT = `**1 个问题**
 
@@ -346,10 +422,13 @@ const REVIEW_TEXT = `**1 个问题**
   位置：apps/desktop/src/renderer/src/components/Composer.tsx:612
 
 总体：改动结构清晰，测试覆盖了过滤与分发。`;
+const RECEIVED_IMAGE = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#1e1e24"/><rect x="8" y="10" width="110" height="8" rx="2" fill="#e5534b"/><rect x="8" y="26" width="140" height="6" rx="2" fill="#8b949e"/><rect x="8" y="38" width="120" height="6" rx="2" fill="#8b949e"/><rect x="8" y="50" width="132" height="6" rx="2" fill="#8b949e"/><rect x="8" y="70" width="60" height="16" rx="3" fill="#2f81f7"/></svg>');
 const PNG_1PX = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64"><rect width="96" height="64" fill="#6c8cff"/><circle cx="30" cy="28" r="10" fill="#fff"/></svg>');
 
 // Profiles / model catalogs / global settings / user instructions (cutex settings routes).
-type MockModel = { id: string; requestModel?: string | null; displayName: string | null; contextWindow: number | null; maxContextWindow: number | null; autoCompactTokenLimit: number | null; autoCompactPercent?: number | null; inputModalities: string[]; supportedReasoningEfforts: string[]; defaultReasoningEffort: string | null; /** Claude reference rows */ kind?: string; effortSupportKnown?: boolean };
+type MockModel = { id: string; requestModel?: string | null; displayName: string | null; contextWindow: number | null; maxContextWindow: number | null; autoCompactTokenLimit: number | null; autoCompactPercent?: number | null; inputModalities: string[]; supportedReasoningEfforts: string[]; defaultReasoningEffort: string | null; /** Claude reference rows */ kind?: string; effortSupportKnown?: boolean; /** cutex profile-model visibility (r300-kit); `hidden` = the study's starting default */ hidden?: boolean; visibility?: "list" | "hide"; visibilityOwnerSet?: boolean; /** opaque 64-hex, as cutex sends it */ revision?: string };
+/** A row revision as cutex sends it: a 64-character hex string. */
+const mockRevision = (n: number) => n.toString(16).padStart(64, "0");
 const mockModel = (id: string, contextWindow: number, over: Partial<MockModel> = {}): MockModel => ({
   id, displayName: null, contextWindow, maxContextWindow: contextWindow, autoCompactTokenLimit: null, inputModalities: ["text"], supportedReasoningEfforts: ["low", "medium", "high", "max"], defaultReasoningEffort: "high", ...over,
 });
@@ -370,7 +449,7 @@ const MOCK_CC_SWITCH: import("../../../shared/ccSwitchImport").CcSwitchProvider[
   { id: "x-relay", app: "codex", name: "PackyCode", baseUrl: "https://api.packycode.example/v1", model: "gpt-5.5", current: true, hasKey: true, supported: true, reason: null, existingProfile: null },
 ];
 
-const mockProfiles: Record<string, { name: string; cliKind?: "codex" | "claude" | "dsh" | "kimi"; kimiAccount?: string | null; options?: import("../../../shared/ipc").ProfileItem["options"]; authKind: "apiKey" | "chatgpt" | "none"; apiKeyPresent: boolean; color: string | null; allowSwitch: boolean | null; config: Record<string, unknown>; models: MockModel[]; /** profile-model-display-names */ modelNames?: Record<string, string>; /** profile-catalog-overlay: edited entries whose model left upstream */ unavailable?: UnavailableModel[] } & MockProfileAgentOptions> = {
+const mockProfiles: Record<string, { name: string; cliKind?: "codex" | "claude" | "dsh" | "kimi" | "antigravity"; kimiAccount?: string | null; options?: import("../../../shared/ipc").ProfileItem["options"]; authKind: "apiKey" | "chatgpt" | "none"; apiKeyPresent: boolean; color: string | null; allowSwitch: boolean | null; config: Record<string, unknown>; models: MockModel[]; /** profile-model-display-names */ modelNames?: Record<string, string>; /** profile-catalog-overlay: edited entries whose model left upstream */ unavailable?: UnavailableModel[] } & MockProfileAgentOptions> = {
   // Fixed preview fixture: no credential and no network call; survives page reloads.
   Kimi: {
     name: "Kimi", authKind: "apiKey", apiKeyPresent: false, color: "#7950f2", allowSwitch: null,
@@ -390,8 +469,9 @@ const mockProfiles: Record<string, { name: string; cliKind?: "codex" | "claude" 
   },
   Gemini: {
     name: "Gemini", authKind: "apiKey", apiKeyPresent: true, color: "#4285f4", allowSwitch: null,
-    config: { model: "gemini-3.8-flash", modelProvider: "gemini", modelReasoningEffort: null, modelContextWindow: null, modelAutoCompactTokenLimit: null, providerBaseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", providerWireApi: "chat" },
-    models: [mockModel("gemini-3.8-flash", 1_000_000, { supportedReasoningEfforts: [], defaultReasoningEffort: null })],
+    config: { model: "gemini-4-argon", modelProvider: "gemini", modelReasoningEffort: null, modelContextWindow: null, modelAutoCompactTokenLimit: null, providerBaseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", providerWireApi: "chat" },
+    // Model-menu study (2026-11-28): the 79-row relay catalogue; non-chat rows start hidden (dev/mockGeminiModels).
+    models: GEMINI_PLAYGROUND_MODELS.map((m) => mockModel(m.id, 1_048_576, { supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "medium", hidden: m.hidden })),
   },
   relay: {
     name: "relay", authKind: "apiKey", apiKeyPresent: false, color: "#e8590c", allowSwitch: null,
@@ -457,7 +537,7 @@ if (typeof location !== "undefined" && new URLSearchParams(location.search).has(
 }
 // `?moreprofiles` (New Agent opening, 2026-11-27): Codex with 4 Profiles and Claude with 5, a normal window fits them all.
 if (typeof location !== "undefined" && new URLSearchParams(location.search).has("moreprofiles")) {
-  for (const [base, names] of [["gamma", ["gamma-work", "gamma-lab", "gamma-old"]], ["claude-work", ["example-claude-work", "example-claude-lab", "example-claude-review"]]] as const) {
+  for (const [base, names] of [["gamma", ["gamma-work", "gamma-lab", "gamma-old"]], ["claude-work", ["ceobe", "sample", "demo"]]] as const) {
     for (const name of names) mockProfiles[name] = { ...structuredClone(mockProfiles[base]!), name, color: null };
   }
 }
@@ -521,6 +601,7 @@ function mockFamily(p: (typeof mockProfiles)[string]): { providerFamily: string;
   // Real cutex ids / labels (profiles/providers.rs); the API-key ones are mock-only.
   if (p.cliKind === "claude") return { providerFamily: "anthropic", providerFamilyLabel: "Anthropic (Claude)" };
   if (p.cliKind === "kimi") return { providerFamily: "kimi-code", providerFamilyLabel: "Kimi Code" };
+  if (p.cliKind === "antigravity") return { providerFamily: "google-antigravity", providerFamilyLabel: "Google Antigravity" };
   if (p.authKind === "chatgpt") return { providerFamily: "openai-chatgpt", providerFamilyLabel: "OpenAI (ChatGPT)" };
   return p.config.providerWireApi === "chat" ? { providerFamily: "chat-completions", providerFamilyLabel: "Chat Completions" } : { providerFamily: "responses-api", providerFamilyLabel: "Responses API" };
 }
@@ -650,7 +731,7 @@ const mockModelsView = (ref: string) => {
         : nativeCache;
   return {
     profile: { id: name, name }, catalogSupported: catalog, ...(!LEGACY && p.cliKind === "claude" ? { autoCompactApplies: false } : {}), catalogPresent: catalog && p.models.length > 0, selectedModel: (p.config.model as string) ?? (p.cliKind === "claude" ? "sonnet" : null),
-    modelsSource, modelsUnavailableReason: null, ...(!LEGACY ? { modelVariantsSupported: variants, discoverySupported: p.authKind === "apiKey" } : {}),
+    modelsSource, modelsUnavailableReason: null, ...(!LEGACY ? { modelVariantsSupported: variants, discoverySupported: p.authKind === "apiKey", modelVisibilitySupported: p.cliKind !== "claude" } : {}),
     ...(!LEGACY ? { followsUpstream, catalogOverlay: modelsSource.kind === "overlay" ? { entries: p.models.filter((m) => m.requestModel).length, migratedFrom: null } : null, unavailableModels: p.unavailable ?? [] } : {}),
     profileOverrides: { modelContextWindow: profileWindow, modelAutoCompactTokenLimit: profileCompact },
     ...(MODEL_CONTEXT_V1_SCENE ? v1ModelsFields(p.cliKind) : {}),
@@ -662,7 +743,7 @@ const mockModelsView = (ref: string) => {
       const window = profileWindow ? Math.min(profileWindow, m.maxContextWindow ?? profileWindow) : m.contextWindow;
       const compactRaw = profileCompact ?? m.autoCompactTokenLimit;
       return {
-        ...(({ ctxOwner: _o, ctxPreserved: _p, ...wire }) => wire)(m as BRow & MockModel), ...(MODEL_CONTEXT_B_SCENE && p.cliKind !== "claude" && p.cliKind !== "dsh" && p.cliKind !== "kimi" ? (({ effective: _e, ...b }) => b)(bRowFields(m as BRow, p.config)) : {}), effectiveContextWindowPercent: null, isDefault: m.id === ((p.config.model as string) ?? (p.cliKind === "claude" ? "sonnet" : null)), discovered: true, ...(LEGACY ? {} : { entryDisplayName: p.modelNames?.[m.id] ?? null }),
+        ...(({ ctxOwner: _o, ctxPreserved: _p, ...wire }) => wire)(m as BRow & MockModel), ...(MODEL_CONTEXT_B_SCENE && p.cliKind !== "claude" && p.cliKind !== "dsh" && p.cliKind !== "kimi" ? (({ effective: _e, ...b }) => b)(bRowFields(m as BRow, p.config)) : {}), effectiveContextWindowPercent: null, isDefault: m.id === ((p.config.model as string) ?? (p.cliKind === "claude" ? "sonnet" : null)), discovered: true, ...(LEGACY ? {} : { entryDisplayName: p.modelNames?.[m.id] ?? null, visibility: m.visibility ?? (m.hidden ? "hide" : "list"), visibilityOwnerSet: m.visibilityOwnerSet ?? false, revision: m.revision ?? mockRevision(1) }),
         effective: p.cliKind === "claude" ? {
           contextWindow: LEGACY ? null : m.contextWindow, contextWindowSource: !LEGACY && m.contextWindow ? "reference" : "unknown",
           autoCompactTokenLimit: null, autoCompactTokenLimitSource: "notApplicable",
@@ -802,7 +883,7 @@ function session(id: string, name: string, over: { status?: string; turn?: strin
       lastEventAt: new Date(Date.now() - Math.random() * 3_600_000).toISOString(),
       lastError: null,
     },
-    runtimeDefaults: null,
+    runtimeDefaults: MOCK_SPEED[id] && !LEGACY ? { serviceTier: MOCK_SPEED[id] } : null,
     activity,
     focus: null,
     management: null,
@@ -884,14 +965,55 @@ const DSH_R264 = DSH_SCENE && new URLSearchParams(location.search).get("dshAgent
  * still says `billing: "unavailable"` (that note is about the occupancy figure): no billing hint, context meter shown.
  */
 const DSH_BILLING = DSH_SCENE && new URLSearchParams(location.search).get("dshAgent") === "billing";
+/**
+ * `?dshAgent=parity` (runtime parity, 2026-12-01): the DSH chat also has a turn with an image (on deepseek-flash) and a last
+ * turn that failed on the provider's rate limit as the DSH adapter reports it — `code: "RATE_LIMIT"`, `status: 429`, no
+ * message (dsh-runtime) — and its window is the real 1,048,576.
+ */
+const DSH_PARITY = DSH_SCENE && new URLSearchParams(location.search).get("dshAgent") === "parity";
+/** `?kimiAgent`: a Kimi Code chat (kimi-acp-subset): no permission modes (Kimi's tool approval), images on kimi-k2.5. */
+const KIMI_SCENE = !LEGACY && typeof location !== "undefined" && new URLSearchParams(location.search).has("kimiAgent");
+function kimiSession(): SessionResource {
+  const base = session("kimi-agent", "Kimi", { profile: "kimi", output: "已按 Kimi 的工具许可改好两个文件。", idle: 1 });
+  return { ...base, native: { threadId: "thread-kimi-agent", schema: {
+    protocol: "kimi-acp-subset", majorVersion: 1, version: "1.2.0", sha256: "", channel: "experimental",
+    capabilities: { experimentalApi: true, features: { turnSteer: false, threadFork: true, threadRevert: true, threadDelete: true, contextOccupancy: true, billingUsage: false, textInputOnly: false, imageInput: true } }, extensions: [],
+  } }, runtime: { ...base.runtime, backend: "kimi", threadSettings: MOCK_SETTINGS.kimi! } };
+}
 function dshSession(): SessionResource {
-  const base = session("dsh-agent", "DeepSeek", { profile: "dsh", output: dshTurns()[1]!.items[1]!.text, idle: 1 });
+  const base = session("dsh-agent", "DeepSeek", { profile: "dsh", output: (dshTurns()[1]!.items[1] as { text?: string }).text ?? "", idle: 1 });
   return { ...base, native: { threadId: "thread-dsh-agent", schema: {
     protocol: "dsh-acp-subset", majorVersion: 1, version: "0.2.1-rc.3", sha256: "", channel: "experimental",
     capabilities: { experimentalApi: true, features: DSH_R264
       ? { turnSteer: false, threadFork: false, threadRevert: false, threadDelete: false, contextOccupancy: true, billingUsage: false, textInputOnly: true, imageInput: false }
       : { turnSteer: false, threadFork: true, threadRevert: true, threadDelete: true, contextOccupancy: true, billingUsage: DSH_BILLING, textInputOnly: false, imageInput: true } }, extensions: [],
   } }, runtime: { ...base.runtime, backend: "dsh", threadSettings: MOCK_SETTINGS.dsh! } };
+}
+/** r308 `?variants&agy`: an Antigravity-kind Profile and a Gemini agent mid-turn (thinking, a tool, an approval; busy sends queue). */
+/** `&agyQueue`: no pending approval, so the composer (and its busy-send queue hint) shows. */
+const AGY_ASK_SESSION = typeof location !== "undefined" && new URLSearchParams(location.search).has("agyQueue") ? "agy-agent-no-ask" : "agy-agent";
+function agySession(): SessionResource {
+  const base = session("agy-agent", "Gemini-Lab", { profile: "gemini-google", turn: "agy-turn-2", tool: "$ pnpm exec vitest run test/quota.test.ts" });
+  return { ...base, native: { threadId: "thread-agy-agent", schema: {
+    protocol: "antigravity-acp-subset", majorVersion: 1, version: "1.4.0", sha256: "", channel: "experimental",
+    capabilities: { experimentalApi: true, features: { turnInterrupt: true, turnSteer: false, imageInput: true, textInputOnly: false, threadSettingsUpdate: true, contextOccupancy: true, threadFork: false, threadRevert: false, threadDelete: false, billingUsage: false } }, extensions: [],
+  } }, runtime: { ...base.runtime, backend: "antigravity", threadSettings: MOCK_SETTINGS["gemini-google"]! } };
+}
+function agyTurns() {
+  const at = Date.now() / 1000;
+  return [
+    { id: "agy-turn-1", status: "completed", startedAt: at - 900, completedAt: at - 840, items: [
+      { type: "userMessage", id: "agy-u1", content: [{ type: "text", text: "Read lib/quota.ts and tell me how gauge names are chosen." }] },
+      { type: "reasoning", id: "agy-r1", summary: ["**Reading the gauge naming**\n\nThe names come from gaugeName / gaugeLabel; fixed ids get app-language names."], content: [] },
+      { type: "commandExecution", id: "agy-c1", command: "rg -n \"gaugeName\" apps/desktop/src/renderer/src/lib/quota.ts", status: "completed", exitCode: 0, durationMs: 210, aggregatedOutput: "apps/desktop/src/renderer/src/lib/quota.ts:226: export function gaugeName(" },
+      { type: "agentMessage", id: "agy-a1", text: "gaugeName picks an app-language name for fixed ids (Codex credits, Gemini windows); otherwise the reader's own label. gaugeLabel adds the window caption." },
+    ] },
+    { id: "agy-turn-2", status: "inProgress", startedAt: at - 60, items: [
+      { type: "userMessage", id: "agy-u2", content: [{ type: "text", text: "Run the quota tests, then fix anything that fails." }] },
+      { type: "reasoning", id: "agy-r2", summary: [], content: ["Running the quota tests first; any failure decides what to change."] },
+      { type: "commandExecution", id: "agy-c2", command: "pnpm exec vitest run test/quota.test.ts", status: "inProgress", aggregatedOutput: "" },
+    ] },
+  ];
 }
 // r266 (?variants): a Kimi-kind Profile signed in with the Kimi account "Work" (modules/kimi-accounts/mock.ts).
 // Composer profile/model mentions: deterministic data, no credentials or provider requests.
@@ -900,13 +1022,17 @@ if (PROFILE_MENTION_SCENE) {
   mockProfiles.Ada = { name: "Ada", authKind: "chatgpt", apiKeyPresent: false, color: "#7966db", allowSwitch: null,
     config: { model: "gpt-6.1-sol" }, models: [mockModel("gpt-6.1-sol", 400_000), mockModel("gpt-6-astra", 400_000, { supportedReasoningEfforts: ["low", "high", "max"], defaultReasoningEffort: "high" }), mockModel("gpt-6-luna", 400_000, { supportedReasoningEfforts: [], defaultReasoningEffort: null })] };
 }
+if (VARIANTS_SCENE && AGY_SCENE) mockProfiles["gemini-google"] = { name: "gemini-google", cliKind: "antigravity", authKind: "none", apiKeyPresent: false, color: "#4285f4", allowSwitch: null, config: {}, models: [] };
 if (VARIANTS_SCENE) mockProfiles["kimi-work"] = { name: "kimi-work", cliKind: "kimi", kimiAccount: "ka-work7k2m9q", authKind: "none", apiKeyPresent: false, color: "#1f1f1f", allowSwitch: null, config: {}, models: [] };
+if (KIMI_SCENE) mockProfiles.kimi = { name: "kimi", cliKind: "kimi", kimiAccount: null, authKind: "none", apiKeyPresent: false, color: null, allowSwitch: null, config: { model: "kimi-k2.5", modelReasoningEffort: "high" },
+  models: [mockModel("kimi-k2.5", 262_144, { inputModalities: ["text", "image"], supportedReasoningEfforts: ["low", "high"] }), mockModel("kimi-k2-turbo", 262_144, { supportedReasoningEfforts: ["low", "high"] })] };
 if (DSH_SCENE) mockProfiles.dsh = { name: "dsh", cliKind: "dsh", authKind: "none", apiKeyPresent: false, color: null, allowSwitch: null, options: { dsh: { model: "deepseek-flash", reasoningEffort: "high", apiKeyEnv: "DEEPSEEK_API_KEY" } }, config: { model: "deepseek-flash", modelReasoningEffort: "high" },
   models: [mockModel("deepseek-flash", 1_000_000, { inputModalities: ["text", "image"], supportedReasoningEfforts: ["off", "low", "high", "max"] }), mockModel("deepseek-v4-pro", 1_000_000, { supportedReasoningEfforts: ["off", "low", "high", "max"] })] };
 
 // Opt-in @-mention scene: ?mentions adds two agents with cutex-form ids (mock ids like "mika" cannot be mentioned —
-// lib/agentMentions), one with an emoji avatar, one with a name that needs markdown escaping; Kai's thread then
+// cutex-client mentions/agentMentions), one with an emoji avatar, one with a name that needs markdown escaping; Kai's thread then
 // has an owner message mentioning both (as the wire form the composer sends).
+const PA_REQ_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("pareq");
 const MENTION_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("mentions");
 const MENTION_ASTRA = "cutex.ag-astra";
 const MENTION_STRIP = "cutex.41194d0d-0000-4000-8000-000000000001";
@@ -989,8 +1115,12 @@ let snapshot: SidebarSnapshot = {
     ...(OVERLOAD_RETRY_SCENE ? [session(OVERLOAD_RETRY_SESSION, "自动重试预览")] : []),
     ...(TURN_ERROR_SCENE ? [turnErrorResource(session(TURN_ERROR_SESSIONS[0], "刷新冲突", { profile: "gamma", idle: 2 })), turnErrorResource(session(TURN_ERROR_SESSIONS[1], "连接失败", { idle: 2 }))] : []),
     ...(DSH_SCENE ? [dshSession()] : []),
+    ...(VARIANTS_SCENE && AGY_SCENE ? [agySession()] : []),
+    ...(KIMI_SCENE ? [kimiSession()] : []),
     // Idle 5 minutes (just finished): a full row; Lead, idle 2 hours, folds into 「N 个空闲」.
     // A Profile the host's profile list does not carry (another host's, or not loaded): the composer chip still shows a face.
+    session("gemini-play", "Galbrena-Play", { profile: "Gemini", output: "好的，用 gemini-4-argon 继续。", idle: 2 }),
+    session("claude-play", "Claude-Play", { profile: "claude", output: "好的，用 Opus 继续。", idle: 1 }),
     session("widgets", "ui-widgets", { profile: "Ceobe", output: "在做 composer 脚部的 Profile 头像。", idle: 3 }),
     withCodexImageInput(session("eva", "Eva", { profile: "gamma", output: "收到，我切到生成的类型上。顺便通知 Mika 开始做 composer。", idle: 5 })),
     session("alden", "Alden", { turn: "turn-live", tool: "$ cargo build --locked --bin cutex" }),
@@ -1191,6 +1321,11 @@ if (typeof location !== "undefined" && (new URLSearchParams(location.search).has
   for (const name of ["demo-ui-r3", "demo-quant-config-r1", "demo-quant-engine-r1", "demo-quant-integration-r1", "demo-quant-review-r1", "demo-analysis-retina-r1", "demo-analysis-public-r1", "demo-analysis-spatial-r1", "demo-analysis-protocol-r1", "demo-polyadb-human-glm-r1", "demo-kidney-glm-r2", "demo-heart-nuclei-claude-r3"])
     projectSessions.push([session(`${name}-sid`, name, { cwd: "D:\\Research\\demo" }), "demo"]);
 }
+// `?paOwner` (owner 2026-11-28, PA 小爱): an r299 personal assistant as cutex makes one — its session named after the
+// PA row id, in its own coordination project (display name 小爱, badge PA), its cwd the PA workspace. The PA record is
+// modules/personal-assistants/mock.ts (same ids).
+const PA_OWNER = typeof location !== "undefined" && new URLSearchParams(location.search).has("paOwner");
+if (PA_OWNER) projectSessions.push([session("pa-cc6ad18163d0468f92bd5ad861e34449", "pa-cc6ad18163d0468f92bd5ad861e34449", { cwd: "C:\\Users\\sam\\.cutex\\personal-assistant-workspaces\\pa-cc6ad18163d0468f92bd5ad861e34449", output: "早上好，今天有 2 件事等你确认。", idle: 4 }), "pa-cc6ad18163d0468f92bd5ad861e34449-home"]);
 // `?bigproject`: a big project (DEMO, 51 online members all named "demo-…"; sidebar density): a running
 // Director, 4 running, one in error, 12 active in the last half hour, 33 idle for hours.
 const BIG_PROJECT = typeof location !== "undefined" && new URLSearchParams(location.search).has("bigproject");
@@ -1269,6 +1404,7 @@ snapshot = {
       { project_id: "chores", authority_epoch: 1, director_cutex_session_id: null, presentation: { display_name: "Chores", badge_label: "CH", color: "cyan" }, active_member_count: 1, lifecycle: "active" },
       { project_id: "demo-cs", authority_epoch: 1, director_cutex_session_id: null, presentation: { display_name: "DEMO-CS", badge_label: "CS", color: "#f4a6b0" }, active_member_count: 1, lifecycle: "active" },
       { project_id: "vcc-2026", authority_epoch: 1, director_cutex_session_id: null, presentation: { display_name: "VCC-2026", badge_label: "VC", color: "#a89f8a" }, active_member_count: 1, lifecycle: "active" },
+      ...(PA_OWNER ? [{ project_id: "pa-cc6ad18163d0468f92bd5ad861e34449-home", authority_epoch: 1, director_cutex_session_id: null, presentation: { display_name: "小爱", badge_label: "PA", color: "blue" }, active_member_count: 1, lifecycle: "active" as const }] : []),
       ...(BIG_PROJECT ? [{ project_id: "scp", workspace_root: "/srv/scp", authority_epoch: 1, director_cutex_session_id: "demo-dir", presentation: { display_name: "DEMO", badge_label: "SC", color: "magenta" }, active_member_count: 51, lifecycle: "active" as const }] : []),
       ...rosterScaleProjects.map((x) => ({ project_id: x.id, workspace_root: `/srv/${x.id}`, authority_epoch: 1, director_cutex_session_id: x.director, presentation: { display_name: x.name, badge_label: x.badge, color: x.color }, active_member_count: x.members, lifecycle: "active" as const })),
     ],
@@ -1350,6 +1486,18 @@ const external = (id: string, senderId: string, senderName: string, text: string
   namespace: "external",
   output: JSON.stringify({ source: { kind: "agent", id: senderId }, type: "message", text: `Message Type: MESSAGE\nPayload:\n${text}` }),
   externalInputView: { schema: "cutex.agent-message.v1", data: { senderId, senderName, deliveryMode: mode } },
+});
+
+/** An alarm external_event without a cutex.alarm.v1 body (hosts before r302 / a routing-approval alarm). */
+const mockAlarm = (id: string, payload: string) => ({
+  type: "functionCallOutput",
+  id,
+  name: "external_event",
+  namespace: "external",
+  output: JSON.stringify({ source: { kind: "service", id: "Cutex Alarm" }, type: "ALARM", text: `Message Type: ALARM
+Payload:
+${payload}` }),
+  externalInputView: null,
 });
 
 // ---- agent messages v2 (留言 / 唤醒; capability agent-messages-v2, not under ?legacy) ----
@@ -1476,7 +1624,7 @@ const threadRead = {
         items: [
           // Sent images: a pasted one (data URL) and one cutex stored on the host (read through hostFile);
           // 编辑并重发 puts them back into the composer with the text.
-          { type: "userMessage", id: "u1", content: [{ type: "text", text: "把侧边栏改成 IM 风格，按项目分组。" }, { type: "image", url: PNG_1PX }] },
+          { type: "userMessage", id: "u1", content: [{ type: "text", text: "把侧边栏改成 IM 风格，按项目分组。" }, { type: "image", url: PNG_1PX }, { type: "text", text: "附件引用：cutex:attachment/6b1d2f40-8c1e-4a57-9d3b-2f7e0c9a1b11" }], attachmentRefs: [{ ref: "cutex:attachment/6b1d2f40-8c1e-4a57-9d3b-2f7e0c9a1b11", mime: "image/png", size: 2123, inputIndex: 1 }] },
           { type: "commandExecution", id: "c1", command: "rg -n \"Sidebar\" apps/desktop/src", status: "completed", aggregatedOutput: "apps/desktop/src/renderer/src/components/Sidebar.tsx:1: ..." },
           {
             type: "agentMessage",
@@ -1520,7 +1668,7 @@ const threadRead = {
         startedAt: now - 200,
         completedAt: now - 110,
         items: [
-          { type: "userMessage", id: "u3", content: [{ type: "text", text: "修一下队列 flush 的竞态，然后跑测试。" }, { type: "localImage", path: "/home/alex/.cutex/attachments/eva/flush-race.png" }] },
+          { type: "userMessage", id: "u3", content: [{ type: "text", text: "修一下队列 flush 的竞态，然后跑测试。" }, { type: "localImage", path: "/home/alex/.cutex/attachments/eva/flush-race.png" }], attachmentRefs: [{ ref: "cutex:attachment/0c9e7a52-3b6d-4f18-a2c4-91d5e8f7b222", mime: "image/png", size: 48211, inputIndex: 1 }] },
           { type: "reasoning", id: "r31", summary: [], content: ["先看 flush 的调用点：server.rs 的 dispatch_queue_flush，还有 user_input 里那一处。\n\n两个 flush 并发时，如果没校验 revision，同一批消息会投递两次。先跑一遍测试确认。"] },
           { type: "commandExecution", id: "c31", command: "rg -n \"queue/flush\" src", status: "completed", exitCode: 0, durationMs: 300, aggregatedOutput: "src/management/v2/server.rs:3830: fn dispatch_queue_flush(" },
           { type: "commandExecution", id: "c32", command: "sed -n 3830,3890p src/management/v2/server.rs", status: "completed", exitCode: 0, durationMs: 120, aggregatedOutput: "fn dispatch_queue_flush(\n    ..." },
@@ -1553,6 +1701,21 @@ const threadRead = {
           { type: "mcpToolCall", id: "m31dx1", server: "cutex", tool: "delegation_close", status: "completed", arguments: { delegation: "ask-run", outcome: "abandoned" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true }) }], structuredContent: { ok: true } } },
           { type: "mcpToolCall", id: "m31dx2", server: "cutex", tool: "delegation_reopen", status: "completed", arguments: { delegation: "ask-run", note: "CAS 冲突时的重试还没覆盖" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true }) }], structuredContent: { ok: true } } },
           { type: "mcpToolCall", id: "m31dx3", server: "cutex", tool: "delegation_close", status: "completed", arguments: { delegation: "delegation-536a74", outcome: "abandoned" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true }) }], structuredContent: { ok: true } } },
+          // Owner 2026-11-28: a revision note to a long-named handler (the name kept its room, the title follows the ·),
+          // a plain note and a delegation with a link, to the same agent.
+          { type: "mcpToolCall", id: "m31dx4", server: "cutex", tool: "agent_tell", status: "completed", arguments: { delegation: "delegation-5fa1c2", text: "个人助理: sidebar top group, PA name/avatar/rename, agenda tz workaround → 一起改" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, deliveryKind: "note", name: "state-surfaces-review", to: "state-surfaces-review", delegation: "delegation-5fa1c2", title: "个人助理: sidebar top group, PA name/avatar/rename, agenda tz workaround", target: "state-surfaces-review" }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "m31dx5", server: "cutex", tool: "agent_tell", status: "completed", arguments: { to: "state-surfaces-review", text: "顺便看一下侧栏置顶组的间距" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, deliveryKind: "note", name: "state-surfaces-review", to: "state-surfaces-review" }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "m31dx6", server: "cutex", tool: "agent_delegate", status: "completed", arguments: { target: "state-surfaces-review", title: "核对接下来面板的状态文案", text: "## 目标\n按 registry 2.13 逐条核对「接下来」面板里每种状态的文案和按钮，列出与 registry 不一致的地方。\n\n## 范围\n- 只看 nextUpRegistry 里登记的 23 种状态，中英两种语言都要看\n- 对照 docs/design/next-up-registry.md 的「原话」一栏\n- 不改代码，只出清单\n\n## 交付\n1. 一张表：状态 id、当前文案、registry 原话、建议\n2. 截图放 .claude/previews/next-up-review/\n3. 标出需要主人决定的项", attachments: ["cutex:attachment/6b1d2f40-8c1e-4a57-9d3b-2f7e0c9a1b11"] }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, delegation: "delegation-9b2e41", target: "state-surfaces-review", title: "核对接下来面板的状态文案" }) }], structuredContent: null } },
+          // owner-attachment-forward-v1: a tell that forwards the owner's image, and one cutex refused (another host's member).
+          { type: "mcpToolCall", id: "m31dx7", server: "cutex", tool: "agent_tell", status: "completed", arguments: { to: "mika", text: "主人发的竞态截图，看下第二个 flush", attachments: ["cutex:attachment/0c9e7a52-3b6d-4f18-a2c4-91d5e8f7b222"] }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, deliveryKind: "note", name: "Mika", to: "mika" }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "m31dx8", server: "cutex", tool: "agent_delegate", status: "completed", arguments: { target: "remote-reviewer", title: "看截图", text: "看这张图", attachments: ["cutex:attachment/0c9e7a52-3b6d-4f18-a2c4-91d5e8f7b222"] }, result: { content: [{ type: "text", text: JSON.stringify({ ok: false, status: "no_write", code: "attachmentForwardDenied", detail: "This image can only be forwarded to a local project member." }) }], structuredContent: null, isError: true } },
+          // Images another Director forwarded to this agent: one model saw them (v3 images), one could not (text fallback).
+          { type: "functionCallOutput", id: "x-fwd-1", name: "external_event", namespace: "external",
+            output: JSON.stringify({ source: { kind: "agent", id: "alden" }, type: "message", text: "Message Type: MESSAGE\nPayload:\n主人给的侧栏草图，按这个改。", images: [{ attachmentRef: "cutex:attachment/6b1d2f40-8c1e-4a57-9d3b-2f7e0c9a1b11", mime: "image/png", size: 2123, origin: { kind: "owner", sessionId: "alden", messageId: "msg-owner-1" } }] }),
+            externalInputView: { schema: "cutex.agent-message.v1", data: { senderId: "alden", senderName: "Alden", deliveryMode: "after_turn" } } },
+          { type: "functionCallOutput", id: "x-fwd-2", name: "external_event", namespace: "external",
+            output: JSON.stringify({ source: { kind: "agent", id: "alden" }, type: "message", text: "Message Type: MESSAGE\nPayload:\nTethys 上主人发的报错截图。\n附件：cutex:attachment/8a7b6c5d-1e2f-4a3b-8c9d-0e1f2a3b4c55（此模型无法看图）", attachments: [{ attachmentRef: "cutex:attachment/8a7b6c5d-1e2f-4a3b-8c9d-0e1f2a3b4c55", mime: "image/jpeg", size: 184320, origin: { kind: "owner", hostId: "inst-remote", hostLabel: "Remote", sessionId: "alden", messageId: "msg-owner-2" } }, { attachmentRef: "cutex:attachment/9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b66", mime: "image/png", size: 96512, origin: { kind: "owner", hostId: "inst-remote", hostLabel: "Remote", sessionId: "alden", messageId: "msg-owner-2" } }] }),
+            externalInputView: { schema: "cutex.agent-message.v1", data: { senderId: "alden", senderName: "Alden", deliveryMode: "after_turn" } } },
           { type: "mcpToolCall", id: "m31e", server: "cutex", tool: "agent_tell", status: "completed", arguments: { to: "Alden", text: "release 构建好了，可以 smoke test" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: false, status: "response_uncertain", code: "bus_timeout", detail: "agent bus did not confirm delivery within 10s; the note may or may not have arrived" }) }], structuredContent: null } },
           { type: "mcpToolCall", id: "m31f", server: "cutex", tool: "agent_create", status: "completed", arguments: { name: "release-checker" }, result: { content: [], structuredContent: { ok: false, status: "approval_required", state: "pendingReview", code: "approval_required", detail: "creating an agent needs the owner's approval" } } },
           // Failed agent_create, Management envelope: Codex shape (status failed, no item error) and Claude-adapter shape (generic item error).
@@ -1570,10 +1733,75 @@ const threadRead = {
             externalInputView: { schema: "cutex.task-assignment.v1", data: { assignmentId: "as-9", taskId: "task-release", taskRevision: 1, projectId: "waveline", title: "发布说明里补上桌面端", coordinatorCutexSessionId: "wave-director", coordinatorName: "Wave-Director" } },
           },
           external("x31", "mika", "Mika", "queue 面板那边我已经接上新的 revision 字段了。"),
+          // Alarms as cutex sends them (owner 2026-12-02): a routing-approval alarm (one compact row, lib/alarmText) and a plain reminder.
+          mockAlarm("x31r", `[Project routing approval requested] ${JSON.stringify({ approvalId: "routing-approval-7f3a", briefPreview: "把 r289 的发布说明翻成英文。保留版本号和链接，术语按 GLOSSARY。", delegationId: "ask-7f3a", projectId: "cutex-desktop", requestDigest: "sha256:9c1e", requester: { hostId: "mock", id: "lead" }, revision: 1, target: { hostId: "mock", id: "mika" } })}
+The owner must approve this routing before the delegation starts. Do not retry the delegation; wait for the decision.`),
+          mockAlarm("x31p", "检查夜间构建结果，失败就把日志路径发给主人。"),
           ...(LEGACY ? [] : [externalV2("x31v2", "wave-director", "Wave-Director", "release notes 草稿放在 docs/release-notes.md 了，桌面端那一节留给你补。", "note", { narrowerCapabilities: true, replyOnly: true })]),
           { type: "agentMessage", id: "a32", text: "修好了：flush 现在带 `expectedRevision`，并发 flush 会被拒绝而不是重复投递。测试 41/41 通过；ACL 不稳定的问题交给了一个子 agent 在查。\n\n文件链接：[issue report](</home/alex/.cutex/reports/issue 42.md>) · [ACL 笔记](~/notes/acl.md) · [日志](file:///C:/Users/sam/scratch/log.txt:12) · [队列代码](src/queue.rs:88) · [AGENTS](D:/Apps/cutex-desktop/AGENTS.md:3) · [vscode](vscode://file/x)\n\n验收材料：[完整验收记录](docs/acceptance/queue-flush/report.md) · [配置](package.json) · [截图](docs/acceptance/queue-flush/flush-before.png) · [参考图文件夹](image-references/cafe-stile) · [项目目录](/home/alex/projects)\n\n![修复后的队列面板](C:/Users/sam/Pictures/flush-after.png)\n\n![架构图](docs/acceptance/queue-flush/arch.svg) ![旧截图](docs/acceptance/queue-flush/missing.png)" },
         ],
       },
+      // `?rows` (owner 2026-12-03 「为啥这些间距都不一样」): a reply, received notes in a row, then the next turn's work rows.
+      ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("rows") ? [
+      {
+        id: "turn-rows1", status: "completed", startedAt: now - 3000, completedAt: now - 2960,
+        items: [
+          { type: "userMessage", id: "turn-rows1-u", content: [{ type: "text", text: "汇总一下手机这边的情况。" }] },
+          { type: "agentMessage", id: "turn-rows1-a", text: "手机这边要你帮忙：要修好手机上的 @ 共享和批准建项，Waveline 得改用新版共享代码并重新打包。\n\n还在等你回复：项目页的两个问题，以及智能体视图要不要合并。" },
+        ],
+      },
+      {
+        id: "turn-rows2", status: "completed", startedAt: now - 2600, completedAt: now - 2569,
+        items: [
+          externalV2("rows-x1", "mika", "Mika", "给 long-session-ui 的历史字段已写入 docs/owner-attachment-forward-v2.md：每张图 origin.hostId / hostLabel。"),
+          externalV2("rows-x2", "alden", "Alden", "角色 6a10e92e 剩余定向通过：纯库 2/2、工具目录规则 1/1、SQLite ratchet 1/1。"),
+          externalV2("rows-x3", "mika", "Mika", "路由核对发现：CurrentProjectMembership 只有本机 session/project/revision，远端 asks 不带。"),
+          externalV2("rows-x4", "mika", "Mika", "已核对 mention_grants/mod.rs:90，现有逐收件人图片附件权限只接受固定版本 artifact。", "wake"),
+          { type: "reasoning", id: "rows-r", summary: [], content: ["I'm settling the PA-to-PA case conservatively: it keeps the existing artifact-grant requirement."] },
+          { type: "mcpToolCall", id: "rows-t1", server: "cutex", tool: "agent_tell", status: "completed", arguments: { to: "mika", text: "口径确定（保守）：1. 主管→远端成员：既然现有记录不能证明同一主机限定项目，本阶段先拒绝。" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, deliveryKind: "note", name: "Mika", to: "mika" }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "rows-t2", server: "cutex", tool: "agent_tell", status: "completed", arguments: { to: "alden", text: "附件引用第 3 阶段：桌面 + 手机界面 → 补充（来自 mention-grant-study 的第 2 阶段契约）" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, deliveryKind: "note", name: "Alden", to: "alden" }) }], structuredContent: null } },
+          { type: "commandExecution", id: "rows-c", command: "cd /d/Programs/cutex-desktop; echo \"- 12-03 attachments phase 2 decision (Director)\" >> PROGRESS.md", status: "completed", exitCode: 0, durationMs: 1000, aggregatedOutput: "" },
+          { type: "agentMessage", id: "rows-a", text: "PA 换主管、授予 deputy 权限的后端已经全部验收通过。" },
+        ],
+      },
+      ] : []),
+      // `?toolsplit` (智能体互动单独显示): a turn of 5 tools + agent_delegate + 5 tools, and one with tell + owner_notify.
+      ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("toolsplit") ? [
+      {
+        id: "turn-ts1", status: "completed", startedAt: now - 900, completedAt: now - 840,
+        items: [
+          { type: "userMessage", id: "turn-ts1-u", content: [{ type: "text", text: "把 r302 的发布清单核一遍，smoke test 交给 Mika。" }] },
+          { type: "commandExecution", id: "tsa1", command: "rg -n release_kit docs", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsa2", command: "git log --oneline -5", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsa3", command: "cat docs/STATUS.md", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsa4", command: "git branch --merged main", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsa5", command: "ls releases", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "mcpToolCall", id: "tsd", server: "cutex", tool: "agent_delegate", status: "completed", arguments: { target: "Mika", title: "补 r302 套件的 smoke test", text: "按 STATUS 的发布队列补 smoke test" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: false, status: "no_write", code: "busy", detail: "Mika already has an open delegation from you (d-7); close or wait for it first" }) }], structuredContent: null }, isError: true },
+          { type: "commandExecution", id: "tsb1", command: "git diff --stat main", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsb2", command: "pnpm -r typecheck", status: "completed", exitCode: 0, durationMs: 41000, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsb3", command: "rg -n smoke scripts", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsb4", command: "cat scripts/smoke.ps1", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsb5", command: "git status --short", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "agentMessage", id: "turn-ts1-a", text: "Mika 手上已有一个委托，smoke test 我先自己补了，清单已核对。" },
+        ],
+      },
+      {
+        id: "turn-ts2", status: "completed", startedAt: now - 700, completedAt: now - 640,
+        items: [
+          { type: "userMessage", id: "turn-ts2-u", content: [{ type: "text", text: "构建好就告诉 Alden 和我。" }] },
+          { type: "commandExecution", id: "tsc1", command: "git fetch", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsc2", command: "git log --oneline origin/main -3", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsc3", command: "pnpm build", status: "completed", exitCode: 0, durationMs: 52000, aggregatedOutput: "ok" },
+          { type: "mcpToolCall", id: "tst", server: "cutex", tool: "agent_tell", status: "completed", arguments: { to: "Alden", text: "release 构建好了，可以 smoke test" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, deliveryKind: "note", name: "Alden", to: "Alden" }) }], structuredContent: null } },
+          { type: "commandExecution", id: "tsc4", command: "ls dist", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "commandExecution", id: "tsc5", command: "sha256sum dist/*.zip", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "mcpToolCall", id: "tsn", server: "cutex", tool: "owner_notify", status: "completed", arguments: { level: "info", text: "r302 套件已构建，等 Alden 的 smoke test" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, notified: true }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "tsr", server: "cutex", tool: "delegation_read", status: "completed", arguments: { delegation: "delegation-9b2e41" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, state: "running" }) }], structuredContent: null } },
+          { type: "commandExecution", id: "tsc6", command: "git tag -l r302*", status: "completed", exitCode: 0, durationMs: 400, aggregatedOutput: "ok" },
+          { type: "agentMessage", id: "turn-ts2-a", text: "已构建，告诉了 Alden，也通知了你。" },
+        ],
+      },
+      ] : []),
       {
         id: "turn-4",
         status: "inProgress",
@@ -1654,6 +1882,25 @@ const kaiRead = {
           { type: "agentMessage", id: "ka1", text: "忙时分叉和回退都灰掉；claude-r21 起分叉可以从实时记录里做，回退仍要等这一轮结束。" },
         ],
       },
+      // `?pareq` (owner 2026-11-29): the assistant's requests as cards in its conversation (modules/personal-assistants
+      // RequestToolRow): waiting (long, folded), sent by the owner, sent by rule, cancelled, replaced by a revision.
+      ...(PA_REQ_SCENE ? [{
+        id: "kai-tpa", status: "completed", startedAt: Date.now() / 1000 - 300, completedAt: Date.now() / 1000 - 240,
+        items: [
+          { type: "userMessage", id: "kpu", content: [{ type: "text", text: "这几件事交给桌面的主管：发布清单、权限页文案，托盘按钮那个不要了。" }] },
+          { type: "mcpToolCall", id: "kpc1", server: "cutex", tool: "pa_project_read", status: "completed", arguments: { projectId: "desktop" }, result: { content: [{ type: "text", text: "{}" }], structuredContent: null } },
+          { type: "mcpToolCall", id: "kpc2", server: "cutex", tool: "pa_request_list", status: "completed", arguments: { projectId: "" }, result: { content: [{ type: "text", text: "{}" }], structuredContent: null } },
+          { type: "mcpToolCall", id: "kpr1", server: "cutex", tool: "pa_request_prepare", status: "completed", arguments: {}, result: { content: [{ type: "text", text: JSON.stringify({ id: "dr-3d4e5f6a7b8c43a41526d7e8f9a0b1c2", assistantId: "pa-5c1f0e7a9b2d4c8e8f61a3b0d2c4e6f8", projectId: "desktop", projectRef: { instanceId: "inst-local", projectId: "desktop" }, outcome: "复核个人助理的权限页文案", constraints: "按 GLOSSARY 用词", sourceRef: "对话", director: { sessionId: "eva", epoch: 1 }, assistantRevision: 4, state: "awaitingOwner", revision: 1, updatedAt: new Date(Date.now() - 180 * 60_000).toISOString(), detail: null }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "kpr2", server: "cutex", tool: "pa_request_prepare", status: "completed", arguments: {}, result: { content: [{ type: "text", text: JSON.stringify({ id: "dr-7b8c9d0e1f2a47e8596ab1c2d3e4f5a6", assistantId: "pa-5c1f0e7a9b2d4c8e8f61a3b0d2c4e6f8", projectId: "desktop", projectRef: { instanceId: "inst-local", projectId: "desktop" }, outcome: "给托盘加一个助理按钮", constraints: "", sourceRef: "对话", director: { sessionId: "eva", epoch: 1 }, assistantRevision: 4, state: "awaitingOwner", revision: 1, updatedAt: new Date(Date.now() - 3000 * 60_000).toISOString(), detail: null }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "kpr3", server: "cutex", tool: "pa_request_prepare", status: "completed", arguments: {}, result: { content: [{ type: "text", text: JSON.stringify({ id: "dr-rule0a1b2c3d4e5f60718293a4b5c6d7", assistantId: "pa-5c1f0e7a9b2d4c8e8f61a3b0d2c4e6f8", projectId: "desktop", projectRef: { instanceId: "inst-local", projectId: "desktop" }, outcome: "汇总今天合并的桌面分支，晚上 8 点前给主管", constraints: "", sourceRef: "对话", director: { sessionId: "eva", epoch: 1 }, assistantRevision: 4, state: "queued", revision: 1, updatedAt: new Date(Date.now() - 3 * 60_000).toISOString(), detail: null }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "kpr4", server: "cutex", tool: "pa_request_prepare", status: "completed", arguments: {}, result: { content: [{ type: "text", text: JSON.stringify({ id: "dr-1b2c3d4e5f6a41829304b5c6d7e8f9a0", assistantId: "pa-5c1f0e7a9b2d4c8e8f61a3b0d2c4e6f8", projectId: "waveline", projectRef: { instanceId: "inst-local", projectId: "waveline" }, outcome: "排查 Waveline 的推送提醒", constraints: "", sourceRef: "对话", director: { sessionId: "wave-old", epoch: 1 }, assistantRevision: 4, state: "awaitingOwner", revision: 1, updatedAt: new Date(Date.now() - 50 * 60_000).toISOString(), detail: null }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "kpc3", server: "cutex", tool: "pa_project_read", status: "completed", arguments: { projectId: "waveline" }, result: { content: [{ type: "text", text: "{}" }], structuredContent: null } },
+          { type: "mcpToolCall", id: "kpr5", server: "cutex", tool: "pa_request_revise", status: "completed", arguments: {}, result: { content: [{ type: "text", text: JSON.stringify({ id: "dr-1b2c3d4e5f6a41829304b5c6d7e8f9a0", assistantId: "pa-5c1f0e7a9b2d4c8e8f61a3b0d2c4e6f8", projectId: "waveline", projectRef: { instanceId: "inst-local", projectId: "waveline" }, outcome: "检查 Waveline 的推送提醒在 iPad 上是否重复", constraints: "只读排查，先报告再改", sourceRef: "对话", director: { sessionId: "wave-old", epoch: 1 }, assistantRevision: 4, state: "awaitingOwner", revision: 2, updatedAt: new Date(Date.now() - 40 * 60_000).toISOString(), detail: null }) }], structuredContent: null } },
+          { type: "mcpToolCall", id: "kpc4", server: "cutex", tool: "pa_memory_write", status: "completed", arguments: { projectId: "r302-checklist" }, result: { content: [{ type: "text", text: "{}" }], structuredContent: null } },
+          { type: "mcpToolCall", id: "kpr6", server: "cutex", tool: "pa_request_prepare", status: "completed", arguments: {}, result: { content: [{ type: "text", text: JSON.stringify({ id: "dr-long0a1b2c3d4e5f60718293a4b5c6d7", assistantId: "pa-5c1f0e7a9b2d4c8e8f61a3b0d2c4e6f8", projectId: "desktop", projectRef: { instanceId: "inst-local", projectId: "desktop" }, outcome: "整理 r302 的发布清单，周五（12 月 4 日）前交给主人：\n1. 列出已合并但还没进套件的分支，标明负责人；\n2. 对照 STATUS 的发布队列，标出缺收据的项；\n3. Remote 和 EVA 的激活步骤按当前套件写，不用旧命令；\n4. 需要主人决定的事单独列在最后；\n5. 每一项附上对应的提交或收据链接。", constraints: "只读核对，不改发布脚本", sourceRef: "对话", director: { sessionId: "eva", epoch: 1 }, assistantRevision: 4, state: "awaitingOwner", revision: 1, updatedAt: new Date(Date.now() - 6 * 60_000).toISOString(), detail: null }) }], structuredContent: null } },
+          { type: "agentMessage", id: "kpa", text: "发布清单和推送排查等你确认（就在上面，点发送即可）；每日汇总按规则已经直接交给主管了；托盘按钮那条已取消。" },
+        ],
+      }] : []),
       {
         id: "kai-t2",
         status: "inProgress",
@@ -1782,6 +2029,20 @@ const MOCK_PENDING: Record<string, { message: { id: number; method: string; para
       },
     },
   ],
+  // r308 ?agy: Google Antigravity asks before a networked install (its own approval rules).
+  [AGY_ASK_SESSION]: [
+    {
+      message: {
+        id: 61,
+        method: "item/commandExecution/requestApproval",
+        params: {
+          kind: "command", threadId: "thread-agy-agent", turnId: "agy-turn-2", itemId: "agy-c3", startedAtMs: Date.now(), environmentId: null,
+          command: "pnpm add -D @vitest/coverage-v8", cwd: "D:\\Apps\\cutex-desktop", reason: "installs a package from the network",
+          availableDecisions: ["accept", "decline", "cancel"],
+        },
+      },
+    },
+  ],
   // Quick chats default to on-request approval: the dock must surface the native approval.
   "chat-rust": [
     {
@@ -1848,6 +2109,25 @@ if (snapshot.active[1]) {
   const s = snapshot.active[1];
   Object.assign(s, { formalAgentName: s.formalAgentName ?? s.displayName, displayNameOverride: "小侦探", displayName: "小侦探", avatar: LEGACY ? { kind: "emoji", value: "🦉" } : { kind: "emoji", value: "🦉", color: "#7950f2" } });
 }
+// `?paCreated` (owner 2026-11-30, the 独立智能体 filter): standalone agents carry who created them (cutex createdBy). The
+// 生活助理 (Kai) made ui-widgets, 小侦探 and a few AUTO_ agents, the 研究助理 made other AUTO_ ones (one running), the owner
+// made scratch and Galbrena-Play; the Director Eva made AUTO_nightly-sync (only under 全部). The workstation's Ops was made
+// by its own assistant 岸宝 (modules/personal-assistants/mock.ts). Add `paOwner` for 小爱 too.
+if (!LEGACY && typeof location !== "undefined" && new URLSearchParams(location.search).has("paCreated")) {
+  const by = (id: string, createdBy: SessionResource["createdBy"]) => {
+    const s = [...snapshot.active, ...snapshot.retired].find((x) => x.cutexSessionId === id);
+    if (s) s.createdBy = createdBy;
+  };
+  const pa = (sessionId: string) => ({ kind: "agent" as const, cutexSessionId: sessionId });
+  for (const id of ["widgets", snapshot.active[1]?.cutexSessionId ?? "", "auto-0", "auto-2", "auto-5", "auto-9", "auto-14"]) by(id, pa("kai"));
+  for (const id of ["auto-3", "auto-4", "auto-7", "auto-11", "auto-20", "auto-21", "auto-25", ...Array.from({ length: 18 }, (_, i) => `auto-${22 + i}`).filter((x) => x !== "auto-25")]) by(id, pa("pa-research-session"));
+  for (const id of ["scratch", "gemini-play"]) by(id, { kind: "owner" });
+  by("auto-1", { kind: "agent", cutexSessionId: "eva", role: "director" });
+  // The 研究助理's AUTO_rollout-scan is running now (a listed row under its filter).
+  const scan = snapshot.active.find((x) => x.cutexSessionId === "auto-20");
+  if (scan) scan.runtime = { ...scan.runtime, status: "online" as typeof scan.runtime.status, activeTurnId: "auto-20-t1" };
+  if (new URLSearchParams(location.search).has("paOwner")) for (const id of ["auto-6", "auto-8"]) by(id, pa("pa-cc6ad18163d0468f92bd5ad861e34449"));
+}
 // `?oldportraits`: the other agents wear pictures of the retired overnight-test-v1 pack (Settings → 外观 → 头像风格
 // shows the 修复缺图 row; the sidebar shows same-family stand-ins).
 if (typeof location !== "undefined" && new URLSearchParams(location.search).has("oldportraits")) {
@@ -1871,6 +2151,20 @@ function dshTurns() {
     { type: "userMessage", id: `dsh-u${n}`, content: [{ type: "text", text: ask }] },
     { type: "agentMessage", id: `dsh-a${n}`, text: answer },
   ] });
+  if (DSH_PARITY) {
+    // A PNG sent while the chat ran deepseek-flash (it stays in the history after a switch to the text-only Pro).
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAAA4CAIAAACNJ2r1AAAAgklEQVR4nO3QsQmAMABFwYyTwjKlkzi7GwgWmcAN0kTIFw/eAI8rdWsaVJYfhAcIECBAgIIDBAgQIEDBAQI0CXTdXYMAAQIECFBwgAABAgQoOECAAAECFBygXwKdx/5WgAABAgQIEKCsAAECBAhQcIAAAfpKgAABAgQoOECAAAFa2QNe59B27FgGkAAAAABJRU5ErkJggg==";
+    return [
+      { ...turn(1, "Read this screenshot and say which button is cut off.", "The 发送 button on the right is clipped by 6 px at the toolbar edge.", 900), items: [
+        { type: "userMessage", id: "dsh-u1", content: [{ type: "text", text: "Read this screenshot and say which button is cut off." }, { type: "image", url: png }] },
+        { type: "agentMessage", id: "dsh-a1", text: "The 发送 button on the right is clipped by 6 px at the toolbar edge." },
+      ] },
+      turn(2, "Now list the follow-ups for the desktop.", "Model list from cutex, enable the model and effort controls, fork / revert / delete, image input, and a test that the new-agent page sends the variant.", 300),
+      { id: "dsh-turn-3", status: "failed", startedAt: at - 120, completedAt: at - 104, error: { code: "RATE_LIMIT", status: 429 }, items: [
+        { type: "userMessage", id: "dsh-u3", content: [{ type: "text", text: "Run the parity checks again." }] },
+      ] },
+    ];
+  }
   return [
     turn(1, "Summarise what changed in src/runtime/dsh this week.", "Three changes: live model / effort changes on an existing chat, image input on models that accept images, and fork / revert / delete for DSH agents.", 600),
     turn(2, "Now list the follow-ups for the desktop.", "Model list from cutex, enable the model and effort controls, fork / revert / delete, image input, and a test that the new-agent page sends the variant.", 300),
@@ -1882,8 +2176,24 @@ function mockThread(id: string): MockThread {
   if (TURN_ERROR_SCENE && (TURN_ERROR_SESSIONS as readonly string[]).includes(id)) return turnErrorThread(id);
   if (IMAGE_PATH_STEER_SCENE && (id === "eva" || id === "widgets")) return imagePathSteerThread(id);
   if (IMAGE_HEAVY && id === IMAGE_HEAVY_SESSION && imageHeavyThread()) return { thread: imageHeavyThread()! };
-  if (DSH_SCENE && id === "dsh-agent") return { thread: { id: "thread-dsh-agent", turns: dshTurns().filter((t, i, all) => { const cut = revertedFrom.get(id); const at = cut ? all.findIndex((x) => x.id === cut) : -1; return at < 0 || i < at; }), dshContext: { used: 24_000, size: 1_000_000, observedAt: "2026-10-25T01:00:00Z", source: "acp", billing: "unavailable" } } };
+  if (VARIANTS_SCENE && AGY_SCENE && id === "agy-agent") return { thread: { id: "thread-agy-agent", turns: agyTurns(), antigravityContext: { used: 182_000, size: 1_048_576, observedAt: "2026-12-01T01:00:00Z", source: "acp", billing: "unavailable" } } } as MockThread;
+  if (DSH_SCENE && id === "dsh-agent") return { thread: { id: "thread-dsh-agent", turns: dshTurns().filter((t, i, all) => { const cut = revertedFrom.get(id); const at = cut ? all.findIndex((x) => x.id === cut) : -1; return at < 0 || i < at; }), dshContext: { used: 24_000, size: DSH_PARITY ? 1_048_576 : 1_000_000, observedAt: "2026-10-25T01:00:00Z", source: "acp", billing: "unavailable" } } };
+  if (KIMI_SCENE && id === "kimi-agent") {
+    const at = Date.now() / 1000;
+    const turn = (n: number, ask: string, answer: string, ago: number) => ({ id: `kimi-turn-${n}`, status: "completed", startedAt: at - ago, completedAt: at - ago + 11, items: [
+      { type: "userMessage", id: `kimi-u${n}`, content: [{ type: "text", text: ask }] },
+      { type: "agentMessage", id: `kimi-a${n}`, text: answer },
+    ] });
+    return { thread: { id: "thread-kimi-agent", turns: [
+      turn(1, "Rename the two helper files and update their imports.", "Done: both files renamed and the three imports updated. Kimi asked before the edits, as its approval rules say.", 700),
+      { id: "kimi-turn-2", status: "failed", startedAt: at - 200, completedAt: at - 190, error: { message: "429 Too Many Requests: rate limit reached for kimi-k2.5", code: "RATE_LIMIT", status: 429 }, items: [
+        { type: "userMessage", id: "kimi-u2", content: [{ type: "text", text: "Now run the tests." }] },
+      ] },
+    ] } } as unknown as MockThread;
+  }
   if (MENTION_AGENTS_SCENE && id === "eva") return mentionAgentsThread();
+  // `?bubbles` (owner 2026-11-30): Eva's and Kai's conversations are the personal-assistants module's request scenes.
+  if ((BUBBLES_SCENE && (id === "eva" || id === "kai")) || ((PACREATE_SCENE || XH_SCENE) && id === "kai")) { const scene = moduleThread(id); if (scene) return scene as MockThread; }
   if (INLINE_CHIPS_SCENE && id === "wuwa-director") return inlineChipsThread();
   if (MEDIA_BLOBS_SCENE && id === "eva" && mediaBlobsThread()) return { thread: mediaBlobsThread()! };
   if (IMAGE_SWITCH_SCENE && id === "eva" && imageSwitchThread()) return imageSwitchThread()!;
@@ -2406,9 +2716,15 @@ function resumeAgentMock(sessionId: string): AgentPauseResult {
   return result;
 }
 
+/** A project pause holds the member (its `pauseReasons` project entry): the agent's own resume does not lift it. */
+function projectHeld(sessionId: string): boolean {
+  const reasons = (snapshot.active.find((x) => x.cutexSessionId === sessionId) as { pauseReasons?: { kind?: string }[] } | undefined)?.pauseReasons;
+  return !!reasons?.some((r) => r.kind === "project");
+}
+
 /** Like cutex: queued input is delivered at the turn boundary — unless the queue or the agent is paused. */
 function flushQueue(sessionId: string) {
-  if (pauses.has(sessionId) || agentPauses.has(sessionId)) return;
+  if (pauses.has(sessionId) || agentPauses.has(sessionId) || projectHeld(sessionId)) return;
   const next = queues.get(sessionId)?.shift();
   if (next) {
     busy.add(sessionId);
@@ -2637,6 +2953,31 @@ if (!LEGACY) {
   // runtime-gate-pause: Sora's last turn stopped on the Claude usage limit; the adapter closed its input
   // and refused a delegation result → 「已暂停：上一轮被中断，工具效果不确定 · 恢复」.
   asksPauses.set("sora", { since: agoIso(6 * 60), by: "owner", origin: "runtimeGate", stopHold: false });
+}
+// `?projectpause` (owner 2026-11-29): the Director Eva paused project cutex-desktop after the turn (everyone;
+// `?projectpause=owner`: the owner did — the run control's requestedBy, modules/delegations/mock.ts). Its
+// members carry cutex's `pauseReasons` project entry: Helper, Kai and the Director Eva still run their turn (本回合后暂停),
+// Lead, Mika and Sora are idle (已暂停); Eva has a paused queue and paused delegations whose resume cannot lift it. The run control and 恢复项目 are
+// modules/delegations/mock.ts (it clears these entries when the project resumes).
+const PROJECT_PAUSE_SCENE = !LEGACY && typeof location !== "undefined" && new URLSearchParams(location.search).has("projectpause");
+if (PROJECT_PAUSE_SCENE) {
+  const since = agoIso(4);
+  for (const id of ["eva", "alden", "mika", "sora", "kai", "lead", "helper"]) {
+    const resource = snapshot.active.find((x) => x.cutexSessionId === id);
+    if (resource) Object.assign(resource, { pauseReasons: [{ kind: "project", projectId: "desktop", pauseId: "mock-pause-2", epoch: 2 }], pauseReasonsAvailable: true });
+  }
+  // Eva's thread runs turn-4 (admission-order demo below): the resource says so too, so she pauses after it.
+  const eva = snapshot.active.find((x) => x.cutexSessionId === "eva");
+  if (eva) eva.runtime = { ...eva.runtime, activeTurnId: "turn-4", activeTurnObservedAt: since };
+  queues.set("eva", [mockQueued("把侧栏的暂停标签截图发我", 300), mockQueued("然后看看恢复项目的确认", 120)]);
+  pauses.set("eva", { pausedAt: since, reason: "manual", turnId: null });
+  asksPauses.set("eva", { since, by: "owner", origin: "ownerPause" });
+  // Lead was also paused on its own by the owner (owner 2026-12-02): 继续 on Lead cannot lift the project's pause, so
+  // its row keeps 项目已暂停 and its menu offers 恢复项目 instead.
+  const leadPause: AgentPause = { cutexSessionId: "lead", phase: "paused", requestedAt: agoIso(9), pausedAt: agoIso(9), by: "owner" };
+  agentPauses.set("lead", leadPause);
+  const lead = snapshot.active.find((x) => x.cutexSessionId === "lead");
+  if (lead) Object.assign(lead, { agentPause: leadPause });
 }
 
 // claude-quota-auto-continue: Sora hit its usage limit; cutex continues it ~23 min from now.
@@ -2909,7 +3250,7 @@ let mockHosts: MockHosts = FRESH ? {
   hosts: [
     { id: "local", kind: "local", label: "HOST-A", target: null, remotePort: null, cutexPath: null, paired: true, lastConnectedAt: null, autoConnect: true, color: HOST_PALETTE[0], platform: "windows",
       conn: { epoch: mockEpoch("local"), tunnel: null, daemon: { kind: "connected", baseUrl: "mock://", hostId: "HOST-A" }, cutexBuild: MOCK_CUTEX_BUILD } },
-    { id: WORKSTATION, kind: "ssh", label: "workstation", target: "workstation", targets: ["workstation", "workstation-lan"], remotePort: 24270, cutexPath: "cutex", paired: true, lastConnectedAt: iso(26 * 3600), autoConnect: MULTI_HOST !== null || OLD_SERVICES, color: HOST_PALETTE[1], platform: "linux", tokenId: MOCK_WORKSTATION_TOKEN.id, connectAs: "owner" },
+    { id: WORKSTATION, kind: "ssh", label: "workstation", target: "workstation", targets: ["workstation", "workstation-lan"], remotePort: 24270, cutexPath: "cutex", paired: true, lastConnectedAt: iso(26 * 3600), autoConnect: MULTI_HOST !== null || OLD_SERVICES || XH_SCENE, color: HOST_PALETTE[1], platform: "linux", tokenId: MOCK_WORKSTATION_TOKEN.id, connectAs: "owner" },
     { id: ALPHA, kind: "ssh", label: "alpha", target: "alex@alpha", targets: ["alex@alpha"], remotePort: 24270, cutexPath: "cutex", paired: true, lastConnectedAt: iso(3 * 86400), autoConnect: true, color: HOST_PALETTE[2], platform: "macos", connectAs: "owner" },
   ],
   // P2 mock: one group (this machine + workstation; Settings → 主机 → 分组 edits it).
@@ -2941,7 +3282,7 @@ if (NO_LOCAL && !FRESH) {
 const ROUTE_SCENE = typeof location !== "undefined" ? new URLSearchParams(location.search).get("routes") : null;
 if (ROUTE_SCENE && !FRESH) {
   const targets = ["remote-lan", "remote-ovh", "remote"];
-  const routes = [{ target: "remote-lan", host: "10.0.0.17", kind: "lan" as const }, { target: "remote-ovh", host: "relay.example.test", kind: "relay" as const }, { target: "remote", host: "100.64.0.7", kind: "tailscale" as const }];
+  const routes = [{ target: "remote-lan", host: "10.0.0.17", kind: "lan" as const }, { target: "remote-ovh", host: "remote-work.example.love", kind: "relay" as const }, { target: "remote", host: "100.64.0.7", kind: "tailscale" as const }];
   const exhausted = ROUTE_SCENE === "exhausted";
   const index = ROUTE_SCENE === "relay" ? 1 : ROUTE_SCENE === "tailscale" || exhausted ? 2 : 0;
   const tunnel = { ...sshTunnel(exhausted ? "retrying" : "up", targets[index]), routeIndex: index, localPort: 53122, ...(exhausted ? { routesExhausted: true, attempt: 2, retryAt: Date.now() + 8000, error: { code: "timeout" as const, detail: "ssh: connect to host 100.64.0.7 port 22: Connection timed out" } } : {}) };
@@ -3321,6 +3662,11 @@ function workstationAgents() {
     { session: session("kks-data", "Datasmith", { cwd: "/home/alex/datasets", status: "offline" }), project: "kks" },
     { session: session("ops", "Ops", { cwd: "/home/alex", output: "磁盘清理完了，/mnt/data 还剩 1.2T。" }), project: null },
   ];
+  // `?paCreated`: Ops and Backup-Check were made by the workstation's assistant 岸宝 (its agent "kb-pa").
+  if (!LEGACY && typeof location !== "undefined" && new URLSearchParams(location.search).has("paCreated") && !workstationOwn.some((x) => x.session.cutexSessionId === "backup-check")) {
+    workstationOwn.push({ session: session("backup-check", "Backup-Check", { cwd: "/home/alex", status: "offline", output: "昨晚的备份校验通过。" }), project: null });
+    for (const x of workstationOwn) if (x.session.cutexSessionId === "ops" || x.session.cutexSessionId === "backup-check") x.session.createdBy = { kind: "agent", cutexSessionId: "kb-pa" };
+  }
   if (PROJ_SCALE.length && !workstationOwn.some((x) => x.session.cutexSessionId.startsWith("ps-"))) {
     PROJ_SCALE.forEach(([id], k) => {
       for (let i = 0; i < 2 + (k % 4); i++) {
@@ -3377,6 +3723,7 @@ const core: MockCore = {
   emitHost(method, params) {
     emit("hostEvent", envelope("cutex.host", { source: "cutex", correlation: {}, cutex: { method, params } }));
   },
+  paAttention: { source: setMockPaNeeds, changed: mockPaNeedsChanged },
   nativeEvent,
   runtimeGeneration: runtimeGenerationOf,
   threadRead: (sessionId) => mockThread(sessionId),
@@ -3539,6 +3886,11 @@ export function startPreviewOnboarding(): void {
 }
 
 export function installMockBridge(): void {
+  // 演讲者视图 preview (presenter.html?presenterMock): its window has only the narrow presenter bridge.
+  if (typeof location !== "undefined" && new URLSearchParams(location.search).has("presenterMock")) {
+    (window as unknown as { presenter?: unknown }).presenter = mockPresenterBridge(new URLSearchParams(location.search));
+    return;
+  }
   window.addEventListener?.("hashchange", () => {
     const q = previewScenarioParams();
     if (["onboarding", "help", "tip", "tips"].some((key) => q.has(key))) location.reload();
@@ -3623,6 +3975,9 @@ export function installMockBridge(): void {
   };
   // ?update=binary: a GitHub-release (binary) install, up to date: checks at most hourly (main/updater.ts).
   if (updateMode === "binary") update = { ...update, state: "idle", binary: true, channel: "release", canSwitchChannel: false, source: "github.com/example-org/cutex-desktop", latest: null, releasePage: "https://example.invalid/cutex-desktop/releases", current: { ...update.current!, version: "0.1.2" } };
+  // `?appVersion=0.2.11-r308`: the running build's package version (关于 → 更新记录 marks the matching release).
+  const appVersion = new URLSearchParams(location.search).get("appVersion");
+  if (appVersion) update = { ...update, current: { ...update.current!, version: appVersion } };
   const setUpdate = (patch: Partial<UpdateStatus>) => {
     update = { ...update, ...patch };
     emit("updateStatus", structuredClone(update));
@@ -3635,9 +3990,9 @@ export function installMockBridge(): void {
     platform: MOCK_PLATFORM,
     // ?platform=darwin: the title bar keeps clear of the traffic lights (no real buttons in a browser).
     ...(MOCK_PLATFORM === "darwin" ? { window: { control: async () => {}, setChrome: async () => {}, nativeControls: "left" as const } } : {}),
-    // ?caption (Windows): the caption buttons' place and a stand-in for the native overlay (docs/design/029) drawn
-    // with the colours the page sends — the real one only exists in Electron on Windows.
-    ...(MOCK_PLATFORM === "win32" && typeof location !== "undefined" && new URLSearchParams(location.search).has("caption") ? { window: { control: async () => {}, setChrome: async (c: { color: string; symbolColor: string }) => mockCaptionOverlay(c), nativeControls: "right" as const } } : {}),
+    // ?caption (Windows): the window buttons the app draws (components/WindowControls, owner 2026-12-02), as in Electron
+    // on Windows; `&maximized` / `&fullscreen` set the window state they show.
+    ...(MOCK_PLATFORM === "win32" && typeof location !== "undefined" && new URLSearchParams(location.search).has("caption") ? { window: { control: async () => {}, setChrome: async () => {}, state: async () => ({ maximized: new URLSearchParams(location.search).has("maximized"), fullscreen: new URLSearchParams(location.search).has("fullscreen") }), nativeControls: null } } : {}),
     // ?desks: desk windows as browser popups (dev/mockDesks; turn on Settings → 通用 → 窗口 → 多窗口 — mock main keeps it per page load).
     ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("desks") ? { window: { control: async () => {}, setChrome: async () => {}, nativeControls: null, desk: mockDeskBridge((event) => emit("deskWindow", event)) } } : {}),
     shell: {
@@ -3988,6 +4343,10 @@ export function installMockBridge(): void {
         if (IMAGE_SWITCH_SCENE) return imageSwitchMedia("blob", sessionId, sha256, expected);
         return LEGACY ? null : mockEventBlob(sessionId, sha256, expected);
       },
+      // owner-attachment-history-read-v1: Eva's received read finds the Remote screenshot; any other ref is the 404.
+      async receivedImage(sessionId, ref) {
+        return sessionId === "eva" && ref === "cutex:attachment/8a7b6c5d-1e2f-4a3b-8c9d-0e1f2a3b4c55" ? { dataUrl: RECEIVED_IMAGE } : null;
+      },
       imageAction: mockMediaImageAction,
       // session-search-v1 (sidebar 工作目录 / 查找旧任务): this host's sessions and threads; Rei has no readable history (partial).
       async sessionSearch(query) {
@@ -4079,7 +4438,9 @@ export function installMockBridge(): void {
           // scratch: like a real runtime after reopening, no token report until the next reply
           // (its ring comes from bootstrap cutexState.latestTokenUsage).
           const used = { eva: 331_000, alden: 120_500, mika: 58_000 }[sessionId] ?? 12_000;
-          if (sessionId !== "scratch") nativeEvent(sessionId, "thread/tokenUsage/updated", { tokenUsage: { last: { inputTokens: used }, modelContextWindow: 400_000 } });
+          // ACP chats report their own window (DSH: latestTokenUsage.modelContextWindow 1,048,576, dsh-runtime 2026-12-01).
+          const acpWindow = sessionId === "dsh-agent" ? 1_048_576 : sessionId === "kimi-agent" ? 262_144 : 400_000;
+          if (sessionId !== "scratch") nativeEvent(sessionId, "thread/tokenUsage/updated", { tokenUsage: { last: { inputTokens: sessionId === "dsh-agent" || sessionId === "kimi-agent" ? 24_000 : used }, modelContextWindow: acpWindow } });
           const limits = MOCK_LIMITS[profileOf(sessionId)];
           if (limits) nativeEvent(sessionId, "account/rateLimits/updated", { rateLimits: limits });
         }, 80);
@@ -4570,7 +4931,8 @@ export function installMockBridge(): void {
         // profile-runtime-variants: the binding is fixed here (dev/mockProfileVariants.ts).
         const launchBinding = bindNewSession(requested ? mockProfiles[requested] : undefined, request.variantId, id);
         const bound = launchBinding ? { launchBinding, ...(launchBinding.runtime === "dsh" ? { native: { threadId: null, schema: dshSession().native.schema } } : {}) } : {};
-        snapshot = { ...snapshot, active: [...snapshot.active, { ...base, ...bound, cutexSessionId: id, displayName: request.name, avatar: null, profile: requested, configuredProfile: requested, launchedProfile: requested, createdAt: new Date().toISOString(), runtime: { ...base.runtime, ...(launchBinding?.runtime === "dsh" ? { backend: "dsh" } : {}), status: request.start ? "online" : "offline", activeTurnId: null } }], hostRows: { ...snapshot.hostRows, [id]: { ...(snapshot.hostRows[base.cutexSessionId] ?? hostRowTemplate), projectId: request.projectId ?? null } } };
+        if (LEGACY && request.avatarMode) throw new Error("unsupported field: avatarMode");
+        snapshot = { ...snapshot, active: [...snapshot.active, { ...base, ...bound, cutexSessionId: id, displayName: request.name, avatar: null, avatarMode: request.avatarMode ?? null, profile: requested, configuredProfile: requested, launchedProfile: requested, createdAt: new Date().toISOString(), runtime: { ...base.runtime, ...(launchBinding?.runtime === "dsh" ? { backend: "dsh" } : {}), status: request.start ? "online" : "offline", activeTurnId: null } }], hostRows: { ...snapshot.hostRows, [id]: { ...(snapshot.hostRows[base.cutexSessionId] ?? hostRowTemplate), projectId: request.projectId ?? null } } };
         // agent-create-effort-fallback: GLM's profile default `max` → the model's `high` (design 028 (c)).
         const effortFallback = requested === "GLM" && !request.launch?.reasoningEffort ? { model: "glm-5.3", requested: "max", used: "high", reason: "not_offered_by_model" } : null;
         return { cutexSessionId: id, effortFallback, profilePick };
@@ -4714,6 +5076,13 @@ export function installMockBridge(): void {
       async patchModel(name, modelId, patch) {
         const list = mockProfiles[name]!.models;
         const existing = list.find((m) => m.id === modelId);
+        // cutex profile-model visibility: fenced by the row revision (stale = 409).
+        if (patch.visibility && existing && !LEGACY) {
+          const now = existing.revision ?? mockRevision(1);
+          if (patch.expectedRevision != null && patch.expectedRevision !== now) throw new Error(`revision_conflict: model row changed (409); current revision ${now}`);
+          Object.assign(existing, { visibility: patch.visibility, visibilityOwnerSet: true, revision: mockRevision(Number.parseInt(now.slice(-8), 16) + 1), hidden: undefined });
+          return mockModelsView(name);
+        }
         if (patch.requestModel && (LEGACY || mockProfiles[name]!.cliKind === "claude")) throw new Error("Model configurations are not supported");
         const source = patch.requestModel ? list.find((m) => m.id === patch.requestModel && !m.requestModel) : null;
         if (patch.requestModel && !source) throw new Error("Base model not found");
@@ -4999,6 +5368,7 @@ export function installMockBridge(): void {
         }
         const p = snapshot.projects?.projects.find((x) => x.project_id === projectId);
         if (!p) throw new Error("unknown project");
+        if (op.kind === "set_director_ultrafast") (p as { allow_director_ultrafast?: boolean }).allow_director_ultrafast = op.allowed;
         if (op.kind === "set_workspace_root") {
           // Preview the refusals: a relative path, one containing "missing", one ending in a file name.
           const root = op.workspace_root;
@@ -5100,6 +5470,25 @@ export function installMockBridge(): void {
         if (LEGACY) return null;
         return mockResetCredits(profile);
       },
+      async profileResetSchedule(profile) {
+        if (LEGACY) return null;
+        await new Promise((r) => setTimeout(r, 150));
+        return mockResetSchedule(profile);
+      },
+      async saveProfileResetSchedule(profile, body) {
+        await new Promise((r) => setTimeout(r, 300));
+        if (profile !== "gamma") throw new Error("400 reset_schedule_unsupported: not supported for this Profile");
+        const clean = resetScheduleBody(body);
+        if (mockScheduleStale) {
+          mockScheduleStale = false;
+          mockSchedule = { revision: mockSchedule.revision + 1, policy: { mode: "beforeExpiry", minutes: 120 } };
+          throw new Error("409 revision_conflict: the schedule changed");
+        }
+        if (clean.expectedRevision !== mockSchedule.revision) throw new Error("409 revision_conflict: the schedule changed");
+        if (clean.policy.mode === "at" && clean.policy.at <= Date.now() / 1000) throw new Error("400 invalid_schedule: at is in the past");
+        mockSchedule = { revision: mockSchedule.revision + 1, policy: clean.policy };
+        return mockResetSchedule(profile);
+      },
       async consumeResetCredit(profile, body) {
         await new Promise((r) => setTimeout(r, 600));
         const left = mockResetLeft[profile] ?? 0;
@@ -5132,7 +5521,7 @@ export function installMockBridge(): void {
         if (request.preset && !preset) throw new Error(`invalid_request: preset: unknown preset (${request.preset})`);
         const api = request.kind === "apiKey";
         mockProfiles[request.name] = {
-          name: request.name, ...(request.kind === "dsh" ? { options: request.options } : {}), ...(request.kind === "kimi" ? { kimiAccount: request.kimiAccount ?? null } : {}), cliKind: request.kind === "dsh" ? "dsh" : request.kind === "kimi" ? "kimi" : request.kind === "claude" ? "claude" : "codex", authKind: request.kind === "chatgpt" ? "chatgpt" : api ? "apiKey" : "none", apiKeyPresent: api && !!request.apiKey, color: null, allowSwitch: null,
+          name: request.name, ...(request.kind === "dsh" ? { options: request.options } : {}), ...(request.kind === "kimi" ? { kimiAccount: request.kimiAccount ?? null } : {}), cliKind: request.kind === "dsh" ? "dsh" : request.kind === "kimi" ? "kimi" : request.kind === "antigravity" ? "antigravity" : request.kind === "claude" ? "claude" : "codex", authKind: request.kind === "chatgpt" ? "chatgpt" : api ? "apiKey" : "none", apiKeyPresent: api && !!request.apiKey, color: null, allowSwitch: null,
           config: request.kind === "dsh" ? { model: request.options?.dsh.model ?? "deepseek-v4-flash" } : api ? { model: request.model ?? preset?.defaultModel ?? null, modelProvider: preset?.providerId ?? "custom", providerBaseUrl: request.baseUrl ?? preset?.baseUrl ?? null, providerWireApi: "responses", requiresOpenaiAuth: false, ...(preset?.webSearch !== undefined ? { webSearch: preset.webSearch } : {}) } : request.kind === "chatgpt" ? { model: "gpt-5.5", modelProvider: "openai" } : {},
           ...(api ? { toolSchemaCompat: preset?.toolSchemaCompat === "strict" ? "strict" as const : null } : {}),
           models: [],
@@ -5287,6 +5676,7 @@ export function installMockBridge(): void {
   };
   // A remote host shown: its own approvals / owner notes (`remoteApi`); HOST-A keeps the module mocks.
   installSteerPreflightMock(bridge.api);
+  installSteerBusyMock(bridge.api);
   const shared = bridge.api as unknown as Record<string, (...args: unknown[]) => unknown>;
   const localApi = { ...bridge.api };
   for (const name of Object.keys(remoteApi(WORKSTATION, localApi))) {
@@ -5327,7 +5717,8 @@ export function installMockBridge(): void {
   if (MEDIA_BLOBS_SCENE) installDevMediaBlobs(core);
   if (IMAGE_SWITCH_SCENE) installDevImageSwitch(core);
   if (MENTION_AGENTS_SCENE) installDevMentionAgents(core);
-  if (MULTI_HOST !== null || OLD_SERVICES) mockConnect(WORKSTATION);
+  // `?pa=xh`: the workstation is a connected host, so a remote request card names it from the host list.
+  if (MULTI_HOST !== null || OLD_SERVICES || XH_SCENE) mockConnect(WORKSTATION);
   mockConnect(ALPHA);
 }
 
@@ -5356,21 +5747,3 @@ function slowMock(api: Record<string, unknown>): void {
   }
 }
 
-/** ?caption: a stand-in for Windows' caption buttons (— □ ×) with the fill / symbol colours the page sent. */
-function mockCaptionOverlay(c: { color: string; symbolColor: string }): void {
-  let el = document.getElementById("mock-caption");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "mock-caption";
-    el.style.cssText = "position:fixed;top:0;right:0;height:40px;width:138px;display:flex;z-index:9999;pointer-events:none;font:14px system-ui";
-    for (const g of ["—", "□", "✕"]) {
-      const b = document.createElement("span");
-      b.textContent = g;
-      b.style.cssText = "flex:1;display:flex;align-items:center;justify-content:center";
-      el.append(b);
-    }
-    document.body.append(el);
-  }
-  el.style.background = c.color.length === 9 ? `#${c.color.slice(1, 7)}${c.color.slice(7)}` : c.color;
-  el.style.color = c.symbolColor;
-}

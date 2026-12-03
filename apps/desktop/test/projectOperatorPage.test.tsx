@@ -13,8 +13,8 @@ const fx = vi.hoisted(() => ({
   api: null as any, opened: [] as string[],
 }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (s: any) => unknown) => select(fx.state), { getState: () => fx.state }), sidebarOf: () => fx.sidebar }));
-vi.mock("../src/renderer/src/bridge", () => ({ api: {}, bridge: { on: () => () => {} }, onEvent: () => () => {} }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (s: any) => unknown) => select(fx.state), { getState: () => fx.state }), sidebarOf: () => fx.sidebar, featuresOf: () => new Set<string>(), hostApi: () => fx.api }));
+vi.mock("../src/renderer/src/bridge", () => ({ api: {}, apiFor: () => ({}), bridge: { on: () => () => {} }, onEvent: () => () => {} }));
 vi.mock("../src/renderer/src/lib/targetHost", () => ({
   TargetHostContext: createContext(null), useTargetHostId: () => "remote", useTargetIsFocus: () => false, useTargetIsRemote: () => true,
   useTargetApi: () => fx.api, useTargetFeatures: () => fx.state.features, useTargetSidebar: () => fx.sidebar,
@@ -22,19 +22,20 @@ vi.mock("../src/renderer/src/lib/targetHost", () => ({
 vi.mock("../src/renderer/src/lib/useHostScope", () => ({ useHostScope: () => fx.scope, useHostData: () => ({ services: [] }) }));
 vi.mock("../src/renderer/src/lib/sidebarView", () => ({ useSidebarModel: () => fx.model }));
 vi.mock("../src/renderer/src/lib/projectTabsView", () => ({ useProjectTabs: () => fx.tabs }));
+vi.mock("../src/renderer/src/lib/projectAddonsView", () => ({ useProjectAddonPages: () => [], useProjectOverviewCards: () => [] }));
 vi.mock("../src/renderer/src/lib/prefs", () => ({ useUiPrefs: () => fx.prefs, setProjectIcon: vi.fn() }));
 vi.mock("../src/renderer/src/lib/projectOperators", () => ({
   operatorSupported: (view: any) => !!view && Array.isArray(view.agent_operators) && Number.isSafeInteger(view.operator_grant_revision),
   operatorIds: (view: any) => new Set<string>(view?.agent_operators ?? []), setProjectOperator: fx.set,
 }));
 vi.mock("../src/renderer/src/modules/app", () => ({ services: { ui: {} } }));
-vi.mock("../src/renderer/src/modules/projects/projectNav", () => ({ openProject: vi.fn() }));
+vi.mock("../src/renderer/src/modules/projects/projectNav", () => ({ openProject: vi.fn(), openProjectFollow: vi.fn() }));
 vi.mock("../src/renderer/src/modules/projects/rotationStore", () => ({ useProjectRotation: () => null, loadProjectRotation: vi.fn() }));
 vi.mock("../src/renderer/src/lib/projectMenus", () => ({ editProjectRemark: vi.fn() }));
 vi.mock("../src/renderer/src/lib/projectArchive", () => ({ archiveProject: vi.fn(), confirmProjectArchive: vi.fn() }));
 vi.mock("../src/renderer/src/lib/remoteMode", () => ({ pickDirectory: vi.fn(), useFolderPickBlocked: () => false }));
 vi.mock("../src/renderer/src/lib/useCreateHost", () => ({ useCreateHost: () => ({}), rememberCreateHost: vi.fn() }));
-vi.mock("../src/renderer/src/components/settings/SecuritySettings", () => ({ ExternalAgentsSection: () => null }));
+vi.mock("../src/renderer/src/components/settings/SecuritySettings", () => ({ ExternalAgentsSection: () => null, ProjectLinksSection: () => null }));
 vi.mock("../src/renderer/src/components/Sidebar", () => ({ OfflineSection: ({ rows }: { rows: AgentRow[] }) => h("div", null, rows.map((row) => h("span", { key: row.id, "data-agent-id": row.id }, row.name))) }));
 vi.mock("../src/renderer/src/components/AgentRows", () => ({ AgentRowButton: ({ row }: { row: AgentRow }) => h("span", { "data-agent-id": row.id }, row.name) }));
 vi.mock("../src/renderer/src/components/AgentList", () => ({ AgentList: ({ members }: { members?: MemberControls }) => { fx.controls = members; return h("div", { "data-agent-list": "" }); } }));
@@ -56,7 +57,6 @@ vi.mock("../src/renderer/src/modules/projects/DirectorRotationDialog", () => ({ 
 vi.mock("../src/renderer/src/modules/projects/MemberPicker", () => ({ MemberPicker: () => null }));
 vi.mock("../src/renderer/src/modules/projects/ProjectRootEditor", () => ({ ProjectRootEditor: () => null }));
 vi.mock("../src/renderer/src/modules/projects/useProjectFacts", () => ({ useProjectFacts: (list: any[]) => list.map((p) => ({ key: `${p.hostId}:${p.project.project_id}`, archived: p.archived })) }));
-vi.mock("../src/renderer/src/modules/projects/ProjectRail", () => ({ ProjectRail: ({ selected }: { selected: string }) => h("nav", { "data-rail": selected }) }));
 vi.mock("../src/renderer/src/modules/projects/AllProjects", () => ({ AllProjects: ({ facts }: { facts: unknown[] }) => h("div", { "data-all-projects": facts.length }) }));
 vi.mock("../src/renderer/src/modules/projects/recentProjects", () => ({ noteProjectOpened: (key: string) => fx.opened.push(key) }));
 import { ProjectsPage } from "../src/renderer/src/modules/projects/ProjectsPage";
@@ -85,7 +85,7 @@ it("概览 v2: the 成员 block lists the Director once and working members only
   await mount();
   const team = host.querySelector('[data-overview-block="team"]')!;
   expect([...team.querySelectorAll("[data-agent-id]")].map((el) => el.getAttribute("data-agent-id"))).toEqual(["director", "operator"]);
-  expect(team.textContent).toContain("projects.overview.allMembers");
+  expect(team.textContent).toContain("projects.overview.membersAll");
   // Nothing for the owner to handle: no 需要你处理 block at all (owner 2026-11-26).
   expect(host.querySelector('[data-overview-block="needs"]')).toBeNull();
   expect(host.querySelector("[data-project-role]")).toBeNull();
@@ -197,12 +197,21 @@ it("keeps the saved colour and reports legacy RGB rejection; applies only after 
 it("shows 全部项目 without a project, the project's page with one, and notes it as opened", async () => {
   await act(async () => root.render(h(ProjectsPage, { params: { host: "remote" } })));
   expect(host.querySelector("[data-all-projects]")?.getAttribute("data-all-projects")).toBe("1");
-  expect(host.querySelector("[data-rail]")?.getAttribute("data-rail")).toBe("all");
   expect(fx.opened).toEqual([]);
   await mount();
   expect(host.querySelector("[data-all-projects]")).toBeNull();
-  expect(host.querySelector("[data-rail]")?.getAttribute("data-rail")).toBe(JSON.stringify(["remote", "p"]));
   expect(fx.opened).toEqual([JSON.stringify(["remote", "p"])]);
+});
+
+// A Shelf page following the current conversation (lib/projectFollow, owner 2026-12-03): its project, not noted under 最近.
+it("a following page shows the current conversation's project (else 全部项目) and does not note it as opened", async () => {
+  await act(async () => root.render(h(ProjectsPage, { params: { follow: "1", tab: "overview" } })));
+  expect(host.querySelector("[data-all-projects]")).not.toBeNull();
+  fx.state = { ...fx.state, selectedHost: "remote", selectedId: "member" };
+  await act(async () => root.render(h(ProjectsPage, { params: { follow: "1", tab: "overview" } })));
+  expect(host.querySelector("[data-all-projects]")).toBeNull();
+  expect(fx.read).toHaveBeenCalledWith("p");
+  expect(fx.opened).toEqual([]);
 });
 
 it("includes archived projects in the table and falls back to it for an unknown project", async () => {

@@ -4,7 +4,7 @@
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import parity from "./fixtures/markdown-math-parity.json";
+import parity from "../../../packages/cutex-mobile/test/fixtures/math-parity.json";
 
 vi.mock("../src/renderer/src/bridge", () => ({
   api: { openExternal: () => Promise.resolve() },

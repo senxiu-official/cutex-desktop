@@ -1,6 +1,6 @@
 // The tabs of one assistant (AssistantDetail); kept out of the component file so it keeps Fast Refresh.
-export type DetailTab = "today" | "requests" | "templates" | "notes" | "settings" | "grants" | "history";
-export const DETAIL_TABS: readonly DetailTab[] = ["today", "requests", "templates", "notes", "settings", "grants", "history"];
+export type DetailTab = "today" | "requests" | "templates" | "notes" | "settings" | "grants" | "contacts" | "history";
+export const DETAIL_TABS: readonly DetailTab[] = ["today", "requests", "templates", "notes", "settings", "grants", "contacts", "history"];
 
 /** A 定期任务 to show first (an owner notice): its id, the refused template revision and why (cutex's code). */
 export interface TemplateFocus {

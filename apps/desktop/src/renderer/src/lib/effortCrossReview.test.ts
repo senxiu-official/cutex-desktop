@@ -1,7 +1,6 @@
 // Cross-review of 0ef2e1044 (roster-bottom-review, five P2s): the boundary cases that failed there.
 import { afterEach, describe, expect, it } from "vitest";
-import { aliasResolutionOf, withSessionAlias } from "../../../shared/modelResolution";
-import { claudeAliasName, claudeCatalogChoices, claudeShortName } from "./claudeModels";
+import { aliasResolutionOf, withSessionAlias, claudeAliasName, claudeCatalogChoices, claudeShortName } from "@cutex-desktop/cutex-client/models";
 import { answeringModelShown, resetComposerShown, shownEffort } from "./composerShown";
 import { launchEffortShown, profileUnsetShown } from "./effortDisplay";
 import { modelLabel, setAliasNamer } from "./modelDisplay";

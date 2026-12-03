@@ -89,7 +89,8 @@ describe("project menu", () => {
       translate("onboarding.panel.menu"),
     ]);
     const open = find(projectMenu(group, "/w", false, null, t), "menu.openProjectPage")!;
-    expect(labels(staticSubmenu(open.submenu))).toEqual(["projects.tab.overview", "projects.tab.agents", "projects.tab.tasks", "projects.tab.memory", "projects.tab.settings"]);
+    // Project page v2 (owner 2026-12-03): its pages, as in the title bar (成果 / 服务 only with their module).
+    expect(labels(staticSubmenu(open.submenu))).toEqual(["projects.page.overview", "projects.page.members", "projects.page.delegations", "projects.page.memory", "projects.page.settings"]);
   });
 
   it("添加成员… / 更换主管… open the agent tab with its picker", async () => {
@@ -100,8 +101,8 @@ describe("project menu", () => {
     find(projectMenu(group, null, false, null, t), "projects.addMember")!.onSelect();
     find(projectMenu(group, null, false, null, t), "projects.changeDirector")!.onSelect();
     expect(openPage.mock.calls).toEqual([
-      ["projects.page", { project: "p1", tab: "agents", pick: "add" }],
-      ["projects.page", { project: "p1", tab: "agents", pick: "director" }],
+      ["projects.page", { project: "p1", tab: "members", pick: "add" }],
+      ["projects.page", { project: "p1", tab: "members", pick: "director" }],
     ]);
   });
 

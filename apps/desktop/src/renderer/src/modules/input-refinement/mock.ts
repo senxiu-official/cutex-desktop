@@ -8,7 +8,7 @@
 //   ?rewrite=fail      every Profile tried fails (quota used up / signed out) → per-Profile reasons
 //   ?rewrite=slow      8 s, to try Esc (cancel)
 //   ?ir=full           a v2 host already holding 32 owner templates (creating one more is refused: rewrite_template_capacity)
-//   ?ir=r298           an global-routing host (text-rewrite-global-route): one built-in 语法纠错 (follows the global order), 提示词增强 and
+//   ?ir=compatible           an compatible host (text-rewrite-global-route): one built-in 语法纠错 (follows the global order), 提示词增强 and
 //                      纠错学习 migrated as owner templates (the first follows, the second has its own route), a global
 //                      order (`/v2/text-rewrite/route`) and `routeOverride` on every template; 语法纠错 leaves one reason
 //                      empty; ?rewrite=fail reports a timeout with elapsedMs.
@@ -29,8 +29,8 @@ import type { ModuleMock } from "../../dev/mockTypes";
 
 const params = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
 const HOST = params.get("ir") ?? "";
-/** r298: templates keep `routeOverride`; `route` is that or the global order. */
-const R298 = HOST === "r298";
+/** compatible: templates keep `routeOverride`; `route` is that or the global order. */
+const R298 = HOST === "compatible";
 const scenario = () => params.get("rewrite") ?? "";
 const OWN_PROFILE = "omega";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -61,12 +61,12 @@ function seed(): RewriteTemplate[] {
   ];
 }
 const stores = new Map<string, RewriteTemplate[]>();
-/** r298: the global order per host (starts at follow the agent, no backups). */
+/** compatible: the global order per host (starts at follow the agent, no backups). */
 const globals = new Map<string, RewriteTemplateRoute>();
 const globalOf = (hostId: string) => globals.get(hostId) ?? AGENT;
-/** What the host returns: r298 fills in the effective route; older hosts have no routeOverride. */
+/** What the host returns: compatible fills in the effective route; older hosts have no routeOverride. */
 const view = (hostId: string, t: RewriteTemplate): RewriteTemplate => structuredClone(R298 ? { ...t, route: t.routeOverride ?? globalOf(hostId) } : t);
-/** r298: the two migrated templates have their own slots (not counted against the 32). */
+/** compatible: the two migrated templates have their own slots (not counted against the 32). */
 const counted = (t: RewriteTemplate) => !t.builtIn && !(R298 && (t.id === BUILTIN_ENHANCE_TEMPLATE || t.id === BUILTIN_CORRECTION_TEMPLATE));
 const storeOf = (hostId: string) => {
   let s = stores.get(hostId);
@@ -179,7 +179,7 @@ function structured(hostId: string, request: StructuredRewriteRequest): Promise<
     }
     const u = used(tried, scenario() === "fallback" && tried.length > 1, first);
     if (template.kind === "correction") {
-      // 语法纠错 (r298): minimal fixes; a reason may come back empty.
+      // 语法纠错 (compatible): minimal fixes; a reason may come back empty.
       const cs = corrections(request.text).map((c) => (template.id === BUILTIN_GRAMMAR_TEMPLATE && c.category === "wordChoice" ? { ...c, explanation: "", alternatives: [] } : c));
       return { ok: true, text: applied(request.text, cs), suggestions: [], corrections: cs, used: u, ...(cs.length ? { droppedCorrections: 1 } : {}), protection: protection(request) };
     }

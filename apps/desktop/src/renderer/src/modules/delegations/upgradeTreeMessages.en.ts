@@ -7,6 +7,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "delegations.upgrade.tree.unloaded": "Related delegation is not loaded",
   "delegations.upgrade.tree.ancestorRestricted": "This ancestor is not visible",
   "delegations.upgrade.tree.title": "Delegation tree",
+  "delegations.upgrade.tree.stopTree": "Stop it and the ones under it…",
   "delegations.upgrade.tree.open": "Open delegation tree",
   "delegations.upgrade.tree.project": "Project",
   "delegations.upgrade.tree.choose": "Choose a project to view its delegation tree",

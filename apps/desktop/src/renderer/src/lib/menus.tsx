@@ -2,6 +2,8 @@ import { requestFork } from "./requestFork";
 import { isHostBusyActionPending } from "./hostBusyActions";
 import { mentionPlainText } from "./mentionWire";
 import { agentToolGateNow, agentPauseNow, agentPauseSupported, pauseAgent, resumeAgent } from "./agentPause";
+import { projectPauseOf } from "./projectPause";
+import { projectResumeItem } from "./projectPauseMenu";
 import { canRevealLocal, downloadFileAction, fileActions, localOpenEntries, performFilePathAction, revealFileLabel } from "./fileActions";
 // Menu item builders (DESIGN §4.12). Each surface — sidebar row, project header, message, tool
 // row, file link / tree / changes entry, side-pane tab — gets one builder shared by its
@@ -48,7 +50,11 @@ import {
   Plug,
   Smile,
   AppWindow,
-  Bot,
+  CalendarCheck,
+  Check,
+  Repeat,
+  Settings2,
+  ShieldCheck,
 } from "lucide-react";
 import { desksEnabled } from "./deskWindows";
 import { openInNewDesk, openInWindow, windowChoices } from "./deskActions";
@@ -69,7 +75,9 @@ import { showsAgentMcp } from "./agentMcp";
 import { refActionEntries } from "./refActions";
 import { agentRef } from "./refs";
 import { AVATAR_COLOR_FEATURE, agentInfoPatch, isHexColor } from "./avatar";
-import { realAgentName } from "./agentAlias";
+import { BADGE_TINT_HEX_FEATURE } from "./sessionBadge";
+import { paAgentOf } from "./paNames";
+import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { canRenameFormal, restoreError, RestoreNameError, sessionOf } from "./agentRename";
 import { writeMetadataRetrying } from "./metadataRetry";
 import { holdMetadata, releaseMetadata, serverView } from "./pendingMetadata";
@@ -105,6 +113,9 @@ import { themedEmoji } from "./avatarThemes";
 import { agentIndex, agentThemesNow } from "./agentLook";
 import { getUiPrefs } from "./prefs";
 import { shownStyleAvatar } from "./avatarStyleAssign";
+import { AgentIcon, AssistantIcon } from "../components/AgentIcons";
+import { paDefaultAccess } from "./paDefaultAccess";
+import { pictureToUpload, uploadAgentPicture } from "./agentPictureUpload";
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 const ICON = 14;
@@ -298,7 +309,30 @@ export async function renameAgent(session: SessionResource, t: T, name?: string 
   const hint = formal ? t("menu.displayNameHint", { name: formal }) : t("menu.displayNameHintNoFormal");
   const next = name ?? (await promptDialog(t("menu.displayName"), session.displayNameOverride ?? session.displayName, { placeholder: formal ?? undefined, hint }));
   if (next === null || !current()) return;
+  // r301: cutex renames a 个人助理's agent with the assistant (one name; a clash is refused, never suffixed).
+  if (next.trim() && paAgentOf(host, session.cutexSessionId)?.lifecycle !== undefined) return renameAssistantToo(host, session.cutexSessionId, next.trim());
   await updateMetadata(session, host, { displayName: next.trim() || null }, { displayNameOverride: session.displayNameOverride ?? null });
+  await renameAssistantToo(host, session.cutexSessionId, next.trim());
+}
+
+/** 归档 for a 个人助理's agent: the whole assistant on r301 hosts, greyed with why on older ones. */
+function paArchiveItem(host: string, pa: NonNullable<ReturnType<typeof paAgentOf>>, t: T): MenuAction {
+  if (pa.lifecycle === undefined) return { label: t("menu.archive"), icon: <Archive size={ICON} />, disabled: true, info: t("menu.assistantArchiveNo"), onSelect: () => {} };
+  return {
+    label: t("menu.archive"), icon: <Archive size={ICON} />, armed: t("menu.assistantArchiveArmed"), disabled: pa.lifecycle !== "active",
+    onSelect: guarded(async () => {
+      const m = await import("./personalAssistantStore");
+      const a = m.usePa.getState().byHost[host]?.assistants.find((x) => x.id === pa.assistantId);
+      if (a) await m.setAssistantArchived(host, a, true);
+    }),
+  };
+}
+
+/** A 个人助理's agent renamed: its PA record takes the name too (both in cutex; r299 keeps them apart). */
+async function renameAssistantToo(host: string, sessionId: string, name: string): Promise<void> {
+  if (!name || !paAgentOf(host, sessionId)) return;
+  const { renameAssistantOfSession } = await import("./personalAssistantStore");
+  await renameAssistantOfSession(host, sessionId, name);
 }
 
 /** The session as the host has it now (the sidebar re-read; fields of a write in flight at cutex's values, lib/pendingMetadata). */
@@ -366,17 +400,45 @@ export async function editAgentInfo(session: SessionResource, host: string): Pro
   // agent-memory-injection: the switch rides along; it is a runtime default, saved apart from the metadata.
   const memory = features.has(MEMORY_INJECTION_FEATURE) && session.lifecycle !== "retired" ? memoryInjectionOf(session) : undefined;
   const before = { avatar: session.avatar ?? null, ...(features.has("session-avatar-mode") ? { avatarMode: session.avatarMode ?? null } : {}), note: session.note ?? null, ...(features.has("session-badge") ? { badge: session.badge ?? null } : {}), ...(editName ? { displayName: session.displayNameOverride ?? null } : {}) };
-  const options = { editAvatarMode: features.has("session-avatar-mode"), realName: realAgentName(session), ownName: session.formalAgentName?.trim() || null, combineColor: features.has(AVATAR_COLOR_FEATURE), editName, editBadge: features.has("session-badge"),
+  const options = { editAvatarMode: features.has("session-avatar-mode"), realName: realAgentName(session), ownName: session.formalAgentName?.trim() || null, combineColor: features.has(AVATAR_COLOR_FEATURE), editName, editBadge: features.has("session-badge"), badgeTintHex: features.has(BADGE_TINT_HEX_FEATURE),
     rename: canRenameFormal(features, session) ? { host, sessionId: session.cutexSessionId, revision: session.revision, archived: session.lifecycle === "retired" } : null };
   const after = await agentInfoDialog(session.displayName, typeof style?.color === "string" ? style.color : null, session.cutexSessionId, memory === undefined ? before : { ...before, memoryInjection: memory }, options);
   if (!after || !current()) return;
   const patch: Record<string, unknown> = agentInfoPatch(before, after);
+  // r301: a 个人助理's agent takes its name from the assistant (renamed there, below).
+  const paName = typeof patch.displayName === "string" && patch.displayName.trim() && paAgentOf(host, session.cutexSessionId)?.lifecycle !== undefined ? patch.displayName.trim() : null;
+  if (paName) delete patch.displayName;
+  // A picture kept by cutex changes only through its PUT; its reference is never written back as metadata.
+  if ((patch.avatar as SessionAvatar | null | undefined)?.kind === "picture") delete patch.avatar;
   if ("avatar" in patch && !("avatarMode" in patch) && features.has("session-avatar-mode")) patch.avatarMode = "fixed";
+  // session-avatar-pictures (r304): a picture this device holds goes up to cutex — a new one, or (the migration) the
+  // device-local one kept unchanged — so every desktop and client sees it; the PUT also sets avatarMode fixed.
+  let saved = session;
+  const local = pictureToUpload(features, after.avatar);
+  if (local) {
+    // A stale revision (409 revision_conflict) is retried like the metadata route: on the fresh session, while its
+    // avatar still holds what the dialog showed.
+    const box: { up?: Awaited<ReturnType<typeof uploadAgentPicture>> } = {};
+    await writeMetadataRetrying<SessionResource>({
+      write: async (fresh) => { box.up = await uploadAgentPicture(host, session.cutexSessionId, (fresh ?? session).revision, local); },
+      reread: () => rereadSession(session.cutexSessionId, host),
+      before: { avatar: before.avatar, avatarMode: session.avatarMode ?? null },
+      fenced: true,
+      changed: () => new Error(translate("menu.metadataConflict")),
+    });
+    const up = box.up;
+    if (!current() || !up) return;
+    saved = { ...session, avatar: up.avatar, avatarMode: "fixed", revision: up.revision };
+    delete patch.avatar;
+    delete patch.avatarMode;
+  }
   if (Object.keys(patch).length) {
     const fields: Record<string, unknown> = {};
     for (const field of Object.keys(patch)) fields[field === "displayName" ? "displayNameOverride" : field] = field === "displayName" ? session.displayNameOverride ?? null : before[field as keyof typeof before];
-    await updateMetadata(session, host, patch, fields);
+    await updateMetadata(saved, host, patch, fields);
+    if (typeof patch.displayName === "string") await renameAssistantToo(host, session.cutexSessionId, patch.displayName.trim());
   }
+  if (paName && current()) await renameAssistantToo(host, session.cutexSessionId, paName);
   // Applies at the agent's next launch; no confirm (owner 2026-11-06).
   if (memory !== undefined && after.memoryInjection !== undefined && after.memoryInjection !== memory && current()) {
     await app.sessionAction(session.cutexSessionId, "cutex/session/defaults/update", { patch: { memoryInjection: after.memoryInjection } }, host);
@@ -682,7 +744,7 @@ function repinItem(session: SessionResource, t: T, host: string, after?: (result
   return {
     label: t("menu.upgradeRuntime"),
     icon: <CircleArrowUp size={ICON} />,
-    hint: `${offer.from} → ${offer.to}`,
+    hint: `${offer.fromLabel} → ${offer.toLabel}`,
     onSelect: guarded(async () => {
       const current = fenceOf(host);
       const result = await runRepinFlow({
@@ -719,6 +781,10 @@ export const upgradeRuntimeAction = repinItem;
  */
 /** 暂停{{agent}} / 继续{{agent}} (agent-pause): one row, worded apart from 暂停新委托 (header ⋯ and the agent menus). */
 export function agentPauseItem(hostId: string, sessionId: string, t: T): MenuAction {
+  // A project pause holds the member (owner 2026-12-02): its own 继续 / 暂停 change nothing the owner can see, so the
+  // row is 恢复项目「X」 (click twice: every member goes on), saying who paused the project (lib/projectPause).
+  const project = projectPauseOf(useApp.getState(), hostId, sessionId);
+  if (project) return projectResumeItem(hostId, project, t);
   const pause = agentPauseNow(hostId, sessionId);
   return pause
     ? { label: t("agentPause.resume"), info: t("agentPause.resumeHint"), icon: <Play size={ICON} />, onSelect: () => void resumeAgent(hostId, sessionId) }
@@ -768,7 +834,7 @@ export function agentMenu(session: SessionResource, t: T, hostId?: string): Menu
   const rotateItem: MenuAction | false = !!directs && {
     label: t("projects.rotation.menu"),
     icon: <ArrowRightLeft size={ICON} />,
-    onSelect: () => app.openPage("projects.page", { project: directs.project_id, tab: "agents", rotate: "1" }),
+    onSelect: () => app.openPage("projects.page", { project: directs.project_id, tab: "members", rotate: "1" }),
   };
   // Idle and owning no services: armed in place; otherwise the dialog. archiveAgent asks again at the click.
   const archiveItem: MenuAction = {
@@ -787,6 +853,7 @@ export function agentMenu(session: SessionResource, t: T, hostId?: string): Menu
   const canFork = !retired && features.has(SESSION_FEATURES.fork) && !lacks(agentFeaturesFor(id, host), "fork");
   const block = canFork ? structuralBlockFor(id, "fork", host) : null;
   const projectId = sidebarOf(app, host)?.hostRows[id]?.projectId ?? null;
+  const pa = paAgentOf(host, id);
   // users: on a host where this device is not the owner, only this device's own view actions remain
   // (pin, read mark, open project, copy, module ref actions); everything that changes the agent is the owner's.
   if (!isOwnerFeatures(features)) {
@@ -807,6 +874,7 @@ export function agentMenu(session: SessionResource, t: T, hostId?: string): Menu
       ...refActionEntries(agentRef(host, id, session.displayName), true),
     ];
   }
+  if (pa && !retired) return paAgentMenu(session, t, host, pa, { unread, features, pinned, pauseItem });
   // Grouped (owner 2026-10-16, cleaned 2026-11-05): this device's view (置顶, 标为已读, the modules' ref actions:
   // 并排打开, 投影, 钉到托盘) · open / copy, with the project's actions · who it is (显示名称, 编辑信息, 头像 ›, 分叉) ·
   // its switches · pause · its runtime · archive / delete. Pause, runtime and danger rows sit in their own groups,
@@ -851,7 +919,7 @@ export function agentMenu(session: SessionResource, t: T, hostId?: string): Menu
     // 转为智能体… (quick-chat-promote-v1): the same conversation, now an agent with an own name, standalone or in a project.
     promoteOffered(features, session, sidebarOf(app, host)?.hostRows?.[id]) && {
       label: t("promote.menu"),
-      icon: <Bot size={ICON} />,
+      icon: <AgentIcon size={ICON} />,
       onSelect: () => void promoteChatDialog(id, host),
     },
     canFork && {
@@ -881,8 +949,89 @@ export function agentMenu(session: SessionResource, t: T, hostId?: string): Menu
     retired && canDelete && deleteItem,
     // 归档 stays a plain, clickable row; 删除… sits one level down under 更多 › (a row with "›" reads
     // as a pure submenu, so it never doubles as an action).
-    !retired && archiveItem,
-    !retired && canDelete && { label: t("menu.more"), icon: <MoreHorizontal size={ICON} />, onSelect: () => {}, submenu: [deleteItem] },
+    // A 个人助理's agent (lib/paNames): archiving or deleting the session alone would leave the assistant pointing at
+    // nothing (r299 has no PA archive; cutex/session/retire does not retire the PA record or its project). r301 archives
+    // the whole assistant (confirmed in place); r299: greyed with why (the assistant's page offers 停用).
+    !retired && (pa ? paArchiveItem(host, pa, t) : archiveItem),
+    !retired && canDelete && !pa && { label: t("menu.more"), icon: <MoreHorizontal size={ICON} />, onSelect: () => {}, submenu: [deleteItem] },
+  ];
+}
+
+/** The 今日 Shelf (the personal-assistants pane kind) on a tab, beside the assistant's conversation (pane params). */
+const PA_TODAY_KIND = "personal-assistants.today";
+async function openPaShelf(host: string, id: string, tab: "today" | "templates" | "settings" | "grants"): Promise<void> {
+  await useApp.getState().openAgent(id, host);
+  openSide(PA_TODAY_KIND, { tab }, { focus: true });
+}
+
+/**
+ * A 个人助理's own row menu (owner 2026-11-29: 「也许 PA 可以有别的右键菜单？」), wherever an agent menu is shown for it:
+ * 今日 and this device's view actions · 设为默认助理 · 定期任务 / 设置 / 权限 (the Shelf on that tab) · 打开 › / 复制 ›
+ * · 编辑信息… / 头像 › · 暂停 / 归档. Its switches (MCP 服务器…), runtime and 重启 sit under 更多 ›. Not here: 在侧栏置顶
+ * (the group is fixed at the top), 设为副主管 (never for an assistant), 分叉 (a fork would be no assistant), 暂停委托.
+ */
+function paAgentMenu(session: SessionResource, t: T, host: string, pa: NonNullable<ReturnType<typeof paAgentOf>>, o: { unread: boolean; features: ReadonlySet<string>; pinned: boolean; pauseItem: MenuAction | false }): MenuEntry[] {
+  const app = useApp.getState();
+  const id = session.cutexSessionId;
+  const access = paDefaultAccess();
+  const isDefault = !!access?.isDefault(host, pa.assistantId);
+  const more = [
+    ...settingsEntries(session, t, host),
+    ...runtimeEntries(session, t, host),
+    restartItem(session, t, host),
+    repinItem(session, t, host),
+  ].filter((e): e is MenuAction | "separator" => !!e);
+  return [
+    // ── 今日 · this device's view (标为已读, the modules' 并排打开 / 投影 / 钉到托盘) ──
+    { label: t("personal-assistants.todayView.title"), icon: <CalendarCheck size={ICON} />, onSelect: () => void openPaShelf(host, id, "today") },
+    o.unread && { label: t("menu.markRead"), icon: <MailCheck size={ICON} />, onSelect: () => markReadOn(host, id) },
+    ...refActionEntries(agentRef(host, id, session.displayName)),
+    "separator",
+    // ── 设为默认助理 (✓ when it is; cutex's owner settings where kept, else this device) ──
+    access && {
+      label: t("personal-assistants.menu.setDefault"),
+      icon: isDefault ? <Check size={ICON} /> : <AssistantIcon size={ICON} />,
+      onSelect: () => {
+        if (!isDefault) access.setDefault(host, pa.assistantId);
+      },
+    },
+    "separator",
+    // ── the Shelf on a tab ──
+    { label: t("personal-assistants.tab.templates"), icon: <Repeat size={ICON} />, onSelect: () => void openPaShelf(host, id, "templates") },
+    { label: t("personal-assistants.tab.settings"), icon: <Settings2 size={ICON} />, onSelect: () => void openPaShelf(host, id, "settings") },
+    { label: t("personal-assistants.tab.grants"), icon: <ShieldCheck size={ICON} />, onSelect: () => void openPaShelf(host, id, "grants") },
+    "separator",
+    // ── 打开 › (files, windows; its coordination project is internal) · 复制 › ──
+    ...openEntries([
+      {
+        label: t("menu.openFiles"),
+        icon: <FolderOpen size={ICON} />,
+        onSelect: async () => {
+          await app.openAgent(id, host);
+          openSide(FILES_COMPONENT, {}, { focus: true });
+        },
+      },
+      ...(windowEntries(host, id, t) as MenuAction[]),
+    ], t),
+    {
+      label: t("menu.copy"),
+      icon: <Copy size={ICON} />,
+      onSelect: () => {},
+      submenu: [
+        { label: t("menu.copyName"), icon: <Type size={ICON} />, onSelect: () => copyText(realAgentName(session)) },
+        session.cwd && { label: t("menu.copyCwd"), icon: <ClipboardCopy size={ICON} />, onSelect: () => copyText(session.cwd!) },
+        { label: t("menu.copyId"), icon: <Hash size={ICON} />, onSelect: () => copyText(id) },
+      ],
+    },
+    "separator",
+    // ── who it is ──
+    { label: t("menu.editInfo"), icon: <Pencil size={ICON} />, onSelect: guarded(() => editAgentInfo(session, host)) },
+    avatarItem(session, t, host, o.features, o.pinned),
+    more.length > 0 && { label: t("menu.more"), icon: <MoreHorizontal size={ICON} />, onSelect: () => {}, submenu: more },
+    "separator",
+    // ── pause · archive (the whole assistant on r301 hosts) ──
+    o.pauseItem,
+    paArchiveItem(host, pa, t),
   ];
 }
 

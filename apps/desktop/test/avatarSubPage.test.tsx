@@ -35,9 +35,9 @@ const VIEW: PortraitCollectionsView = {
 const { useApp } = await import("../src/renderer/src/store");
 const { I18nProvider, translate } = await import("../src/renderer/src/i18n");
 const { AvatarEntrySection } = await import("../src/renderer/src/components/settings/AvatarSettings");
-const { AvatarSubPage } = await import("../src/renderer/src/components/settings/AvatarSubPage");
+const { AvatarSubPage, HeadwearSubPage } = await import("../src/renderer/src/components/settings/AvatarSubPage");
 const { subPageOfAnchor } = await import("../src/renderer/src/lib/settingsNav");
-const { AVATAR_SUB, AVATAR_SUB_ANCHORS } = await import("../src/renderer/src/lib/portraitSettingsNav");
+const { AVATAR_SUB, AVATAR_SUB_ANCHORS, HEADWEAR_SUB, HEADWEAR_SUB_ANCHORS } = await import("../src/renderer/src/lib/portraitSettingsNav");
 const { APPEARANCE_SEARCH } = await import("../src/renderer/src/modules/shell/settingsSearch");
 
 let root: Root, box: HTMLDivElement;
@@ -47,44 +47,52 @@ afterEach(() => { act(() => root.unmount()); box.remove(); });
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 describe("外观 → 头像", () => {
-  it("外观: one 「头像」 row with the style, the downloads and the headwear that opens the sub-page; the short settings beside it", async () => {
+  it("外观: a 头像 row and a 头饰 row, each with what is set and a sub-page of its own; the short settings under each", async () => {
     await act(async () => root.render(h(I18nProvider, null, h(AvatarEntrySection))));
     await flush();
     const rows = [...box.querySelectorAll<HTMLButtonElement>("[data-settings-subpage]")];
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     const summary = box.querySelector("[data-avatar-summary]")!.textContent!;
     expect(summary).toContain("Downloaded 3 / 6 · 1 with an update");
-    expect(summary).toMatch(/· Headwear: /);
+    expect(box.querySelector("[data-headwear-summary]")!.textContent).not.toBe("");
     // The lists and galleries stay on the sub-page (settings-rules §7)…
     for (const sel of ["[data-portrait-library]", "[data-avatar-style-settings]", "[data-headwear-picker]", "[data-portrait-bulk]"]) expect(box.querySelector(sel), sel).toBeNull();
     // …the short settings are on 外观, next to the entry: 默认头像, 头像底色, 下属也戴, 节日头饰.
-    const labels = [...box.querySelectorAll("[data-setting-row]")].map((r) => r.textContent ?? "");
-    for (const key of ["avatarStyle.important", "appearance.avatarTint", "appearance.headwear.operators", "appearance.headwear.seasonal"] as const) {
-      expect(labels.some((l) => l.includes(translate(key as MessageKey))), key).toBe(true);
-    }
+    // In order: 头像 row, its two settings, 头饰 row, its two switches.
+    const order = [...box.querySelectorAll("[data-setting-row], [data-settings-subpage]")].map((r) => r.textContent ?? "");
+    const at = (key: string) => order.findIndex((l) => l.includes(translate(key as MessageKey)));
+    const keys = ["avatarPage.styleRow", "avatarStyle.important", "appearance.avatarTint", "appearance.headwear", "appearance.headwear.operators", "appearance.headwear.seasonal"];
+    for (const key of keys) expect(at(key), key).toBeGreaterThanOrEqual(0);
+    expect(keys.map(at)).toEqual([...keys.map(at)].sort((a, b) => a - b));
     expect(box.querySelectorAll("[role=switch]")).toHaveLength(3);
     act(() => rows[0]!.click());
-    expect(opened).toEqual([["appearance", { sub: AVATAR_SUB }]]);
+    act(() => rows[1]!.click());
+    expect(opened).toEqual([["appearance", { sub: AVATAR_SUB }], ["appearance", { sub: HEADWEAR_SUB }]]);
   });
 
-  it("the sub-page: every avatar card, in order, each with its old anchor", async () => {
+  it("the sub-pages: 头像 has the style, the full themes and the bulk change; 头饰 the headwear styles; old anchors kept", async () => {
     await act(async () => root.render(h(I18nProvider, null, h(AvatarSubPage))));
     await flush();
     const ids = [...box.querySelectorAll<HTMLElement>("[id^=settings-]")].map((e) => e.id.replace(/^settings-/, "")).filter((id) => (AVATAR_SUB_ANCHORS as readonly string[]).includes(id));
     expect(ids).toEqual([...AVATAR_SUB_ANCHORS]);
-    expect(box.querySelector("[data-headwear-picker]")).not.toBeNull();
     expect(box.querySelector("[data-portrait-library]")).not.toBeNull();
+    expect(box.querySelector("[data-headwear-picker]")).toBeNull();
     // Short settings are not repeated here.
+    expect(box.querySelector("[role=switch]")).toBeNull();
+    await act(async () => root.render(h(I18nProvider, null, h(HeadwearSubPage))));
+    await flush();
+    expect(box.querySelector("#settings-headwear [data-headwear-picker]")).not.toBeNull();
     expect(box.querySelector("[role=switch]")).toBeNull();
   });
 
   it("old anchors (links, the missing-portrait hint, the guide's 头像 part) and search results land on the sub-page", async () => {
     const shell = (await import("../src/renderer/src/modules/shell/index")).default;
     const page = shell.contributes!["settings.page"]!.find((p) => p.page === "appearance")!;
-    expect(Object.keys(page.subPages ?? {})).toEqual([AVATAR_SUB]);
+    expect(Object.keys(page.subPages ?? {})).toEqual([AVATAR_SUB, HEADWEAR_SUB]);
     for (const anchor of AVATAR_SUB_ANCHORS) expect(subPageOfAnchor(page, anchor), anchor).toBe(AVATAR_SUB);
+    for (const anchor of HEADWEAR_SUB_ANCHORS) expect(subPageOfAnchor(page, anchor), anchor).toBe(HEADWEAR_SUB);
     for (const anchor of ["colors", "fonts", "layout", "avatar", "work-surface", "launchArt"]) expect(subPageOfAnchor(page, anchor), anchor).toBeUndefined();
     const searched = APPEARANCE_SEARCH.sections!.map((s) => s.anchor);
-    for (const anchor of [...AVATAR_SUB_ANCHORS, "avatar"]) expect(searched).toContain(anchor);
+    for (const anchor of [...AVATAR_SUB_ANCHORS, ...HEADWEAR_SUB_ANCHORS, "avatar"]) expect(searched).toContain(anchor);
   }, 30000);
 });

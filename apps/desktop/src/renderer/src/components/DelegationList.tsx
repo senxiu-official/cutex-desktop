@@ -63,6 +63,10 @@ function When({ d, bucket }: { d: AskSummary; bucket: DelegationBucket }) {
   );
 }
 
+// Where 委托 would get less than 10rem (the side panel, a narrow page), 参与者 and 时间 go on a second line under it
+// (DataTable `fit`; owner 2026-12-03: no table scrolls sideways or squeezes its name away).
+const DELEGATION_REM = 10;
+
 function useColumns(compact: boolean): Column<AskSummary>[] {
   const { t } = useI18n();
   const select = useTargetSelect();
@@ -78,6 +82,8 @@ function useColumns(compact: boolean): Column<AskSummary>[] {
       key: "status",
       header: t("table.status"),
       width: compact ? "7rem" : "9rem",
+      narrowWidth: "6.5rem",
+      narrow: "tight",
       cell: (d) => {
         // peer-delivery-receipts-v1: the receipt's words join the status hover (the status itself stays the delegation's).
         const ch = crossHostOf(d, features);
@@ -118,6 +124,7 @@ function useColumns(compact: boolean): Column<AskSummary>[] {
       key: "people",
       header: t("delegations.col.people"),
       width: compact ? "7rem" : "12rem",
+      narrow: "second",
       cell: (d) => {
         const requester = requesterSession(d.requester);
         const from = requester ? party(requester) : { name: requesterName(d.requester) ?? "" };
@@ -148,7 +155,7 @@ function useColumns(compact: boolean): Column<AskSummary>[] {
         );
       },
     },
-    { key: "time", header: t("delegations.col.time"), width: "5rem", align: "right", cell: (d) => <When d={d} bucket={delegationBucket(d, ctxOf(d))} /> },
+    { key: "time", header: t("delegations.col.time"), width: "5rem", align: "right", narrow: "second", cell: (d) => <When d={d} bucket={delegationBucket(d, ctxOf(d))} /> },
     {
       key: "menu",
       header: "",
@@ -254,14 +261,14 @@ function Delegations({ projectId, only, limit, preset, actions }: { projectId?: 
       )}
       {loadedAt === null && scoped.length === 0 && <p className="text-sm text-subtle">{t("delegations.loading")}</p>}
       {loadedAt !== null && shownOpen.length === 0 && <p className="py-2 text-sm text-subtle">{t(compact ? "delegations.allClear" : "delegations.none")}</p>}
-      {shownOpen.length > 0 && <DataTable virtualize columns={columns} groups={groups} rowKey={(d) => d.askId} foldPrefix="delegations" hideHeader={compact} onRowContextMenu={(e, d) => rowMenu(d)(e)} />}
+      {shownOpen.length > 0 && <DataTable virtualize columns={columns} groups={groups} rowKey={(d) => d.askId} foldPrefix="delegations" hideHeader={compact} fit={DELEGATION_REM} onRowContextMenu={(e, d) => rowMenu(d)(e)} />}
       {!compact && own && (
         <>
           <Fold label={t("delegations.bucket.done")} count={closedLoaded ? done.length : null} open={doneOpen} onToggle={toggleDone} />
           {doneOpen && closedLoading && done.length === 0 && <p className="px-2 text-sm text-subtle">{t("delegations.loading")}</p>}
           {doneOpen && done.length > 0 && (
             <>
-              <DataTable virtualize columns={columns} groups={[{ key: "done", label: null, rows: done.slice(0, doneShown) }]} rowKey={(d) => d.askId} foldPrefix="delegations" hideHeader onRowContextMenu={(e, d) => rowMenu(d)(e)} />
+              <DataTable virtualize columns={columns} groups={[{ key: "done", label: null, rows: done.slice(0, doneShown) }]} rowKey={(d) => d.askId} foldPrefix="delegations" hideHeader fit={DELEGATION_REM} onRowContextMenu={(e, d) => rowMenu(d)(e)} />
               {done.length > doneShown && (
                 <button onClick={() => setDoneShown(doneShown + DONE_PAGE)} className="mt-1 px-2 text-xs text-accent hover:underline">
                   {t("delegations.more", { n: Math.min(DONE_PAGE, done.length - doneShown) })}

@@ -5,7 +5,7 @@ import { useDebug } from "../../lib/debugState";
 import { isRouteMissing } from "../../lib/hostGating";
 import { SIDE_FORK_BLOCKED } from "../../../../shared/sideChat";
 
-type SideErrorKey = "side-chat.unsupportedHost" | "side-chat.forkBusy" | "side-chat.forkHeld" | "side-chat.runtimeUnsupported" | "side-chat.offline" | "side-chat.stale" | "side-chat.boundaryChanged" | "side-chat.messageEmpty" | "side-chat.messageInvalid" | "side-chat.messageTooLong" | "side-chat.messageIdInvalid" | "side-chat.modelInvalid" | "side-chat.replyInvalid";
+type SideErrorKey = "side-chat.unsupportedHost" | "side-chat.forkBusy" | "side-chat.forkHeld" | "side-chat.runtimeUnsupported" | "side-chat.offline" | "side-chat.unreachable" | "side-chat.stale" | "side-chat.boundaryChanged" | "side-chat.messageEmpty" | "side-chat.messageInvalid" | "side-chat.messageTooLong" | "side-chat.messageIdInvalid" | "side-chat.modelInvalid" | "side-chat.replyInvalid" | "side-chat.stillOpening";
 
 /** Main rejected these fields before HTTP; their drafts may be edited without replaying a send. */
 export function isSideMessageValidationError(error: string): boolean {
@@ -26,8 +26,11 @@ const CODE_TEXTS: readonly [RegExp, SideErrorKey][] = [
   [/\bside_chat_invalid_error_message:/, "side-chat.replyInvalid"],
   [/\bside_runtime_unsupported\b/, "side-chat.runtimeUnsupported"],
   [/\bside_runtime_offline\b/, "side-chat.offline"],
+  // r311: the parent runs but its adapter did not answer (503, retryable); the chat keeps retrying meanwhile.
+  [/\bside_runtime_unreachable\b/, "side-chat.unreachable"],
   [/\bside_chat_(?:not_found|stale)\b/, "side-chat.stale"],
   [/\bside_boundary_changed\b|\bnative_transcript_behind\b/, "side-chat.boundaryChanged"],
+  [/\bside_chat_opening\b/, "side-chat.stillOpening"],
 ];
 
 /**

@@ -8,7 +8,7 @@
 // - keys: Enter searches from the field, ↓ goes to the results; ↑↓ / Home / End select, Enter opens, Esc returns.
 // The project filter: the host applies it on v2 (`projectId`); on v1 hosts it narrows the results found so far.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Archive, Loader2, Search } from "lucide-react";
+import { Archive, LoaderCircle, Search } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { formatAbsolute } from "../../lib/time";
 import { apiFor } from "../../bridge";
@@ -320,7 +320,7 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
               : visible.map(row)}
           </div>
           <div data-search-status="" aria-live="polite" className="flex flex-col gap-0.5 border-t border-border px-2 py-1 text-caption text-subtle">
-            {status.pending && <span className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden />{t("sidebar.sessionSearch.searching")}</span>}
+            {status.pending && <span className="inline-flex items-center gap-1"><LoaderCircle size={12} className="animate-spin" aria-hidden />{t("sidebar.sessionSearch.searching")}</span>}
             {run && !status.pending && status.more && <button type="button" data-search-more="" onClick={search.more} className="self-start text-accent hover:underline">{t("sidebar.sessionSearch.more")}</button>}
             {run && status.complete && visible.length === 0 && !status.failed.length && <span>{t("sidebar.sessionSearch.none")}</span>}
             {status.partial && <span>{t("sidebar.sessionSearch.partial")}</span>}
@@ -368,7 +368,7 @@ function SearchPreview({ hit, q, preview, hostLabel, onOpen }: { hit: TaskHit | 
         </button>
       </header>
       <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-        {(!preview || preview.state === "loading") && <p className="inline-flex items-center gap-1 text-caption text-subtle"><Loader2 size={12} className="animate-spin" aria-hidden />{t("session-search.loading")}</p>}
+        {(!preview || preview.state === "loading") && <p className="inline-flex items-center gap-1 text-caption text-subtle"><LoaderCircle size={12} className="animate-spin" aria-hidden />{t("session-search.loading")}</p>}
         {preview?.state === "unsupported" && <><p className="mb-2 text-caption text-subtle">{t("session-search.excerptOnly")}</p>{excerpt}</>}
         {preview?.state === "missing" && <><p className="mb-2 text-caption text-subtle">{t("session-search.missing")}</p>{excerpt}</>}
         {preview?.state === "error" && <><p className="mb-2 text-caption text-danger">{t("session-search.failed", { error: preview.error })}</p>{excerpt}</>}

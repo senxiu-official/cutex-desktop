@@ -17,7 +17,7 @@ vi.mock("../src/renderer/src/lib/targetHost", () => ({
   useTargetFeatures: () => fx.features,
   useTargetHostId: () => "local",
 }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: (sel: (s: unknown) => unknown) => sel({ hosts: { hosts: [{ id: "local", label: "SAMPLEHOSTA" }] }, openSettings: () => {} }) }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: (sel: (s: unknown) => unknown) => sel({ hosts: { hosts: [{ id: "local", label: "WORKSTATION" }] }, openSettings: () => {} }) }));
 vi.mock("../src/renderer/src/components/settings/FollowShared", () => ({ FollowSharedSection: () => null, FollowSharedLink: () => null }));
 // The Codex page itself is covered elsewhere; here it only has to call copyTo for each of its rows.
 const native = [

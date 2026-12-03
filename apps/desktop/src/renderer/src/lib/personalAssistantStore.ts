@@ -10,9 +10,11 @@
 // (`onPaChanged`): only the named assistant and areas are read again, and `ticks` tells open cards (今日, notes, history,
 // 定期任务) to read theirs. No polling on those hosts.
 import { create } from "zustand";
-import type { PaAssistant, PaCancelInput, PaChange, PaConfig, PaConfirmInput, PaList, PaPermissionMode, PaRequest, PaView } from "../../../shared/personalAssistants";
+import type { PaAssistant, PaCancelInput, PaChange, PaConfig, PaConfirmInput, PaCreateInput, PaList, PaPermissionMode, PaRequest, PaView } from "../../../shared/personalAssistants";
 import { hostApi, hostDataNow } from "./hostLists";
+import { PA_PROJECT_SCOPE_FEATURE } from "../../../shared/personalAssistantsPhase1";
 import { capabilitiesOf, newActionId, paFeatures, type PaHostFeatures } from "./personalAssistants";
+import { forgetPaAgents, setPaAgents } from "./paNames";
 
 /** Pages read at most per list (100 rows each). */
 const MAX_PAGES = 20;
@@ -21,7 +23,8 @@ export const POLL_MS = 30_000;
 export const RECENT_REQUESTS = 100;
 
 /** What a change event names (cutex: assistant / notes / calendar / requests, plus audit; later r296: templates; phase 1: brief). */
-export type PaArea = "assistant" | "notes" | "calendar" | "requests" | "audit" | "templates" | "brief";
+/** `agenda`: r299 reminders written elsewhere (store.rs remindersCreate announces [agenda, audit]). */
+export type PaArea = "assistant" | "notes" | "calendar" | "requests" | "audit" | "templates" | "brief" | "agenda" | "projectScope" | "lifecycle" | "projectActions";
 
 export interface HostPa {
   /** The host's instance id as its list reports it (`homeInstanceId`). */
@@ -57,10 +60,18 @@ const emptyHost = (): HostPa => ({ instanceId: null, assistants: [], views: {}, 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function patchHost(hostId: string, patch: (h: HostPa) => Partial<HostPa>): void {
+  const before = usePa.getState().byHost[hostId]?.assistants;
   usePa.setState((s) => {
     const h = s.byHost[hostId] ?? emptyHost();
     return { byHost: { ...s.byHost, [hostId]: { ...h, ...patch(h) } } };
   });
+  const after = usePa.getState().byHost[hostId]?.assistants;
+  if (after && after !== before) syncPaAgents(hostId, after);
+}
+
+/** The PAs' names and projects for the sidebar and every place a session's name shows (lib/paNames; store.ts applies them). */
+function syncPaAgents(hostId: string, assistants: readonly PaAssistant[]): void {
+  setPaAgents(hostId, assistants.map((a) => ({ sessionId: a.sessionId, assistantId: a.id, coordinationProjectId: a.coordinationProjectId, name: a.config.name, ...(a.lifecycle !== undefined && { lifecycle: a.lifecycle }) })));
 }
 
 /** The host's assistant features as its connection reports them now. */
@@ -96,8 +107,9 @@ function rowView(a: PaAssistant, list: PaList, prior: PaView | undefined, f: PaH
   const status = list.status?.[a.id] ?? { availability: "provisioning", activeProfile: null };
   // r299 rows carry the evaluated capability details too (absent on older hosts: unknown, kept as they were).
   const details = status.capabilityDetails !== undefined ? { capabilityDetails: status.capabilityDetails } : {};
-  if (prior && !prior.fromList) return { ...prior, assistant: a, availability: status.availability, activeProfile: status.activeProfile, ...details };
-  return { assistant: a, overlaps: [], moreOverlaps: false, availability: status.availability, activeProfile: status.activeProfile, capabilities: capabilitiesOf(f), fromList: true, ...details };
+  const reason = { availabilityReason: status.availabilityReason ?? null };
+  if (prior && !prior.fromList) return { ...prior, assistant: a, availability: status.availability, ...reason, activeProfile: status.activeProfile, ...details };
+  return { assistant: a, overlaps: [], moreOverlaps: false, availability: status.availability, ...reason, activeProfile: status.activeProfile, capabilities: capabilitiesOf(f), fromList: true, ...details };
 }
 
 const inFlight = new Map<string, Promise<void>>();
@@ -191,7 +203,7 @@ function takeView(hostId: string, view: PaView, requests?: { items: PaRequest[];
 
 // ---- change events (r296) ----
 
-const AREAS: ReadonlySet<string> = new Set<PaArea>(["assistant", "notes", "calendar", "requests", "audit", "templates", "brief"]);
+const AREAS: ReadonlySet<string> = new Set<PaArea>(["assistant", "notes", "calendar", "requests", "audit", "templates", "brief", "agenda", "projectScope", "lifecycle", "projectActions"]);
 /** The fields of a `cutex/personalAssistant/changed` event this app uses; null when malformed. */
 export function readChange(params: unknown): { assistantId: string; areas: PaArea[]; requestId: string | null } | null {
   const p = params as { assistantId?: unknown; areas?: unknown; requestId?: unknown } | null;
@@ -209,6 +221,31 @@ const pending = new Map<string, { areas: Set<PaArea>; timer: ReturnType<typeof s
  * detail (area assistant) and requests (area requests) once per burst. An assistant this app has not read yet (made
  * elsewhere) reads the whole host. Hosts never read here (no page or badge yet) are left alone.
  */
+/**
+ * r301 `cutex/personalAssistant/projectFolders/changed`: the folder catalog moved, so every assistant's project scope
+ * (folder rules) may cover other projects now: their `projectScope` areas tick (the 项目范围 card reads again).
+ */
+/** `cutex/schedules/changed`: every assistant's agenda on that host ticks (not only the event's target session). */
+export function onSchedulesChanged(hostId: string): void {
+  tickAll(hostId, "agenda");
+}
+
+function tickAll(hostId: string, area: PaArea): void {
+  const host = usePa.getState().byHost[hostId];
+  if (!host || host.loadedAt == null || host.assistants.length === 0) return;
+  patchHost(hostId, (h) => ({
+    ticks: { ...h.ticks, ...Object.fromEntries(h.assistants.map((a) => [a.id, { ...h.ticks[a.id], [area]: (h.ticks[a.id]?.[area] ?? 0) + 1 }])) },
+  }));
+}
+
+export function onPaFoldersChanged(hostId: string): void {
+  const host = usePa.getState().byHost[hostId];
+  if (!host || host.loadedAt == null || host.assistants.length === 0) return;
+  patchHost(hostId, (h) => ({
+    ticks: { ...h.ticks, ...Object.fromEntries(h.assistants.map((a) => [a.id, { ...h.ticks[a.id], projectScope: (h.ticks[a.id]?.projectScope ?? 0) + 1 }])) },
+  }));
+}
+
 export function onPaChanged(hostId: string, params: unknown): void {
   const change = readChange(params);
   const host = usePa.getState().byHost[hostId];
@@ -249,18 +286,54 @@ async function flush(hostId: string, id: string, areas: ReadonlySet<PaArea>): Pr
  * Creates an assistant. `actionId` is the caller's, kept until the outcome is known (a lost reply is retried with the
  * same id and the same config: cutex returns the same binding, never a second assistant).
  */
-export async function createAssistant(hostId: string, actionId: string, config: PaConfig, permissionMode?: PaPermissionMode): Promise<PaView> {
+export async function createAssistant(hostId: string, actionId: string, config: PaConfig, permissionMode?: PaPermissionMode, approvalRules?: PaCreateInput["approvalRules"]): Promise<PaView> {
   // r299 `personal-assistants-agent-v1`: the permission mode the agent starts in (omitted: the host's default).
-  const view = await hostApi(hostId).paCreate({ actionId, config, ...(permissionMode ? { permissionMode } : {}) });
+  // r303: the default rules the owner changed (omitted: the host's defaults).
+  const view = await hostApi(hostId).paCreate({ actionId, config, ...(permissionMode ? { permissionMode } : {}), ...(approvalRules && Object.keys(approvalRules).length ? { approvalRules } : {}) });
   takeView(hostId, view, { items: [], more: false });
   return view;
 }
 
 /** One settings / grants / enabled change at the revision the owner saw. */
+/**
+ * r301 归档 / 恢复 of the whole assistant (record, agent and project together; `a.lifecycle` present = the host can).
+ * Archiving the default assistant of this desktop (same host) clears the default when cutex says so; then the host is
+ * read again. `actionId`: kept by the caller across a retry after a lost reply.
+ */
+export async function setAssistantArchived(hostId: string, a: Pick<PaAssistant, "id" | "revision">, archived: boolean, actionId = newActionId(archived ? "archive" : "restore")): Promise<void> {
+  const api = hostApi(hostId);
+  const receipt = await (archived ? api.paArchive : api.paRestore).call(api, a.id, { actionId, expectedRevision: a.revision });
+  if (receipt.defaultInvalidationReason === "assistantArchived") {
+    const { getDefaultAssistant, setDefaultAssistant } = await import("../modules/personal-assistants/defaultAssistant");
+    const d = getDefaultAssistant();
+    if (d && d.hostId === hostId && d.assistantId === a.id) setDefaultAssistant(null);
+  }
+  await refreshHost(hostId);
+}
+
 export async function updateAssistant(hostId: string, a: Pick<PaAssistant, "id" | "revision">, change: PaChange, actionId = newActionId(change.kind)): Promise<PaView> {
   const view = await hostApi(hostId).paUpdate(a.id, { actionId, expectedRevision: a.revision, change });
   takeView(hostId, view);
   return view;
+}
+
+/**
+ * Renames the PA whose agent is `sessionId` (its record's name; the caller has renamed the session). Keeps its projects
+ * as they are (`scopedSettings` on hosts with qualified refs, else `settings`). No PA, or the same name: nothing.
+ */
+export async function renameAssistantOfSession(hostId: string, sessionId: string, name: string): Promise<void> {
+  const a = usePa.getState().byHost[hostId]?.assistants.find((x) => x.sessionId === sessionId);
+  const next = name.trim();
+  if (!a || !next || next === a.config.name) return;
+  await renameAssistant(hostId, a, next);
+}
+
+/** The PA record's name: r301 `name` (lifecycle present); r299 `settings` / `scopedSettings`, projects unchanged. */
+export async function renameAssistant(hostId: string, a: PaAssistant, name: string): Promise<PaView> {
+  if (a.lifecycle !== undefined || hostDataNow(hostId)?.features.has(PA_PROJECT_SCOPE_FEATURE)) return updateAssistant(hostId, a, { kind: "name", name });
+  const refs = a.config.projectRefs ?? a.config.projectIds.map((projectId) => ({ instanceId: a.config.homeInstanceId, projectId }));
+  const change: PaChange = hostPaFeatures(hostId).qualifiedRefs ? { kind: "scopedSettings", name, projectRefs: refs } : { kind: "settings", name, projectIds: a.config.projectIds };
+  return updateAssistant(hostId, a, change);
 }
 
 export async function confirmRequest(hostId: string, assistantId: string, requestId: string, input: Omit<PaConfirmInput, "actionId">, actionId = newActionId("confirm")): Promise<PaRequest> {
@@ -284,6 +357,7 @@ function takeRequest(hostId: string, r: PaRequest): void {
 
 /** A host left the view or its connection was replaced: forget what was read there. */
 export function forgetHost(hostId: string): void {
+  forgetPaAgents(hostId);
   usePa.setState((s) => {
     if (!s.byHost[hostId]) return s;
     const { [hostId]: _gone, ...rest } = s.byHost;
@@ -296,5 +370,6 @@ export function resetPaStore(): void {
   inFlight.clear();
   for (const p of pending.values()) clearTimeout(p.timer);
   pending.clear();
+  forgetPaAgents();
   usePa.setState({ byHost: {} });
 }

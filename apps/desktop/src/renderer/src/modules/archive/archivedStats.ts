@@ -301,6 +301,8 @@ export function formatSize(bytes: number, locale: string): string {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: index ? 1 : 0 }).format(bytes / 1024 ** index)} ${units[index]}`;
 }
 
+export { formatTokenCount } from "../../lib/tokenCount";
+
 export function formatCount(n: number, locale: string): string {
   return new Intl.NumberFormat(locale, { notation: n >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(n);
 }

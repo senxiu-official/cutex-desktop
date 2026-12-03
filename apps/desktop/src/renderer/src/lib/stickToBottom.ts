@@ -128,8 +128,15 @@ export function watchScrollIntent(scroller: HTMLElement, clock: () => number = (
     ["pointercancel", onUp],
   ] as const;
   for (const [type, fn] of listen) win?.addEventListener(type, fn as EventListener, capture);
+  // The overlay scrollbar layer is one of body's children (lib/overlayScrollbarManager). Searching only there: a
+  // document-wide `layer [data-dragging]` query walked every node of a long history on each scroll event (perf
+  // 2026-12-01: ~3 ms per call at 400 turns, twice per event).
+  const thumbDragged = () => {
+    for (const el of doc.body?.children ?? []) if (el.matches(OVERLAY_LAYER) && el.querySelector("[data-dragging]")) return true;
+    return false;
+  };
   const user = () => {
-    if (held || doc.querySelector(`${OVERLAY_LAYER} [data-dragging]`)) return true;
+    if (held || thumbDragged()) return true;
     const now = clock();
     return now >= at && now - at <= INTENT_WINDOW;
   };

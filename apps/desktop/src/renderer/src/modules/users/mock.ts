@@ -274,6 +274,53 @@ function relayPairingApi(): Partial<import("../../../../shared/ipc").DesktopApi>
       }),
   };
 }
+// 中继开通 (RelayEnrollments.tsx; cutex rev 8 owner routes): one phone waits (Pixel 9, 8 min left), two certificates
+// (iPhone 16 valid, an old revoked one). `?norelayenroll`: an older cutex (no capability, the list 404s).
+// `?relayenrolldemo[=s]`: s seconds (default 10) after start a "Galaxy S25" asks (the background watch notifies).
+// `?relaydialog=cancel`: the owner cancels main's native dialog (recorded in `window.__relayDialogs`).
+const NO_RELAY_ENROLL = q().has("norelayenroll");
+type MockEnrollment = import("../../../../shared/ipc").RelayEnrollmentView;
+type MockCert = import("../../../../shared/ipc").RelayCertificateView;
+const mins = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+const relayEnrollments: MockEnrollment[] = [
+  { enrollmentId: "Qm9ja0VucjAx", deviceId: "mct-1a2b3c4d5e6f7a8b", csrSha256: "3f9a1c07b2d4e8f60a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f50617", keySha256: "c41e9b0a7d3f2e1c5b6a798877665544332211ffeeddccbbaa99887766554433", expiresAt: mins(8), status: "pending", deviceLabel: "Pixel 9", deviceName: "Pixel 9", userId: "owner", userName: "Sam", deviceScope: "full", requestedAt: mins(-2) },
+];
+const relayCerts: MockCert[] = [
+  { certificateId: "8e2d4c6b0a1f3e5d7c9b1a3f5e7d9c0b2a4f6e8d0c2b4a6f8e0d2c4b6a8f0e2d", deviceId: "mct-6f7a8b9c0d1e2f30", expiresAt: mins(60 * 24 * 80), revoked: false, active: true, keySha256: null, renewedFrom: null },
+  { certificateId: "1b3d5f7a9c0e2b4d6f8a0c2e4b6d8f0a1c3e5b7d9f0a2c4e6b8d0f1a3c5e7b9d", deviceId: "mct-0f0f0f0f0f0f0f0f", expiresAt: mins(60 * 24 * 10), revoked: true, active: false, keySha256: null, renewedFrom: null },
+];
+function relayEnrollApi(): Partial<import("../../../../shared/ipc").DesktopApi> {
+  if (NO_RELAY_ENROLL) return {};
+  const live = () => relayEnrollments.filter((e) => Date.parse(e.expiresAt) > Date.now());
+  const code = (csr: string) => String(BigInt(`0x${csr.slice(0, 16)}`) % 1_000_000n).padStart(6, "0");
+  const group = (hex: string) => hex.replace(/(.{4})(?=.)/g, "$1 ");
+  return {
+    relayEnrollments: () => result(() => (pairRefusal(), clone(live()))),
+    relayCertificates: () => result(() => clone(relayCerts)),
+    async approveRelayEnrollment(shown, texts) {
+      const row = live().find((e) => e.enrollmentId === shown.enrollmentId && e.csrSha256 === shown.csrSha256 && e.keySha256 === shown.keySha256);
+      if (!row || row.status !== "pending") return { ok: false as const, changed: true as const };
+      // main/relayEnrollments.ts shows this in a native dialog; the preview records it.
+      const c6 = code(row.csrSha256);
+      const fill = (s: string) => s.replace("{host}", "HOST-A").replace("{device}", row.deviceName ?? row.deviceId).replace("{code}", `${c6.slice(0, 3)} ${c6.slice(3)}`).replace("{csr}", group(row.csrSha256)).replace("{key}", group(row.keySha256));
+      const w = window as unknown as { __relayDialogs?: unknown[] };
+      (w.__relayDialogs ??= []).push({ title: fill(texts.title), message: fill(texts.message), detail: fill(texts.detail), buttons: [texts.allow, texts.cancel] });
+      if (q().get("relaydialog") === "cancel") return { ok: false as const, canceled: true as const };
+      relayEnrollments.splice(relayEnrollments.indexOf(row), 1);
+      relayCerts.unshift({ certificateId: row.csrSha256.split("").reverse().join(""), deviceId: row.deviceId, expiresAt: mins(60 * 24 * 90), revoked: false, active: true, keySha256: row.keySha256, renewedFrom: null });
+      return { ok: true as const };
+    },
+    async revokeRelayCertificate(certificateId, texts) {
+      const cert = relayCerts.find((c) => c.certificateId === certificateId);
+      if (!cert || cert.revoked) return { ok: false as const, changed: true as const };
+      const w = window as unknown as { __relayDialogs?: unknown[] };
+      (w.__relayDialogs ??= []).push({ title: texts.title, message: texts.message, detail: texts.detail, buttons: [texts.allow, texts.cancel] });
+      if (q().get("relaydialog") === "cancel") return { ok: false as const, canceled: true as const };
+      Object.assign(cert, { revoked: true, active: false });
+      return { ok: true as const };
+    },
+  };
+}
 const invites: MockInvite[] = [];
 const sixDigits = () => String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
 const hex64 = (seed: string) => Array.from({ length: 64 }, (_, i) => "0123456789abcdef"[(seed.charCodeAt(i % seed.length) * (i + 7)) % 16]).join("");
@@ -306,7 +353,7 @@ function pairingApi(): Partial<import("../../../../shared/ipc").DesktopApi> {
         pairRefusal();
         if (liveInvites().length >= 20) throw new Refusal("bootstrap_rate_limited", "too many live invites");
         const inviteId = `rpi-${Math.random().toString(16).slice(2).padEnd(32, "0").slice(0, 32)}`;
-        const invite: MockInvite = { inviteId, status: "invited", expiresAt: new Date(Date.now() + 300_000).toISOString(), userId: options.userId ?? "owner", scope: options.scope ?? "full", label: options.label ?? null, deviceId: null, request: null };
+        const invite: MockInvite = { inviteId, status: "invited", expiresAt: new Date(Date.now() + 300_000).toISOString(), userId: options.userId ?? "owner", scope: options.scope ?? "full", label: options.label ?? null, deviceId: options.deviceId ?? null, request: null };
         invites.push(invite);
         const directUrls = ["http://100.101.102.103:24270", "http://host-a.tail1234.ts.net:24270"];
         const bootstrapOrigin = NO_RELAY ? null : "https://eva-pair.example.love";
@@ -379,8 +426,10 @@ export const mock: ModuleMock = {
       : {},
   // users-p2-access (r236): `?nop2` = an older host (a non-owner gets no files / images / delegation commands).
   // cutex C1 / C2 (user-own-token, user-own-devices): `?noown` = a host without them.
-  features: { new: [...(NO_IDENTITY ? ["users", "users-self-profile"] : ["users", "users-self-profile", "person-identity", "person-identity-ack"]), ...(NO_P2 ? [] : ["users-p2-access"]), ...(NO_OWN ? [] : ["user-own-token", "user-own-devices"]), ...(NO_OWNER_LOCAL ? [] : ["owner-local-only", "owner-device-notice", "device-scope"]), ...(NO_PAIR_V2 ? [] : ["relay-pairing-v2"]), ...(NO_RELAY_SWITCH ? [] : ["relay-pairing-switch-v1"])] },
+  features: { new: [...(NO_IDENTITY ? ["users", "users-self-profile"] : ["users", "users-self-profile", "person-identity", "person-identity-ack"]), ...(NO_P2 ? [] : ["users-p2-access"]), ...(NO_OWN ? [] : ["user-own-token", "user-own-devices"]), ...(NO_OWNER_LOCAL ? [] : ["owner-local-only", "owner-device-notice", "device-scope"]), ...(NO_PAIR_V2 ? [] : ["relay-pairing-v2"]), ...(NO_RELAY_SWITCH ? [] : ["relay-pairing-switch-v1"]), ...(NO_RELAY_ENROLL ? [] : ["relay-enrollment-admin-v1"])] },
   start(core) {
+    const enrollDemo = q().get("relayenrolldemo");
+    if (!NO_RELAY_ENROLL && enrollDemo !== null) setTimeout(() => relayEnrollments.push({ enrollmentId: "Qm9ja0VucjAy", deviceId: "mct-8091a2b3c4d5e6f7", csrSha256: "77aa0c9e15d3b2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c0e2b4d6f8a0c2e4b6d8f0", keySha256: "0d1c2b3a49586776a5b4c3d2e1f0ffeeddccbbaa99887766554433221100aabb", expiresAt: mins(10), status: "pending", deviceLabel: "Galaxy S25", deviceName: "Galaxy S25", userId: "owner", userName: "Sam", deviceScope: "full", requestedAt: mins(0) }), (Number(enrollDemo) || 10) * 1000);
     // `?ownerdevicedemo[=s]`: a new owner device pairs on HOST-A after s seconds (default 8).
     if (core.legacy || NO_OWNER_LOCAL || OWNER_DEVICE_DEMO === null) return;
     setTimeout(() => {
@@ -397,6 +446,7 @@ export const mock: ModuleMock = {
     ...registerTokens(core),
     ...pairingApi(),
     ...relayPairingApi(),
+    ...relayEnrollApi(),
     async identityState() {
       return structuredClone(identity);
     },

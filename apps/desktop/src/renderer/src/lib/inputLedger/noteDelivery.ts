@@ -54,7 +54,7 @@ export interface NoteDiagnostics {
   /** cutex `deliveryDiagnostics.readNowDisabledReason`: 现在读取 is refused for this note. `orderedBatchPending` /
    *  `orderedBindingReplaced`: an automatic delivery batch holds it (agent_bus_state.rs ordered_read_now_block);
    *  `other`: a reason this desktop does not know (still refused). Absent = not blocked. */
-  readNowBlocked?: "orderedBatchPending" | "orderedBindingReplaced" | "other";
+  readNowBlocked?: "orderedBatchPending" | "orderedBindingReplaced" | "orderedBindingRechecking" | "other";
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
@@ -80,7 +80,7 @@ export function noteDiagnostics(record: Pick<InputRecord, "details">): NoteDiagn
     blockedByInputId: str(d?.blockedByInputId) ?? str(details.blockedByInputId) ?? str(failure?.blockedByInputId),
     projection: code ? { code, message: str(failure?.message), attempts: typeof failure?.attempts === "number" ? failure.attempts : 0 } : null,
     ...(d?.retryBlocked === true ? { retryBlocked: true } : {}),
-    ...(readNowBlock ? { readNowBlocked: readNowBlock === "orderedBatchPending" || readNowBlock === "orderedBindingReplaced" ? readNowBlock : "other" } : {}),
+    ...(readNowBlock ? { readNowBlocked: readNowBlock === "orderedBatchPending" || readNowBlock === "orderedBindingReplaced" || readNowBlock === "orderedBindingRechecking" ? readNowBlock : "other" } : {}),
   };
 }
 

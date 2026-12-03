@@ -66,22 +66,134 @@
 .home-sub {
   color: var(--home-glass-sub);
 }
-.home-clock {
-  color: #fff;
-  text-shadow: var(--home-clock-shadow);
+/* Text on the background without a card (.home-clock, .home-bare; owner 2026-12-02 ./ink): its colour comes from
+   data-ink on the widget (or the desk area) — light (white, a dark edge), dark (near-black, a light glow), custom (the
+   owner's colour, the edge that suits it). 自动 picks light / dark per widget from the cover under it (./deskInk). */
+.home-desk {
+  --home-ink-shadow-dark-edge: 0 0 1px rgba(16, 24, 48, 0.5), 0 1px 3px rgba(16, 24, 48, 0.4), 0 2px 12px rgba(16, 24, 48, 0.32);
+  --home-ink-shadow-light-glow: 0 0 1px rgba(255, 255, 255, 0.7), 0 0 4px rgba(255, 255, 255, 0.55), 0 1px 12px rgba(255, 255, 255, 0.45);
+  --home-ink: #fff;
+  --home-ink-sub: rgba(255, 255, 255, 0.94);
+  --home-ink-shadow: var(--home-ink-shadow-dark-edge);
+  /* The small second line: a tighter, darker edge (owner 2026-11-10: 「运行中」「成果」 on the light sky). */
+  --home-ink-sub-shadow: 0 0 1px rgba(16, 24, 48, 0.9), 0 0 3px rgba(16, 24, 48, 0.65), 0 0 8px rgba(16, 24, 48, 0.55), 0 1px 14px rgba(16, 24, 48, 0.4);
 }
-/* 少框 (owner 2026-10-24): widgets that are not lists sit on the wallpaper without a card — white text with the
-   light sky's clock shadow (the thin dark edge keeps small text readable on any wallpaper). */
+[data-ink="dark"] {
+  --home-ink: #16171d;
+  --home-ink-sub: rgba(22, 23, 29, 0.8);
+  --home-ink-shadow: var(--home-ink-shadow-light-glow);
+  --home-ink-sub-shadow: 0 0 1px rgba(255, 255, 255, 0.85), 0 0 4px rgba(255, 255, 255, 0.6), 0 0 10px rgba(255, 255, 255, 0.45);
+}
+[data-ink="custom"] {
+  --home-ink: var(--home-ink-custom);
+  --home-ink-sub: color-mix(in srgb, var(--home-ink-custom) 85%, transparent);
+  --home-ink-shadow: var(--home-ink-custom-shadow);
+  --home-ink-sub-shadow: var(--home-ink-custom-shadow);
+}
+.home-clock,
 .home-bare {
-  color: #fff;
-  text-shadow: 0 0 1px rgba(16, 24, 48, 0.5), 0 1px 3px rgba(16, 24, 48, 0.4), 0 2px 12px rgba(16, 24, 48, 0.32);
+  color: var(--home-ink);
+  text-shadow: var(--home-ink-shadow);
 }
-/* The second line is small: a tighter, darker edge than the title's so it stays readable on a light wallpaper
-   (owner 2026-11-10: 「运行中」「成果」 on the light sky). */
-.home-bare .home-sub {
-  color: rgba(255, 255, 255, 0.94);
+.home-bare .home-sub,
+.home-clock .home-sub {
+  color: var(--home-ink-sub);
   font-weight: 500;
-  text-shadow: 0 0 1px rgba(16, 24, 48, 0.9), 0 0 3px rgba(16, 24, 48, 0.65), 0 0 8px rgba(16, 24, 48, 0.55), 0 1px 14px rgba(16, 24, 48, 0.4);
+  text-shadow: var(--home-ink-sub-shadow);
+}
+/* The accent (owner 2026-12-02: not the clock only): a widget's big numbers and titles when it or the desktop has one. */
+.desk-widget[data-accent] :is(.home-ink-big, h1, h2, h3, h4, b, strong) {
+  color: var(--home-ink-accent);
+}
+/* Neither dark nor light text reads well over a busy part of the cover: a soft translucent plate under that widget,
+   named by its text — light text gets a dark plate, dark text a light one. */
+.desk-widget[data-ink-plate="dark"] {
+  border-radius: var(--radius-card);
+  background-color: rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(14px) saturate(1.2);
+}
+.desk-widget[data-ink-plate="light"] {
+  border-radius: var(--radius-card);
+  background-color: rgba(12, 14, 22, 0.32);
+  backdrop-filter: blur(14px) saturate(1.2);
+}
+/* A card widget without its card (data-look="bare", owner 2026-12-02): its own surface (an agent's letter tile is drawn
+   on --surface: on the theme's it went dark on dark, owner 2026-12-03), text, secondary text, status colours
+   (待审批 / 需要你 orange, red, green), links, edges and hover fills are redrawn for the cover under it — the theme's
+   tokens re-declared on the widget (Tailwind's --color-* too: they are resolved where they are declared). */
+.desk-widget[data-look="bare"] {
+  color: var(--home-ink);
+  text-shadow: var(--home-ink-sub-shadow);
+}
+.desk-widget[data-look="bare"]:is([data-ink="light"], [data-ink-side="light"]) {
+  --bg: #16171d;
+  --surface: #23242b;
+  --fg-muted: rgba(255, 255, 255, 0.86);
+  --fg-subtle: rgba(255, 255, 255, 0.78);
+  --warn: #fbbf24;
+  --warn-text: #fcd34d;
+  --danger: #fca5a5;
+  --danger-text: #fca5a5;
+  --ok: #34d399;
+  --ok-text: #6ee7b7;
+  --accent: var(--accent-dark, #79acff);
+  --border: rgba(255, 255, 255, 0.24);
+  --hover: rgba(255, 255, 255, 0.12);
+  --surface-2: rgba(255, 255, 255, 0.14);
+  --home-glass-sub: var(--fg-muted);
+}
+.desk-widget[data-look="bare"]:is([data-ink="dark"], [data-ink-side="dark"]) {
+  --bg: #ffffff;
+  --surface: #f6f6f7;
+  --fg-muted: rgba(22, 23, 29, 0.8);
+  --fg-subtle: rgba(22, 23, 29, 0.72);
+  --warn: #c2410c;
+  --warn-text: #9a3412;
+  --danger: #b91c1c;
+  --danger-text: #991b1b;
+  --ok: #047857;
+  --ok-text: #065f46;
+  --accent: var(--accent-light, #1861d2);
+  --border: rgba(22, 23, 29, 0.18);
+  --hover: rgba(20, 20, 30, 0.08);
+  --surface-2: rgba(20, 20, 30, 0.08);
+  --home-glass-sub: var(--fg-muted);
+}
+.desk-widget[data-look="bare"][data-ink="light"] {
+  --fg: #ffffff;
+}
+.desk-widget[data-look="bare"][data-ink="dark"] {
+  --fg: #16171d;
+}
+.desk-widget[data-look="bare"][data-ink="custom"] {
+  --fg: var(--home-ink-custom);
+  --fg-muted: color-mix(in srgb, var(--home-ink-custom) 86%, transparent);
+  --fg-subtle: color-mix(in srgb, var(--home-ink-custom) 78%, transparent);
+}
+/* A wide / large tile's own card (听书 …) goes too; its glass colours become the ink. */
+.desk-widget[data-look="bare"] .home-glass {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.desk-widget[data-look="bare"] {
+  --home-glass-fg: var(--fg);
+  --home-glass-sub: var(--fg-muted);
+  --color-foreground: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-subtle: var(--fg-subtle);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --color-ok: var(--ok);
+  --color-ok-text: var(--ok-text);
+  --color-accent: var(--accent);
+  --color-border: var(--border);
+  --color-hover: var(--hover);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
 }
 /* A clickable bare widget: on hover a faint acrylic shows that it is one thing to click. */
 .home-bare-hit {
@@ -199,6 +311,11 @@
 .desk-pop { z-index: 46; pointer-events: auto; }
 .desk-grid { pointer-events: none; }
 .desk-grid > * { pointer-events: auto; }
+/* Marks over the widgets (the selected one's box, the drop previews) never take the pointer: the widget under them is
+   what is dragged (owner 2026-12-03: a 无底色 widget could be selected but not moved — its box mark took the press). */
+.desk-grid > :is(.desk-boxmark, .desk-ghost) { pointer-events: none; }
+/* Arranging: a widget without its card shows where its box is (the whole box is what is dragged). */
+.desk-arranging .desk-widget[data-look="bare"]:not([data-desk-selected]) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent); border-radius: var(--radius-card); }
 .desk-cells {
   position: absolute;
   inset: -8px;
@@ -211,4 +328,20 @@
 :root[data-theme="dark"] .home-desk { --desk-dot: rgba(255, 255, 255, 0.4); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .home-desk { --desk-dot: rgba(255, 255, 255, 0.4); }
+}
+
+/* The arranging bar (Desktop.tsx): a frosted capsule like the window bar's groups over the desk, in the theme's colours;
+   it takes no room. While a widget is dragged it fades and the pointer goes through it to the desk. */
+.home-editbar {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--win) 72%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 20px rgba(0, 0, 0, 0.14);
+  backdrop-filter: blur(16px) saturate(1.2);
+  color: var(--fg);
+  transition: opacity 0.15s ease;
+}
+.home-desk:has(.desk-widget[data-desk-lifted]) .home-editbar {
+  opacity: 0.25;
+  pointer-events: none;
 }

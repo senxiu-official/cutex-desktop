@@ -20,6 +20,7 @@ import claudeAccounts from "./claude-accounts";
 import kimiAccounts from "./kimi-accounts";
 import featureProfiles from "./feature-profiles";
 import inputRefinement from "./input-refinement";
+import mentionGrants from "./mention-grants";
 import profileImport from "./profile-import";
 import claudeScience from "./claude-science";
 import whatsapp from "./whatsapp";
@@ -133,6 +134,8 @@ export const MODULES: readonly AppModule[] = [
   taskService,
   codexConfig,
   agentBus,
+  // 提及共享 (mention-grants-v1): Settings → 协作 → 共享的访问; the composer side is core.
+  mentionGrants,
   usage,
   storage,
   archive,

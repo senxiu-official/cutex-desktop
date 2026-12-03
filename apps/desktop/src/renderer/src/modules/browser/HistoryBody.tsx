@@ -12,6 +12,7 @@ import { identityRequest, onBrowserIdentityEvent, useBrowserIdentities, useIdent
 import { IdentityBadge } from "./IdentityBadge";
 import { groupByDay, historyOrigin, type BrowserHistoryState } from "./historyState";
 import { BROWSER_TAB } from "./browserState";
+import { identityDisplayName } from "./identityLabel";
 
 const PAGE = 100;
 
@@ -65,9 +66,9 @@ export function HistoryBody({ instance, hostId, setState, revealed }: SideBodyPr
         </div>
         {identities.length > 1 && (
           <button type="button" data-browser-history-identity data-tip={t("browser.history.identity")} aria-haspopup="menu"
-            onClick={(e) => openMenuFrom(e.currentTarget, identities.map((i) => ({ label: i.name, icon: <IdentityBadge view={i} size={16} />, hint: i.id === identityId ? "✓" : "", onSelect: () => setState({ identityId: i.id }) })))}
+            onClick={(e) => openMenuFrom(e.currentTarget, identities.map((i) => ({ label: identityDisplayName(i, t), icon: <IdentityBadge view={i} size={16} />, checked: i.id === identityId, onSelect: () => setState({ identityId: i.id }) })))}
             className="flex h-7 max-w-[9rem] shrink-0 items-center gap-1.5 rounded-ctl border border-border px-2 text-xs text-muted hover:bg-hover hover:text-foreground">
-            <IdentityBadge view={identity} size={16} /><span className="min-w-0 truncate">{identity?.name}</span>
+            <IdentityBadge view={identity} size={16} /><span className="min-w-0 truncate">{identity ? identityDisplayName(identity, t) : null}</span>
           </button>
         )}
       </div>

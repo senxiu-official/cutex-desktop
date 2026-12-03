@@ -167,9 +167,12 @@ describe("profile-model-context-v1", () => {
     expect(contextReasonMessage("somethingNew")).toEqual({ key: "settings.modelContext.reason.other", vars: { code: "somethingNew" } });
   });
 
-  it("formats token amounts per locale", () => {
-    expect(formatTokens(432_000, "zh-CN")).toBe("43.2 万");
-    expect(formatTokens(432_000, "en")).toBe("432K");
+  // Owner 2026-12-02: k / M in every language, like the context window beside it; 万 is still read as input.
+  it("formats token amounts with k / M in every language", () => {
+    expect(formatTokens(432_000, "zh-CN")).toBe("432k");
+    expect(formatTokens(432_000, "en")).toBe("432k");
+    expect(formatTokens(1_000_000, "zh-TW")).toBe("1M");
+    expect(parseCustomCompact("45万")).toEqual({ tokens: 450_000 });
   });
 });
 

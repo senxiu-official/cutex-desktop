@@ -1,7 +1,7 @@
 // The sidebar search's delegation-id results (lib/delegationIdSearch): each delegation of that id on the hosts in view,
 // with its status. The row opens its detail on the right side; the parties open their agents and 跳到委托卡片 goes to
 // the card in the requesting agent's conversation. Always the record's host and ask id, never a match by title.
-import { ArrowLeftRight, ArrowRight, Loader2 } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, LoaderCircle } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useApp } from "../store";
 import type { HostLook } from "../lib/hostScope";
@@ -28,7 +28,7 @@ export function IdLookupResults({ lookOf, multi }: { lookOf: (hostId: string) =>
         {hits.map((hit) => <DelegationIdRow key={`${hit.hostId}\n${hit.d.askId}`} hit={hit} host={multi ? lookOf(hit.hostId) : undefined} />)}
       </ul>
       <div data-delegation-id-status="" className="flex flex-col gap-0.5 px-2 pb-1 text-caption text-subtle" aria-live="polite">
-        {pending && <span className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden />{t("sidebar.delegationId.searching")}</span>}
+        {pending && <span className="inline-flex items-center gap-1"><LoaderCircle size={12} className="animate-spin" aria-hidden />{t("sidebar.delegationId.searching")}</span>}
         {!pending && hits.length === 0 && run.failed.length === 0 && <span data-delegation-id-none="">{t("sidebar.delegationId.none")}</span>}
         {!pending && run.truncated && <span data-delegation-id-truncated="">{t("sidebar.delegationId.truncated", { n: LIST_LIMIT })}</span>}
         {/* r296: a host cut its short-id candidates — a longer id narrows them (shown while others still answer too). */}

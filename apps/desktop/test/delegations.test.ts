@@ -399,6 +399,21 @@ describe("transcript", () => {
     expect(delegationCanResume({ ...waiting, canResume: true, remote: { host: "x" } } as never)).toBe(false);
   });
 
+  it("delegation_read view details: the requester view's state, never an answer (cutex B batch)", () => {
+    const details = { ok: true, view: "details", delegation: "ask-1", title: "Fix the parser", target: "Helper", state: "running", closed: null, review: null, hold: { reason: "waitingForEvent" }, waiting: { can_resume: true }, continuationWait: { kind: "after", until: "2026-12-03T05:00:00Z" }, attempt: 2, activity: { toolCalls: 3 }, jobs: [], revisions: [{ id: "v2" }] };
+    const got = inferDelegations([done("delegation_read", { delegation: "ask-1", view: "details" }, details, "r4", "t4")]).get("ask-1");
+    expect(got).toMatchObject({ execution: "running", closed: null, hold: { reason: "waitingForEvent" }, canResume: true, attempt: { n: 2 } });
+    expect(got?.answerPreview).toBeUndefined();
+    // A closed delegation's details say closed, still without an answer.
+    const ended = inferDelegations([done("delegation_read", { delegation: "ask-1", view: "details" }, { ...details, state: "answered", closed: "accepted", hold: null, waiting: null }, "r5", "t5")]).get("ask-1");
+    expect(ended).toMatchObject({ execution: "answered", closed: "accepted", canResume: false });
+    expect(ended?.answerPreview).toBeUndefined();
+    // A refused details read says nothing; the older reads keep their branches.
+    expect(inferDelegations([done("delegation_read", { delegation: "ask-1", view: "details" }, { ok: false, code: "id_not_found", view: "details", delegation: "ask-1" }, "r6", "t6")]).get("ask-1")).toBeUndefined();
+    expect(inferDelegations([done("delegation_read", {}, { delegation: "ask-1", waiting: { can_resume: true } }, "r7", "t7")]).get("ask-1")).toEqual({ askId: "ask-1", canResume: true });
+    expect(inferDelegations([done("delegation_read", {}, { delegation: "ask-1", kind: "state", execution: "failed", closed: "failed" }, "r8", "t8")]).get("ask-1")).toMatchObject({ execution: "failed", closed: "failed" });
+  });
+
   it("infers A8 wait results under `delegation`", () => {
     const wait = done("delegation_wait", {}, { results: [{ kind: "answer", delegation: "delegation-e0eee0", status: "answered", answer: "done" }], delegations: [] }, "w2", "t2");
     expect(inferDelegations([reviewed, wait]).get("delegation-e0eee0")).toMatchObject({ execution: "answered", answerPreview: "done" });

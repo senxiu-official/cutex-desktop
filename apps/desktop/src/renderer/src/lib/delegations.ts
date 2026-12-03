@@ -9,6 +9,7 @@ import { asCrossHost } from "../../../shared/crossHost";
 import { isSessionRef, parseIdRef, sameId } from "./shortIds";
 import { resultDelegationId, toolArgs, toolResult } from "./taskRows";
 import { isNormalAnswer, parseTerminalNotice, type TerminalNotice } from "./delegationTerminal";
+import { pauseReasonOf, STALL_WAKES } from "./continuationWait";
 import type { ExternalMessage, RawItem, TimelineEntry, TimelineState, TurnView } from "./timeline";
 
 export type { AskSummary } from "../../../shared/ipc";
@@ -117,6 +118,10 @@ export type DelegationStatusKey =
   | "continuationWait"
   | "continuationReady"
   | "continuationLimited"
+  // delegation-continuation-stall-v1 (owner 2026-11-28): paused after wakes without progress / on low quota; resume or stop
+  | "continuationPaused"
+  | "continuationPausedStall"
+  | "continuationPausedQuota"
   | "pendingReview"
   // peers-v2: an outgoing mirror whose destination waits for its own owner's review (「等 <host> 的主人审核」)
   | "remoteReview"
@@ -400,6 +405,11 @@ export function delegationStatus(d: StatusInput, ctx: DelegationContext = {}): D
     // handler's note — the limit may resume it before the jobs end (nextWakeAt is not that limit).
     const legacy = d.hold?.reason === "waitingForEvent" ? { wait: delegationWait(d) } : {};
     if (cont.state === "limited") return { key: "continuationLimited", tone: "warn", glyph: "hollow", cont, ...legacy };
+    if (cont.state === "paused") {
+      const why = pauseReasonOf(cont);
+      return why === "stall" ? { key: "continuationPausedStall", tone: "warn", glyph: "hollow", n: STALL_WAKES, cont, ...legacy }
+        : { key: why === "quota" ? "continuationPausedQuota" : "continuationPaused", tone: "warn", glyph: "hollow", cont, ...legacy };
+    }
     if (cont.state === "ready") return { key: "continuationReady", tone: "muted", glyph: "hollow", cont, ...legacy };
     return { key: "continuationWait", tone: "muted", glyph: "hollow", cont, ...legacy };
   }
@@ -476,10 +486,12 @@ export function attemptStateKey(state: string | null | undefined, delegationClos
 }
 
 /** An attempt row word. The newest ended turn of a delegation whose auto-continue expired reads 「本回合已结束，自动继续已到期」,
- *  not 「等待继续」: it will not continue by itself (owner 2026-11-25, Hostb #47c47e). */
-export function attemptRowKey(state: string | null | undefined, delegationClosed: boolean, newest: boolean, limited: boolean): AttemptStateKey | "limited" {
+ *  not 「等待继续」: it will not continue by itself (owner 2026-11-25, Remote #47c47e); a paused one (stall / quota,
+ *  owner 2026-11-28) 「本回合已结束，自动继续已暂停」. `stopped`: true is the older form of "limited". */
+export function attemptRowKey(state: string | null | undefined, delegationClosed: boolean, newest: boolean, stopped: boolean | "limited" | "paused"): AttemptStateKey | "limited" | "paused" {
   const key = attemptStateKey(state, delegationClosed);
-  return newest && limited && key === "yielded" ? "limited" : key;
+  if (!newest || !stopped || key !== "yielded") return key;
+  return stopped === "paused" ? "paused" : "limited";
 }
 
 // ---------- buckets ----------
@@ -969,6 +981,11 @@ export function inferDelegations(entries: Iterable<TimelineEntry>): Map<string, 
           ...(answer ? { answerPreview: answer.slice(0, 300) } : {}),
         });
       }
+    } else if (tool === "delegation_read" && r && r.view === "details" && r.ok !== false) {
+      // cutex B batch: view "details" is the requester view (state / closed / hold / waiting / continuationWait …),
+      // read without a receipt. Its state, never an answer.
+      const id = resultDelegationId(r);
+      if (id) merge(id, fromRequesterView(r));
     } else if (tool === "delegation_read" && r && "waiting" in r) {
       const id = resultDelegationId(r);
       if (id) merge(id, { canResume: obj(r.waiting)?.can_resume === true });
@@ -1058,6 +1075,24 @@ export interface DelegationResultItem {
   state: string | null;
   questionId: string | null;
   preview: string | null;
+  /** delegation-continuation-stall-v1: who resumed / stopped a paused continuation (State items); null otherwise. */
+  decidedBy: ContinuationActor | null;
+}
+
+/** cutex `decidedBy` of a continuation decision: the owner or an agent (the project's Director). */
+export type ContinuationActor = { kind: "owner" } | { kind: "agent"; sessionId: string };
+
+export function continuationActor(value: unknown): ContinuationActor | null {
+  const v = value && typeof value === "object" ? value as Record<string, unknown> : null;
+  if (v?.kind === "owner") return { kind: "owner" };
+  return v?.kind === "agent" && typeof v.sessionId === "string" && v.sessionId ? { kind: "agent", sessionId: v.sessionId } : null;
+}
+
+/** A State item's continuation code (`state` is the delivery's reason: continuationPaused@rev → continuationPaused). */
+export const CONTINUATION_RESULT_STATES = ["continuationPaused", "continuationApproved", "continuationMigrated", "continuationExpired"] as const;
+export type ContinuationResultState = (typeof CONTINUATION_RESULT_STATES)[number];
+export function continuationResultState(item: Pick<DelegationResultItem, "kind" | "state" | "notice">): ContinuationResultState | null {
+  return item.kind === "state" && !item.notice && (CONTINUATION_RESULT_STATES as readonly string[]).includes(item.state ?? "") ? item.state as ContinuationResultState : null;
 }
 
 export function delegationResultItems(message: ExternalMessage): DelegationResultItem[] {
@@ -1079,7 +1114,7 @@ export function delegationResultItems(message: ExternalMessage): DelegationResul
       if (seen.has(once)) return [];
       seen.add(once);
     }
-    return [{ kind, askId, title: str(i.title) ?? "", targetId: str(target?.id), targetName: str(target?.name), status: str(i.status), state: str(i.state), questionId: str(i.questionId), preview: str(i.preview), notice }];
+    return [{ kind, askId, title: str(i.title) ?? "", targetId: str(target?.id), targetName: str(target?.name), status: str(i.status), state: str(i.state), questionId: str(i.questionId), preview: str(i.preview), notice, decidedBy: kind === "state" ? continuationActor(i.decidedBy) : null }];
   });
 }
 

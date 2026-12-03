@@ -9,8 +9,8 @@
 import { useEffect, useRef, useState } from "react";
 import { isImeComposing } from "../lib/ime";
 import { createPortal } from "react-dom";
-import { useI18n } from "../i18n";
-import { parseCustomIcon, projectIcon, searchProjectEmoji, searchProjectIcons, type ProjectIconChoice } from "../lib/projectIcons";
+import { useI18n, type MessageKey } from "../i18n";
+import { parseCustomIcon, projectIcon, projectIconGroups, searchProjectEmoji, type ProjectIconChoice } from "../lib/projectIcons";
 import { ProjectColorPicker } from "./ProjectColorPicker";
 import { setProjectIconOn, useProjectIcons } from "../lib/projectIconSync";
 import { useApp } from "../store";
@@ -29,7 +29,8 @@ type IconTarget =
   | { hostId?: undefined; projectId?: undefined; value: ProjectIconChoice | null; onIcon(icon: ProjectIconChoice | null): void };
 
 /** The badge button (the current icon) + its popover. */
-export function ProjectIconPicker({ badge, color, onColor, disabled, ...target }: IconTarget & { badge: string; color: string; onColor(c: string): void; disabled?: boolean }) {
+/** `colorHex`: the host has `project-color-hex` (components/ProjectColorPicker `hex`). */
+export function ProjectIconPicker({ badge, color, onColor, colorHex, disabled, ...target }: IconTarget & { badge: string; color: string; onColor(c: string): void; colorHex: boolean; disabled?: boolean }) {
   const { t } = useI18n();
   const icons = useProjectIcons();
   const current = target.onIcon ? target.value : projectIcon(icons, target.hostId, target.projectId);
@@ -64,6 +65,7 @@ export function ProjectIconPicker({ badge, color, onColor, disabled, ...target }
             close();
           }}
           disabled={disabled}
+          colorHex={colorHex}
           onColor={onColor}
           onReset={() => {
             choose(null);
@@ -78,7 +80,7 @@ export function ProjectIconPicker({ badge, color, onColor, disabled, ...target }
 
 type Tab = "emoji" | "icon" | "custom";
 
-function PickerPanel({ anchor, badge, current, color, onPick, onColor, onReset, onClose, disabled }: { disabled?: boolean; anchor: HTMLElement; badge: string; current: ProjectIconChoice | null; color: string; onPick(icon: ProjectIconChoice): void; onColor(c: string): void; onReset(): void; onClose(): void }) {
+function PickerPanel({ anchor, badge, current, color, onPick, onColor, onReset, onClose, disabled, colorHex }: { disabled?: boolean; colorHex: boolean; anchor: HTMLElement; badge: string; current: ProjectIconChoice | null; color: string; onPick(icon: ProjectIconChoice): void; onColor(c: string): void; onReset(): void; onClose(): void }) {
   const win = ownerWindowOf(anchor);
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>(current?.kind === "icon" ? "icon" : current?.kind === "text" ? "custom" : "emoji");
@@ -91,7 +93,8 @@ function PickerPanel({ anchor, badge, current, color, onPick, onColor, onReset, 
   const style = below >= above ? { top: rect.bottom + 6, maxHeight: Math.max(100, below) } : { bottom: win.innerHeight - rect.top + 6, maxHeight: Math.max(100, above) };
   const left = Math.max(8, Math.min(rect.left, win.innerWidth - WIDTH - 8));
   const emoji = tab === "emoji" ? searchProjectEmoji(query) : null;
-  const icons = tab === "icon" ? searchProjectIcons(query) : null;
+  // The folders' icon set in groups (owner 2026-12-03, r317 takes every id); the first 30 ids still draw.
+  const groups = tab === "icon" ? projectIconGroups(current?.kind === "icon" ? current.value : null, query, (g) => t(`section.iconGroup.${g}` as MessageKey)) : null;
 
   // Esc closes; so does a click outside (the badge itself re-clicks through onClick above).
   useEffect(() => {
@@ -160,22 +163,32 @@ function PickerPanel({ anchor, badge, current, color, onPick, onColor, onReset, 
               {e.value}
             </button>
           ))}
-          {icons?.map((i) => (
-            <button
-              key={i.id}
-              type="button"
-              onClick={() => onPick({ kind: "icon", value: i.id })}
-              aria-pressed={current?.kind === "icon" && current.value === i.id}
-              className={`flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-foreground ${current?.kind === "icon" && current.value === i.id ? "bg-surface-2 text-foreground ring-1 ring-accent" : ""}`}
-            >
-              <i.Icon size={16} strokeWidth={2} />
-            </button>
+          {groups?.map((g) => (
+            <section key={g.id} data-icon-group={g.id} className="w-full">
+              {g.id !== "current" && g.id !== "matched" && <p className="px-1 pt-1 text-caption text-subtle">{t(`section.iconGroup.${g.id}` as MessageKey)}</p>}
+              <div className="flex flex-wrap gap-0.5">
+                {g.icons.map((i) => (
+                  <button
+                    key={i.id}
+                    type="button"
+                    data-project-icon={i.id}
+                    title={i.id}
+                    aria-label={i.id}
+                    onClick={() => onPick({ kind: "icon", value: i.id })}
+                    aria-pressed={current?.kind === "icon" && current.value === i.id}
+                    className={`flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-foreground ${current?.kind === "icon" && current.value === i.id ? "bg-surface-2 text-foreground ring-1 ring-accent" : ""}`}
+                  >
+                    <i.Icon size={16} strokeWidth={2} />
+                  </button>
+                ))}
+              </div>
+            </section>
           ))}
-          {(emoji ?? icons)!.length === 0 && <p className="w-full px-1 py-6 text-center text-xs text-subtle">{t("projects.icon.noMatch")}</p>}
+          {(emoji ?? groups)!.length === 0 && <p className="w-full px-1 py-6 text-center text-xs text-subtle">{t("projects.icon.noMatch")}</p>}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-1.5 border-t border-border px-2 py-1.5">
-        <ProjectColorPicker value={color} onChange={onColor} disabled={disabled} />
+        <ProjectColorPicker value={color} onChange={onColor} hex={colorHex} disabled={disabled} />
         {current && (
           <button type="button" onClick={onReset} title={t("projects.icon.resetTitle")} className="ml-auto rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-2 hover:text-foreground">
             {t("projects.icon.reset")}

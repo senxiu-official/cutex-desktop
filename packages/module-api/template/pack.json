@@ -1,6 +1,6 @@
 {
   "id": "my-module",
   "version": "0.1.0",
-  "moduleApi": "^1.33",
+  "moduleApi": "^1.35",
   "author": "Your name"
 }

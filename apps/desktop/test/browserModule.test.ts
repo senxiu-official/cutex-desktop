@@ -670,7 +670,12 @@ describe("I2a module integration", () => {
     expect(component).toMatchObject({ id: "browser.tab", instances: "multi", defaultBinding: "host", keepAlive: "hidden", placement: { home: "browser" }, tabRow: "always" });
     expect(component.launcher!.params()).toEqual({ url: "about:blank" });
     expect(component.peekable).toBeUndefined();
-    expect(component.dedupeKey).toBeUndefined();
+    // Only a reserved owner tab is reused by its key (WhatsApp's tile / 打开 WhatsApp, owner 2026-12-02); every other open
+    // stays a tab of its own.
+    const key = "00000000-0000-4000-8000-00000000aaaa";
+    expect(component.dedupeKey!({ url: "https://web.whatsapp.com/", tabKey: key, ownerTab: true })).toBe(`owner:${key}`);
+    expect(component.dedupeKey!({ url: "https://example.com/" })).not.toBe(component.dedupeKey!({ url: "https://example.com/" }));
+    expect(component.dedupeKey!({ url: "https://example.com/", tabKey: key, agentOpened: true })).not.toBe(`owner:${key}`);
     expect(component.fromRef!({ url: "file:///private" })).toBeNull();
   });
 

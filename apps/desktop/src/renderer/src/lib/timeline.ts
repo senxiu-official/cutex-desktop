@@ -1,3 +1,4 @@
+import { forwardedImages, ownerMessageRefs, type ForwardedImage } from "@cutex-desktop/cutex-client/attachmentRefs";
 import { observeLiveDurable, type LiveTimelineState } from "./liveDeltas";
 import { TimelineEntries } from "./timelineEntries";
 import { applySteerReceipt, type SteerReceipt } from "./legacyDelivery/steerReceipts";
@@ -15,6 +16,7 @@ import { messageImages, messageSkills, type MessageImage, type MessageSkill } fr
 import { mergeRateLimits, type RateLimitsLike } from "./quota";
 import { nextPlan } from "./planState";
 import { agentMessageText, deliveryKindOf, type AgentEnvelope, type DeliveryKind } from "./legacyDelivery/agentMessages";
+import { ownerAlarmText } from "./alarmText";
 import type { InteractionRecord } from "./interactionLog";
 import { retryNoticeOf, type RetryNotice } from "./retryNotice";
 
@@ -41,6 +43,8 @@ export interface ExternalMessage {
   sourceKind: string | null;
   /** Agent messages v2: the structured Sender header / view facts (absent on older messages). */
   envelope?: AgentEnvelope;
+  /** owner-attachment-forward-v1: the owner images this message forwards (absent: none). */
+  images?: ForwardedImage[];
 }
 
 export type TimelineEntry =
@@ -288,7 +292,7 @@ export function seedInteractions(state: TimelineState, records: readonly Interac
 export function contextUsageOf(envelope: EventEnvelope): { threadId: string | null; used: number; window: number | null; dsh?: DshContext } | null {
   const message = envelope.native?.message;
   if (envelope.native?.kind === "serverRequest") return null;
-  if (message?.method === "dsh/contextUsage/updated" || message?.method === "kimi/contextUsage/updated") {
+  if (message?.method === "dsh/contextUsage/updated" || message?.method === "kimi/contextUsage/updated" || message?.method === "antigravity/contextUsage/updated") {
     const params = message.params as Record<string, unknown> | undefined;
     const dsh = readAcpContext(params);
     return dsh ? { threadId: typeof params?.threadId === "string" ? params.threadId : null, used: dsh.used, window: dsh.size, dsh } : null;
@@ -327,11 +331,23 @@ export function seedContextUsage(state: TimelineState, cached: { threadId: strin
   return true;
 }
 
+/**
+ * An alarm's owner-visible text (cutex r302): the `cutex.alarm.v1` view's `body` is the reminder as it was set; the
+ * model-facing text can carry internal references to the owner message it came from (a personal assistant's
+ * recurring alarm). Null when this is not an alarm or has no such body (older hosts, r301): its text stays as today.
+ */
+function alarmViewBody(view: { schema?: string; data?: Record<string, unknown>; body?: unknown } | null | undefined, type: unknown): string | null {
+  if (view?.schema !== "cutex.alarm.v1") return null;
+  if (typeof type === "string" && type.toLowerCase() !== "alarm") return null;
+  const body = view.data?.body ?? view.body;
+  return typeof body === "string" ? body : null;
+}
+
 /** Decode cute-codex external input (functionCallOutput name=external_event). */
 export function parseExternalInput(item: RawItem): ExternalMessage | null {
   if (item.type !== "functionCallOutput" || item.name !== "external_event") return null;
   const view = item.externalInputView as { schema?: string; data?: Record<string, unknown> } | null | undefined;
-  let body: { source?: { id?: string; kind?: unknown }; text?: string; type?: unknown } = {};
+  let body: { source?: { id?: string; kind?: unknown }; text?: string; type?: unknown; images?: unknown; attachments?: unknown } = {};
   // FunctionCallOutputBody = string | Array<{type:"input_text", text} | ...>
   const output = item.output;
   const outputText =
@@ -352,14 +368,20 @@ export function parseExternalInput(item: RawItem): ExternalMessage | null {
   // Agent messages: the view body (v2) or the payload after the header; the v2 Sender header is
   // returned as nvelope. Other views keep their raw text (lib/agentMessages).
   const agentView = !view?.schema || view.schema === "cutex.agent-message.v1";
-  const { text, envelope } = agentMessageText(String(body.text ?? ""), agentView ? data : {});
+  const parsed = agentMessageText(String(body.text ?? ""), agentView ? data : {});
+  const alarmBody = alarmViewBody(view, body.type);
+  // Without the alarm view's body, an alarm (or a personal-assistant request without its view) still drops the model-facing header (lib/alarmText).
+  const { text, envelope } = alarmBody === null ? { ...parsed, text: parsed.envelope ? parsed.text : ownerAlarmText(parsed.text) } : { text: alarmBody, envelope: null };
   const senderId = String(data.senderId ?? body.source?.id ?? "unknown");
+  // owner-attachment-forward-v1: images a Director forwarded (and the text-only model's fallback lines, shown as a status).
+  const forwarded = forwardedImages(body, data.ownerImageRefs, text);
   return {
     senderId,
     senderName: String(data.senderName ?? senderId),
     deliveryMode: typeof data.deliveryMode === "string" ? data.deliveryMode : null,
-    text,
+    text: forwarded.text,
     schema: view?.schema ?? null,
+    ...(forwarded.images.length ? { images: forwarded.images } : {}),
     data,
     eventType: typeof body.type === "string" ? body.type : null,
     sourceKind: typeof body.source?.kind === "string" ? body.source.kind : null,
@@ -367,6 +389,12 @@ export function parseExternalInput(item: RawItem): ExternalMessage | null {
   };
 }
 
+
+/** Image refs by position; only when every image part made a thumbnail (else the order is not known). */
+function withRefs(images: MessageImage[], refs: readonly (string | null)[]): MessageImage[] {
+  if (!refs.some(Boolean) || refs.length !== images.length) return images;
+  return images.map((img, i) => (refs[i] ? { ...img, attachmentRef: refs[i]! } : img));
+}
 
 export function userText(item: RawItem): string {
   const content = (item.content as { type: string; text?: string }[] | undefined) ?? [];
@@ -410,11 +438,13 @@ export function entryFromItem(item: RawItem, turnId: string, streaming = false):
   if (eventMediaNotice(item)) return { kind: "notice", id: item.id, turnId, media: true, text: translate("image.eventTruncated") };
   switch (item.type) {
     case "userMessage": {
-      const content = (item.content as { type: string }[] | undefined) ?? [];
-      const images = messageImages(content);
+      // owner-attachment-forward-v1: the structured attachmentRefs (history-read-v1) else the 附件引用 text part after an
+      // image is its reference; that text part is never message text.
+      const { content, refs } = ownerMessageRefs((item.content as { type: string; text?: unknown }[] | undefined) ?? [], item.attachmentRefs);
+      const images = withRefs(messageImages(content), refs);
       const skills = messageSkills(content);
       const clientId = typeof item.clientId === "string" && item.clientId ? item.clientId : undefined;
-      return { kind: "user", id: item.id, text: userText(item), turnId, ...(images.length ? { images } : {}), ...(skills.length ? { skills } : {}), ...(clientId ? { clientId } : {}) };
+      return { kind: "user", id: item.id, text: userText({ ...item, content }), turnId, ...(images.length ? { images } : {}), ...(skills.length ? { skills } : {}), ...(clientId ? { clientId } : {}) };
     }
     case "agentMessage":
       return { kind: "agent", id: item.id, text: String(item.text ?? ""), turnId, streaming };
@@ -443,7 +473,7 @@ interface RawTurn {
   items?: RawItem[];
   startedAt?: number | null;
   completedAt?: number | null;
-  error?: { message?: unknown; additionalDetails?: unknown; cutexCode?: unknown } | null;
+  error?: { message?: unknown; additionalDetails?: unknown; cutexCode?: unknown; codexErrorInfo?: unknown; code?: unknown; status?: unknown } | null;
 }
 
 /** cutex's code on a native turn error (`cutexCode`, r261), null when absent. */
@@ -467,9 +497,30 @@ export function turnDiagnosticCode(error: RawTurn["error"]): string | null {
   }
 }
 
+/**
+ * The provider refused the request for its rate limit (HTTP 429), whichever runtime reports it: Native's
+ * `codexErrorInfo` (`{ responseTooManyFailedAttempts: { httpStatusCode: 429 } }` and the like), DSH / Kimi's ACP error
+ * (`code: "RATE_LIMIT"`, `status: 429`, dsh-runtime 2026-12-01), or the provider's own words in the message.
+ */
+export function turnRateLimited(error: RawTurn["error"]): boolean {
+  if (!error || typeof error !== "object") return false;
+  if (error.status === 429 || (typeof error.code === "string" && /^rate[_ -]?limit(ed)?$/i.test(error.code))) return true;
+  const info = error.codexErrorInfo;
+  if (info && typeof info === "object") {
+    for (const value of Object.values(info as Record<string, unknown>)) if ((value as { httpStatusCode?: unknown } | null)?.httpStatusCode === 429) return true;
+  }
+  const message = typeof error.message === "string" ? error.message : "";
+  return /\b429\b.{0,24}too many requests|rate_limit_error|\brate[_ ]limit(?:ed)?\b.{0,40}\b429\b/i.test(message);
+}
+
 /** The text of a native `turn.error` (`TurnError`: message + optional additionalDetails); null when absent. */
 export function turnErrorText(error: RawTurn["error"]): string | null {
   if (!error || typeof error !== "object") return null;
+  // Rate limited (any runtime): the same plain words first, then the provider's own message.
+  if (turnRateLimited(error)) {
+    const message = typeof error.message === "string" ? error.message.trim() : "";
+    return [translate("turn.error.rateLimited"), message].filter(Boolean).join("\n");
+  }
   // A classified Claude failure: plain words first, then the provider's own message (the JSON details are not text).
   if (turnDiagnosticCode(error) === "unreachable") {
     const message = typeof error.message === "string" ? error.message.trim() : "";
@@ -480,7 +531,11 @@ export function turnErrorText(error: RawTurn["error"]): string | null {
     .map((part) => part.trim())
     .filter(Boolean);
   if (parts.some(isForkSignatureRejection)) return translate("fork.error.signature");
-  return parts.length ? [...new Set(parts)].join("\n") : null;
+  if (parts.length) return [...new Set(parts)].join("\n");
+  // An ACP runtime's error may carry only a code / status (no message): show those rather than an empty row.
+  const code = typeof error.code === "string" && error.code.trim() ? error.code.trim() : null;
+  const status = typeof error.status === "number" && Number.isInteger(error.status) ? error.status : null;
+  return code || status !== null ? [code, status !== null ? `status ${status}` : null].filter(Boolean).join(" · ") : null;
 }
 
 /** A bootstrap turn's `claudeRetry`, when it is a well-formed willRetry for this very turn; else null. */
@@ -499,8 +554,8 @@ function bootstrapRetry(turn: RawTurn & { claudeRetry?: unknown }): RetryNotice 
  */
 export function timelineFromThreadRead(result: unknown, pending: readonly PendingServerRequest[] = [], opts: { runtimeLive?: boolean } = {}): TimelineState {
   const state = emptyTimeline();
-  const thread = (result as { thread?: { id?: string; turns?: RawTurn[]; dshContext?: unknown; kimiContext?: unknown } } | null)?.thread;
-  const dsh = readDshContext(thread?.dshContext ?? (result as { dshContext?: unknown } | null)?.dshContext) ?? readAcpContext(thread?.kimiContext ?? (result as { kimiContext?: unknown } | null)?.kimiContext);
+  const thread = (result as { thread?: { id?: string; turns?: RawTurn[]; dshContext?: unknown; kimiContext?: unknown; antigravityContext?: unknown } } | null)?.thread;
+  const dsh = readDshContext(thread?.dshContext ?? (result as { dshContext?: unknown } | null)?.dshContext) ?? readAcpContext(thread?.kimiContext ?? (result as { kimiContext?: unknown } | null)?.kimiContext) ?? readAcpContext(thread?.antigravityContext ?? (result as { antigravityContext?: unknown } | null)?.antigravityContext);
   if (dsh) state.contextUsage = { used: dsh.used, window: dsh.size, dsh };
   state.threadId = thread?.id ?? null;
   for (const turn of thread?.turns ?? []) {
@@ -838,6 +893,7 @@ export function applyEvent(state: TimelineState, envelope: EventEnvelope, liveDe
       }
       case "dsh/contextUsage/updated":
       case "kimi/contextUsage/updated":
+      case "antigravity/contextUsage/updated":
       case "thread/tokenUsage/updated": {
         const usage = contextUsageOf(envelope);
         if (!usage) return false;

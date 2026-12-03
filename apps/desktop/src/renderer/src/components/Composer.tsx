@@ -15,15 +15,18 @@ import { isImeComposing } from "../lib/ime";
 // Quota and context are deliberately separate (unlike Claude, which merges them).
 // `/` opens the command palette (lib/slashCommands), `@` the workspace file search (DESIGN §4.3).
 import { AgentPausedSection, AgentPausedSendHint } from "./AgentPauseParts";
+import { ProjectPausedSection } from "./ProjectPauseParts";
+import { useProjectPause } from "../lib/projectPause";
 import { useAgentPause } from "../lib/agentPause";
 import { mentionText, parseDraggedPaths, WORKSPACE_PATHS_MIME } from "../lib/workspaceDrag";
 import { DROP_TINT, dropTint } from "../lib/dropTint";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useId, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUp, CircleAlert, Clock, Eye, EyeOff, Info, Square, SquarePen, X } from "lucide-react";
+import { ArrowUp, CircleAlert, Clock, Eye, EyeOff, FileText, FolderKanban, Info, Square, SquarePen, X } from "lucide-react";
 import type { AdmissionNextStep, QueueItem } from "@cutex-desktop/protocol";
 import type { SkillMetadata, SkillsListResponse } from "@cutex-desktop/protocol/codex/v2";
 import type { ExtraInput, ModelOption, ProfileItem } from "../../../shared/ipc";
-import { fastModePatch, isFastTier, SESSION_FAST_MODE_FEATURE } from "../../../shared/fastMode";
+import { useAgentServiceTier } from "../lib/agentSpeed";
+import { currentSpeedTier, fastModePatch, isFastTier, SESSION_FAST_MODE_FEATURE, speedPatch } from "../../../shared/fastMode";
 import { draftMessageImage, imageInputItems } from "../../../shared/input";
 import { api, bridge } from "../bridge";
 import { useEnglishCatalog, useI18n, type MessageKey } from "../i18n";
@@ -33,18 +36,23 @@ import { useP2Access } from "../lib/p2Access";
 import { senderLabel } from "../lib/systemSenders";
 import { useComposerDraft } from "../lib/composerDrafts";
 import { changedEnd, undoKeyOf, useHistoryBeforeInput } from "../lib/draftUndo";
-import { candidateIndex, composerCandidateKey, mentionPathsFor, startMentionSearch, type MentionResults } from "../lib/composerMentions";
-import { agentMentionCandidates, agentMentionInsert, mentionRecentKey } from "../lib/composerAgentMentions";
+import { candidateIndex, composerCandidateKey, mentionPathsFor, startMentionSearch, type MentionResults, agentMentionCandidates, agentMentionInsert, mentionRecentKey, composerMentionTokens, atCategories, atCategoryStep, atEntries, atStripEnter, stepCategory, type AtCategory, PROJECT_RECENT_CONTEXT, projectMentionCandidates, projectMentionInsert, projectRecentKey, mentionGrantFailureOf, isQuickChat, insertMention, mentionAt } from "@cutex-desktop/cutex-client/mentions";
 import { recentAgentPicks, rememberAgentPick } from "../lib/agentPickerOptions";
-import { composerMentionTokens } from "../lib/composerMentionTokens";
-import { atAgentRows, atGroupOffsets, atOrdered, useProfileMentions } from "../lib/useProfileMentions";
-import { useNameOrderKey } from "../lib/rosterOrder";
+import { useProfileMentions } from "../lib/useProfileMentions";
+import { paHostKeys, usePaAgentsVersion } from "../lib/paNames";
+import { isMacPlatform } from "../lib/keybindingCore";
+import { useArtifactCandidates, useMentionGrantsComposer } from "../lib/useMentionGrantsComposer";
+import { checkChip, clearSendState, noteSent as noteGrantsSent, referenceOnly, restoreDraftGrants, setSendFailure, useMentionGrants } from "../lib/mentionGrantStore";
+import { clearSubmitRefusal, logDowngrade as logGrantDowngrade, noteSubmitRefusal } from "../lib/mentionGrantReasons";
+import { MentionGrantNotice } from "./MentionGrantNotice";
+import { compareNames, useNameOrderKey } from "../lib/rosterOrder";
+import { hostKey } from "../lib/hostKeys";
 import { Avatar } from "./Avatar";
 import { AgentMentionInput, type AgentMentionInputHandle } from "./AgentMentionInput";
 import { createComposerEnterTrace, type EnterDecision } from "../lib/composerEnterTrace";
 import { archiveAgent, renameAgent } from "../lib/menus";
-import { PERMISSION_MODES, effectivePermissionLines, effectivePermissions, liveExtrasApply, permissionModeOf, permissionPatch } from "../lib/permissionModes";
-import { claudeModeOf, claudeModePatch, claudeModesOf, claudeToolSwitches, type ClaudeMode } from "../lib/claudePermissionModes";
+import { PERMISSION_MODES, effectivePermissionLines, effectivePermissions, liveExtrasApply, permissionModeOf, permissionPatch } from "@cutex-desktop/cutex-client/permissions";
+import { claudeModeOf, claudeModePatch, claudeModesOf, claudeToolSwitches, type ClaudeMode } from "@cutex-desktop/cutex-client/permissions";
 import { RulesChip } from "./ClaudeRulesChip";
 import { useSizeFlags, widthBelow } from "../lib/sizeFlags";
 import { ComposerToolbarRow } from "./ComposerToolbarRow";
@@ -64,7 +72,7 @@ import { agentFeaturesOf, changesSettingsLive, CLAUDE_SESSION_SKILLS_CAPABILITY,
 import { useObservedModel } from "../lib/observedModelView";
 import { answeringModelShown, shownContext, shownEffort, shownModelName } from "../lib/composerShown";
 import { structuralErrorText } from "../lib/structuralGateView";
-import { boundSkills, skillToken, insertMention, mentionAt, paletteQuery, parseSlash, rankEntries, runSlash, SLASH_COMMANDS, slashSpec, slashUnavailable, type PaletteEntry, type SlashContext } from "../lib/slashCommands";
+import { boundSkills, skillToken, paletteQuery, parseSlash, rankEntries, runSlash, SLASH_COMMANDS, slashSpec, slashUnavailable, type PaletteEntry, type SlashContext } from "../lib/slashCommands";
 import { anyOverlayOpen } from "../lib/openOverlays";
 import { sideLayersActive } from "../lib/sideLayoutStore";
 import { openChanges, openSide } from "../lib/sideOpen";
@@ -100,7 +108,7 @@ import { ForecastLine, WhoUses } from "./QuotaInsight";
 import { forecastGauge, forecastText, useQuotaHistory, type ForecastGauge, type QuotaForecast } from "../lib/quotaForecast";
 import { attributionForecast, attributionWindow, useAttributionVersion, useQuotaAttribution } from "../lib/quotaAttribution";
 import { ProfileAvatar, type AvatarProfile } from "./ProfileAvatar";
-import { Segmented } from "./settings/Form";
+import { InfoTip, Segmented } from "./settings/Form";
 import { usePending } from "../lib/usePending";
 import { Ring } from "./Ring";
 import { Menu, Popover } from "./Menu";
@@ -120,7 +128,6 @@ import { AsksPausedSection, DelegationQueueSection, PauseAsksButton } from "./De
 import { stopHeld } from "../lib/stopHold";
 import { APPROVAL_AUTO_RULES_FEATURE } from "../lib/approvals";
 import { approvalIdentityRole, declaredAgentCreate, declaredCutexTools } from "../lib/approvalRuleKinds";
-import { isQuickChat } from "../lib/sidebar";
 import { ADMISSION_ORDER_FEATURE, OWNER_YIELD_FEATURE, admittedAskIds, currentTurnOf, pendingSectionMessages, turnGroups } from "../lib/legacyDelivery/admissionOrder";
 import { useUnreadNextStep } from "../lib/legacyDelivery/readInRideAlongs";
 import { reloadOwnerMayPassAsks, useOwnerMayPassAsks } from "../lib/admissionOrderView";
@@ -143,20 +150,20 @@ import { useQuotaContinue } from "../lib/quotaContinue";
 import { pinInSession, repinApplies, useClaudeRuntimePreload } from "../lib/claudeRepin";
 import { runtimeOf } from "../lib/agentList";
 import { chatModelAndEffort } from "../lib/dshModels";
+import { formatTokens } from "../lib/usage";
 import { QuotaContinueSection } from "./QuotaContinueSection";
 import { queueAutoCompact, useShortWindow } from "../lib/queueChips";
 import { DelegationAwaitLine, DelegationSendMenu, DelegationTurnHint, DelegationTurnOverlay } from "./DelegationComposer";
 import { SlashPalette, type PaletteRow } from "./SlashPalette";
 import { unlistedModel, composerEfforts } from "../lib/models";
-import { catalogRowFor, claudeIdInfo, claudePickerItems, claudeShortName, observedVersionFor, pinnedName } from "../lib/claudeModels";
-import { aliasFieldsOf, aliasResolutionOf, sessionAliasFields, sessionReasoningResolution, withSessionAlias } from "../../../shared/modelResolution";
+import { catalogRowFor, claudeIdInfo, claudePickerItems, claudeShortName, observedVersionFor, pinnedName, aliasFieldsOf, aliasResolutionOf, sessionAliasFields, sessionReasoningResolution, withSessionAlias } from "@cutex-desktop/cutex-client/models";
 import { effortText } from "../lib/effortDisplay";
 import { sharedResizeObserver } from "../lib/resizeHub";
 import { NoSteerSendHint } from "./NoSteerSendHint";
 import { noSteerHintShown } from "../lib/noSteerHint";
 import { composerPlaceholder, TEXTAREA_PLACEHOLDER_CLASS } from "../lib/composerPlaceholder";
 import { useOwnerWindow } from "../lib/ownerContext";
-
+import { Icon } from "@cutex-desktop/ui-icons";
 
 const Bar = GaugeBar;
 
@@ -311,7 +318,7 @@ export function ProfileQuota({ profile, rateLimits, rateLimitsAt, sessionId, bus
               {profile}
               {profile && (
                 <button data-tip={t("composer.quota.refresh")} aria-label={t("composer.quota.refresh")} aria-busy={refresh.pending || undefined} data-pending={refresh.pending ? "" : undefined} onClick={() => refresh.run(() => loadQuota(profile, true))} className="press-icon rounded px-0.5 hover:text-foreground">
-                  <span aria-hidden className={`inline-block ${refresh.pending ? "animate-spin" : ""}`}>↻</span>
+                  <Icon name="refresh" size="xs" inline className={refresh.pending ? "animate-spin" : undefined} />
                 </button>
               )}
             </span>
@@ -435,7 +442,8 @@ function ContextMeter({ usage, onCompact, billingUnavailable = false, canCompact
   // dim but still opens the popover, so 压缩会话 stays reachable.
   const window = usage?.window ?? null;
   const ratio = usage && window ? usage.used / window : null;
-  const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+  // k / M like 用量 (lib/usage): a 1,048,576 window (DSH) reads 1.0M, not 1048.6k; the exact figures are the tooltip.
+  const k = formatTokens;
   // Same size as the quota rings, so the row's rings share their top and bottom edges too.
   const trigger =
     ratio === null ? (
@@ -451,7 +459,7 @@ function ContextMeter({ usage, onCompact, billingUnavailable = false, canCompact
         <div className="space-y-2.5 p-2.5">
           <div className="flex items-baseline justify-between text-sm">
             <span className="text-subtle">{t("composer.context.title")}</span>
-            <span>
+            <span data-context-figures="" data-tip={usage ? `${usage.used.toLocaleString()}${window ? ` / ${window.toLocaleString()}` : ""}` : undefined}>
               {usage && window ? `${k(usage.used)} / ${k(window)} (${Math.round((ratio ?? 0) * 100)}%)` : usage ? `${k(usage.used)} / —` : "—"}
             </span>
           </div>
@@ -484,6 +492,9 @@ const PANELS = new Set<string>(["status", "memories", "experimental"]);
 const POPOVERS = new Set<string>(["model", "permissions", "quota"]);
 /** The settings row below the input: narrow = the Claude rules chip shows its icon only (lib/sizeFlags). */
 const TOOLBAR_SIZES = { narrow: widthBelow(34) } as const;
+// The input row in a very narrow column (Settings side by side at 150 %: the input was 15 px wide, audit 2026-12-01):
+// the input takes the whole row and the stop / send buttons move under it, right-aligned.
+const INPUT_ROW_SIZES = { stack: widthBelow(12) } as const;
 
 /** Command entries with both locales' descriptions as search keywords (zh and en both match; en once loaded). */
 function commandEntries(t: (k: MessageKey, v?: Record<string, string | number>) => string, features: ReadonlySet<string>, agent: AgentFeatures, busy: boolean, en: Readonly<Partial<Record<MessageKey, string>>> | undefined): PaletteItem[] {
@@ -671,7 +682,9 @@ export function Composer({
   const [dragOver, setDragOver] = useState(false);
   const textarea = useRef<HTMLTextAreaElement | AgentMentionInputHandle>(null);
   const [richInput, setRichInput] = useState(false);
-  const hasMentionAtoms = useMemo(() => composerMentionTokens(text).length > 0, [text]);
+  // 提及共享 (mention-grants-v1): chips that carry access, artifact chips, pasted links; nothing on older hosts.
+  const grants = useMentionGrantsComposer({ hostId, sessionId, text });
+  const hasMentionAtoms = useMemo(() => composerMentionTokens(text, grants.on).length > 0, [text, grants.on]);
   const useRichInput = richInput || hasMentionAtoms;
   useEffect(() => { if (hasMentionAtoms) setRichInput(true); }, [hasMentionAtoms]);
   useEffect(() => setRichInput(false), [sessionId, hostId]);
@@ -745,6 +758,7 @@ export function Composer({
   const effective = effectivePermissions(settings);
   const collabMode = settings?.collaborationMode?.mode ?? "default";
   const session = useApp((s) => [...(sidebarOf(s, hostId)?.active ?? []), ...(sidebarOf(s, hostId)?.retired ?? [])].find((r) => r.cutexSessionId === sessionId));
+  const { serviceTier: agentServiceTier } = useAgentServiceTier(hostId, session);
   // The chat's live model (threadSettings). DSH: else the session's model default (cutex model_defaults, where a
   // change on the chat lands too) — never the creation value of its launch binding.
   const { model: currentModel, effort: currentEffort } = chatModelAndEffort(settings, session ? runtimeOf(session) : null, session?.runtimeDefaults);
@@ -757,7 +771,7 @@ export function Composer({
   // The model that actually answered (Claude adapters with modelObservation).
   const observedModel = useObservedModel(sessionId, agent, online, timeline, currentModel);
   // Alias names (owner 2026-11-23: 「Opus 5.5」): the version from the SDK handshake — the session's own evidence for its
-  // current model (replacing the row's alias fields as a whole), else the model/list row's (shared/modelResolution) —
+  // current model (replacing the row's alias fields as a whole), else the model/list row's (cutex-client models/modelResolution) —
   // else from the catalog name of the model that last answered, else 「Opus」.
   const sessionAlias = sessionAliasFields(session?.runtimeDefaults, currentModel);
   const currentInfo = currentModel ? claudeIdInfo(currentModel) : null;
@@ -783,6 +797,8 @@ export function Composer({
   // Fast mode where the model offers a Fast tier and the choice survives restarts: Codex through cutex
   // `session-fast-mode`, Claude through its adapter (`fastMode`: Claude Code fast mode, kept per thread).
   const fastTier = (claudeAgent ? claudeFastMode(agent) : fastFeature) ? (modelInfo?.fastTier ?? null) : null;
+  // Owner 2026-12-02: a Codex model whose catalog lists Ultrafast gets the 速度 menu (标准 / 快速 / 极速, only listed tiers).
+  const speedTiers = !claudeAgent && fastFeature && modelInfo?.speedTiers?.some((tier) => tier.kind === "ultrafast") ? modelInfo.speedTiers : null;
   // Owner 2026-11-23: the answering model only in the chip's tooltip / menu note, only when it is not the family /
   // version the chip shows, by its catalog name (lib/composerShown answeringModelShown).
   const observedRow = observedModel && claudeList ? catalogRowFor(listRows, observedModel) : undefined;
@@ -822,6 +838,7 @@ export function Composer({
   const claudeMode = claudeModes ? claudeModeOf(settings) : null;
   const claudeRulesFeature = useApp((s) => featuresOf(s, hostId).has(CLAUDE_PERMISSION_RULES_FEATURE)) && agent.map?.permissionRules === true;
   const [toolbarRef, toolbarFlags] = useSizeFlags(TOOLBAR_SIZES);
+  const [inputRowRef, inputRowFlags] = useSizeFlags(INPUT_ROW_SIZES);
   // Skill picker source: Codex catalog, the Claude agent's own managed catalog (cutex claude-session-skills), or none.
   const sessionSkillsCap = useApp((s) => featuresOf(s, hostId).has(CLAUDE_SESSION_SKILLS_CAPABILITY));
   const skillsFrom = skillSource(agent, { has: (f) => f === CLAUDE_SESSION_SKILLS_CAPABILITY && sessionSkillsCap });
@@ -926,7 +943,7 @@ export function Composer({
     return agentMentionCandidates([...ids].map(id => ({ id, label: mentionHosts?.hosts.find(host => host.id === id)?.label ?? id,
       connected: (id === focus ? mentionDaemon : mentionByHost?.[id]?.daemon)?.kind === "connected",
       sidebar: id === focus ? mentionSidebar : mentionByHost?.[id]?.sidebar ?? null,
-    })), hostId, sessionId, mention?.query ?? "", 50, recentAgentPicks("mention", "*"));
+    })), hostId, sessionId, mention?.query ?? "", 50, recentAgentPicks("mention", "*"), compareNames);
   }, [mentionOpen, mention?.query, mentionSidebar, mentionByHost, mentionHosts, mentionDaemon, hostId, sessionId, mentionNameOrder]);
   useEffect(() => {
     setMentionResults(null);
@@ -936,19 +953,52 @@ export function Composer({
       setMentionResults);
   }, [mentionOpen, mention?.query, sessionId, hostId, features]);
   const mentionPaths = mentionPathsFor(mentionResults, mentionOpen ? mention?.query ?? null : null);
-  // With a profile group, each group shows at most AT_GROUP_ROWS rows, so a long agent list never pushes the profiles
-  // out of the panel; without one (no profiles on this host) the agents list is exactly as before.
-  const mentionProfiles = mentionOpen ? profileMention.atRows : [];
-  const agentGroup = atAgentRows(mentionAgents, mentionProfiles.length);
-  const shownAgents = agentGroup.shown;
-  // 「@ 列表顺序」 (owner 2026-11-28): agents or profiles first; rows, the keyboard index and the pick all follow it.
-  const atAt = atGroupOffsets(atOrder, shownAgents.length, mentionProfiles.length);
+  // 项目 (owner 2026-11-29): the projects of the owner's host snapshots, PA coordination projects left out (cutex-client mentions/projectMentions).
+  const paVersion = usePaAgentsVersion((s) => s.version);
+  const mentionProjects = useMemo(() => {
+    if (!mentionOpen) return [];
+    const focus = mentionHosts?.active ?? "local";
+    const ids = new Set([focus, ...(mentionHosts?.hosts?.map(host => host.id) ?? Object.keys(mentionByHost ?? {}))]);
+    const paProjects = paHostKeys().projects;
+    return projectMentionCandidates([...ids].map(id => ({ id, label: mentionHosts?.hosts.find(host => host.id === id)?.label ?? id,
+      sidebar: id === focus ? mentionSidebar : mentionByHost?.[id]?.sidebar ?? null })),
+    hostId, sessionId, mention?.query ?? "", recentAgentPicks(PROJECT_RECENT_CONTEXT, "*"), (h, p) => paProjects.has(hostKey(h, p)), 100, compareNames);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- paVersion: the PA lists changed
+  }, [mentionOpen, mention?.query, mentionSidebar, mentionByHost, mentionHosts, hostId, sessionId, mentionNameOrder, paVersion]);
+  // The @ list's categories (owner 2026-11-28/29, cutex-client mentions/atCategories): 全部 is the list as before plus 项目; Ctrl+←/→ (⌘⌥←/→),
+  // ↑ from the first result into the strip, or a click picks one. Kept per @ (its start), reset by a new one.
+  const [atCategoryPick, setAtCategory] = useState<{ start: number; category: AtCategory } | null>(null);
+  // A picked category stays while the query narrows it to nothing (its empty state shows), until a new @.
+  const atKept = mentionOpen && atCategoryPick?.start === mention?.start ? atCategoryPick.category : null;
+  // 成果 (mention-grants-v1 with artifacts): a pick shares the artifact with the recipient (lib/useMentionGrantsComposer).
+  const atCats = atCategories(atOrder, { profiles: profileMention.atTotal > 0 || atKept === "profiles", projects: mentionProjects.length > 0 || atKept === "projects", artifacts: grants.on && features.has("artifacts"), files: features.has("workspace-fs") });
+  const atCategory: AtCategory = mentionOpen && atCategoryPick?.start === mention?.start && atCats.includes(atCategoryPick.category) ? atCategoryPick.category : "all";
+  const artifactCandidates = useArtifactCandidates(hostId, hostRow?.projectId ?? null, mention?.query ?? "", mentionOpen && atCategory === "artifacts");
+  // One flat list per category: rows, the keyboard index and the pick all read it (「@ 列表顺序」 included).
+  const atList = atEntries(atCategory, atOrder, { agents: mentionAgents, profilesPreview: mentionOpen ? profileMention.atRows : [], profilesAll: mentionOpen ? profileMention.atAllRows : [], projects: mentionProjects, artifacts: artifactCandidates.rows, files: mentionPaths });
   const mentionPopupOpen = mentionOpen || profileMention.open;
-  const popupCount = paletteOpen ? paletteItems.length : profileMention.open ? profileMention.rows.length : mentionOpen ? shownAgents.length + mentionProfiles.length + mentionPaths.length : 0;
+  const popupCount = paletteOpen ? paletteItems.length : profileMention.open ? profileMention.rows.length : mentionOpen ? atList.entries.length : 0;
   const selectedCandidate = candidateIndex(selected, popupCount) ?? 0;
+  const atEntryKey = (e: (typeof atList.entries)[number]) => e.kind === "agent" ? `agent:${e.agent.id}` : e.kind === "profile" ? e.profile.key : e.kind === "project" ? `project:${e.project.hostId}:${e.project.id}` : e.kind === "artifact" ? `artifact:${e.artifact.artifactId}` : `file:${e.path}`;
   // Reset on a changed list, not on an unrelated sidebar refresh returning equivalent entries.
-  const candidateListKey = JSON.stringify(paletteOpen ? paletteItems.map((item) => item.key) : profileMention.open ? profileMention.rows.map(row => row.key) : atOrdered<string>(atOrder, shownAgents.map(agent => agent.id), mentionProfiles.map(row => row.key), mentionPaths));
+  const candidateListKey = JSON.stringify(paletteOpen ? paletteItems.map((item) => item.key) : profileMention.open ? profileMention.rows.map(row => row.key) : atList.entries.map(atEntryKey));
   useEffect(() => setSelected(0), [query, mention?.query, profileMention.query, candidateListKey]);
+  // ↑ from the first result into the category strip; back (↓ / Enter / Tab / Esc) to the editor at the same selection.
+  const atStripRef = useRef<HTMLDivElement>(null);
+  const atStripReturn = useRef<{ start: number; end: number } | null>(null);
+  const focusAtTab = (category: AtCategory) => win.requestAnimationFrame(() => atStripRef.current?.querySelector<HTMLElement>(`[data-at-category="${category}"]`)?.focus());
+  const enterAtStrip = () => {
+    const el = textarea.current;
+    atStripReturn.current = { start: el?.selectionStart ?? caret, end: el?.selectionEnd ?? caret };
+    focusAtTab(atCategory);
+  };
+  const leaveAtStrip = (firstResult: boolean) => {
+    const back = atStripReturn.current ?? { start: caret, end: caret };
+    atStripReturn.current = null;
+    if (firstResult) setSelected(0);
+    textarea.current?.focus();
+    textarea.current?.setSelectionRange(back.start, back.end);
+  };
 
   // ---------- slash dispatch ----------
   const ctx: SlashContext = {
@@ -1105,21 +1155,35 @@ export function Composer({
 
   const pickMention = (index: number) => {
     if (!mention) return;
-    const agent = index >= atAt.agents && index < atAt.agents + shownAgents.length ? shownAgents[index - atAt.agents] : undefined;
-    if (index >= atAt.profiles && index < atAt.profiles + mentionProfiles.length) {
+    const entry = atList.entries[index];
+    if (!entry) return;
+    if (entry.kind === "profile") {
       // A profile row: the same model / effort cascade as `p@` (lib/useProfileMentions).
-      profileMention.pickAt(index - atAt.profiles);
+      profileMention.pickAt(entry.index, atCategory === "profiles");
       return;
     }
-    const path = index >= atAt.paths ? mentionPaths[index - atAt.paths] : undefined;
-    if (!agent && !path) return;
-    const next = agent ? (() => {
-      const inserted = agentMentionInsert(agent, hostId);
-      rememberAgentPick("mention", "*", mentionRecentKey(agent.hostId, agent.id));
+    if (entry.kind === "artifact") {
+      const inserted = grants.pickedArtifact(entry.artifact);
+      const after = text.slice(mention.end), separator = after.startsWith(" ") ? "" : " ";
+      const caretAt = mention.start + inserted.length + separator.length;
+      setText(text.slice(0, mention.start) + inserted + separator + after);
+      setCaret(caretAt);
+      profileMentionFocus.current = caretAt;
+      return;
+    }
+    if (entry.kind === "agent") grants.pickedAgent(entry.agent);
+    const atom = entry.kind === "agent" ? (() => {
+      rememberAgentPick("mention", "*", mentionRecentKey(entry.agent.hostId, entry.agent.id));
+      return agentMentionInsert(entry.agent, hostId);
+    })() : entry.kind === "project" ? (() => {
+      rememberAgentPick(PROJECT_RECENT_CONTEXT, "*", projectRecentKey(entry.project.hostId, entry.project.id));
+      return projectMentionInsert(entry.project, hostId);
+    })() : null;
+    const next = atom !== null ? (() => {
       const after = text.slice(mention.end);
       const separator = after.startsWith(" ") ? "" : " ";
-      return { text: text.slice(0, mention.start) + inserted + separator + after, caret: mention.start + inserted.length + separator.length };
-    })() : insertMention(text, mention, path!);
+      return { text: text.slice(0, mention.start) + atom + separator + after, caret: mention.start + atom.length + separator.length };
+    })() : insertMention(text, mention, (entry as { path: string }).path);
     setText(next.text);
     setCaret(next.caret);
     win.requestAnimationFrame(() => {
@@ -1171,6 +1235,7 @@ export function Composer({
       // Picked on the agent's host's connection (a remote host uploads only the files it handed out).
       for (const p of await hostApi(hostId).pickImages(maxImageBytes(agent))) {
         if (p.error) notifyHere(t(p.error === "tooLarge" ? "composer.image.tooLarge" : "composer.image.unreadable", { name: p.name }), "error");
+        else if (p.shrunk && p.preview) { const url = p.preview; target.setImages((prev) => [...prev, { id: `img-${++imageSeq}`, name: p.name, preview: url, source: { kind: "data", url } }]); }
         else target.setImages((prev) => [...prev, { id: `img-${++imageSeq}`, name: p.name, preview: p.preview, pickedLocally: true, source: { kind: "path", path: p.path } }]);
       }
     } catch (e) {
@@ -1184,6 +1249,17 @@ export function Composer({
       void addImageFiles(files);
       return;
     }
+    const el = textarea.current;
+    const start = el?.selectionStart ?? text.length, end = el?.selectionEnd ?? start;
+    if (grants.paste(e, (insert) => {
+      const cur = draftNow.current;
+      const next = cur.slice(0, start) + insert + cur.slice(Math.min(end, cur.length));
+      markDraftStep();
+      draftNow.current = next;
+      setText(next);
+      setCaret(start + insert.length);
+      profileMentionFocus.current = start + insert.length;
+    })) return;
     markDraftStep();
   };
 
@@ -1295,7 +1371,20 @@ export function Composer({
       await run(command.id, command.args);
       return;
     }
+    // Images in the draft, then the chat moved to a model that takes none (e.g. DSH Flash → Pro): say so and keep the
+    // draft (remove the images, or switch back) instead of a turn the runtime refuses.
+    if (images.length > 0 && !canImages) {
+      notifyHere(t("composer.image.unsupported"), "error");
+      enterDecision?.("unhandled");
+      return;
+    }
     const draft = profileMention.sendText();
+    lastSend.current = how;
+    if (grants.on && useMentionGrants.getState().sending[grants.draft]?.phase === "preparing") { enterDecision?.("interrupt-busy"); return; }
+    // 提及共享: nothing leaves until every chip that adds access is checked (a remote resource prepared on its host).
+    const grantPlan = grants.hasChips ? await grants.plan() : { kind: "none" as const };
+    if (grantPlan.kind === "blocked") { enterDecision?.("interrupt-busy"); return; }
+    if (grants.on) clearSendState(grants.draft);
     // A message sent after a jump: 回到 goes away (§19.7).
     noteSent(sessionId);
     // The timeline goes to the bottom and follows the new bubble / queue entry (lib/stickToBottom).
@@ -1325,7 +1414,7 @@ export function Composer({
     // (queue tray / steers / timeline) as 发送中…; a failure stays there with retry / edit / discard.
     clearDraft();
     // Ctrl+Shift+Enter with steers waiting: they and this text go out as one message (no pause).
-    if (strategy === "interrupt" && features.has("queue-pause") && pendingSteers?.some((p) => (p.state ?? "waiting") === "waiting")) {
+    if (grantPlan.kind !== "ready" && strategy === "interrupt" && features.has("queue-pause") && pendingSteers?.some((p) => (p.state ?? "waiting") === "waiting")) {
       setSending(true);
       try {
         enterDecision?.("dispatched");
@@ -1339,7 +1428,34 @@ export function Composer({
       return;
     }
     enterDecision?.("dispatched");
+    if (grantPlan.kind === "ready") {
+      // The draft left the composer; a grant refusal brings it back whole (text and chips) with the reason beside the chip.
+      const grantDraft = grants.draft;
+      grants.clear();
+      void submit(draft, imagePlan === "refuse" ? "queue" : strategy, extra, { sessionId, hostId, joinDelegation, keepFailed: false, clientUserMessageId: grantPlan.messageId, mentionGrants: grantPlan.mentionGrants })
+        .then(result => {
+          if (result) noteGrantsSent({ hostId, messageId: grantPlan.messageId, items: grantPlan.items, receipt: result?.mentionGrantReceipt ?? null });
+        }, error => {
+          const refusal = mentionGrantFailureOf(error);
+          if (!refusal) return;
+          if (!draftNow.current.trim()) { setText(draft); setCaret(draft.length); }
+          restoreDraftGrants(grantDraft, grantPlan.snapshot);
+          noteSubmitRefusal(grantDraft);
+          setSendFailure(grantDraft, refusal);
+        });
+      return;
+    }
+    if (grants.on) grants.clear();
     void submit(draft, imagePlan === "refuse" ? "queue" : strategy, extra, { sessionId, hostId, joinDelegation, ...(imagePlan === "queueThenSteer" ? { steerImages: true } : {}) }).catch(() => {});
+  };
+  const lastSend = useRef<"send" | "steer" | "join" | "queue" | "interruptSend">("send");
+  /** 重试: the refused / unchecked chips are checked again, then the same send. */
+  const retryGrantSend = async () => {
+    const chips = useMentionGrants.getState().drafts[grants.draft] ?? {};
+    clearSendState(grants.draft);
+    clearSubmitRefusal(grants.draft);
+    await Promise.all(Object.values(chips).filter(chip => grants.cited.has(chip.key) && (chip.failure || chip.check.state !== "ready" && chip.check.state !== "sufficient")).map(chip => checkChip(grants.draft, grants.recipient, chip.key)));
+    void send(lastSend.current);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
@@ -1360,6 +1476,14 @@ export function Composer({
     }
     // A composer.action's own command (lib/composerActions.ts), before the popups.
     if (actions.commandKey(e)) return;
+    if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && grants.menuAtCaret(composerMentionTokens(text, grants.on), caret)) { e.preventDefault(); return; }
+    if (mentionOpen && mention) {
+      const el = textarea.current;
+      const keyEvent = { key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey, isComposing: isImeComposing(e), keyCode: (e.nativeEvent as globalThis.KeyboardEvent | undefined)?.keyCode };
+      const step = atCategoryStep(keyEvent, isMacPlatform(), { open: true, categories: atCats.length, collapsed: !el || el.selectionStart === el.selectionEnd });
+      if (step) { e.preventDefault(); setAtCategory({ start: mention.start, category: stepCategory(atCats, atCategory, step) }); return; }
+      if (atStripEnter(keyEvent, { strip: atStripShown, selected: popupCount ? selectedCandidate : 0 })) { e.preventDefault(); enterAtStrip(); return; }
+    }
     if (profileMention.open && (e.key === "Escape" || (profileMention.cascade && e.key === " "))) {
       e.preventDefault();
       profileMention.exit(e.key === " ");
@@ -1420,29 +1544,86 @@ export function Composer({
     disabled: !!item.disabledReason,
     tag: item.kind === "skill" ? t("slash.skillTag") : undefined,
   }));
-  const agentGroupLabel = agentGroup.cut ? t("mention.groupMore", { group: t("mention.agents"), shown: shownAgents.length, total: agentGroup.total }) : t("mention.agents");
-  const profileGroup = profileMention.atTotal > mentionProfiles.length ? t("mention.groupMore", { group: t("mention.profileGroup"), shown: mentionProfiles.length, total: profileMention.atTotal }) : t("mention.profileGroup");
-  const mentionRows: PaletteRow[] = atOrdered<PaletteRow>(atOrder, shownAgents.map(agent => ({
-    key: `agent:${agent.id}`, label: agent.label, group: agentGroupLabel,
-    description: `${agent.sameProject ? t("mention.sameProject") + " · " : ""}${t(`mention.${agent.presence}`)}`,
-    ariaLabel: t("mention.agentMention", { name: agent.label }) + ` · ${t(`mention.${agent.presence}`)}`,
-    icon: <Avatar name={agent.name} seed={agent.id} avatar={agent.session.avatar} size={20} status={{presence:agent.presence}} />,
-  })), mentionProfiles.map(row => ({
-    key: row.key, label: row.label, description: row.description, group: profileGroup,
-    ariaLabel: t("mention.profileMention", { name: row.label }),
-    icon: <ProfileAvatar profile={row.profile} size={20} host={hostId} />,
-  })), mentionPaths.map((p) => {
-    const slash = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
-    return { key: `file:${p}`, group: t("mention.title"), label: slash >= 0 ? p.slice(slash + 1) : p, description: slash >= 0 ? p.slice(0, slash) : undefined };
-  }));
+  const groupLabel = (group: string, g: { shown: readonly unknown[]; total: number; cut: boolean }) => g.cut ? t("mention.groupMore", { group, shown: g.shown.length, total: g.total }) : group;
+  const agentGroupLabel = groupLabel(t("mention.agents"), atList.agents);
+  const profileTotal = atCategory === "profiles" ? atList.profiles.length : profileMention.atTotal;
+  const profileGroup = groupLabel(t("mention.profileGroup"), { shown: atList.profiles, total: profileTotal, cut: profileTotal > atList.profiles.length });
+  const projectGroup = groupLabel(t("mention.projects"), atList.projects);
+  // 提及共享: an agent outside this project or host is reached only through a grant (the chip offers one).
+  const unreachable = (agent: { sameProject: boolean; hostId: string }) => grants.on && (!agent.sameProject || agent.hostId !== hostId);
+  const mentionRows: PaletteRow[] = atList.entries.map((e): PaletteRow => {
+    if (e.kind === "agent") {
+      const agent = e.agent;
+      return { key: atEntryKey(e), label: agent.label, group: agentGroupLabel,
+        description: `${agent.sameProject ? t("mention.sameProject") + " · " : ""}${t(`mention.${agent.presence}`)}`,
+        tag: unreachable(agent) ? t("mention-grants.at.unreachable") : undefined,
+        ariaLabel: (unreachable(agent) ? t("mention-grants.at.unreachableLabel", { name: agent.label }) : t("mention.agentMention", { name: agent.label })) + ` · ${t(`mention.${agent.presence}`)}`,
+        icon: <Avatar name={agent.name} seed={agent.id} avatar={agent.session.avatar} size={20} status={{presence:agent.presence}} /> };
+    }
+    if (e.kind === "profile") {
+      const row = e.profile;
+      return { key: row.key, label: row.label, description: row.description, group: profileGroup,
+        ariaLabel: t("mention.profileMention", { name: row.label }),
+        icon: <ProfileAvatar profile={row.profile} size={20} host={hostId} /> };
+    }
+    if (e.kind === "project") {
+      const p = e.project;
+      const label = p.hostId === hostId ? p.name : `${p.name}@${p.hostLabel}`;
+      const director = p.director ? t("mention.projectDirector", { name: p.director }) : t("mention.projectNoDirector");
+      return { key: atEntryKey(e), label, group: projectGroup,
+        description: `${p.current ? t("mention.currentProject") + " · " : ""}${director}`,
+        ariaLabel: t("mention.projectMention", { name: label }) + ` · ${director}`,
+        icon: <FolderKanban size={16} className="text-subtle" /> };
+    }
+    if (e.kind === "artifact") {
+      const a = e.artifact;
+      return { key: atEntryKey(e), label: `${a.name} v${a.version}`, description: a.projectName, group: t("mention-grants.at.cat.artifacts"),
+        tag: a.unreachable ? t("mention-grants.at.unreachable") : undefined,
+        ariaLabel: a.unreachable ? t("mention-grants.at.unreachableLabel", { name: a.name }) : a.name,
+        icon: <FileText size={16} className="text-subtle" /> };
+    }
+    const p = e.path, slash = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+    return { key: atEntryKey(e), group: t("mention.title"), label: slash >= 0 ? p.slice(slash + 1) : p, description: slash >= 0 ? p.slice(0, slash) : undefined };
+  });
+  const catLabel = (c: AtCategory) => t(c === "artifacts" ? "mention-grants.at.cat.artifacts" : `mention.cat.${c}` as MessageKey);
+  // The strip sits outside the listbox (W3C tabs): roving focus, ←/→ switch, ↓ / Enter back to the editor at its caret
+  // with the first result, Esc back to the same caret.
+  const atStripShown = mentionOpen && atCats.length > 1;
+  const atCategoryStrip = atStripShown ? (
+    <div ref={atStripRef} role="tablist" aria-label={t("mention.categories")} aria-controls={mentionListId} className="flex flex-wrap gap-1 px-2 pt-0.5 pb-1" data-at-categories=""
+      onKeyDown={(e) => {
+        if (isImeComposing(e)) return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          const next = stepCategory(atCats, atCategory, e.key === "ArrowLeft" ? -1 : 1);
+          if (mention) setAtCategory({ start: mention.start, category: next });
+          focusAtTab(next);
+        } else if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          leaveAtStrip(true);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          leaveAtStrip(false);
+        } else if (e.key === "Tab") {
+          leaveAtStrip(true);
+          e.preventDefault();
+        }
+      }}>
+      {atCats.map(c => <button key={c} type="button" role="tab" id={`${mentionListId}-cat-${c}`} tabIndex={c === atCategory ? 0 : -1} aria-selected={c === atCategory} data-at-category={c}
+        onClick={() => { if (mention) setAtCategory({ start: mention.start, category: c }); }}
+        className={`rounded-md px-2 py-0.5 text-xs focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${c === atCategory ? "bg-surface-2 text-foreground" : "text-subtle hover:text-foreground"}`}>{catLabel(c)}</button>)}
+      <span className="sr-only" aria-live="polite">{t("mention.catAnnounce", { category: catLabel(atCategory), n: popupCount })}</span>
+    </div>
+  ) : null;
 
   const statusRows = (): StatusRow[] => {
     const usage = timeline?.contextUsage;
-    const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+    const k = formatTokens;
     return [
       { label: t("slash.status.model"), value: modelShown ? (currentModel && modelShown !== currentModel ? `${modelShown} (${currentModel})` : modelShown) : "—" },
       { label: t("slash.status.effort"), value: effortText(t, effortShown) },
-      { label: t("slash.status.permissions"), value: mode ? t(`composer.mode.${mode}` as MessageKey) : "—", tone: mode === "full" ? "warn" : undefined },
+      { label: t("slash.status.permissions"), value: agent.runtime === "kimi" ? t("kimi.permission.chip") : agent.runtime === "antigravity" ? t("antigravity.permission.chip") : mode ? t(`composer.mode.${mode}` as MessageKey) : "—", tone: agent.runtime !== "kimi" && agent.runtime !== "antigravity" && mode === "full" ? "warn" : undefined },
       { label: t("slash.status.collab"), value: t(collabMode === "plan" ? "composer.collab.plan" : "composer.collab.default"), tone: collabMode === "plan" ? "accent" : undefined },
       { label: t("slash.status.profile"), value: profile ?? t("composer.quota.noProfile") },
       { label: t("slash.status.cwd"), value: settings?.cwd ?? session?.cwd ?? "—" },
@@ -1467,6 +1648,9 @@ export function Composer({
   const hasContent = !!text.trim() || images.length > 0;
   // 暂停智能体 (agent-pause): a send queues; 继续并发送 resumes first.
   const agentPause = useAgentPause(hostId, sessionId);
+  // A project pause holds the member too (lib/projectPause): its row with 恢复项目, and the queue's resume says why it can't help.
+  const projectPause = useProjectPause(hostId, sessionId);
+  const projectBlock = projectPause ? t("projectPause.blocked", { project: projectPause.name }) : null;
   return (
     <div className="side-col side-col-composer flex min-h-0 w-full flex-col px-4 pb-3">
       {importingSkills && <ClaudeSkillsImportDialog hostId={hostId} onClose={() => setImportingSkills(false)} onImported={loadSkills} />}
@@ -1491,11 +1675,12 @@ export function Composer({
         {mentionOpen && (
           <SlashPalette
             title={t("mention.menuTitle")}
+            header={atCategoryStrip}
             listId={mentionListId}
             rows={mentionRows}
             selected={selectedCandidate}
-            empty={mention?.query && features.has("workspace-fs") && mentionResults?.query !== mention.query ? t("common.loading") : t("mention.empty")}
-            footer={t("mention.footer")}
+            empty={atCategory === "artifacts" ? (artifactCandidates.loading ? t("common.loading") : t("mention-grants.at.noArtifacts")) : (atCategory === "all" || atCategory === "files") && mention?.query && features.has("workspace-fs") && mentionResults?.query !== mention.query ? t("common.loading") : atCategory === "projects" ? t("mention.noProjects") : atCategory === "profiles" ? t("mention.noProfiles") : t("mention.empty")}
+            footer={atStripShown ? `${t("mention.footer")} · ${t(isMacPlatform() ? "mention.catFooterMac" : "mention.catFooter")}` : t("mention.footer")}
             onHover={setSelected}
             onPick={pickMention}
           />
@@ -1525,6 +1710,7 @@ export function Composer({
           paused={paused}
           pausedHint={hasContent ? t(busy && sendKeys !== "cli" && paused.items.length > 0 ? "paused.composerHintQueue" : "paused.composerHint", { n: paused.count }) : null}
           onResumePaused={() => void pausedAction(() => useApp.getState().resumePaused(sessionId, hostId))}
+          resumeBlocked={projectBlock}
           onRestorePaused={() => void pausedAction(() => useApp.getState().restorePaused(sessionId, hostId))}
           onClearPaused={() => void pausedAction(() => useApp.getState().discardPaused(sessionId, hostId))}
           items={shownQueue}
@@ -1572,8 +1758,12 @@ export function Composer({
             !ledgerMode && sectionMessages.length > 0 ? { node: <PendingMessagesSection sessionId={sessionId} messages={sectionMessages} busy={busy} runtime={agent.runtime} features={agent.map} readSince={lastFinishedTurnStart(timeline?.turns)} />, chip: { kind: "messages", n: sectionMessages.length } } : null,
             // Slot 1: 待处理委托 (delegations; with admission-order only those the merged list does not have).
             !ledgerMode && otherDelegations.length > 0 ? { node: <DelegationQueueSection rows={otherDelegations} sessionId={sessionId} pauseButton={!orderedAsks} railed={!!groups} />, chip: { kind: "delegations", n: otherDelegations.length } } : null,
+            // 项目已暂停 · 恢复项目 (project run control): holds everything, like the agent's own pause.
+            // It also says the agent's own pause (owner 2026-12-02): 继续 cannot help while the project holds it, so the
+            // agent's row with 继续 waits until the project resumes instead of resuming and bouncing back.
+            projectPause ? { node: <ProjectPausedSection hostId={hostId} sessionId={sessionId} railed={!!groups} />, chip: { kind: "projectPaused", warn: true } } : null,
             // 智能体已暂停 · 继续 (agent-pause): before everything else that waits, since it holds all of it.
-            agentPause ? { node: <AgentPausedSection hostId={hostId} sessionId={sessionId} railed={!!groups} />, chip: { kind: "agentPaused", warn: true }, control: "agentPaused" } : null,
+            agentPause && !projectPause ? { node: <AgentPausedSection hostId={hostId} sessionId={sessionId} railed={!!groups} />, chip: { kind: "agentPaused", warn: true }, control: "agentPaused" } : null,
             // Slot 2: 委托已暂停 · 继续 (asks-pause-v2).
             !ledgerMode && showAsksPaused ? { node: <AsksPausedSection sessionId={sessionId} railed={!!groups} />, chip: { kind: "asksPaused", warn: true } } : null,
             // Slot 3: 额度用完 · HH:MM 自动继续 · 取消 (claude-quota-auto-continue).
@@ -1655,11 +1845,15 @@ export function Composer({
           {overloadRetry?.phase === "pending" && <div role="status" className="pb-1.5 text-caption text-muted group-has-[[data-auto-retry-explained]]/inputcard:hidden" data-testid="composer-auto-retry-owner-order">
             {formatAutoRetryWait(t, overloadRetry, "queue.autoRetryOwnerOrder")}
           </div>}
-          {agentPause && hasContent && <AgentPausedSendHint hostId={hostId} sessionId={sessionId} send={() => send("send")} />}
+          {agentPause && !projectPause && hasContent && <AgentPausedSendHint hostId={hostId} sessionId={sessionId} send={() => send("send")} />}
           {noSteerHintShown({ busy: busyLook, noSteer, hasContent, delegation: !!delegation, paused: !!agentPause }) && <NoSteerSendHint />}
+          {grants.on && <MentionGrantNotice draft={grants.draft} recipientHost={grants.recipient.hostId} offers={grants.offers}
+            onRetry={() => void retryGrantSend()}
+            onReferenceOnly={() => { logGrantDowngrade(useMentionGrants.getState(), grants.draft, bridge.shell?.logError); referenceOnly(grants.draft); void send(lastSend.current); }}
+            onShare={(link) => void grants.shareOffered(link, () => draftNow.current, (next, at) => { markDraftStep(); draftNow.current = next; setText(next); setCaret(at); profileMentionFocus.current = at; })} />}
           <ComposerActionLayer layerRef={setActionPanel} />
           <ComposerActions host={actions} sessionId={sessionId} hostId={hostId} button={actionButtons} panel={actionPanel} />
-          <div className="relative flex items-end gap-2">
+          <div ref={inputRowRef} data-input-stacked={inputRowFlags.stack ? "" : undefined} className={`relative flex items-end gap-2 ${inputRowFlags.stack ? "flex-wrap justify-end gap-y-1 [&>[data-composer-input]]:basis-full" : ""}`}>
             {delegation && !hasContent && <DelegationTurnOverlay turn={delegation} />}
             {awaiting && !hasContent && <DelegationAwaitLine d={awaiting} draft={false} />}
             {useRichInput ? <AgentMentionInput
@@ -1667,6 +1861,8 @@ export function Composer({
               ref={textarea as React.Ref<AgentMentionInputHandle>}
               value={text}
               hostId={hostId}
+              artifactChips={grants.on}
+              chipExtra={grants.on ? grants.chipExtra : undefined}
               onChange={(value, at) => typed(() => profileMention.change(value, at))}
               onHistory={travelDraft}
               onCompositionEnd={endDraftComposition}
@@ -1704,6 +1900,14 @@ export function Composer({
               placeholder={placeholder}
               className={`max-h-[min(15rem,var(--composer-input-max,15rem))] flex-1 resize-none bg-transparent py-1 pr-2.5 outline-none ${TEXTAREA_PLACEHOLDER_CLASS}`}
             />}
+            {/* The send menu's slot (its 26 px chevron) stays for the whole delegation turn: the first keystroke and a send
+                never change the input's width (flicker recorder 2026-10-26: ±34 px per draft). Before ■, so ■ and ↑ stay a
+                pair and the empty slot is just input room (owner 2026-12-03: between them it read as a missing button). */}
+            {delegation && (
+              <span className="flex w-6.5 shrink-0 justify-center" data-delegation-menu-slot="">
+                {hasContent && <DelegationSendMenu choices={delegationSendChoices(!noSteer && canJoin)} disabled={sending} onPick={(c) => void send(sendHowFor(c))} />}
+              </span>
+            )}
             {/* Stop: a fixed round slot, empty while idle, so a turn starting or ending never changes the input's
                 width (the 「■ 停止」 pill used to appear beside it and rewrap the draft; flicker recorder 2026-10-26). */}
             <span className="mb-0.5 flex size-7 shrink-0" data-stop-slot="">
@@ -1720,13 +1924,6 @@ export function Composer({
                 </button>
               )}
             </span>
-            {/* The send menu's slot (its 26 px chevron) stays for the whole delegation turn: the first keystroke and a send
-                never change the input's width (flicker recorder 2026-10-26: ±34 px per draft). */}
-            {delegation && (
-              <span className="flex w-6.5 shrink-0 justify-center" data-delegation-menu-slot="">
-                {hasContent && <DelegationSendMenu choices={delegationSendChoices(!noSteer && canJoin)} disabled={sending} onPick={(c) => void send(sendHowFor(c))} />}
-              </span>
-            )}
             {/* Send: a filled button (disabled while empty); Enter sends in both key presets (lib/sendKeys), the tooltip names it.
                 Always there, also while a turn runs: the first keystroke / a send never shifts the input's width. */}
             <button
@@ -1787,7 +1984,15 @@ export function Composer({
           onManage={(tab) => useApp.getState().openSettings(tab)}
         />
         <span ref={setActionButtons} className="contents" data-composer-action-buttons="" />
-        {isAcpAgent(agent) ? null : claudeModes ? (
+        {isAcpAgent(agent) ? (
+          // Kimi / Gemini: no permission modes — the runtime's own tool approval decides (no OS sandbox); say so here.
+          agent.runtime === "kimi" || agent.runtime === "antigravity" ? (
+            <span data-acp-permission={agent.runtime} className="trim-cap inline-flex items-center gap-1 whitespace-nowrap text-subtle">
+              {t(agent.runtime === "kimi" ? "kimi.permission.chip" : "antigravity.permission.chip")}
+              <InfoTip id={`composer-${agent.runtime}-permission`}>{t(agent.runtime === "kimi" ? "kimi.permission.info" : "antigravity.permission.info")}</InfoTip>
+            </span>
+          ) : null
+        ) : claudeModes ? (
           <Menu<ClaudeMode>
             title={t("composer.permissionTitle")}
             openSignal={sig("permissions")}
@@ -1874,6 +2079,7 @@ export function Composer({
               offline: runtimeDown ? t("composer.model.offline") : undefined,
               empty: effortsEmpty === "none" ? t("composer.effort.noneOffered") : effortsEmpty === "unlisted" ? t("composer.effort.unlisted") : undefined,
               onOpen: effortsEmpty === "unlisted" && !runtimeDown ? () => void loadModels(true, sessionId, hostId) : undefined,
+              speed: speedTiers && session ? { tiers: speedTiers, current: currentSpeedTier(agentServiceTier, speedTiers), onSelect: tier => void updateSettings(speedPatch(tier), sessionId, hostId) } : undefined,
               fast: fastTier && session ? { on: isFastTier(settings?.serviceTier, fastTier), onToggle: on => void updateSettings(fastModePatch(on, fastTier), sessionId, hostId) } : undefined,
             }} />
           <ContextMeter usage={shownContext(hostId, sessionId, timeline?.contextUsage ?? null)} billingUnavailable={lacks(agent, "billingUsage")} canCompact={!lacks(agent, "compact")} onCompact={() => void compact(sessionId, hostId)} />

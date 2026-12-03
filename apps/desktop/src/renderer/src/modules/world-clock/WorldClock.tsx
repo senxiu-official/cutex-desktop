@@ -59,7 +59,7 @@ export function WorldClockWidget({ settings, now, width, height }: DesktopWidget
               {Icon && <Icon size={12} strokeWidth={2} className="shrink-0" />}
               <span className="truncate">{c.label || c.tz.split("/").pop()!.replace(/_/g, " ")}</span>
             </span>
-            <b className="block font-light leading-[1.05] tracking-wide tabular-nums" style={{ fontSize: big }}>
+            <b className="home-ink-big block font-light leading-[1.05] tracking-wide tabular-nums" style={{ fontSize: big }}>
               {timeIn(c.tz, now, locale, hour12)}
             </b>
             {showDate && height / Math.ceil(cities.length / columns) >= 72 && <span className="text-meta/[inherit] opacity-90">{dateIn(c.tz, now, locale)}</span>}

@@ -2,10 +2,12 @@
 // hint over the empty input (正在处理 [avatar] Lead 的委托 #3 title · 已运行 2m), the small line above
 // a draft (Enter 排到委托完成后), the 主人插话过 badge, and the send menu with the explicit choices
 // (排队 / 加入此委托 / 打断委托, each with what it means for the requester).
-import { ArrowDownLeft, ChevronUp, Hourglass } from "lucide-react";
+import { ChevronUp, Hourglass } from "lucide-react";
+import { EVENT_ICONS } from "../lib/eventIcons";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n, type MessageKey } from "../i18n";
 import { delegationWait, formatSpan, openContinuationWait } from "../lib/delegations";
+import { pauseReasonOf, STALL_WAKES } from "../lib/continuationWait";
 import { delegationTurnSeconds, type DelegationSendChoice, type DelegationTurn } from "../lib/delegationTurn";
 import { formatAbsolute, useNow } from "../lib/time";
 import { DelegationTag, useContinuationText, useWaitText } from "./DelegationParts";
@@ -20,7 +22,7 @@ function Handling({ turn }: { turn: DelegationTurn }) {
   return (
     <>
       {before.trim() && <span className="shrink-0">{before.trim()}</span>}
-      {turn.owner || (!turn.requesterId && !turn.requesterName) ? <span className="shrink-0">{t("delegation.you")}</span> : <Who id={turn.requesterId} name={turn.requesterName} size={16} quiet />}
+      {turn.owner || (!turn.requesterId && !turn.requesterName) ? <span className="shrink-0">{t("delegation.you")}</span> : <span className="flex max-w-full shrink-0" data-delegation-requester=""><Who id={turn.requesterId} name={turn.requesterName} size={16} quiet /></span>}
       {after.trim() && <span className="shrink-0">{after.trim()}</span>}
     </>
   );
@@ -36,7 +38,7 @@ export function DelegationTurnHint({ turn, draft }: { turn: DelegationTurn; draf
   if (!draft) return null;
   return (
     <div className="pointer-events-none absolute -top-2 left-2.5 z-10 flex max-w-[calc(100%-1.25rem)] min-w-0 items-center gap-1 rounded-full bg-surface px-1.5 text-caption/[inherit] text-subtle" data-delegation-draft-line="">
-      <ArrowDownLeft size={11} className="shrink-0 text-accent" />
+      <EVENT_ICONS.delegation size={11} className="shrink-0 text-accent" />
       <DelegationTag askId={turn.askId} />
       <span className="truncate">{t("delegationTurn.typing")}</span>
     </div>
@@ -44,8 +46,10 @@ export function DelegationTurnHint({ turn, draft }: { turn: DelegationTurn; draf
 }
 
 /**
- * Over the empty input, in place of the placeholder (inside the input row, which is its positioning box). One line,
- * truncated; never takes clicks (the textarea underneath does).
+ * Over the empty input, in place of the placeholder (inside the input row, which is its positioning box). The input is
+ * two lines high, so two lines (owner 2026-12-03: the requester's name was folded to 「ctx…」 on one line): who asked,
+ * the tag and the time on the first — the name is never folded —, the title on the second, truncated. Never takes
+ * clicks (the textarea underneath does).
  */
 export function DelegationTurnOverlay({ turn }: { turn: DelegationTurn }) {
   const { t } = useI18n();
@@ -53,14 +57,16 @@ export function DelegationTurnOverlay({ turn }: { turn: DelegationTurn }) {
   const seconds = delegationTurnSeconds(turn, now);
   return (
     // On the queue card's grid (components/TurnQueue): the icon in its rail column, the words from its icon column.
-    <div aria-hidden className="pointer-events-none absolute -left-1 right-0 top-0 flex min-w-0 items-center gap-1 py-1 pr-24 text-sm text-subtle">
-      <span className="-mr-0.5 flex w-[22px] shrink-0 justify-center">
-        <ArrowDownLeft size={13} className="text-accent" />
+    <div aria-hidden data-delegation-overlay="" className="pointer-events-none absolute -left-1 right-0 top-0 grid grid-cols-[20px_minmax(0,1fr)] gap-x-1 py-1 pr-24 text-sm text-subtle">
+      <span className="flex items-center justify-center">
+        <EVENT_ICONS.delegation size={13} className="text-accent" />
       </span>
-      <Handling turn={turn} />
-      <DelegationTag askId={turn.askId} />
-      {turn.title && <span className="min-w-0 truncate">{turn.title}</span>}
-      {seconds !== null && <span className="shrink-0 tabular-nums">· {t("delegationTurn.elapsed", { t: formatSpan(seconds) })}</span>}
+      <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+        <Handling turn={turn} />
+        <DelegationTag askId={turn.askId} />
+        {seconds !== null && <span className="min-w-0 truncate tabular-nums">· {t("delegationTurn.elapsed", { t: formatSpan(seconds) })}</span>}
+      </span>
+      {turn.title && <span className="col-start-2 min-w-0 truncate" data-delegation-overlay-title="">{turn.title}</span>}
     </div>
   );
 }
@@ -123,7 +129,10 @@ export function DelegationAwaitLine({ d, draft }: { d: AskSummary; draft: boolea
   // A yielded wait (r290 P14): 等待中 #3 title · 约 14:15 继续 (the status word, not 在等委托事件).
   const contWait = openContinuationWait(d);
   const cont = useContinuationText(contWait ?? undefined, d.hold?.reason === "waitingForEvent" ? wait : undefined);
-  const label = contWait ? t(contWait.state === "limited" ? "delegation.status.continuationLimited" : contWait.state === "ready" ? "delegation.status.continuationReady" : "delegation.status.continuationWait") : t("delegationAwait.waiting");
+  const paused = contWait?.state === "paused" ? pauseReasonOf(contWait) : null;
+  const label = contWait ? (contWait.state === "paused"
+    ? (paused === "stall" ? t("delegation.status.continuationPausedStall", { n: STALL_WAKES }) : t(paused === "quota" ? "delegation.status.continuationPausedQuota" : "delegation.status.continuationPaused"))
+    : t(contWait.state === "limited" ? "delegation.status.continuationLimited" : contWait.state === "ready" ? "delegation.status.continuationReady" : "delegation.status.continuationWait")) : t("delegationAwait.waiting");
   const what = contWait ? cont.trailing : waitWhat;
   const hint = contWait ? cont.hint : [t("delegation.wait.hint"), wait.note, Number.isFinite(deadline) ? formatAbsolute(deadline / 1000) : null].filter(Boolean).join("\n");
   if (draft)

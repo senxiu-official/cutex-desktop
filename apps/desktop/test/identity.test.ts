@@ -84,9 +84,9 @@ describe("identity across hosts (owner 2026-10-20: a fresh desktop showed its OS
   });
 
   it("adopts the display name another host has when the focus host has none", () => {
-    const access = { hostc: user(null), remote: user("林青") };
-    const seen = { hostc: observeHostIdentity(undefined, access.hostc, 5), remote: observeHostIdentity(undefined, access.remote, 5) };
-    const got = adoptedIdentity(access, seen, "hostc");
+    const access = { secondary: user(null), remote: user("林青") };
+    const seen = { secondary: observeHostIdentity(undefined, access.secondary, 5), remote: observeHostIdentity(undefined, access.remote, 5) };
+    const got = adoptedIdentity(access, seen, "secondary");
     expect(got.name).toBe("林青");
     expect(identityName({ isOwner: true, name: null, displayName: null }, "", "Lixinyu", true, got.name)).toBe("林青");
   });

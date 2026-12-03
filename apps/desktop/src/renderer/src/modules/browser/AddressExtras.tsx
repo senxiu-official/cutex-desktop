@@ -7,6 +7,7 @@ import type { BrowserHistoryEntry, BrowserSearchEngine, BrowserTopSite } from ".
 import { classifyAddress } from "./addressInput";
 import { identityRequest, useBrowserIdentities, useIdentity } from "./identities";
 import { IdentityBadge } from "./IdentityBadge";
+import { identityDisplayName } from "./identityLabel";
 
 type Item = { key: string; url: string; icon: "search" | "url" | "history"; label: string; detail?: string };
 
@@ -84,7 +85,7 @@ export function NewTabPage({ identityId, hostId, onOpen }: { identityId: string;
   const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
   return (
     <div data-browser-new-tab={identityId} className="absolute inset-0 z-[1] flex flex-col items-center overflow-y-auto bg-background px-6 pt-[12%] pb-6">
-      {identity && !identity.isDefault && <div className="mb-3 flex items-center gap-1.5 text-xs text-muted"><IdentityBadge view={identity} size={18} />{identity.name}</div>}
+      {identity && !identity.isDefault && <div className="mb-3 flex items-center gap-1.5 text-xs text-muted"><IdentityBadge view={identity} size={18} />{identityDisplayName(identity, t)}</div>}
       <p className="mb-5 text-xs text-subtle">{t("browser.newTab.hint")}</p>
       <h2 className="mb-2 w-full max-w-[34rem] text-caption font-medium text-subtle">{t("browser.newTab.topSites")}</h2>
       {sites && !sites.length && <p className="w-full max-w-[34rem] text-xs text-subtle">{t("browser.newTab.empty")}</p>}

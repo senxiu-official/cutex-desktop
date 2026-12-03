@@ -88,7 +88,7 @@ export function avatarSwitchOf(mode: AgentAvatarDefault, facts: { isDirector: bo
   if (mode !== "important" || facts.isDirector || facts.pinned) return null;
   const avatar = facts.avatar;
   if (!avatar || avatar.kind === "color") return "show";
-  if (isPictureAvatar(avatar) || isDirectorAvatar(avatar)) return null;
+  if (isPictureAvatar(avatar) || avatar?.kind === "picture" || isDirectorAvatar(avatar)) return null;
   return "hide";
 }
 

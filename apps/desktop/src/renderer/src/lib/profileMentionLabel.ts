@@ -1,4 +1,4 @@
-// What a `[profile: "…", name: "…"]` reference (lib/profileMentions) shows: the profile's name and avatar, looked up by
+// What a `[profile: "…", name: "…"]` reference (cutex-client mentions/profileMentions) shows: the profile's name and avatar, looked up by
 // ID on the host of the conversation it is written in (the agent's host, never the focused one). The wire keeps the ID
 // as the reference — exact across renames, and the receiving agent passes it straight to agent_create, which takes a
 // name or an ID — and since 2026-11-24 also the name at insertion (`name`), so the agent can tell which profile is
@@ -7,26 +7,16 @@
 // reference, never a whole UUID.
 import { useEffect, useState } from "react";
 import type { ProfileItem } from "../../../shared/ipc";
+import { findMentionProfile as findProfile, shortProfileRef } from "@cutex-desktop/cutex-client/mentions";
 import { cachedProfileList, loadProfileList } from "./profileSnapshot";
 
 /** A chip whose profile is missing reads its host's list again at most this often (many chips, one deleted profile). */
 const REREAD_MS = 30_000;
 const lastRead = new Map<string, number>();
 export function resetMentionProfileReadsForTest(): void { lastRead.clear(); }
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** A UUID → its first 8 characters + …; another over-long reference → its start + …; a short name as it is. */
-export function shortProfileRef(ref: string): string {
-  if (UUID.test(ref)) return `${ref.slice(0, 8)}…`;
-  const chars = [...ref];
-  return chars.length > 24 ? `${chars.slice(0, 20).join("")}…` : ref;
-}
-
-/** A reference matches a profile by ID first, then by name (agents and owners may write either). */
-export function findMentionProfile(profiles: readonly ProfileItem[] | undefined, ref: string): ProfileItem | null {
-  if (!profiles) return null;
-  return profiles.find(p => p.id === ref) ?? profiles.find(p => p.name === ref) ?? null;
-}
+export { shortProfileRef };
+/** A reference matches a profile by ID first, then by name (cutex-client mentions/profileMentions). */
+export const findMentionProfile = (profiles: readonly ProfileItem[] | undefined, ref: string): ProfileItem | null => findProfile(profiles, ref);
 
 /**
  * The profile a chip names, on `hostId` (undefined = the focus host). `settled`: the host's list was read (or failed)

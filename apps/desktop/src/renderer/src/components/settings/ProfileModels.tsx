@@ -1,10 +1,9 @@
 // Settings → Profiles → 模型与上下文 → 模型目录 (owner 2026-11-18): one table for every runtime — 模型 · 上下文 ·
 // 自动压缩 · 操作, each value with where it comes from — the first rows on the profile page, all of them on the
 // 全部 N 个模型 sub-page (ProfileModelsSubPage). Single models are edited in their dialog and saved at once.
-import { foldClaudeModels, presentClaudeRow } from "../../lib/claudeModels";
-import { resolutionShown, rowResolution } from "../../lib/effortDisplay";
+import { resolutionShown } from "../../lib/effortDisplay";import { rowResolution, foldClaudeModels, presentClaudeRow } from "@cutex-desktop/cutex-client/models";
 import { useState } from "react";
-import { CopyPlus, RotateCw } from "lucide-react";
+import { CopyPlus, Eye, EyeOff, RotateCw } from "lucide-react";
 import type { CatalogModel, CatalogModelPatch, ProfileDetail, ProfileModelsView, ContextSource } from "../../../../shared/ipc";
 import { hasLayers, pinnedSource, sourceKey } from "../../lib/contextLayers";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -12,7 +11,8 @@ import { formatWindow } from "../../lib/contextPresets";
 import { localDateTime, upstreamModelsNotice } from "../../lib/profileKind";
 import { modelLabel, useModelName } from "../../lib/modelDisplay";
 import { canCreateModelVariant, claudeEffortLevels, MODEL_NAMES_FEATURE, modelListColumns, modelsSourceText, upstreamSource } from "../../lib/profileModels";
-import { AddButton, SettingRow, SettingsGroup, ArmedRemove, Button, IconButton, SubPageRow } from "./Form";
+import { AddButton, SettingRow, SettingsGroup, ArmedRemove, Button, IconButton, InfoTip, SubPageRow } from "./Form";
+import { rowHidden, setModelVisibility, viewCanHide } from "../../lib/modelVisibility";
 import { ProfileModelDialog } from "./ProfileModelDialog";
 import { useTargetApi, useTargetFeatures } from "../../lib/targetHost";
 import type { ClaudeCompaction, CompactionModels } from "../../../../shared/claudeCompaction";
@@ -116,6 +116,8 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
   const variants = canCreateModelVariant(features, view);
   // profile-model-display-names: every entry (also read-only catalogs) can carry this profile's name.
   const names = features.has(MODEL_NAMES_FEATURE);
+  // Hide / show in the composer's model menu: only a host that stores it (lib/modelVisibility); Claude menus keep theirs.
+  const hideable = viewCanHide(features, view) && !modelListColumns(view).claude;
   // The view is fresher than the profile list right after an edit, so rows use its entry name.
   const rowName = (r: CatalogModel) => modelLabel(r.id, r.displayName, r.entryDisplayName);
   const discovery = view.discoverySupported ?? editable;
@@ -154,7 +156,7 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
       : modelsSourceText(t, view)
     : (modelsSourceText(t, view) ?? t("agent-config.profile.catalogUnsupported"));
   const src = upstreamSource(view.modelsSource);
-  const sourceTitle = src?.kind === "nativeCache" && src.clientVersion ? `cute-codex ${src.clientVersion}` : src?.kind === "nativeBundled" && src.cliSha256 ? `sha256 ${src.cliSha256.slice(0, 12)}` : undefined;
+  const sourceTitle = src?.kind === "nativeCache" && src.clientVersion ? `Codex ${src.clientVersion}` : src?.kind === "nativeBundled" && src.cliSha256 ? `sha256 ${src.cliSha256.slice(0, 12)}` : undefined;
   // The details live in the ⓘ (R7); the page shows the source and one line about saving.
   const notes = [
     editable ? t("agent-config.profile.entryHint") : names && t("agent-config.profile.entryNamesListHint"),
@@ -239,7 +241,7 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
       ) : (
         <div className="border-t border-border" data-model-catalog="">
           <div className={`${GRID} border-b border-border py-1.5 text-caption/[inherit] text-subtle`}>
-            <span>{t("agent-config.defaults.profileModel")}</span>
+            <span className="flex items-center gap-1">{t("agent-config.defaults.profileModel")}{hideable && <InfoTip>{t("agent-config.profile.visibilityInfo")}</InfoTip>}</span>
             <span className="text-right">{t("agent-config.profile.colContext")}</span>
             <span className="text-right">{t("agent-config.profile.colCompact")}</span>
             <span />
@@ -251,8 +253,8 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
             <SettingsGroup key={r.id} agents={canEdit ? "next" : "none"} source="host" readOnly={!canEdit && !variants}>{decoration => <div {...decoration.attributes} className="border-b border-border last:border-b-0">
             <div className={`group ${GRID} py-1.5`} data-model-row={r.id}>
               <span className="flex min-w-0 flex-col items-start gap-0.5">
-                <span className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="min-w-0 truncate font-mono text-sm" title={[r.id, ...(foldOf(r)?.folded ?? [])].join(" · ")}>
+                <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                <span className={`min-w-0 truncate font-mono text-sm ${rowHidden(r) ? "text-muted" : ""}`} title={[r.id, ...(foldOf(r)?.folded ?? [])].join(" · ")}>
                   {shownName(r)}
                   {r.entryDisplayName && <span className="ml-1.5 text-caption/[inherit] text-subtle">{r.id}</span>}
                 </span>
@@ -261,6 +263,7 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
                 {/* Every Claude model takes images: the tag says nothing there. */}
                 {!isClaude && r.inputModalities.includes("image") && <Tag>{t("agent-config.profile.vision")}</Tag>}
                 {r.id === view.selectedModel && <span className="shrink-0 text-caption/[inherit] text-accent">{t("agent-config.profile.selected")}</span>}
+                {rowHidden(r) && <span data-model-hidden="" title={t("agent-config.profile.hiddenHint")}><Tag>{t("agent-config.profile.hidden")}</Tag></span>}
                 </span>
                 <span className="text-caption/[inherit] text-subtle" data-model-effort={r.id}>{effortLine(r)}</span>
               </span>
@@ -271,6 +274,7 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
                 {"preserved" in cmp && cmp.preserved && <RestoreLink disabled={busy} onClick={() => restore(r, "compact")} />}
               </span>
               <span className="flex items-center justify-end gap-1 opacity-60 group-focus-within:opacity-100 group-hover:opacity-100">
+                {hideable && <IconButton label={t(rowHidden(r) ? "agent-config.profile.showInPicker" : "agent-config.profile.hideFromPicker", { model: rowName(r) })} disabled={busy} onClick={() => void run(() => setModelVisibility(api, profile, r, !rowHidden(r)))}>{rowHidden(r) ? <Eye size={14} /> : <EyeOff size={14} />}</IconButton>}
                 {variants && <IconButton label={t("agent-config.profile.addVariantFor", { model: rowName(r) })} disabled={busy} onClick={() => setEditing({ model: r, variant: true })}><CopyPlus size={14} /></IconButton>}
                 {canEdit && <button disabled={busy} onClick={() => setEditing({ model: r })} className="rounded px-1.5 text-xs hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">{t("agent-config.profile.edit")}</button>}
                 {editable && r.id !== view.selectedModel && (

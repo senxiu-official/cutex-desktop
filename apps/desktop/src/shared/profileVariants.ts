@@ -8,10 +8,9 @@
 import type { CutexRefusal, ProfileDetail } from "./ipc";
 
 /** featureList entry; without it the desktop sends none of the fields below and keeps the old forms. */
-export const PROFILE_RUNTIME_VARIANTS_FEATURE = "profile-runtime-variants";
 export const PROFILE_RELAY_RUNTIMES_FEATURE = "profile-relay-runtimes";
 
-export const VARIANT_RUNTIMES = ["codex", "claude", "dsh", "kimi"] as const;
+export const VARIANT_RUNTIMES = ["codex", "claude", "dsh", "kimi", "antigravity"] as const;
 export type VariantRuntime = (typeof VARIANT_RUNTIMES)[number];
 
 export interface VariantDefaults {
@@ -54,7 +53,7 @@ export interface RuntimeCompatibility {
 }
 
 export interface ProviderInterface {
-  kind: "openaiCompatible" | "deepseekNative" | "kimiNative" | "kimiAccount" | "anthropicCompatible" | "chatgptLogin" | "claudeSubscription" | string;
+  kind: "openaiCompatible" | "deepseekNative" | "kimiNative" | "kimiAccount" | "anthropicCompatible" | "chatgptLogin" | "claudeSubscription" | "antigravitySubscription" | string;
   baseUrl: string | null;
   /** Additive profile-relay-runtimes metadata; absent on older hosts. */
   baseUrlDefault?: string | null;
@@ -65,7 +64,7 @@ export interface ProviderInterface {
 /** Only DSH stores a separate interface address; Kimi shares the profile's main URL. */
 export type InterfaceBaseUrls = { deepseekNative?: string | null };
 
-export type CredentialSource = "stored" | "env" | "chatgptLogin" | "claudeAccount" | "kimiAccount" | "none";
+export type CredentialSource = "stored" | "env" | "chatgptLogin" | "claudeAccount" | "kimiAccount" | "antigravitySubscription" | "none";
 
 /** Never the value: where the key comes from and whether it is there. */
 export interface ProfileCredentialView {

@@ -23,7 +23,7 @@ vi.mock("../src/renderer/src/components/HostSwitcher", () => ({ HostSwitcher: ()
 vi.mock("../src/renderer/src/components/side/TitleBarLaunchers", () => ({ TitleBarLaunchers: () => h("span", { "data-stub": "launchers" }) }));
 vi.mock("../src/renderer/src/components/ShowDesktopButton", () => ({ ShowDesktopButton: () => h("button", { "data-show-desktop": "" }), useShowDesktopRow: () => ({ label: "pane.desktop", onSelect: () => {} }) }));
 vi.mock("../src/renderer/src/components/RestoreBanner", () => ({ RestoreChip: () => null }));
-vi.mock("../src/renderer/src/components/WindowControls", () => ({ LinuxControls: () => h("span", { "data-stub": "window-controls" }), CaptionSpace: () => null }));
+vi.mock("../src/renderer/src/components/WindowControls", () => ({ WindowButtons: () => h("span", { "data-stub": "window-controls" }) }));
 vi.mock("../src/renderer/src/modules/react", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useOpenPage: () => null,
@@ -69,7 +69,7 @@ function sidebar(sessions: SessionResource[], rows: Record<string, { projectId?:
 }
 
 const LOCAL = sidebar(
-  [session("lead", "Hostc"), session("quick", "Quick chat", { formalAgentName: null, registrationClass: "local_only" }), session("solo", "Solo")],
+  [session("lead", "Secondary"), session("quick", "Quick chat", { formalAgentName: null, registrationClass: "local_only" }), session("solo", "Solo")],
   { lead: { projectId: "p1" }, quick: {}, solo: {} },
   [{ id: "p1", name: "cutex-dev", director: "lead" }],
 );

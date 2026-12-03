@@ -105,6 +105,7 @@ const OPENAI_MODEL = /^(gpt|chatgpt|codex|o\d+)([^a-z]|$)|(^|[^a-z])codex([^a-z]
  *  (incl. its k-series ids like `k3.1-pro`), GLM, else other. */
 export function modelFamily(p: { model?: string | null; cliKind?: string | null }): ModelFamily {
   if (p.cliKind === "claude") return "claude";
+  if (p.cliKind === "antigravity") return "gemini";
   // Strip an `org/` prefix (openai/gpt-5.5, deepseek-ai/deepseek-v4) so the id itself is matched.
   const model = (p.model ?? "").trim().toLowerCase().replace(/^.*\//, "");
   if (!model) return "other";

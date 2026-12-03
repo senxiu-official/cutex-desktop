@@ -84,6 +84,8 @@ const ALLOWED: Record<string, string> = {
   "onboarding.preset.english": "wording preset name",
   // 代理 is the network proxy (Settings → 网络代理) the font pack download went through.
   "appearance.fontPack.error.proxyAuth": "network proxy",
+  // Claude's Agent SDK is a product name (Settings → 运行时, the Claude runtime's (i)).
+  "runtimes.claudeSdkVersion": "product name",
 };
 /** Whole key families that use a banned word in another sense. */
 const ALLOWED_PREFIXES: Record<string, string> = {

@@ -80,6 +80,18 @@ describe("main browser identity lifecycle", () => {
     expect(readFileSync(old, "utf8")).toBe("pages");
   });
 
+  it("a colour change takes effect on the default 个人 and on other identities, and survives a restart", async () => {
+    // Owner 2026-12-02: 「改颜色不生效，至少默认的『个人』不生效」 — main used to keep the default uncoloured.
+    const f = fixture();
+    expect(f.ids.state().identities[0]).toMatchObject({ id: DEFAULT_ID, color: null });
+    await expect(f.ids.update(DEFAULT_ID, 0, { color: "orange" })).resolves.toMatchObject({ id: DEFAULT_ID, color: "orange", revision: 1 });
+    const work = await f.ids.create("Work", "violet");
+    await expect(f.ids.update(work.id, 1, { color: "pink" })).resolves.toMatchObject({ color: "pink", revision: 2 });
+    await f.ids.update(DEFAULT_ID, 1, { name: "Me" }); // A rename keeps the colour.
+    const reopened = new BrowserIdentities(f.options);
+    expect(reopened.state().identities.map((i) => [i.id, i.name, i.color])).toEqual([[DEFAULT_ID, "Me", "orange"], [work.id, "Work", "pink"]]);
+  });
+
   it("clears requested data in one partition and returns only cookie domains", async () => {
     const f = fixture(), { id } = await f.ids.create("Work", "teal");
     const target = f.sessionFor(f.ids.partition(id, "local"));
@@ -188,7 +200,7 @@ describe("browser identity admission", () => {
     const identityOfPartition = (value: string) => value === partition ? { identityId: NAMED, hostId: "local" } : undefined;
     expect(matchBrowserPartition(partition, ["local"])).toBeUndefined();
     expect(matchBrowserPartition(partition, ["local"], identityOfPartition)).toEqual({ identityId: NAMED, hostId: "local", pool: "owner" });
-    expect(matchBrowserPartition("persist:browser-agent-local", ["local"], identityOfPartition)).toEqual({ hostId: "local", pool: "agent" });
+    expect(matchBrowserPartition("persist:browser-agent-local", ["local"], identityOfPartition)).toEqual({ hostId: "local", pool: "agent", agentIdentity: "legacy-agent" });
     expect(matchBrowserPartition(partition, ["ssh-fixture"], identityOfPartition)).toBeUndefined();
     const attachId = "a".repeat(64);
     const attach = (held: string) => evaluateBrowserAttach({

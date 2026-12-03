@@ -6,16 +6,17 @@ import { useAgentMessage } from "../lib/agentMessageStore";
 import { formatAbsolute } from "../lib/time";
 import { Tag } from "./Tag";
 
-/** 留言 / 唤醒; `downgraded`: a wake the loop guard delivered as a note (shown as 留言 · 已降级).
+/** The 唤醒 chip (owner 2026-12-03: a chip qualifies an event; the kind itself, 留言, is the row's icon — lib/eventIcons):
+ *  nothing for a plain note. `downgraded`: a wake the loop guard delivered as a note (「已降级」).
  *  `wakeHint`: the 唤醒 tooltip when the caller knows better (cutex wake-busy-wait). */
 export function KindTag({ kind, downgraded = false, wakeHint }: { kind: DeliveryKind | null; downgraded?: boolean; wakeHint?: string }) {
   const { t } = useI18n();
   if (!kind) return null;
   return (
     <>
-      <Tag tone={kind === "wake" ? "accent" : "neutral"} title={kind === "wake" ? (wakeHint ?? t("agentMsg.kind.wakeHint")) : t("agentMsg.kind.noteHint")} data-testid="delivery-kind">
-        {t(kind === "wake" ? "agentMsg.kind.wake" : "agentMsg.kind.note")}
-      </Tag>
+      {kind === "wake" && (
+        <Tag tone="accent" title={wakeHint ?? t("agentMsg.kind.wakeHint")} data-testid="delivery-kind">{t("agentMsg.kind.wake")}</Tag>
+      )}
       {downgraded && (
         <span className="shrink-0 text-caption/[inherit] whitespace-nowrap text-subtle" title={t("agentMsg.kind.downgradedHint")}>
           {t("agentMsg.kind.downgraded")}

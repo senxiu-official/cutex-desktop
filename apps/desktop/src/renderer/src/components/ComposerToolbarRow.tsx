@@ -4,7 +4,8 @@ import { DROP_RESET_ATTR, SQUEEZE_NAME_ATTR, useToolbarFit } from "../lib/toolba
 /**
  * The composer's settings row: `left` (tools, permissions, rules, plan) and `right` (profile · quota | model ·
  * context, then `tail`). When both do not fit, the right group takes a second row, right-aligned; tighter still, the
- * countdown text and then the Profile name give way (lib/toolbarFit, styles.css). Never clipped, at most two rows.
+ * countdown text and then the Profile name give way (lib/toolbarFit, styles.css). Never clipped; at most two rows unless the
+ * column cannot hold even the left group, when each group wraps its own chips (step 4).
  * `sizeRef` also gets the row element (lib/sizeFlags).
  */
 export function ComposerToolbarRow({ left, right, tail, sizeRef }: { left: ReactNode; right: ReactNode; tail?: ReactNode; sizeRef?: (el: HTMLElement | null) => (() => void) | undefined }) {
@@ -22,9 +23,10 @@ export function ComposerToolbarRow({ left, right, tail, sizeRef }: { left: React
     [fitRow, sizeRef],
   );
   const wrapped = fit.step > 0;
+  const stacked = fit.step >= 4;
   return (
     <div ref={rowRef} data-toolbar-step={fit.step} className={`mt-1 flex min-w-0 items-center gap-0.5 px-0.5 ${wrapped ? "flex-wrap" : ""}`}>
-      <div ref={fit.left} className="flex min-w-0 items-center gap-0.5">
+      <div ref={fit.left} className={`flex min-w-0 items-center gap-0.5 ${stacked ? "flex-wrap" : ""}`}>
         {left}
       </div>
       <div
@@ -34,7 +36,7 @@ export function ComposerToolbarRow({ left, right, tail, sizeRef }: { left: React
         className={`ml-auto flex min-w-0 items-center gap-0.5 ${wrapped ? "basis-full justify-end" : ""}`}
       >
         {/* One rhythm: chips are 4px-padded with no gap, so every token sits 8px apart. */}
-        <div className="flex min-w-0 items-center [&>div>button]:px-1 [&>span:not([aria-hidden])]:px-1">{right}</div>
+        <div className={`flex min-w-0 items-center [&>div>button]:px-1 [&>span:not([aria-hidden])]:px-1 ${stacked ? "flex-wrap justify-end" : ""}`}>{right}</div>
         {tail}
       </div>
     </div>

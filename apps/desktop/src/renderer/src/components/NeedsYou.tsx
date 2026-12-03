@@ -6,7 +6,7 @@
 // A row opens the agent where its need is handled (lib/attentionActivate); × hides it until its need changes — on a host
 // with cross-device read state (design 061) for the person on every device: exactly those items, by their keys.
 import { useRef, useState, type RefObject } from "react";
-import { Bell, ChevronLeft, ChevronRight, ConciergeBell, X } from "lucide-react";
+import { Bell, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { activateAttention } from "../lib/attentionActivate";
 import { ALL_HOSTS } from "../lib/hostScope";
@@ -23,6 +23,7 @@ import { setViewScope } from "../lib/useHostScope";
 import { isOnScreen } from "../lib/workspaces";
 import { AnchoredPanel } from "./AnchoredPanel";
 import { StatusAvatar } from "./AgentStatus";
+import { AssistantFace } from "./AssistantFace";
 import { HostMark } from "./HostMark";
 import { CountBadge, Tag } from "./Tag";
 
@@ -104,7 +105,8 @@ export function NeedsYouList({ anchor, side, onClose, onUsed }: { anchor: RefObj
   const dismiss = (item: NeedItem) => {
     if (item.itemKeys) {
       // The host keeps it: these items go for the person; a failed reply waiting under 出错 is read (that exact one).
-      dismissNeeds(item.host, item.chip.id, item.itemKeys);
+      // An assistant card from the host (r305): its items are the assistant agent's.
+      dismissNeeds(item.host, item.assistant?.sessionId ?? item.chip.id, item.itemKeys);
       if (item.failedUnread) markReadOn(item.host, item.chip.id);
       return;
     }
@@ -175,7 +177,7 @@ function Row({ item, scopeMarks, onOpen, onDismiss }: { item: NeedItem; scopeMar
         {row ? (
           <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={28} signal="idle" />
         ) : item.assistant ? (
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-attention-soft text-warn-text" data-need-assistant=""><ConciergeBell size={15} /></span>
+          <AssistantFace name={item.chip.name} sessionId={item.assistant.sessionId} size={28} />
         ) : (
           <span className="size-7 shrink-0" />
         )}

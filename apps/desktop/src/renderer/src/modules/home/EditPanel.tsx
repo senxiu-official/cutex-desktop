@@ -5,27 +5,28 @@
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Plus, Settings2, Sparkles } from "lucide-react";
 import { HOME_BIO_MAX, HOME_COVER_MAX_BYTES, HOME_COVER_TYPES, type HomeCoverType } from "../../../../shared/home";
+import { blobToDataUrl, fitImage, ImageFitError } from "../../lib/imageFit";
 import { useI18n, type MessageKey } from "../../i18n";
-import { Toggle } from "../../components/settings/Form";
+import { InfoTip, Toggle } from "../../components/settings/Form";
 import { useHostScope } from "../../lib/useHostScope";
 import { services } from "../app";
 import { noteCover, useHomeSource } from "./hooks";
 import { LAYOUT_ID, showWhenEmpty, sidebarEntry } from "./model";
 import { openWidgetSettings, useDeskKinds } from "./DeskSurface";
 import { homeStore } from "./store";
+import { readInk, withInk } from "./ink";
+import { InkSettings } from "./InkSettings";
 
-const readFile = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("read failed"));
-    reader.readAsDataURL(file);
-  });
+/** A cover is a full-window background: 4K (3840 px on the longest edge; a smaller picture is not enlarged), within
+ *  the host's HOME_COVER_MAX_BYTES (2 MB), quality first (owner 2026-12-02). This device remembers it whole in
+ *  IndexedDB (./coverDb), so the local cache no longer caps it. */
+const COVER_EDGE = 3840;
+const COVER_BYTES = HOME_COVER_MAX_BYTES;
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, info, children }: { title: string; info?: string; children: React.ReactNode }) {
   return (
     <section className="mt-4">
-      <h4 className="mb-2 text-xs font-semibold text-muted">{title}</h4>
+      <h4 className="mb-2 flex items-center gap-1 text-xs font-semibold text-muted">{title}{info && <InfoTip>{info}</InfoTip>}</h4>
       {children}
     </section>
   );
@@ -52,12 +53,14 @@ export function EditPanel({ className = "" }: { className?: string }) {
   const pickCover = async (f: File | undefined) => {
     setProblem(null);
     if (!f || !home.hostId) return;
-    if (!HOME_COVER_TYPES.includes(f.type as HomeCoverType)) return setProblem(t("home.cover.badType"));
-    if (f.size > HOME_COVER_MAX_BYTES) return setProblem(t("home.cover.tooLarge"));
-    const dataUrl = await readFile(f);
+    if (!f.type.startsWith("image/")) return setProblem(t("home.cover.badType"));
+    // Too large is shrunk, not refused (owner 2026-12-02); only a huge or broken file is.
+    const fitted = await fitImage(f, { maxEdge: COVER_EDGE, maxBytes: COVER_BYTES, types: HOME_COVER_TYPES }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+    if (fitted instanceof Error) return setProblem(t(fitted instanceof ImageFitError && fitted.code === "tooLarge" ? "home.cover.tooLarge" : "home.cover.badType"));
+    const dataUrl = await blobToDataUrl(fitted.blob);
     const data = dataUrl.slice(dataUrl.indexOf(",") + 1);
     const hostId = home.hostId;
-    const r = await services.daemonFor(hostId).putHomeCover({ contentType: f.type as HomeCoverType, data }).catch((e: unknown) => ({ ok: false as const, error: { code: "error", message: e instanceof Error ? e.message : String(e) } }));
+    const r = await services.daemonFor(hostId).putHomeCover({ contentType: fitted.type as HomeCoverType, data }).catch((e: unknown) => ({ ok: false as const, error: { code: "error", message: e instanceof Error ? e.message : String(e) } }));
     if (!r.ok) return setProblem(t("home.cover.failed", { error: r.error.message || r.error.code }));
     noteCover(hostId, r.value.coverEtag, dataUrl);
     homeStore().noteView(hostId, r.value);
@@ -84,9 +87,12 @@ export function EditPanel({ className = "" }: { className?: string }) {
             <Sparkles size={13} />
             {t("home.cover.art")}
           </button>
-          <input ref={file} type="file" accept={HOME_COVER_TYPES.join(",")} className="hidden" onChange={(e) => void pickCover(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+          <input ref={file} type="file" accept="image/*" className="hidden" onChange={(e) => void pickCover(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
         </div>
         <p className="mt-1.5 text-meta/[inherit] text-subtle">{t(local ? "home.cover.local" : "home.cover.hint")}</p>
+      </Section>
+      <Section title={t("home.ink.section")}>
+        <InkSettings ink={readInk(doc)} onChange={(next) => save((d) => withInk(d, next))} />
       </Section>
       <Section title={t("home.bio")}>
         <textarea

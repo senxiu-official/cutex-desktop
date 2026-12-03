@@ -3,7 +3,7 @@
 // 「在消息记录里搜「…」」 row at the top of a search, and its results (design A, owner 2026-11-27).
 // Only hosts with the capability get any of it; without one the sidebar search stays name / preview only.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { History, Loader2, X } from "lucide-react";
+import { History, LoaderCircle, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useApp } from "../store";
 import { openModifiers } from "../lib/openModifiers";
@@ -211,7 +211,7 @@ function OldTaskFooter({ status, capped, empty, failedLabel, skippedLabel }: { s
   return (
     <div data-old-tasks-status="" className="flex flex-col gap-0.5 px-2 pb-1 text-caption text-subtle" aria-live="polite">
       {status.pending && (
-        <span className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden />{t("sidebar.sessionSearch.searching")}</span>
+        <span className="inline-flex items-center gap-1"><LoaderCircle size={12} className="animate-spin" aria-hidden />{t("sidebar.sessionSearch.searching")}</span>
       )}
       {!status.pending && status.more && !capped && (
         <button type="button" data-old-tasks-more="" onClick={continueTaskSearch} className="self-start rounded-ctl py-0.5 text-accent hover:underline">{t("sidebar.sessionSearch.more")}</button>

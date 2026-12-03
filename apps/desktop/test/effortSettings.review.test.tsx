@@ -80,7 +80,7 @@ it("shows reported reasoning and effective limit sources on a read-only Codex mo
   expect(host.querySelector('[data-model-effort="api-model"]')!.textContent).toContain("Reasoning: low / high");
   expect(host.querySelector('[data-model-effort="api-model"]')!.textContent).toContain("high when unset"); // an explicit level, never 「default」 (owner 2026-11-20)
   // 上下文 / 自动压缩 columns carry their value source (owner 2026-11-18).
-  expect(host.textContent).toContain("300K");
+  expect(host.textContent).toContain("300k");
   expect(host.textContent).toContain("Profile");
   expect(host.querySelector('[data-model-compact="api-model"]')!.textContent).toContain("90% of window");
   expect(host.textContent).not.toContain("agent-config.profile.vision");

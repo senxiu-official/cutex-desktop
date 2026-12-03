@@ -1,0 +1,62 @@
+// A routing-approval alarm (lib/alarmText routingApprovalAlarm) as one compact row: 复审路由待批 · requester → target ·
+// the brief's first sentence. Opened: the whole brief preview, the decision (components/RoutingReview RoutingDecision,
+// when this host offers routing reviews) and links to the delegation and the approvals page. Names come from this
+// host's sidebar; an id on another host stays an id.
+import { useState } from "react";
+import { ChevronDown, ChevronRight, ShieldQuestion } from "lucide-react";
+import { useI18n } from "../i18n";
+import { featuresOf, useApp } from "../store";
+import { useConvHost } from "../lib/conversationScope";
+import { viewRow } from "../lib/viewHost";
+import { firstSentence, askIdOf, type RoutingApprovalAlarm as Alarm } from "../lib/alarmText";
+import { ROUTING_REVIEW_FEATURE, useRoutingReview } from "../lib/routingReviews";
+import { openDelegationDetail } from "../lib/delegationOpen";
+import { useUserLayoutToggle } from "../lib/userLayoutToggle";
+import { RoutingDecision } from "./RoutingReview";
+import { MESSAGE_BUBBLE_WIDTH } from "../lib/bubbleStyle";
+import { Icon } from "@cutex-desktop/ui-icons";
+
+function useParty(party: Alarm["requester"], host: string): string {
+  // The record names hosts by identity, not by this desktop's host key: the session id is looked up on this conversation's host.
+  return useApp((s) => viewRow(s, host, party.id)?.displayName) ?? party.id;
+}
+
+export function RoutingApprovalAlarm({ alarm, onContextMenu }: { alarm: Alarm; onContextMenu?: React.MouseEventHandler }) {
+  const { t } = useI18n();
+  const host = useConvHost();
+  const userToggle = useUserLayoutToggle();
+  const [open, setOpen] = useState(false);
+  const requester = useParty(alarm.requester, host);
+  const target = useParty(alarm.target, host);
+  const supported = useApp((s) => featuresOf(s, host).has(ROUTING_REVIEW_FEATURE));
+  const review = useRoutingReview(host, { kind: "routing", approvalId: alarm.approvalId, projectId: alarm.projectId }, open && supported);
+  const summary = firstSentence(alarm.briefPreview);
+  const openPage = useApp((s) => s.openPage);
+  const link = "text-accent hover:underline";
+  return (
+    <div className="group/msg my-2 min-w-0 max-w-full" onContextMenu={onContextMenu} data-testid="routing-approval-alarm" data-approval-id={alarm.approvalId}>
+      <button type="button" onClick={() => userToggle(() => setOpen(!open))} className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-md py-0.5 text-left text-xs text-muted hover:text-foreground">
+        <ShieldQuestion size={13} className="shrink-0 text-warn" aria-hidden />
+        <span className="shrink-0 font-medium text-foreground">{t("alarm.routing.title")}</span>
+        <span className="shrink-0 text-subtle">·</span>
+        <span className="min-w-0 max-w-[14em] shrink-0 truncate" title={[alarm.requester.id, alarm.requester.hostId].filter(Boolean).join(" @ ")}>{requester}</span>
+        <Icon name="to" size="xs" className="text-subtle" />
+        <span className="min-w-0 max-w-[14em] shrink-0 truncate" title={[alarm.target.id, alarm.target.hostId].filter(Boolean).join(" @ ")}>{target}</span>
+        {summary && <><span className="shrink-0 text-subtle">·</span><span className="min-w-0 flex-1 truncate text-subtle" data-testid="routing-alarm-summary">{summary}</span></>}
+        {open ? <ChevronDown size={13} className="ml-auto shrink-0" /> : <ChevronRight size={13} className="ml-auto shrink-0" />}
+      </button>
+      {open && (
+        <div className={`selectable mt-1 ml-6 ${MESSAGE_BUBBLE_WIDTH} flex flex-col gap-1.5 rounded-2xl bg-peer px-4 py-2 text-sm`} data-testid="routing-alarm-detail">
+          <div className="text-xs text-subtle">{t("alarm.routing.explain", { requester, target })}</div>
+          {alarm.briefPreview && <div className="whitespace-pre-wrap">{alarm.briefPreview}</div>}
+          {supported && review.record && <RoutingDecision record={review.record} host={host} />}
+          {supported && !review.record && !review.error && <span className="text-xs text-subtle">{t("delegation.routing.loading")}</span>}
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <button type="button" className={link} onClick={() => openDelegationDetail(host, askIdOf(alarm.delegationId))} data-testid="routing-alarm-open-delegation">{t("alarm.routing.openDelegation")}</button>
+            <button type="button" className={link} onClick={() => openPage("approvals.page")} data-testid="routing-alarm-open-approvals">{t("alarm.routing.openApprovals")}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

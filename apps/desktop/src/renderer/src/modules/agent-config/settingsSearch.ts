@@ -26,7 +26,6 @@ export const PROFILES_SEARCH: Search = {
     { anchor: "profile-quota", titleKey: "agent-config.quota.title", keywords: ["agent-config.quota.enabled", "agent-config.quota.label", "agent-config.quota.auth", "agent-config.quota.mode", "agent-config.quota.valuePointer", "agent-config.quota.limitPointer", "agent-config.quota.resetPointer", "agent-config.quota.refresh", "resets.title"] },
     { anchor: "profile-proxy", titleKey: "proxy.settingsSearch.profile" as MessageKey, keywords: ["proxy.settingsSearch.profileKeywords" as MessageKey], requires: { capabilities: [PROFILE_PROXY_FEATURE] } },
     { anchor: "profile-appearance", titleKey: "settings.searchIa.appearance" as MessageKey, keywords: ["settings.profile.picture", "settings.profile.introPortrait", "settings.profile.introGreeting", "avatarStyle.title", "avatarStyle.kind.portrait", "avatarStyle.kind.emoji", "avatarStyle.kind.letter", "settings.profile.provider"] },
-    { anchor: "profile-browser", titleKey: "settings.profileIa.browserClaim", keywords: ["browser.claim.mode", "browser.claim.localHint"] },
     { anchor: "profile-advanced", titleKey: "agent-config.profile.advanced", keywords: ["agent-config.profile.wireApi", "agent-config.profile.requestRetries", "agent-config.profile.streamRetries", "agent-config.profile.streamIdle", "agent-config.profile.websocketsHint"] },
   ],
   keywords: [

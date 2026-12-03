@@ -5,7 +5,7 @@ import type { BrowserOwnerNoticeKind, BrowserOwnerNoticeView, BrowserTabView } f
 import { MAX_BROWSER_INPUT } from "./browserState";
 
 export type BrowserOwnerNotice = Readonly<BrowserOwnerNoticeView>;
-const KINDS: readonly BrowserOwnerNoticeKind[] = ["certificate", "download", "popup"];
+const KINDS: readonly BrowserOwnerNoticeKind[] = ["certificate", "download", "popup", "show"];
 const MAX_ID = 200, MAX_DETAIL = 260;
 const clean = (value: string) => value.replace(/[\u0000-\u001f\u007f]/g, "");
 

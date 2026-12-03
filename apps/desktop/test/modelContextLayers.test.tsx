@@ -147,9 +147,9 @@ describe("model dialog", () => {
     const patchModel = vi.fn().mockResolvedValue(v); env.api.patchModel = patchModel;
     const { dialog } = await open(m, v);
     expect(rowIn(dialog, W).querySelector("select")!.value).toBe("unset");
-    expect(optionLabels(dialog, W)[0]![1]).toBe('settings.modelContext.defaultWith{"value":"200K"}');
+    expect(optionLabels(dialog, W)[0]![1]).toBe('settings.modelContext.defaultWith{"value":"200k"}');
     expect(rowIn(dialog, C).querySelector("select")!.value).toBe("default");
-    expect(optionLabels(dialog, C)[0]![1]).toBe('settings.modelContext.defaultAbout{"value":"150K"}');
+    expect(optionLabels(dialog, C)[0]![1]).toBe('settings.modelContext.defaultAbout{"value":"150k"}');
     await save(dialog);
     const patch = patchModel.mock.calls[0]![2];
     expect(patch).not.toHaveProperty("contextWindow");
@@ -163,16 +163,16 @@ describe("model dialog", () => {
     const e = eff({ contextWindow: 200_000, autoCompactTokenLimit: 180_000 });
     const m = model("m", { contextWindow: 200_000, contextSettings: { catalog: { contextWindow: 200_000 }, owner: {}, preserved: {} }, defaultValues: { model: e, profile: e } });
     const { dialog } = await open(m, view([m]));
-    expect(optionLabels(dialog, C)[0]![1]).toBe('settings.modelContext.defaultAbout{"value":"180K"}');
+    expect(optionLabels(dialog, C)[0]![1]).toBe('settings.modelContext.defaultAbout{"value":"180k"}');
     pick(dialog, W, "400000");
     expect(optionLabels(dialog, C)[0]![1]).toBe("settings.modelContext.default");
     // Back to the saved window: the backend number holds again.
     pick(dialog, W, "unset");
-    expect(optionLabels(dialog, C)[0]![1]).toBe('settings.modelContext.defaultAbout{"value":"180K"}');
-    expect(optionLabels(dialog, W)[0]![1]).toBe('settings.modelContext.defaultWith{"value":"200K"}');
+    expect(optionLabels(dialog, C)[0]![1]).toBe('settings.modelContext.defaultAbout{"value":"180k"}');
+    expect(optionLabels(dialog, W)[0]![1]).toBe('settings.modelContext.defaultWith{"value":"200k"}');
     // A compaction-only edit leaves the window default alone.
     pick(dialog, C, "p80");
-    expect(optionLabels(dialog, W)[0]![1]).toBe('settings.modelContext.defaultWith{"value":"200K"}');
+    expect(optionLabels(dialog, W)[0]![1]).toBe('settings.modelContext.defaultWith{"value":"200k"}');
   });
 
   it("REVIEW: a cap (上下文上限) change drops both default numbers", async () => {
@@ -263,7 +263,7 @@ describe("model dialog", () => {
     const v = view([preservedRow()]);
     const patchModel = vi.fn().mockResolvedValue(v); env.api.patchModel = patchModel;
     const { dialog, onSaved } = await open(preservedRow(), v);
-    expect(dialog.querySelector('[data-preserved="window"]')?.textContent).toContain('settings.modelContext.preservedNote{"value":"200K","own":"128K"}');
+    expect(dialog.querySelector('[data-preserved="window"]')?.textContent).toContain('settings.modelContext.preservedNote{"value":"200k","own":"128k"}');
     await act(async () => dialog.querySelector<HTMLButtonElement>('[data-restore-preserved="window"]')!.click());
     expect(patchModel).toHaveBeenCalledWith("p", "gpt-5.5", { restorePreservedContextWindow: true });
     expect(onSaved).toHaveBeenCalled();
@@ -310,8 +310,8 @@ describe("Profile level", () => {
     const a = model("a"), b = model("b");
     const v = view([a, b], { profileDefaultValues: { selectedModel: "a", selected: eff(), byModel: { a: eff(), b: eff({ contextWindow: 1_000_000, autoCompactTokenLimit: 900_000 }) } } });
     act(() => root.render(h(ProfileContextRows, { kind: "chatgpt", detail: codex(), models: v, cfg: {}, patch: {}, setOrDrop: vi.fn() })));
-    expect(optionLabels(host, W).find(([value]) => value === "unset")![1]).toBe('settings.modelContext.defaultWith{"value":"272K"}');
-    expect(optionLabels(host, C).find(([value]) => value === "default")![1]).toBe('settings.modelContext.defaultAbout{"value":"245K"}');
+    expect(optionLabels(host, W).find(([value]) => value === "unset")![1]).toBe('settings.modelContext.defaultWith{"value":"272k"}');
+    expect(optionLabels(host, C).find(([value]) => value === "default")![1]).toBe('settings.modelContext.defaultAbout{"value":"245k"}');
     // The draft picks model b: a changed input — plain 默认 until saved (never a number for another model).
     act(() => root.render(h(ProfileContextRows, { kind: "chatgpt", detail: codex(), models: v, cfg: { model: "b" }, patch: { model: "b" }, setOrDrop: vi.fn() })));
     expect(optionLabels(host, W).find(([value]) => value === "unset")![1]).toBe("settings.modelContext.default");
@@ -332,10 +332,10 @@ describe("Profile level", () => {
     const m = model("m", { contextWindow: 200_000, contextSettings: { catalog: { contextWindow: 200_000 }, owner: {}, preserved: {} }, effective: e, defaultValues: { model: e, profile: e } });
     const v = view([m], { profileDefaultValues: { selectedModel: "m", selected: e, byModel: { m: e } } });
     act(() => root.render(h(ProfileContextRows, { kind: "chatgpt", detail: codex({ modelContextWindow: 200_000 }), models: v, cfg: { model: "m", modelContextWindow: 200_000 }, patch: {}, setOrDrop: vi.fn() })));
-    expect(optionLabels(host, C).find(([value]) => value === "default")![1]).toBe('settings.modelContext.defaultAbout{"value":"180K"}');
+    expect(optionLabels(host, C).find(([value]) => value === "default")![1]).toBe('settings.modelContext.defaultAbout{"value":"180k"}');
     act(() => root.render(h(ProfileContextRows, { kind: "chatgpt", detail: codex({ modelContextWindow: 200_000 }), models: v, cfg: { model: "m", modelContextWindow: 400_000 }, patch: { modelContextWindow: 400_000 }, setOrDrop: vi.fn() })));
     expect(optionLabels(host, C).find(([value]) => value === "default")![1]).toBe("settings.modelContext.default");
-    expect(optionLabels(host, W).find(([value]) => value === "unset")![1]).toBe('settings.modelContext.defaultWith{"value":"200K"}');
+    expect(optionLabels(host, W).find(([value]) => value === "unset")![1]).toBe('settings.modelContext.defaultWith{"value":"200k"}');
   });
 
   // Re-review of 21f7d0c97 (disposal-invariant-review, P2): clearing the Profile model in the draft (explicit null) must
@@ -345,7 +345,7 @@ describe("Profile level", () => {
     const m = model("m", { defaultValues: { model: e, profile: e } });
     const v = view([m], { selectedModel: "m", profileDefaultValues: { selectedModel: "m", selected: e, byModel: { m: e } } });
     act(() => root.render(h(ProfileContextRows, { kind: "chatgpt", detail: codex({ model: "m" }), models: v, cfg: { model: "m" }, patch: {}, setOrDrop: vi.fn() })));
-    expect(optionLabels(host, W).find(([value]) => value === "unset")![1]).toBe('settings.modelContext.defaultWith{"value":"200K"}');
+    expect(optionLabels(host, W).find(([value]) => value === "unset")![1]).toBe('settings.modelContext.defaultWith{"value":"200k"}');
     act(() => root.render(h(ProfileContextRows, { kind: "chatgpt", detail: codex({ model: "m" }), models: v, cfg: { model: null }, patch: { model: null }, setOrDrop: vi.fn() })));
     expect(optionLabels(host, W).find(([value]) => value === "unset")![1]).toBe("settings.modelContext.default");
     expect(optionLabels(host, C).find(([value]) => value === "default")![1]).toBe("settings.modelContext.default");

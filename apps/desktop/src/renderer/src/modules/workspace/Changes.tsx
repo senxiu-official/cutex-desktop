@@ -8,6 +8,7 @@ import { useSelectedWorkspace } from "../../lib/workspaceView";
 import type { SideBodyProps } from "../slots";
 import { useCurrentField, useFileMenu } from "./shared";
 import { ReadIssueLine } from "../../components/ReadIssueLine";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 const STATUS_LETTER: Record<string, string> = { modified: "M", added: "A", deleted: "D", renamed: "R", copied: "C", typechange: "T", conflicted: "!", untracked: "U" };
 
@@ -43,7 +44,7 @@ export function ChangesBody(_props: SideBodyProps<null>) {
             <span className="text-xs text-danger">{f.deleted ? `−${f.deleted}` : ""}</span>
             {f.status !== "deleted" && (
               <button onClick={(e) => void openPath(f.path, null, "browse", openModifiers(e))} onAuxClick={(e) => e.button === 1 && void openPath(f.path, null, "browse", openModifiers(e))} title={t("workspace.open")} className="hidden text-xs text-subtle hover:text-foreground group-hover:inline">
-                ↗
+                <Icon name="openExternal" size="xs" inline />
               </button>
             )}
           </div>

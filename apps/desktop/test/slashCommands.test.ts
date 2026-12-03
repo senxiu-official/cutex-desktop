@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { boundSkills, fuzzyScore, insertMention, mentionAt, paletteQuery, parseSlash, rankEntries, runSlash, SLASH_COMMANDS, slashSpec, slashUnavailable, type PaletteEntry, type SlashContext } from "../src/renderer/src/lib/slashCommands";
+import { insertMention, mentionAt } from "@cutex-desktop/cutex-client/mentions";
+import { boundSkills, fuzzyScore, paletteQuery, parseSlash, rankEntries, runSlash, SLASH_COMMANDS, slashSpec, slashUnavailable, type PaletteEntry, type SlashContext } from "../src/renderer/src/lib/slashCommands";
 import { INIT_PROMPT } from "../src/renderer/src/lib/initPrompt";
 import { en } from "../src/renderer/src/i18n/en";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";

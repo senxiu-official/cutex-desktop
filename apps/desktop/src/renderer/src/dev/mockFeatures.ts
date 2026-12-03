@@ -39,6 +39,10 @@ const CORE_NEW_FEATURES: readonly string[] = [
   "dsh-runtime",
   // r264 images in steers; `?noimagesteer` drops it (dev/mockBridge IMAGE_STEER).
   "image-input-steering",
+  // Owner image references and forwarded images (owner-attachment-forward-v1); `?nofeat=owner-attachment-forward-v1` hides them.
+  "owner-attachment-forward-v1",
+  // Structured refs on the owner's history message and the recipient's received-images read; `?nofeat=owner-attachment-history-read-v1`.
+  "owner-attachment-history-read-v1",
   "profile-account-link",
   "host-owner-person",
   "profile-avatar",
@@ -50,6 +54,10 @@ const CORE_NEW_FEATURES: readonly string[] = [
   "session-sandbox-extras",
   "claude-permission-rules",
   "agent-avatar-color",
+  // r318 appearance contract: hex project colours, hex badge tints, avatarMode on POST /v2/human/agents.
+  "project-color-hex",
+  "agent-badge-tint-hex",
+  "human-agent-avatar-mode",
   "session-fast-mode",
   "runtime-restore-candidates",
   "stop-idle-agents",
@@ -77,6 +85,8 @@ const CORE_NEW_FEATURES: readonly string[] = [
   "profile-transfer",
   "profile-model-variants",
   "profile-model-display-names",
+  // Placeholder name until cutex ships catalogue visibility (lib/modelVisibility).
+  "profile-model-visibility",
   "profile-delete",
   "profile-delete-detach-archived",
   "profile-import-cc-switch",
@@ -116,6 +126,7 @@ const CORE_NEW_FEATURES: readonly string[] = [
   "runtime-gate-pause",
   "claude-quota-auto-continue",
   "profile-reset-credits",
+  "profile-reset-credit-schedule",
   "agent-create-effort-fallback",
   "agent-create-abandon",
   "profile-auto-pick",

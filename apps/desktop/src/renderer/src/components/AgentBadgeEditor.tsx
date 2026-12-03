@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SessionBadge, SessionResource } from "@cutex-desktop/protocol";
+import type { BadgeTint } from "../lib/sessionBadge";
 import { useI18n } from "../i18n";
 import { isImeComposing } from "../lib/ime";
 import { BadgeTextInput } from "./BadgeTextInput";
@@ -14,10 +15,11 @@ import { Button } from "./Button";
 /** Mounted only inside this agent's tray menu. Saving closes it at once (the badge is drawn before cutex answers,
  *  lib/menus updateAgentBadge); a failed save puts the old badge back and says why in the app's toast (lib/shelves:
  *  the tray has no conversation, where store `notify` shows). */
-export function AgentBadgeEditor({ session, hostId }: { session: SessionResource; hostId: string }) {
+/** `tintHex`: the host has `agent-badge-tint-hex` (any #rrggbb, the shared colour picker). */
+export function AgentBadgeEditor({ session, hostId, tintHex = false }: { session: SessionResource; hostId: string; tintHex?: boolean }) {
   const { t } = useI18n();
   const [text, setText] = useState(session.badge?.text ?? "");
-  const [tint, setTint] = useState<NonNullable<SessionBadge["tint"]>>(session.badge?.tint ?? "blue");
+  const [tint, setTint] = useState<BadgeTint>(session.badge?.tint ?? "blue");
   const [composing, setComposing] = useState(false);
   const current = useRef(captureHostAction(hostId));
   const mounted = useRef(true);
@@ -33,7 +35,7 @@ export function AgentBadgeEditor({ session, hostId }: { session: SessionResource
     onKeyDown={(e) => { e.stopPropagation(); if (composing || isImeComposing(e)) return; if (e.key === "Escape") { e.preventDefault(); closeMenu(); } }}>
     <label className="block text-xs text-muted">{t("info.badge")}<BadgeTextInput autoFocus aria-label={t("info.badge")} value={text} placeholder={t("info.badgePlaceholder")} onCompositionChange={setComposing}
       onChange={setText} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-accent" /></label>
-    <div className="text-xs text-muted">{t("info.badgeTint")}<BadgeTintPicker value={tint} onChange={setTint} className="mt-1.5 px-0.5" /></div>
+    <div className="text-xs text-muted">{t("info.badgeTint")}<BadgeTintPicker value={tint} onChange={setTint} hex={tintHex} className="mt-1.5 px-0.5" /></div>
     <p className="text-xs text-subtle">{t("info.badgeHint")}</p>
     <div className="flex justify-end gap-1"><Button disabled={!session.badge && !text} onClick={() => save(null)}>{t("info.badgeClear")}</Button><Button type="submit" variant="primary" disabled={!valid}>{t("settings.save")}</Button></div>
   </form>;

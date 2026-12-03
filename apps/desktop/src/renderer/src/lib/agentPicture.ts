@@ -1,6 +1,7 @@
 // Custom icon pictures are device-local, like profile pictures. cutex keeps only the opaque
 // icon identifier (within its 64-character limit); clients without the picture show an initial.
 import type { SessionAvatar } from "@cutex-desktop/protocol";
+import { IMAGE_SOURCE_MAX_BYTES } from "./imageFit";
 
 const PREFIX = "desktop-picture:";
 const KEY = "cutex-desktop.agentPictures.";
@@ -8,8 +9,8 @@ const PICTURE = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 const MAX_LENGTH = 128 * 1024;
 /** The cropper writes AVATAR_PX (128) squares; anything far larger is not ours. */
 export const MAX_PICTURE_PX = 512;
-/** Source files the cropper will open (it decodes the whole file before cropping). */
-export const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
+/** Source files the cropper will open (a large one is shrunk to the cropper's working size first, lib/imageFit.ts). */
+export const MAX_SOURCE_BYTES = IMAGE_SOURCE_MAX_BYTES;
 const SOURCE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"]);
 
 /** Why an uploaded file cannot be used as an avatar, or null if the cropper may open it. */

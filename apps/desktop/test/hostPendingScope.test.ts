@@ -22,6 +22,7 @@ const mock = vi.hoisted(() => ({
     sidebar: vi.fn(),
     collaborationModes: vi.fn(),
     updateThreadSettings: vi.fn(),
+    listModels: vi.fn(async () => []),
     setThreadGoal: vi.fn(),
     history: vi.fn(),
     subscribe: vi.fn(),
@@ -608,6 +609,19 @@ describe("pending operations retain their host and run", () => {
       objective: "current"
     });
     expect(store.getState().sessions[viewKey("local", "same")]!.timeline.goal?.objective).toBe("current");
+  });
+  // Runtime parity (2026-12-01): DSH / Kimi read a model's image input from the running runtime; after a model change on
+  // the live chat (same runtime generation) the list is read again, so the image switch follows the new model.
+  it("a model change re-reads the model list; other changes and refused ones do not", async () => {
+    mock.api.updateThreadSettings.mockResolvedValue(undefined);
+    expect(await store.getState().updateSettings({ effort: "high" })).toBe(true);
+    expect(mock.api.listModels).not.toHaveBeenCalled();
+    expect(await store.getState().updateSettings({ model: "deepseek-flash" })).toBe(true);
+    expect(mock.api.listModels).toHaveBeenCalledWith("same");
+    mock.api.listModels.mockClear();
+    mock.api.updateThreadSettings.mockRejectedValue(Error("refused"));
+    expect(await store.getState().updateSettings({ model: "deepseek-v4-pro" })).toBe(false);
+    expect(mock.api.listModels).not.toHaveBeenCalled();
   });
   it("rolls back same-host rejected settings after the optimistic view replacement", async () => {
     const previous = store.getState().sessions[viewKey("local", "same")]!.timeline.settings;

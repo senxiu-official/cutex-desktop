@@ -1,65 +1,39 @@
-// browser_claim without the approval round trip (owner decision 2026-10-13). Main is the authority:
-// it decides from the per-profile mode, the tab's page and this run's 「一直允许」, and grants by the
-// same exact owner-tab selection the 「交给…」 menu performs (lease source `claim`), so cutex still
-// consumes its own approval record. The renderer only shows the card and sends the owner's click.
-import { readFileSync, renameSync, writeFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-import type { BrowserClaimAllowView, BrowserClaimAuditView, BrowserClaimPolicyView } from "../../shared/browser";
+// browser_claim, two paths (r308). A host with browser-identities-v1 sends the claim as a command: main picks an owner
+// tab in an identity open to that agent (`planDirectClaim`) and grants it itself, no approval and no card. An older
+// host keeps the approval round trip: main grants local pages without asking (owner decision 2026-10-13; the
+// per-profile setting and 「一直允许」 were removed in r308) by the same exact owner-tab selection the 「交给…」 menu
+// performs (lease source `claim`), so cutex still consumes its own approval record; everything else waits for the
+// owner's card.
+import { rmSync } from "node:fs";
+import type { BrowserClaimAuditView } from "../../shared/browser";
 import {
-  browserClaimApproval, browserClaimOpenTarget, browserClaimOrigin, browserClaimScore, DEFAULT_BROWSER_CLAIM_MODE, isBrowserClaimMode, planBrowserClaim,
-  type BrowserClaimAutoReason, type BrowserClaimMode, type BrowserClaimTab,
+  browserClaimApproval, browserClaimOpenTarget, browserClaimOrigin, browserClaimScore, browserLocalPage, DEFAULT_BROWSER_CLAIM_MODE, pickBrowserClaimTab, planBrowserClaim,
+  type BrowserClaimAutoReason, type BrowserClaimTab,
 } from "../../shared/browserClaim";
 import type { ApprovalRecord } from "../../shared/ipc";
 import { BrowserRelayError } from "./relayTypes";
 
 const key = (...parts: string[]) => JSON.stringify(parts);
 
-/** Desktop-local per (host, profile) mode. Untrusted file content falls back to the default. */
-export class BrowserClaimPolicyStore {
-  private modes = new Map<string, BrowserClaimMode>();
-  private loaded = false;
-  constructor(private readonly file: string | null, private readonly io = { read: (path: string) => readFileSync(path, "utf8"), write: (path: string, text: string) => {
-    mkdirSync(dirname(path), { recursive: true }); writeFileSync(`${path}.tmp`, text, { mode: 0o600 }); renameSync(`${path}.tmp`, path);
-  } }) {}
-  private load(): void {
-    if (this.loaded) return;
-    this.loaded = true;
-    if (!this.file) return;
-    try {
-      const value = JSON.parse(this.io.read(this.file)) as { version?: unknown; modes?: unknown };
-      if (value?.version !== 1 || !value.modes || typeof value.modes !== "object" || Array.isArray(value.modes)) return;
-      for (const [k, mode] of Object.entries(value.modes).slice(0, 1024)) if (isBrowserClaimMode(mode)) this.modes.set(k, mode);
-    } catch { /* Missing or unreadable: defaults. */ }
-  }
-  get(hostId: string, profile: string | null): BrowserClaimPolicyView {
-    this.load();
-    const stored = profile ? this.modes.get(key(hostId, profile)) ?? null : null;
-    return { mode: stored ?? DEFAULT_BROWSER_CLAIM_MODE, stored, defaultMode: DEFAULT_BROWSER_CLAIM_MODE };
-  }
-  set(hostId: string, profile: string, mode: BrowserClaimMode | null): BrowserClaimPolicyView {
-    this.load();
-    if (mode === null) this.modes.delete(key(hostId, profile)); else this.modes.set(key(hostId, profile), mode);
-    if (this.file) this.io.write(this.file, JSON.stringify({ version: 1, modes: Object.fromEntries(this.modes) }, null, 2));
-    return this.get(hostId, profile);
-  }
-}
+/** r307's per-profile claim modes: removed with the setting (first run of r308; a missing file is fine). */
+export function removeBrowserClaimPolicyFile(file: string): void { try { rmSync(file, { force: true }); } catch { /* Left for the next start. */ } }
 
-/** 「本次运行内一直允许」: this agent, any tab of the origin; memory only, never written to disk. */
-export class BrowserClaimSessionAllows {
-  private entries = new Map<string, BrowserClaimAllowView & { hostId: string }>();
-  constructor(private readonly now = () => Date.now()) {}
-  allow(hostId: string, sessionId: string, agentName: string, origin: string): void {
-    if (this.entries.size >= 256) this.entries.delete(this.entries.keys().next().value!);
-    this.entries.set(key(hostId, sessionId, origin), { hostId, sessionId, agentName, origin, since: new Date(this.now()).toISOString() });
-  }
-  has(hostId: string, sessionId: string, origin: string): boolean { return this.entries.has(key(hostId, sessionId, origin)); }
-  list(hostId: string): BrowserClaimAllowView[] {
-    return [...this.entries.values()].filter(e => e.hostId === hostId).map(({ hostId: _h, ...view }) => view);
-  }
-  revoke(hostId: string, sessionId: string, origin?: string): void {
-    for (const [k, e] of this.entries) if (e.hostId === hostId && e.sessionId === sessionId && (origin === undefined || e.origin === origin)) this.entries.delete(k);
-  }
-  clear(): void { this.entries.clear(); }
+/** A tab a direct claim may consider: `usable` = its identity is open to the caller (or it is the caller's own). */
+export type BrowserDirectClaimTab = BrowserClaimTab & { usable: boolean };
+export type BrowserDirectClaimPlan = { action: "grant"; tab: BrowserClaimTab } | { action: "open"; url: string } | { action: "none" };
+
+/**
+ * A direct claim (browser-identities-v1): the best-scoring tab (urlHint, then the agent's own services) among tabs in
+ * identities the caller may use, plus local pages (loopback, cutex services: no login worth guarding) in any owner
+ * tab. Without one, a local urlHint (or the agent's only service) is opened in a new owner tab. Nothing else is
+ * revealed: a matching tab in an identity the caller may not use reads as no tab at all.
+ */
+export function planDirectClaim(input: { tabs: readonly BrowserDirectClaimTab[]; hint?: string; ownedSlugs: readonly string[] }): BrowserDirectClaimPlan {
+  const candidates = input.tabs.filter(t => t.usable || t.pool === "owner" && browserLocalPage(t.url));
+  const tab = pickBrowserClaimTab(candidates, input.hint, input.ownedSlugs);
+  if (tab) { const { usable: _usable, ...plain } = tab; return { action: "grant", tab: plain }; }
+  const url = browserClaimOpenTarget(input.hint, input.ownedSlugs);
+  return url ? { action: "open", url } : { action: "none" };
 }
 
 /** Automatic grants of this run (bounded), also written to the main log. */
@@ -68,15 +42,12 @@ export class BrowserClaimAudit {
   constructor(private readonly log: (line: string) => void = line => console.info(line)) {}
   add(hostId: string, entry: BrowserClaimAuditView): void {
     this.entries.unshift({ hostId, ...entry }); this.entries.length = Math.min(this.entries.length, 64);
-    this.log(`browser claim auto-granted (auto: ${entry.reason === "local" ? "local page" : entry.reason === "session" ? "allowed until restart" : "profile always"}) host=${hostId} agent=${entry.sessionId} approval=${entry.approvalId} origin=${entry.origin}`);
+    this.log(`browser claim auto-granted (auto: ${entry.reason === "direct" ? "identity open to the agent" : "local page"}) host=${hostId} agent=${entry.sessionId} approval=${entry.approvalId || "-"} origin=${entry.origin}`);
   }
   list(hostId: string): BrowserClaimAuditView[] { return this.entries.filter(e => e.hostId === hostId).map(({ hostId: _h, ...view }) => view); }
 }
 
 export interface BrowserClaimDeps {
-  mode(hostId: string, profile: string | null): BrowserClaimMode;
-  /** The requester's profile (cutex session), null when unknown — then the default mode applies. */
-  profileOf(hostId: string, sessionId: string): Promise<string | null>;
   /** Slugs of cutex services this agent owns (matched when the claim has no urlHint). */
   ownedServices(hostId: string, sessionId: string): Promise<string[]>;
   /** Tabs main can hand over now (attached, loaded, no lease / control), both pools. */
@@ -99,7 +70,7 @@ export class BrowserClaimCoordinator {
   private running = new Set<string>();
   /** A consider asked for while one ran (e.g. the tab finished loading meanwhile): run once more after it. */
   private rerun = new Set<string>();
-  constructor(private readonly deps: BrowserClaimDeps, readonly allows: BrowserClaimSessionAllows, readonly audit: BrowserClaimAudit) {}
+  constructor(private readonly deps: BrowserClaimDeps, readonly audit: BrowserClaimAudit) {}
 
   /** A claim seen in the host feed or a pending scan. Anything not pending leaves the cache. */
   observe(hostId: string, approval: ApprovalRecord): Promise<BrowserClaimOutcome> {
@@ -146,11 +117,8 @@ export class BrowserClaimCoordinator {
     try {
       const sessionId = approval.requesterCutexSessionId;
       const hinted = !!details.urlHint && this.deps.tabs(hostId).some(t => browserClaimScore(t.url, details.urlHint, []) >= 2);
-      const owned = hinted ? Promise.resolve<string[]>([]) : this.deps.ownedServices(hostId, sessionId).catch(() => []);
-      const [profile, ownedSlugs] = await Promise.all([this.deps.profileOf(hostId, sessionId).catch(() => null), owned]);
-      const mode = this.deps.mode(hostId, profile);
-      const plan = planBrowserClaim({ mode, tabs: this.deps.tabs(hostId), hint: details.urlHint, ownedSlugs,
-        allowed: origin => this.allows.has(hostId, sessionId, origin) });
+      const ownedSlugs = hinted ? [] : await this.deps.ownedServices(hostId, sessionId).catch(() => []);
+      const plan = planBrowserClaim({ mode: DEFAULT_BROWSER_CLAIM_MODE, tabs: this.deps.tabs(hostId), hint: details.urlHint, ownedSlugs, allowed: () => false });
       if (plan.action === "ask") return "ask";
       // A failed attempt is not repeated for the same target; a new tab or page may try again.
       const signature = plan.action === "grant" ? `tab:${plan.tab.guestId}:${plan.tab.pageGeneration}` : `open:${plan.url}`;

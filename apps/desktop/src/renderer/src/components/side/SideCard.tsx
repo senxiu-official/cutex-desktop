@@ -6,7 +6,7 @@
 // Drag handles (lib/sideDnd.ts): the header (its icon, its empty space) = the whole pane; a tab, or the
 // title of a single-instance pane = that one instance. Double-click on the header = maximise / restore (a folded pane:
 // open it, as its ▾).
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ComponentType, type ReactNode, type RefObject } from "react";
 import { ChevronDown, Expand, Maximize2, Minimize2, Minus, MoreHorizontal, Plus, Shrink, Volume2, VolumeX, X } from "lucide-react";
 import { fitTabs, headerCompact, TAB_ACTIVE_MAX, TAB_ACTIVE_MIN, TAB_MAX, TAB_MIN } from "../../lib/tabFit";
 import { PaneHeaderCompact } from "../../lib/paneHeader";
@@ -14,7 +14,7 @@ import { sharedResizeObserver } from "../../lib/resizeHub";
 import { useI18n } from "../../i18n";
 import { contextMenu, openMenuFrom } from "../../lib/contextMenu";
 import { ARMED_BUTTON, ARMED_COUNTDOWN, useArmed } from "../../lib/armedConfirm";
-import { PRESS_ICON, PRESS_ROW, PRESS_SOLID, REVEAL_ON_FOCUS } from "../Button";
+import { PANE_ICON, PANE_ICON_GHOST, PRESS_ICON, PRESS_ROW, PRESS_SOLID, REVEAL_ON_FOCUS } from "../Button";
 import { cardCloseWarnings, closeCard, closeTab, joinWarnings, toggleMode } from "../../lib/sideActions";
 import { toggleExclusive, toggleMaximize } from "../../lib/paneActions";
 import { useGrow } from "../../lib/panelGrow";
@@ -29,12 +29,23 @@ import { registerSideSlot } from "../../lib/sideSlots";
 import { useSideWidthHandle, type WidthTarget } from "../../lib/sideResize";
 import { sideDragHandle, useSideDnd } from "../../lib/sideDnd";
 import { ItemBoundary } from "../../modules/Outlet";
+import { pageHeadOf, type PageHeadProps } from "../../lib/pageHeads";
+import { isPageKind, PAGE_KIND_PREFIX } from "../../lib/paneLayout";
+import type { PageParams } from "../../modules/types";
 import { NarrowChip } from "./NarrowChip";
 import { CountBadge } from "../../components/Tag";
 import { keyVar } from "../../lib/keybindings";
 import { isElement } from "../../lib/ownerWindow";
 
-const ICON_BTN = `flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-foreground ${PRESS_ICON}`;
+// A pane header's icon button (components/Button PANE_ICON_GHOST: 24 px, 14 px icon, 2 px apart), as the conversation header's.
+const ICON_BTN = PANE_ICON_GHOST;
+
+/** A page pane's own head (lib/pageHeads) in place of the label: the page's params are the instance state. */
+function PageHeadPart({ Head, id }: { Head: ComponentType<PageHeadProps>; id: string }) {
+  const inst = useShelfLayout().instances[id];
+  if (!inst) return null;
+  return <Head params={(inst.state ?? {}) as unknown as PageParams} where="shelf" />;
+}
 
 function Actions({ entry, id, card, page }: { entry: SideComponentEntry; id: string; card: string; page: string }) {
   const inst = useShelfLayout().instances[id];
@@ -211,7 +222,7 @@ function TabRow({ tabs, shown, label, transient, tabInfo, newTab, cardId, newTab
       )}
       {newTab && (
         <button data-side-nodrag data-side-new-tab onClick={() => newTabInCard(cardId)} title={t("side.newTab")} aria-label={t("side.newTab")} className={ICON_BTN}>
-          <Plus size={13} />
+          <Plus size={PANE_ICON} />
         </button>
       )}
       {newTab && newTabExtra && <span ref={extra} data-side-nodrag className="flex shrink-0 items-center">{newTabExtra}</span>}
@@ -326,6 +337,8 @@ export function SideCardView({
 
   // Browser-style header: the tab row even with one tab, and a ＋ (a new tab of this card).
   const alwaysTabs = entry.item.tabRow === "always" && tabs.length > 0;
+  // A page pane whose page draws its own head (lib/pageHeads): it takes the label's place.
+  const pageHead = entry.item.id && isPageKind(entry.item.id) ? pageHeadOf(entry.item.id.slice(PAGE_KIND_PREFIX.length)) : null;
   const canNewTab = alwaysTabs && cardNewTabParams(entry.item) !== null;
   // Short of room for the tabs: the module's own buttons fold their secondary ones into a ⋯ (lib/paneHeader).
   const head = useRef<HTMLDivElement>(null);
@@ -340,7 +353,7 @@ export function SideCardView({
     const tip = kind === "maximised" ? t(on ? "pane.restoreMax" : "pane.maximize", keyVar("paneMaximise")) : on ? t("side.restoreHint", keyVar("panelFullscreen")) : t("side.fullscreenCard", keyVar("panelFullscreen"));
     return (
       <button data-side-nodrag data-pane-max={kind === "maximised" ? "" : undefined} data-pane-grown={kind === "maximised" && grown ? "" : undefined} onClick={() => (kind === "maximised" ? (inMode === kind ? toggleExclusive({ area: "tools", id: card.id }) : toggleMaximize({ area: "tools", id: card.id })) : toggleMode(kind, card.id))} title={tip} aria-label={tip} aria-pressed={on} className={ICON_BTN}>
-        <IconM size={13} />
+        <IconM size={PANE_ICON} />
       </button>
     );
   };
@@ -382,6 +395,8 @@ export function SideCardView({
             {shown && entry.item.TabRowLead && <PaneHeaderCompact.Provider value={compact}><TabRowPart part="TabRowLead" entry={entry} id={shown} card={card.id} page={page} /></PaneHeaderCompact.Provider>}
             <TabRow tabs={tabs} shown={shown} label={label} transient={transient} tabInfo={tabInfo} newTab={canNewTab} cardId={card.id} newTabExtra={shown && canNewTab && entry.item.NewTabMenu ? <TabRowPart part="NewTabMenu" entry={entry} id={shown} card={card.id} page={page} /> : undefined} />
           </>
+        ) : shown && pageHead ? (
+          <PageHeadPart Head={pageHead} id={shown} />
         ) : (
           <div
             className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-xs font-medium"
@@ -401,11 +416,11 @@ export function SideCardView({
             <Actions entry={entry} id={shown} card={card.id} page={page.id} />
           </PaneHeaderCompact.Provider>
         )}
-        <span className={`flex shrink-0 items-center gap-px transition-opacity ${inMode || grown ? "opacity-100" : "opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100"}`}>
+        <span className={`flex shrink-0 items-center gap-0.5 transition-opacity ${inMode || grown ? "opacity-100" : "opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100"}`}>
           {modeButton("maximised")}
           {modeButton("fullscreen")}
           <button data-side-nodrag onClick={(e) => openMenuFrom(e.currentTarget, cardMenu(card.id))} title={t("side.cardMenu")} aria-label={t("side.cardMenu")} className={ICON_BTN}>
-            <MoreHorizontal size={14} />
+            <MoreHorizontal size={PANE_ICON} />
           </button>
         </span>
         {!single && (
@@ -417,11 +432,11 @@ export function SideCardView({
             title={t(folded ? "side.expand" : "side.collapse")}
             className={ICON_BTN}
           >
-            <ChevronDown size={13} className={`transition-transform ${folded ? "-rotate-90" : ""}`} />
+            <ChevronDown size={PANE_ICON} className={`transition-transform ${folded ? "-rotate-90" : ""}`} />
           </button>
         )}
         <button data-side-nodrag data-pane-dash="" onClick={(e) => openMenuFrom(e.currentTarget, paneDashMenu(card.id))} data-tip={t("pane.dash")} aria-label={t("pane.dash")} aria-haspopup="menu" className={ICON_BTN}>
-          <Minus size={13} />
+          <Minus size={PANE_ICON} />
         </button>
         {closeArmed ? (
           <button
@@ -439,7 +454,7 @@ export function SideCardView({
           </button>
         ) : (
           <button data-side-nodrag onClick={pressClose} title={t("side.closeCard")} aria-label={t("side.closeCard")} className={ICON_BTN}>
-            <X size={13} />
+            <X size={PANE_ICON} />
           </button>
         )}
       </div>

@@ -6,14 +6,14 @@ import { Copy, ExternalLink, FileText, type LucideIcon } from "lucide-react";
 import { api } from "../bridge";
 import { useI18n } from "../i18n";
 import { hostApi, useApp } from "../store";
-import { convNotify, useConvFeatures, useConvHost, useConvScope, useConvSidebar } from "./conversationScope";
+import { convNotify, useConvFeatures, useConvHost, useConvScope, useConvWorkspace } from "./conversationScope";
 import type { MenuEntry } from "./contextMenu";
 import { openMenuFrom } from "./contextMenu";
 import { LOCAL_HOST_ID } from "../../../shared/hosts";
 import { copyText, outsideFileMenu } from "./menus";
 import type { OpenModifiers } from "./openModifiers";
 import type { TurnLink } from "./turnSummary";
-import { HOST_FILE_READ_FEATURE, resolveFileHref, rootFor, scopeFor } from "./workspace";
+import { HOST_FILE_READ_FEATURE, resolveFileHref } from "./workspace";
 import { openHostPath, openPath } from "./sideOpen";
 import { fileActions } from "./fileActions";
 
@@ -78,14 +78,12 @@ export interface FileActions {
 export function useFileActions(sessionId: string): (path: string) => FileActions {
   const { t } = useI18n();
   // The conversation's host (lib/conversationScope).
-  const sidebar = useConvSidebar();
+  const { scope, root } = useConvWorkspace(sessionId);
   const hostRead = useConvFeatures().has(HOST_FILE_READ_FEATURE);
   const hostId = useConvHost();
   const remote = hostId !== LOCAL_HOST_ID;
   const conv = useConvScope();
   return useMemo(() => {
-    const scope = scopeFor(sidebar, sessionId);
-    const root = scope ? rootFor(sidebar, scope) : null;
     return (path: string): FileActions => {
       const ref = resolveFileHref(path, root);
       const rel = ref?.rel ?? null;
@@ -105,7 +103,7 @@ export function useFileActions(sessionId: string): (path: string) => FileActions
         menu,
       };
     };
-  }, [sidebar, sessionId, hostRead, remote, t, conv, hostId]);
+  }, [scope, root, hostRead, remote, t, conv, hostId]);
 }
 
 /** Default click and 打开方式 entries of a picked link. */

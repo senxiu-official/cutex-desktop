@@ -7,7 +7,8 @@ export function formatWindow(n: number | null | undefined): string {
   if (!n) return "—";
   if (n >= 1_000_000 && n % 1_000_000 === 0) return `${n / 1_000_000}M`;
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  return `${Math.round(n / 1000)}K`;
+  // Owner 2026-12-02: token amounts read k / M everywhere (never 万, one case for k).
+  return `${Math.round(n / 1000)}k`;
 }
 
 /** Parse "256k", "1m", "300000" → tokens; null when empty/invalid. */

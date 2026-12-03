@@ -1,5 +1,6 @@
 import { browserClaimZhCN } from "./claimMessages";
 import { browserIdentityZhCN } from "./identityMessages";
+import { browserAccessZhCN } from "./accessMessages";
 import { browserTimelineZhCN } from "./browserTimeline";
 import { browserOwnerUiZhCN } from "./ownerUiMessages";
 import { browserHostSettingsZhCN } from "./hostSettingsMessages";
@@ -14,6 +15,10 @@ export const zhCN = {
   "browser.login.poolHint": "此环境与“我的标签页”分开，但同一主机的{{agent}}会共用这里的登录状态。请勿登录个人账号。",
   "browser.login.openOwner": "在我的标签页打开",
   "browser.login.warning": "你正在{{agent}}共用的登录环境中输入登录信息，请勿使用个人账号。",
+  "browser.login.warningLegacy": "你正在旧版共用身份「{identity}」中输入登录信息：能用这个身份的{{agent}}都能访问登录后的网站。请勿使用个人账号。",
+  "browser.login.warningOwner": "你正在「{identity}」身份中登录：能用这个身份的{{agent}}都能访问登录后的网站。",
+  "browser.login.warningOwn": "正在为 {name} 的浏览器身份登录。{name} 可以访问登录后的网站。",
+  "browser.login.warningOnce": "正在 {name} 的一次性浏览器身份中登录，关闭后不保留。{name} 可以访问登录后的网站。",
   "browser.login.dismiss": "知道了",
   "browser.login.failed": "操作失败，请重试。",
   "browser.blockedNav.notice": "已拦下一次自动跳转：{host}",
@@ -31,6 +36,9 @@ export const zhCN = {
   "browser.ownerNotice.popup": "网页想打开新窗口：{host}",
   "browser.ownerNotice.popupOpen": "打开",
   "browser.ownerNotice.popupHint": "在新标签页打开：{url}",
+  "browser.ownerNotice.show": "{agent} 要在这个标签里输入或左键点击",
+  "browser.ownerNotice.showOpen": "显示这个标签",
+  "browser.ownerNotice.showHint": "显示这个标签并把光标放进页面，{agent} 就能继续填写和左键点击：{url}",
   "browser.sitePermission.held": "{origin} 想使用{permissions}：Cutex 窗口已最小化或隐藏。恢复窗口后会弹出系统对话框让你选择，网页会等你回答；2 分钟内没恢复按阻止处理（不记住）。",
   "browser.blocked.permissionHeld": "{origin} 想使用{permissions}：恢复 Cutex 窗口后会弹出询问（2 分钟内有效）。",
   ...browserClaimZhCN,
@@ -38,6 +46,7 @@ export const zhCN = {
   ...browserTimelineZhCN,
   ...browserOwnerUiZhCN,
   ...browserIdentityZhCN,
+  ...browserAccessZhCN,
   ...browserHostSettingsZhCN,
   "browser.title": "浏览器",
 "browser.media.tray": "正在播放",
@@ -75,6 +84,18 @@ export const zhCN = {
   "browser.background.handover": "正在切换：等{{agent}}当前的操作完成后重新打开页面…",
   "browser.background.statusAgent": "{name} 正在后台使用此标签，窗口隐藏或最小化时也能继续。显示到前台会重新打开页面（不保留表单内容）。",
   "browser.background.status": "此{{agent}}标签在后台运行。显示到前台会重新打开页面（不保留表单内容）。",
+  "browser.presenter.start": "演讲者视图",
+  "browser.presenter.startHint": "页面放到单独的观众窗口（可以全屏投到另一块屏幕），讲稿、计时和翻页在演讲者窗口里。页面自带演讲者页时，改为在单独窗口里打开它。",
+  "browser.presenter.active": "正在演示：此页面在观众窗口里。",
+  "browser.presenter.activeHint": "观众窗口只显示此页面。讲稿、计时和翻页在演讲者窗口里；结束演示后页面回到这里。",
+  "browser.presenter.focus": "显示演讲者窗口",
+  "browser.presenter.end": "结束演示",
+  "browser.presenter.returning": "演示已结束，正在把页面放回这里…",
+  "browser.presenter.page": "正在演示，观众窗口单独显示",
+  "browser.presenter.pageLost": "投影已断开，观众窗口已隐藏",
+  "browser.presenter.pageWindow": "正在演示，演讲者页在单独窗口",
+  "browser.presenter.reshow": "重新放置",
+  "browser.presenter.reshowHint": "把观众窗口放到另一块屏幕并全屏；只有一块屏幕时放在此屏幕右下角。",
   "browser.external": "在系统浏览器打开",
   "browser.copy": "复制地址",
   "browser.copyServiceLink": "复制 cutex 链接",
@@ -164,7 +185,7 @@ export const zhCN = {
   "browser.carrierFrameRate15": "省 CPU 和 GPU（默认）",
   "browser.carrierFrameRate30": "后台网页更流畅",
   "browser.seconds": "秒",
-  "browser.ownerCapture": "你可以照常左键点击、滚动和输入：你打字时{{agent}}会稍等，你动过页面后它会先重新读取。要它停手请左键点击「暂停」。",
+  "browser.ownerCapture": "你可以照常左键点击、滚动和输入，{{agent}}不会因此暂停；你打字时它会稍等。要它停手请左键点击「暂停」，不再需要时左键点击「收回」。",
   "browser.ownerCaptureFailed": "协同控制未能就绪，{{agent}}暂时不能操作这个标签（你仍可正常使用）。请重新打开标签，或左键点击「收回」。",
   "browser.idempotency.clear": "清除浏览器未决记录",
   "browser.idempotency.clearHint": "按一个{{agent}}或全部清除浏览器幂等记录，用于解除已卡满的未决上限",

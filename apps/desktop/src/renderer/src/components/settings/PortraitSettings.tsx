@@ -80,7 +80,7 @@ export function PortraitPackSection() {
       id={settingsAnchorId("portraits")}
       title={t("avatarStyle.title")}
 
-      hint={t("avatarStyle.hint")}
+      info={t("avatarStyle.hint")}
       actions={
         canOpen ? (
           <>

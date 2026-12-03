@@ -2,7 +2,7 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentMentionMarkdown } from "../src/renderer/src/lib/agentMentions";
+import { agentMentionMarkdown } from "@cutex-desktop/cutex-client/mentions";
 
 const mocks = vi.hoisted(() => ({ state: { entries: new Map(), sidebar: null, byHost: {} } as { entries: Map<string, any>; openAgent?: (...args: unknown[]) => void; ensureArchived?: () => Promise<void>; sidebar: unknown; byHost: Record<string, any> }, open: vi.fn(), copy: vi.fn(), menu: vi.fn() }));
 vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (state: typeof mocks.state) => unknown) => select(mocks.state), { getState: () => mocks.state }) }));
@@ -52,7 +52,6 @@ describe("AgentMentionChip rendering and gestures", () => {
     draw();
     expect(host.querySelector('[role="link"]')).toBeNull();
   });
-
 
   it("uses current names, avatar and status, and opens the exact host", () => {
     draw();

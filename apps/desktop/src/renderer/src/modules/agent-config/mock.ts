@@ -12,8 +12,26 @@ import type { SessionForkPreview } from "../../../../shared/sessionFork";
 import type { AgentHarnessPreview, SidebarSnapshot, ClaudeCodeLaunchSummary, ClaudeCodeServer, ClaudeCodeSources, ClaudeSettingSource, ClaudeSkillImportItem, ClaudeSkillsImportResult } from "../../../../shared/ipc";
 import type { ModuleMock, MockProfileRef, MockCore } from "../../dev/mockTypes";
 import { agentMcpView, SCOPED_MCP_FEATURE } from "../../../../shared/sessionMcp";
+import { REGISTERED_MCP_FEATURE, definitionProblems, type RegisteredMcpActor, type RegisteredMcpAuditEntry, type RegisteredMcpDefinition, type RegisteredMcpGrant, type RegisteredMcpService } from "../../../../shared/registeredMcp";
 import { MEMORY_INJECTION_FEATURE } from "../../../../shared/memoryInjection";
-import { SESSION_CLAUDE_RUNTIME_FEATURE, type ClaudeRepinResult, type ClaudeRuntimeView } from "../../../../shared/claudeRepin";
+import { CLAUDE_RUNTIME_DISPLAY_VERSION_FEATURE, SESSION_CLAUDE_RUNTIME_FEATURE, type ClaudeRepinResult, type ClaudeRuntimeView } from "../../../../shared/claudeRepin";
+
+// cutex r309 `claude-runtime-display-version` in the preview: claude-rN reads 2.1.(312+N)-rN with CLI / SDK versions;
+// `?claudeDisplayOld` is an older host (no capability, no fields). The same rule is in the runtimes and agent-config mocks.
+const CLAUDE_DISPLAY_OLD = typeof location !== "undefined" && new URLSearchParams(location.search).has("claudeDisplayOld");
+// 外部 MCP scenes (see registered-mcp below).
+const REGISTERED_PARAMS = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
+const REGISTERED_OLD = REGISTERED_PARAMS.has("registeredMcpOld");
+const REGISTERED_EMPTY = REGISTERED_PARAMS.has("registeredMcpEmpty");
+/** `?registeredMcpR310`: registered-mcp before r311 — no 删除, no audit, no enabledBy / enabledAt. */
+const REGISTERED_R310 = REGISTERED_PARAMS.has("registeredMcpR310");
+const CLAUDE_DISPLAY_FEATURES: string[] = CLAUDE_DISPLAY_OLD ? [] : [CLAUDE_RUNTIME_DISPLAY_VERSION_FEATURE];
+
+function mockClaudeDisplay(release: string | null | undefined): { displayVersion?: string; cliVersion?: string; sdkVersion?: string } {
+  const n = Number(/^claude-r(\d+)/.exec(release ?? "")?.[1]);
+  if (CLAUDE_DISPLAY_OLD || !Number.isFinite(n) || !release) return {};
+  return { displayVersion: `2.1.${312 + n}-r${n}`, cliVersion: `2.1.${312 + n}`, sdkVersion: `0.2.${170 + n}` };
+}
 
 /** Claude agents of the core mock (dev/mockBridge.ts claudeSession). */
 const CLAUDE_IDS = new Set(["sora", "kai"]);
@@ -116,14 +134,15 @@ const pinOf = (id: string) => {
   if (!pin) claudePins.set(id, (pin = { release: "claude-r17", pending: null }));
   return pin;
 };
+const display = (release: string) => mockClaudeDisplay(release);
 function claudeRuntimeView(id: string): ClaudeRuntimeView {
   const pin = pinOf(id);
   const changes = pin.release !== SELECTED_CLAUDE_RUNTIME;
   const pending = pin.pending?.release === SELECTED_CLAUDE_RUNTIME;
   return {
     cutexSessionId: id, name: id[0]!.toUpperCase() + id.slice(1),
-    current: { release: pin.release, missing: false }, pending: pin.pending,
-    selected: { release: SELECTED_CLAUDE_RUNTIME }, selectedError: null,
+    current: { release: pin.release, ...display(pin.release), missing: false }, pending: pin.pending && { ...pin.pending, ...display(pin.pending.release) },
+    selected: { release: SELECTED_CLAUDE_RUNTIME, ...display(SELECTED_CLAUDE_RUNTIME) }, selectedError: null,
     direction: changes ? "upgrade" : "none", upgradeAvailable: changes && !pending,
     // Sora is online in the core mock: the change applies at its next start.
     dryRun: changes ? { outcome: "deferred", reason: "online: applies at the next start", restartRequired: true } : { outcome: "unchanged", reason: null, restartRequired: false },
@@ -158,7 +177,7 @@ function claudeCompactionOk(v: { window?: unknown; percent?: unknown }): boolean
   return windowOk && Number.isInteger(v.percent) && (v.percent as number) >= 1 && (v.percent as number) <= 100;
 }
 export const mock: ModuleMock = {
-  features: { new: ["session-fork-profile", "session-fork-preview", "session-badge", "project-badge-wide", "agent-harness", "claude-code-sources", "claude-launch-permission-mode", `claude-skills-import`, "claude-runtime-repin", "claude-compaction", "claude-compaction-models", "prompt-cache-key", SESSION_CLAUDE_RUNTIME_FEATURE, SCOPED_MCP_FEATURE, MEMORY_INJECTION_FEATURE, ...(MODEL_CONTEXT_V1_SCENE ? ["profile-model-context-v1"] : [])] },
+  features: { new: ["session-fork-profile", "session-fork-preview", "session-badge", "project-badge-wide", "agent-harness", "claude-code-sources", "claude-launch-permission-mode", `claude-skills-import`, "claude-runtime-repin", "claude-compaction", "claude-compaction-models", "prompt-cache-key", SESSION_CLAUDE_RUNTIME_FEATURE, ...CLAUDE_DISPLAY_FEATURES, SCOPED_MCP_FEATURE, ...(REGISTERED_OLD ? [] : [REGISTERED_MCP_FEATURE]), MEMORY_INJECTION_FEATURE, ...(MODEL_CONTEXT_V1_SCENE ? ["profile-model-context-v1"] : [])] },
   // scoped-mcp: 设置 › MCP 服务器… (components/AgentMcpDialog); the live statuses as an agent start would report them.
   start: (core) => { if (!core.legacy) setTimeout(() => mcpStartupReplay(core), 1500); },
   // session-claude-runtime (not under ?legacy): each Claude agent's pin and the host's selected release.
@@ -168,7 +187,7 @@ export const mock: ModuleMock = {
     const withPin = (s: SidebarSnapshot["active"][number]) => {
       if (!CLAUDE_IDS.has(s.cutexSessionId)) return s;
       const pin = pinOf(s.cutexSessionId);
-      return { ...s, runtime: { ...s.runtime, claudeRuntime: { release: pin.release, pendingRelease: pin.pending?.release ?? null } } };
+      return { ...s, runtime: { ...s.runtime, claudeRuntime: { release: pin.release, pendingRelease: pin.pending?.release ?? null, ...display(pin.release), ...(pin.pending ? { pendingDisplayVersion: display(pin.pending.release).displayVersion ?? null } : {}) } } };
     };
     // agent-memory-injection: Rei was created without project memory (an independent reviewer); a later
     // cutex/session/defaults/update (编辑信息) writes runtimeDefaults.memoryInjection, which then wins.
@@ -176,7 +195,7 @@ export const mock: ModuleMock = {
       const defaults = s.runtimeDefaults as Record<string, unknown> | undefined;
       return s.cutexSessionId === "rei" && defaults?.memoryInjection === undefined ? { ...s, runtimeDefaults: { ...(defaults ?? {}), memoryInjection: false } } as typeof s : s;
     };
-    return { ...snapshot, active: snapshot.active.map((s, i) => withMemory(withPin(i === 0 && s.badge === undefined ? { ...s, badge: { text: "挂件", tint: "violet" } } : s))), retired: snapshot.retired.map(withPin), claudeRuntime: { selectedRelease: SELECTED_CLAUDE_RUNTIME } };
+    return { ...snapshot, active: snapshot.active.map((s, i) => withMemory(withPin(i === 0 && s.badge === undefined ? { ...s, badge: { text: "挂件", tint: "violet" } } : s))), retired: snapshot.retired.map(withPin), claudeRuntime: { selectedRelease: SELECTED_CLAUDE_RUNTIME, ...(display(SELECTED_CLAUDE_RUNTIME).displayVersion ? { selectedDisplayVersion: display(SELECTED_CLAUDE_RUNTIME).displayVersion } : {}) } };
   },
   profile: {
     fields: (profile, core) => {
@@ -234,6 +253,83 @@ export const mock: ModuleMock = {
         if (expectedRevision !== scope.revision) return { ok: false, code: "revision_conflict", message: "the scoped MCP config changed; reload and retry" };
         scope.disabled = [...new Set(disabled)];
         scope.revision++;
+        return { ok: true, view: mcpView(sessionId) };
+      },
+      // 外部 MCP (cutex `registered-mcp`): the catalog, the owner's grants and per-agent attachments.
+      async registeredMcp() {
+        if (core.legacy || REGISTERED_OLD) return { ok: false, code: "unsupported", message: "" };
+        await new Promise((r) => setTimeout(r, 150));
+        return { ok: true, value: { contractVersion: 1, revision: registry.revision, services: [...registry.services.values()].map((x) => ({ ...x })), grants: registry.grants.map((g) => ({ ...g })) } };
+      },
+      async registerMcpService(id, definition, expectedRevision, editing) {
+        if (core.legacy || REGISTERED_OLD) return { ok: false, code: "unsupported", message: "" };
+        if (definitionProblems(id, definition).length) return { ok: false, code: "invalid_service_metadata", message: "" };
+        if (expectedRevision !== registry.revision) return { ok: false, code: "revision_conflict", message: "" };
+        // The preview has no main process: main's review dialog is stood in for by a console line (always confirmed).
+        console.info("[mock] 外部 MCP review dialog (confirmed)", { id, editing, name: definition.name, version: definition.version });
+        if (!editing && registry.services.has(id)) return { ok: false, code: "invalid_service_id", message: "" };
+        const service = serviceOf(id, definition, ++registry.revision);
+        registry.services.set(id, service);
+        registry.grants = registry.grants.filter((g) => g.serviceId !== id);
+        audit(OWNER, editing ? "update" : "register", id, null);
+        return { ok: true, value: { ...service } };
+      },
+      async setRegisteredMcpGrants(grants, expectedRevision) {
+        if (core.legacy || REGISTERED_OLD) return { ok: false, code: "unsupported", message: "" };
+        if (expectedRevision !== registry.revision) return { ok: false, code: "revision_conflict", message: "" };
+        for (const g of grants) {
+          if (g.actorSessionId === g.targetSessionId || (!g.enable && !g.disable)) return { ok: false, code: "invalid_grant_scope", message: "" };
+          const service = registry.services.get(g.serviceId);
+          if (!service) return { ok: false, code: "service_not_registered", message: "" };
+          if (service.definitionSha256 !== g.definitionSha256) return { ok: false, code: "service_definition_changed", message: "" };
+        }
+        const key = (g: RegisteredMcpGrant) => `${g.serviceId}|${g.actorSessionId}|${g.targetSessionId}|${g.enable}|${g.disable}`;
+        const before = new Set(registry.grants.map(key)), after = new Set(grants.map(key));
+        const changes = [...registry.grants.filter((g) => !after.has(key(g))).map((g) => ["revoke", g] as const), ...grants.filter((g) => !before.has(key(g))).map((g) => ["grant", g] as const)];
+        registry.grants = grants.map((g) => ({ ...g }));
+        registry.revision++;
+        for (const [action, g] of changes) audit(OWNER, action, g.serviceId, g.targetSessionId);
+        return { ok: true, value: { revision: registry.revision } };
+      },
+      async deleteMcpService(id, expectedRevision) {
+        if (core.legacy || REGISTERED_OLD || REGISTERED_R310) return { ok: false, code: "unsupported", message: "" };
+        if (expectedRevision !== registry.revision) return { ok: false, code: "revision_conflict", message: "" };
+        if (!registry.services.has(id)) return { ok: false, code: "service_not_registered", message: "" };
+        for (const seeded of ["eva", "lead"]) attachmentsOf(seeded);
+        const targetSessionIds = [...attachments].filter(([, a]) => a.has(id)).map(([sid]) => sid).sort();
+        if (targetSessionIds.length) return { ok: false, code: "registered_mcp_service_attached", message: "the service is still attached", targetSessionIds };
+        audit(OWNER, "delete", id, null);
+        registry.services.delete(id);
+        registry.grants = registry.grants.filter((g) => g.serviceId !== id);
+        return { ok: true, value: { revision: ++registry.revision } };
+      },
+      async registeredMcpAudit(cursor, limit = 50) {
+        if (core.legacy || REGISTERED_OLD || REGISTERED_R310) return { ok: false, code: "unsupported", message: "" };
+        await new Promise((r) => setTimeout(r, 120));
+        // The preview pages by at most 6 so 加载更早 shows; cutex's default page is 50.
+        const start = cursor ? Number(cursor) : 0;
+        const end = start + Math.min(limit, 6);
+        const items = auditLog.slice(start, end).map((e) => ({ ...e, actor: { ...e.actor } }));
+        return { ok: true, value: { items, nextCursor: end < auditLog.length ? String(end) : null } };
+      },
+      async setAgentRegisteredMcp(sessionId, change, expectedRevision) {
+        const scope = mcpScope(sessionId);
+        if (expectedRevision !== scope.revision) return { ok: false, code: "revision_conflict", message: "the scoped MCP config changed; reload and retry" };
+        const attached = attachmentsOf(sessionId);
+        if (change.enabled) {
+          const service = registry.services.get(change.serviceId);
+          if (!service) return { ok: false, code: "service_not_registered", message: "" };
+          if (service.definitionSha256 !== change.definitionSha256) return { ok: false, code: "service_definition_changed", message: "" };
+          attached.set(change.serviceId, change.definitionSha256);
+          enabledMeta.set(`${sessionId}|${change.serviceId}`, { by: OWNER, at: new Date().toISOString() });
+          audit(OWNER, "enable", change.serviceId, sessionId);
+        } else {
+          attached.delete(change.serviceId);
+          enabledMeta.delete(`${sessionId}|${change.serviceId}`);
+          audit(OWNER, "disable", change.serviceId, sessionId);
+        }
+        scope.revision++;
+        console.info("[mock] registered MCP", { sessionId, ...change, appliesOn: "nextLaunch" });
         return { ok: true, view: mcpView(sessionId) };
       },
       async forkPreview(sessionId, request = {}) {
@@ -327,10 +423,94 @@ function mcpScope(sessionId: string) {
   return scope;
 }
 
+// ---------- registered-mcp (外部 MCP) ----------
+// `?registeredMcpOld`: a host without the capability (the page says it needs an upgrade); `?registeredMcpEmpty`: nothing
+// registered yet. Otherwise two services: 百度网盘 (a local command) granted to Kai (personal assistant) for Eva and to Eva
+// (Director of cutex-desktop) for Lead, attached to Eva after her start (下次启动生效); Notion 文档 was edited after Eva
+// turned it on (定义已修改), and Lead's copy collides with a same-named server (不会启动).
+
+/** A stable 64-hex stand-in for the definition's SHA-256. */
+function mockDigest(text: string): string {
+  let out = "";
+  let h = 2166136261;
+  for (let round = 0; out.length < 64; round++) {
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i) ^ round, 16777619) >>> 0;
+    out += h.toString(16).padStart(8, "0");
+  }
+  return out.slice(0, 64);
+}
+
+function serviceOf(id: string, d: RegisteredMcpDefinition, revision: number): RegisteredMcpService {
+  return { id, name: d.name, description: d.description, dataScope: d.dataScope, version: d.version, transport: typeof d.config.command === "string" ? "stdio" : "streamableHttp", definitionSha256: mockDigest(JSON.stringify([id, d])), revision };
+}
+
+const registry: { revision: number; services: Map<string, RegisteredMcpService>; grants: RegisteredMcpGrant[] } = (() => {
+  if (REGISTERED_EMPTY) return { revision: 0, services: new Map(), grants: [] };
+  const baidu = serviceOf("baidu_netdisk", { name: "百度网盘", description: "百度网盘官方 MCP：列目录、搜索、下载和上传文件。", dataScope: "只读「资料」和「论文」目录；上传只写「来自助理」目录。", version: "1.2.0", config: { command: "npx", args: ["-y", "@baidu/netdisk-mcp"], env: { BAIDU_NETDISK_TOKEN: "<redacted>" } } }, 3);
+  const notion = serviceOf("notion_docs", { name: "Notion 文档", description: "读取 Notion 工作区页面。", dataScope: "只读「研究笔记」工作区。", version: "2026.11", config: { url: "https://mcp.notion.example/mcp", http_headers: { Authorization: "<redacted>" } } }, 5);
+  return {
+    revision: 6,
+    services: new Map([[baidu.id, baidu], [notion.id, notion]]),
+    grants: [
+      { actorSessionId: "kai", targetSessionId: "eva", serviceId: baidu.id, definitionSha256: baidu.definitionSha256, enable: true, disable: true },
+      { actorSessionId: "eva", targetSessionId: "lead", serviceId: baidu.id, definitionSha256: baidu.definitionSha256, enable: true, disable: false },
+    ],
+  };
+})();
+
+const OWNER: RegisteredMcpActor = { kind: "owner", sessionId: null };
+const agentActor = (sessionId: string): RegisteredMcpActor => ({ kind: "agent", sessionId });
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** "agent|service" → who turned it on and when (Kai turned 百度网盘 on for Eva; the owner the rest). */
+const enabledMeta = new Map<string, { by: RegisteredMcpActor; at: string }>(REGISTERED_EMPTY ? [] : [
+  ["eva|baidu_netdisk", { by: agentActor("kai"), at: ago(95) }],
+  ["eva|notion_docs", { by: OWNER, at: ago(60 * 26) }],
+  ["lead|notion_docs", { by: agentActor("eva"), at: ago(40) }],
+]);
+
+/** Newest first, like cutex's audit. */
+const auditLog: RegisteredMcpAuditEntry[] = REGISTERED_EMPTY ? [] : ([
+  [agentActor("eva"), "enable", "notion_docs", "lead", 40],
+  [agentActor("kai"), "enable", "baidu_netdisk", "eva", 95],
+  [OWNER, "grant", "baidu_netdisk", "lead", 120],
+  [OWNER, "grant", "baidu_netdisk", "eva", 125],
+  [OWNER, "update", "notion_docs", null, 60 * 3],
+  [OWNER, "revoke", "notion_docs", "eva", 60 * 3 + 2],
+  [agentActor("kai"), "disable", "baidu_netdisk", "lead", 60 * 20],
+  [OWNER, "enable", "notion_docs", "eva", 60 * 26],
+  [OWNER, "grant", "notion_docs", "eva", 60 * 27],
+  [OWNER, "register", "notion_docs", null, 60 * 28],
+  [OWNER, "register", "baidu_netdisk", null, 60 * 30],
+] as const).map(([actor, action, serviceId, target, minutes], i, all) => ({ at: ago(minutes), actor, action, serviceId, targetSessionId: target, definitionSha256: mockDigest(`${serviceId}@${all.length - i}`), revision: all.length - i }));
+
+function audit(actor: RegisteredMcpActor, action: RegisteredMcpAuditEntry["action"], serviceId: string, targetSessionId: string | null) {
+  if (REGISTERED_R310) return;
+  auditLog.unshift({ at: new Date().toISOString(), actor, action, serviceId, targetSessionId, definitionSha256: registry.services.get(serviceId)?.definitionSha256 ?? "", revision: registry.revision });
+}
+
+/** serviceId → the digest it was attached with, per agent. */
+const attachments = new Map<string, Map<string, string>>();
+function attachmentsOf(sessionId: string): Map<string, string> {
+  let a = attachments.get(sessionId);
+  if (!a) {
+    a = new Map();
+    if (!REGISTERED_EMPTY && sessionId === "eva") {
+      a.set("baidu_netdisk", registry.services.get("baidu_netdisk")!.definitionSha256);
+      a.set("notion_docs", mockDigest("notion_docs before the owner's edit"));
+    }
+    if (!REGISTERED_EMPTY && sessionId === "lead") a.set("notion_docs", registry.services.get("notion_docs")!.definitionSha256);
+    attachments.set(sessionId, a);
+  }
+  return a;
+}
+
 /** cutex's two answers (GET /mcp, GET /mcp/effective) for the session, read like the daemon does. */
 function mcpView(sessionId: string) {
   const scope = mcpScope(sessionId);
-  const own = MCP_OWN[sessionId] ?? {};
+  const attached = REGISTERED_OLD ? new Map<string, string>() : attachmentsOf(sessionId);
+  // Attached services are materialized into the agent layer as registered_<id> (cutex scoped_mcp/registered.rs).
+  const own: Record<string, Record<string, unknown>> = { ...(MCP_OWN[sessionId] ?? {}), ...Object.fromEntries([...attached.keys()].map((id) => [`registered_${id}`, { command: "<registered>" }])) };
   const layers: [string, Record<string, Record<string, unknown>>][] = [["global", MCP_GLOBAL], ["project", MCP_PROJECT], ["agent", own]];
   const names = [...new Set(layers.flatMap(([, servers]) => Object.keys(servers)))].sort();
   const servers = [
@@ -344,7 +524,12 @@ function mcpView(sessionId: string) {
       return { name, layer: defined.at(-1)![0], layers: defined.map(([l]) => l), enabled: !off && !configOff, disabledBy: off ? "agent" : configOff ? "config" : null, config };
     }),
   ];
-  return agentMcpView(sessionId, { revision: scope.revision, disabled: scope.disabled, servers: own }, { appliesOn: "next launch", servers })!;
+  const registered = [...attached].map(([serviceId, sha]) => {
+    const meta = REGISTERED_R310 ? undefined : enabledMeta.get(`${sessionId}|${serviceId}`);
+    return { serviceId, definitionSha256: sha, serverName: `registered_${serviceId}`, definitionChanged: registry.services.get(serviceId)?.definitionSha256 !== sha, ...(REGISTERED_R310 ? {} : { enabledBy: meta?.by ?? null, enabledAt: meta?.at ?? null }) };
+  });
+  const registeredRefusals = sessionId === "lead" && attached.has("notion_docs") ? [{ serviceId: "notion_docs", refusalCode: "registered_mcp_name_collision" }] : [];
+  return agentMcpView(sessionId, { revision: scope.revision, disabled: scope.disabled, servers: own }, { appliesOn: "next launch", servers, ...(REGISTERED_OLD ? {} : { registered, registeredRefusals }) })!;
 }
 
 /** What Eva's running app-server reported at start: github / kks-docs / cutex connected, playwright failed. */
@@ -355,4 +540,5 @@ function mcpStartupReplay(core: MockCore) {
   status("kks-docs", "ready");
   status("notes", "ready");
   status("playwright", "failed", "spawn npx ENOENT");
+  status("registered_notion_docs", "ready");
 }

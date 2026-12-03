@@ -95,20 +95,23 @@ export function previewFromResource(session: SessionResource): ActivityPreview |
   return fallback;
 }
 
+/** Plain-text marks of a tool line (copied, shown in tooltips); rows draw them as icons (toolLineParts). */
+const MARK = { edit: "✎", tool: "⚙", search: "⌕" } as const;
+
 function toolText(item: RawItem): string | null {
   switch (item.type) {
     case "commandExecution":
       return `$ ${String(item.command ?? "")}`;
     case "fileChange": {
       const paths = ((item.changes as { path: string }[] | undefined) ?? []).map((c) => c.path.split(/[\\/]/).pop());
-      return `✎ ${paths.join(", ")}`;
+      return `${MARK.edit} ${paths.join(", ")}`;
     }
     case "mcpToolCall":
-      return `⚙ ${String(item.server ?? "")}.${String(item.tool ?? "")}`;
+      return `${MARK.tool} ${String(item.server ?? "")}.${String(item.tool ?? "")}`;
     case "dynamicToolCall":
-      return `⚙ ${typeof item.namespace === "string" && item.namespace ? `${item.namespace}.` : ""}${String(item.tool ?? "")}`;
+      return `${MARK.tool} ${typeof item.namespace === "string" && item.namespace ? `${item.namespace}.` : ""}${String(item.tool ?? "")}`;
     case "webSearch":
-      return `⌕ ${String((item as { query?: string }).query ?? "")}`;
+      return `${MARK.search} ${String((item as { query?: string }).query ?? "")}`;
     default:
       return null;
   }
@@ -262,6 +265,15 @@ export function commandHead(command: string): string | null {
 }
 
 /** A tool line shortened for a row: a command (「$ …」) to its first word; other steps unchanged. */
+/**
+ * A tool line's leading mark (✎ edit, ⚙ tool, ⌕ search: toolText) as an icon meaning and the rest. The text keeps
+ * its mark for plain-text uses (tooltips, the running-agents widget); rows draw the icon (components/ToolLineText).
+ */
+export function toolLineParts(text: string): { icon: "edit" | "tool" | "search" | null; text: string } {
+  const icon = (Object.keys(MARK) as (keyof typeof MARK)[]).find((k) => text.startsWith(`${MARK[k]} `)) ?? null;
+  return icon ? { icon, text: text.slice(2) } : { icon: null, text };
+}
+
 export function shortToolLine(text: string): string {
   if (!text.startsWith("$ ")) return text;
   const head = commandHead(text.slice(2));

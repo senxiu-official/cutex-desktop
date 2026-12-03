@@ -44,6 +44,17 @@ describe("CutexClient basics", () => {
   });
 });
 
+describe("query values", () => {
+  it("keeps `/` raw (r299 compares displayTimezone undecoded) and encodes everything else", () => {
+    const { client } = mockClient();
+    const url = new URL(client.url("/v2/personal-assistants/pa-1/agenda", { displayTimezone: "Australia/Sydney", text: "a b&c=d/%2F#?", limit: 5, none: undefined }));
+    expect(url.search).toBe("?displayTimezone=Australia/Sydney&text=a+b%26c%3Dd/%252F%23%3F&limit=5");
+    expect(url.searchParams.get("displayTimezone")).toBe("Australia/Sydney");
+    expect(url.searchParams.get("text")).toBe("a b&c=d/%2F#?");
+    expect(client.url("/v2/x")).toBe("http://h:1/v2/x");
+  });
+});
+
 describe("SSE over an injected fetch (Web Streams only)", () => {
   it("parses a chunked ReadableStream body, including a UTF-8 char split across chunks", async () => {
     const bytes = new TextEncoder().encode('id: 1\nevent: out\ndata: {"t":"你好"}\n\n');
@@ -293,6 +304,16 @@ describe("approvals", () => {
     expect(JSON.parse(calls[0]!.body as string)).toEqual({ note: "ok" });
     expect((JSON.parse(calls[1]!.body as string) as { note: string }).note).toHaveLength(1000);
     expect(JSON.parse(calls[2]!.body as string)).toEqual({});
+  });
+
+  it("r307: approves a project creation with the owner's selection; never with a denial or a bad shape", async () => {
+    const { client, calls } = mockClient(() => [200, { approval: { approvalId: "apr-1", state: "approved" } }]);
+    const selection = { expectedProposalDigest: "3f".repeat(32), projectName: "Ledger" };
+    await client.decideApproval("apr-1", "approve", undefined, undefined, selection);
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ projectCreation: selection });
+    await expect(client.decideApproval("apr-1", "deny", undefined, undefined, selection)).rejects.toThrow("bad decision");
+    await expect(client.decideApproval("apr-1", "approve", undefined, undefined, { expectedProposalDigest: "x" })).rejects.toThrow("bad project creation selection");
+    expect(calls).toHaveLength(1);
   });
 
   it("validates id and decision before any request; surfaces refusals as CutexApiError", async () => {

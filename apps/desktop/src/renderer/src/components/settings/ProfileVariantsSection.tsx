@@ -7,15 +7,13 @@ import { useState } from "react";
 import type { CutexRefusal, ProfileDetail } from "../../../../shared/ipc";
 import type { ProfileRuntimeVariant, RuntimeCompatibility, VariantDefaults } from "../../../../shared/profileVariants";
 import { useI18n, type MessageKey } from "../../i18n";
-import { addableRuntimes, defaultVariantOf, RUNTIME_LABEL, statusKey, variantsOf, variantStatus } from "../../lib/profileVariants";
+import { addableRuntimes, RUNTIME_LABEL, statusKey, variantStatus } from "../../lib/profileVariants";import { defaultVariantOf, primaryVariantOwnsDefaults, variantsOf, DSH_EFFORTS, runtimeModelChoices } from "@cutex-desktop/cutex-client/models";
+import { CodexInfoTip } from "../CodexInfoTip";
 import { useSettingsCard } from "../../lib/settingsDrafts";
 import { useTargetApi } from "../../lib/targetHost";
 import { Tag } from "../Tag";
-import { DSH_EFFORTS } from "../../lib/dshModels";
 import { ACP_RUNTIME_INFO, isAcpRuntime } from "../../lib/acpRuntimes";
-import { runtimeDefaultModel, runtimeEfforts, runtimeModelChoices } from "../../lib/runtimeChoices";
-import { ArmedRemove, Button, Section, Select, SettingsGroup, TextInput } from "./Form";
-
+import { modelEfforts, runtimeDefaultModel, runtimeEfforts } from "../../lib/runtimeChoices";import { ArmedRemove, Button, InfoTip, Section, Select, SettingsGroup, TextInput } from "./Form";
 
 function refusalText(t: ReturnType<typeof useI18n>["t"], e: CutexRefusal): string {
   if (e.code === "variant_in_use") return t("variants.deleteBlockedInUse", { n: e.count ?? e.sessions?.length ?? 1 });
@@ -52,9 +50,12 @@ function VariantRow({ profile, variant, isDefault, compat, onChanged, onStatus }
     }
   };
   const deleteBlocked = variant.primary ? t("variants.deleteBlockedPrimary") : variant.inUse > 0 ? t("variants.deleteBlockedInUse", { n: variant.inUse }) : null;
-  const effortOptions = [{ value: "", label: t("agent-config.profile.effortDefault") }, ...(runtimeEfforts(variant.runtime) ?? DSH_EFFORTS).map((value) => ({ value, label: t(`composer.effort.${value}` as MessageKey) }))];
-  // A Kimi-kind Profile has no Profile model fields: its primary (kimi) variant's defaults are edited in this row.
-  const editable = !variant.primary || variant.runtime === "kimi";
+  // Antigravity: the efforts verified for the chosen model only (none known → greyed, the runtime decides).
+  const effortList = variant.runtime === "antigravity" ? modelEfforts(variant.runtime, variant, model) : (runtimeEfforts(variant.runtime) ?? DSH_EFFORTS);
+  const effortOptions = [{ value: "", label: t("agent-config.profile.effortDefault") }, ...effortList.map((value) => ({ value, label: t(`composer.effort.${value}` as MessageKey) }))];
+  const effortUnknown = variant.runtime === "antigravity" && !effortList.length;
+  // A Kimi- or Antigravity-kind Profile has no Profile model fields: its primary (kimi) variant's defaults are edited in this row.
+  const editable = !variant.primary || primaryVariantOwnsDefaults(variant.runtime);
   // The models cutex lists for this variant (`runtimeVariants[].models`, labelled by their display names); the
   // runtime's own fallback names only without them (r265 R2 QA, for every ACP runtime).
   const choices = runtimeModelChoices(variant.runtime, variant, model);
@@ -66,7 +67,7 @@ function VariantRow({ profile, variant, isDefault, compat, onChanged, onStatus }
   return (
     <div ref={card.ref} className="border-b border-border/60 py-2.5 last:border-b-0" data-variant-row={variant.id} data-variant-default={isDefault ? "" : undefined}>
       <div className="flex min-h-7 flex-wrap items-center gap-1.5">
-        <span className="text-sm font-medium">{RUNTIME_LABEL[variant.runtime]}</span>
+        <span className="inline-flex items-center text-sm font-medium">{RUNTIME_LABEL[variant.runtime]}{variant.runtime === "codex" && <CodexInfoTip />}</span>
         {variant.primary && <Tag>{t("variants.primary")}</Tag>}
         {isDefault && <Tag tone="accent">{t("variants.default")}</Tag>}
         {acp?.notRecommended && <Tag tone="attention" data-dsh-not-recommended="" data-runtime-not-recommended={variant.runtime} title={t(acp.notRecommendedText)}>{t("variants.notRecommendedShort")}</Tag>}
@@ -82,19 +83,21 @@ function VariantRow({ profile, variant, isDefault, compat, onChanged, onStatus }
         </span>
       </div>
       <SettingsGroup agents="newAgents" source="host"><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-        <span>{t("agent-config.profile.model")}</span>
+        <span className="inline-flex items-center gap-1">{t("agent-config.profile.model")}{editable && variant.runtime === "antigravity" && <InfoTip>{t("variants.defaults.antigravityModelHint")}</InfoTip>}</span>
         {!editable ? (
           <span className="font-mono">{variant.defaults.model ?? "—"}</span>
         ) : choices ? (
-          <Select width="w-48" label={t("agent-config.profile.model")} value={model ?? shownDefault ?? ""} options={[...(shownDefault ? [] : [{ value: "", label: t("variants.defaults.modelRuntimeDefault") }]), ...choices.map((m) => ({ value: m, label: modelLabel(m) }))]} onChange={(v) => setDraft((d) => ({ ...d, model: v || null }))} />
+          <Select width="w-48" label={t("agent-config.profile.model")} value={model ?? shownDefault ?? ""} options={[...(shownDefault ? [] : [{ value: "", label: t(variant.runtime === "antigravity" ? "variants.defaults.modelGeminiDefault" : "variants.defaults.modelRuntimeDefault") }]), ...choices.map((m) => ({ value: m, label: modelLabel(m) }))]} onChange={(v) => setDraft((d) => ({ ...d, model: v || null }))} />
         ) : (
-          <TextInput mono width="w-48" label={t("agent-config.profile.model")} value={model ?? ""} placeholder={t(variant.runtime === "kimi" ? "variants.defaults.modelKimiPlaceholder" : "variants.defaults.modelPlaceholder")} onChange={(v) => setDraft((d) => ({ ...d, model: v || null }))} />
+          <TextInput mono width="w-48" label={t("agent-config.profile.model")} value={model ?? ""} placeholder={t(variant.runtime === "kimi" ? "variants.defaults.modelKimiPlaceholder" : variant.runtime === "antigravity" ? "variants.defaults.modelAntigravityPlaceholder" : "variants.defaults.modelPlaceholder")} onChange={(v) => setDraft((d) => ({ ...d, model: v || null }))} />
         )}
         <span className="ml-2">{t("agent-config.profile.effort")}</span>
         {!editable ? (
           <span>{variant.defaults.reasoningEffort ? t(`composer.effort.${variant.defaults.reasoningEffort}` as MessageKey) : t("agent-config.profile.effortDefault")}</span>
         ) : (
-          <Select width="w-36" label={t("agent-config.profile.effort")} value={effort ?? ""} options={effortOptions} onChange={(v) => setDraft((d) => ({ ...d, reasoningEffort: v || null }))} />
+          <span title={effortUnknown ? t("antigravity.effortUnknown") : undefined} data-effort-unknown={effortUnknown ? "" : undefined}>
+            <Select width="w-36" label={t("agent-config.profile.effort")} value={effort ?? ""} options={effortOptions} disabled={effortUnknown} onChange={(v) => setDraft((d) => ({ ...d, reasoningEffort: v || null }))} />
+          </span>
         )}
         {dirty && <Button primary disabled={busy} onClick={() => void act(() => api.patchProfileVariant(profile, variant.id, draft), t("variants.saved"))}>{t("variants.save")}</Button>}
       </div></SettingsGroup>

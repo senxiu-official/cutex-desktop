@@ -31,20 +31,20 @@ vi.mock("../src/renderer/src/lib/profileSnapshot", () => ({
   loadProfileList: () => Promise.resolve({ defaultProfile: "p-gpt", profiles: PROFILES }),
 }));
 const target = { features: new Set<string>(["text-rewrite-v1"]) };
-// r298: the host's global order and what the settings pages sent.
-const globalRoutingHost = vi.hoisted(() => ({ global: null as unknown, calls: [] as unknown[][] }));
+// compatible: the host's global order and what the settings pages sent.
+const compatibleHost = vi.hoisted(() => ({ global: null as unknown, calls: [] as unknown[][] }));
 vi.mock("../src/renderer/src/lib/targetHost", () => ({
   useTargetFeatures: () => target.features,
   useTargetHostId: () => "local",
   useTargetApi: () => ({
     listProfiles: () => Promise.resolve({ defaultProfile: "p-gpt", profiles: PROFILES }),
-    patchTextRewriteRoute: (route: unknown) => { globalRoutingHost.calls.push(["patchTextRewriteRoute", route]); globalRoutingHost.global = route; return Promise.resolve(route); },
+    patchTextRewriteRoute: (route: unknown) => { compatibleHost.calls.push(["patchTextRewriteRoute", route]); compatibleHost.global = route; return Promise.resolve(route); },
     patchTextRewriteTemplate: (id: string, patch: { route?: unknown }) => {
-      globalRoutingHost.calls.push(["patchTextRewriteTemplate", id, patch]);
+      compatibleHost.calls.push(["patchTextRewriteTemplate", id, patch]);
       const t = (v2Host.lists.get("local") as { id: string }[] | undefined)?.find((x) => x.id === id) ?? { id };
-      return Promise.resolve({ ...t, ...(patch.route !== undefined ? { routeOverride: patch.route, route: patch.route ?? globalRoutingHost.global } : {}) });
+      return Promise.resolve({ ...t, ...(patch.route !== undefined ? { routeOverride: patch.route, route: patch.route ?? compatibleHost.global } : {}) });
     },
-    createTextRewriteTemplate: (input: object) => { globalRoutingHost.calls.push(["createTextRewriteTemplate", input]); return Promise.resolve({ ...input, id: "tpl-new", builtIn: false, route: globalRoutingHost.global, routeOverride: null }); },
+    createTextRewriteTemplate: (input: object) => { compatibleHost.calls.push(["createTextRewriteTemplate", input]); return Promise.resolve({ ...input, id: "tpl-new", builtIn: false, route: compatibleHost.global, routeOverride: null }); },
   }),
 }));
 vi.mock("../src/renderer/src/lib/profileOrder", () => ({ useOrderedProfiles: (items: unknown) => items }));
@@ -64,7 +64,7 @@ vi.mock("../src/renderer/src/bridge", async (importOriginal) => ({
     featureProfiles: () => { featureReads.n++; return Promise.resolve({ profiles: FEATURE_ROWS, damaged: [] }); },
     textRewriteTemplates: () => Promise.resolve(structuredClone(v2Host.lists.get(hostId) ?? TEMPLATES)),
     patchTextRewriteTemplate: (id: string, patch: unknown) => v2Host.patch(hostId, id, patch),
-    textRewriteRoute: () => Promise.resolve(structuredClone(globalRoutingHost.global)),
+    textRewriteRoute: () => Promise.resolve(structuredClone(compatibleHost.global)),
   }),
 }));
 // The host's template list and PATCH (the one-time v1 route migration), per host.
@@ -214,14 +214,14 @@ describe("main: text-rewrite-v2", () => {
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ templateId: "grammar-learning-v1", sessionId: "cutex.abc", uiLanguage: "zh-CN", text: "je pense que je pouvais" });
     expect(result).toEqual({ ok: true, text: "je pense que je pourrais", suggestions: [{ id: "s1", text: "时间?", needsInput: true }], corrections: [correction], used });
     // A follow-up: answers only for known, distinct suggestions; blank text dropped.
-    const follow = structuredRewriteBody(sreq({ templateId: "prompt-enhance-v1", followUp: { previous: { text: "prev", suggestions: [{ id: "s1", text: "环境", needsInput: true }, { id: "s2", text: "测试", needsInput: false }] }, answers: [{ id: "s1", text: "Samplehostb" }, { id: "s2", text: " " }] } }));
-    expect(follow.followUp).toEqual({ previous: { text: "prev", suggestions: [{ id: "s1", text: "环境", needsInput: true }, { id: "s2", text: "测试", needsInput: false }] }, answers: [{ id: "s1", text: "Samplehostb" }, { id: "s2" }] });
+    const follow = structuredRewriteBody(sreq({ templateId: "prompt-enhance-v1", followUp: { previous: { text: "prev", suggestions: [{ id: "s1", text: "环境", needsInput: true }, { id: "s2", text: "测试", needsInput: false }] }, answers: [{ id: "s1", text: "Remote" }, { id: "s2", text: " " }] } }));
+    expect(follow.followUp).toEqual({ previous: { text: "prev", suggestions: [{ id: "s1", text: "环境", needsInput: true }, { id: "s2", text: "测试", needsInput: false }] }, answers: [{ id: "s1", text: "Remote" }, { id: "s2" }] });
     expect(() => structuredRewriteBody(sreq({ followUp: { previous: { text: "p", suggestions: [] }, answers: [{ id: "s9" }] } }))).toThrow();
     expect(() => structuredRewriteBody(sreq({ followUp: { previous: { text: "p", suggestions: [{ id: "s1", text: "x", needsInput: false }] }, answers: [{ id: "s1" }, { id: "s1" }] } }))).toThrow();
     expect(() => structuredRewriteBody(sreq({ uiLanguage: "zh CN" }))).toThrow();
   });
 
-  it("r297 protection: opaque, bounded, a JSON copy; sent only with a follow-up; kept from a reply; 413 code known", async () => {
+  it("compatible protection: opaque, bounded, a JSON copy; sent only with a follow-up; kept from a reply; 413 code known", async () => {
     const P = { literals: ["https://example.com/a", "`npm test`"], retained: [0] };
     const follow = { previous: { text: "prev", suggestions: [{ id: "s1", text: "环境", needsInput: true }] }, answers: [{ id: "s1" }] };
     expect(structuredRewriteBody(sreq({ followUp: follow, protection: P })).protection).toEqual(P);
@@ -261,7 +261,7 @@ describe("main: text-rewrite-v2", () => {
     expect(parseStructuredRewriteReply({ contractVersion: 1, text: "x", used }, "y")).toBeNull();
   });
 
-  it("r297 reply: an alternative's wider span is kept when exact and containing the change; droppedCorrections only when > 0", () => {
+  it("compatible reply: an alternative's wider span is kept when exact and containing the change; droppedCorrections only when > 0", () => {
     const base = { contractVersion: 2, text: "x", suggestions: [], used };
     const text = "je pense que je pouvais";
     const alt = (span: unknown) => parseStructuredRewriteReply({ ...base, corrections: [{ ...correction, alternatives: [{ replacement: "je pensais que je pouvais", when: "当时", span }] }] }, text)!.corrections[0]!.alternatives;
@@ -278,14 +278,14 @@ describe("main: text-rewrite-v2", () => {
     expect(parseStructuredRewriteReply({ ...base, corrections: [correction] }, text)).not.toHaveProperty("droppedCorrections");
   });
 
-  it("r297 template refusals: the code survives the IPC hop; the preview mock refuses with the same codes", async () => {
+  it("compatible template refusals: the code survives the IPC hop; the preview mock refuses with the same codes", async () => {
     expect(rewriteTemplateErrorOf(new Error("Error invoking remote method 'cutex-desktop:invoke': CutexApiError: rewrite_template_capacity: too many templates"))).toBe("rewrite_template_capacity");
     expect(rewriteTemplateErrorOf(new Error("rewrite_template_prompt_too_long: prompt too long"))).toBe("rewrite_template_prompt_too_long");
     expect(rewriteTemplateErrorOf("rewrite_template_name_too_long: x")).toBe("rewrite_template_name_too_long");
     expect(rewriteTemplateErrorOf(new Error("rewrite_template_capacityx: x"))).toBeNull();
     expect(rewriteTemplateErrorOf(new Error("invalid_rewrite_route: x"))).toBeNull();
     const { mock } = await import("../src/renderer/src/modules/input-refinement/mock");
-    const api = mock.remote!("mock-r297", () => {}) as unknown as { createTextRewriteTemplate(x: unknown): Promise<unknown>; patchTextRewriteTemplate(id: string, x: unknown): Promise<unknown> };
+    const api = mock.remote!("mock-compatible", () => {}) as unknown as { createTextRewriteTemplate(x: unknown): Promise<unknown>; patchTextRewriteTemplate(id: string, x: unknown): Promise<unknown> };
     vi.useFakeTimers();
     try {
       const settle = async (p: Promise<unknown>) => { const r = p.then(() => null, (e: Error) => e.message); await vi.advanceTimersByTimeAsync(400); return r; };
@@ -380,7 +380,7 @@ describe("shortcut and keys", () => {
     expect(applyCorrections("je pense que je pouvais vite", cs, { 0: 0 })).toBe("je pense que je pouvais rapidement");
   });
 
-  it("r297 wider alternative: picking it replaces its whole span and leaves out the changes inside; picks never overlap", () => {
+  it("compatible wider alternative: picking it replaces its whole span and leaves out the changes inside; picks never overlap", () => {
     const text = "je pense que je pouvais vite";
     const wide = { replacement: "je pensais que je pouvais", when: "当时的想法", span: { start: 0, end: 23, original: "je pense que je pouvais" } };
     const cs = [
@@ -427,8 +427,8 @@ describe("shortcut and keys", () => {
 
   it("stored prefs (same storage key as 提示词增强): per host, malformed parts dropped, at most four Profiles, last template per host", () => {
     expect(parsePromptEnhancePrefs(null)).toEqual({ enabled: true, hosts: {}, lastTemplate: {}, migrated: {} });
-    const p = parsePromptEnhancePrefs({ v: 1, enabled: false, hosts: { local: { mode: "profile", profiles: ["a", "a", "b", 3, "c", "d", "e"], fallback: "x" }, samplehostb: { mode: "?" } } });
-    expect(p).toEqual({ enabled: false, hosts: { local: { mode: "profile", profiles: ["a", "b", "c", "d"], fallback: [], featureFallback: [], featureProfiles: [] }, samplehostb: { mode: "agent", fallback: [], profiles: [], featureFallback: [], featureProfiles: [] } }, lastTemplate: {}, migrated: {} });
+    const p = parsePromptEnhancePrefs({ v: 1, enabled: false, hosts: { local: { mode: "profile", profiles: ["a", "a", "b", 3, "c", "d", "e"], fallback: "x" }, remote: { mode: "?" } } });
+    expect(p).toEqual({ enabled: false, hosts: { local: { mode: "profile", profiles: ["a", "b", "c", "d"], fallback: [], featureFallback: [], featureProfiles: [] }, remote: { mode: "agent", fallback: [], profiles: [], featureFallback: [], featureProfiles: [] } }, lastTemplate: {}, migrated: {} });
     const q = parsePromptEnhancePrefs({ v: 1, hosts: { local: { mode: "agent", featureFallback: ["fp-a", "fp-b", "fp-c", "fp-d"], featureProfiles: ["fp-a", "fp-a", "fp-b"] } }, lastTemplate: { local: "tpl-mail", bad: "x y" } });
     expect(q.hosts.local).toMatchObject({ featureFallback: ["fp-a", "fp-b", "fp-c"], featureProfiles: ["fp-a", "fp-b"] });
     expect(q.lastTemplate).toEqual({ local: "tpl-mail" });
@@ -776,7 +776,7 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     expect(input().value).toBe("Find and fix the null error on the page.");
   });
 
-  it("r297 protection: each 重新整理 sends back the protection of the version it builds on (‹ › included); never shown; a changed draft starts over, never a follow-up without it", async () => {
+  it("compatible protection: each 重新整理 sends back the protection of the version it builds on (‹ › included); never shown; a changed draft starts over, never a follow-up without it", async () => {
     const { structured } = fakeApi();
     const P = (n: number) => ({ literals: [`secret-literal-${n}`], retained: [0] });
     const sugg = (n: number) => [{ id: `s${n}`, text: `补充 ${n}`, needsInput: false }];
@@ -850,7 +850,7 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     expect(structured.at(-1)!.request.followUp).toBeUndefined();
   });
 
-  it("r297 a selected part that changed: no model call, never the whole draft; a new selection starts again (重新整理 and 重试 alike)", async () => {
+  it("compatible a selected part that changed: no model call, never the whole draft; a new selection starts again (重新整理 and 重试 alike)", async () => {
     const { structured } = fakeApi();
     act(() => root!.render(h(Box, { initial: "please fix the login page" })));
     await flush();
@@ -878,7 +878,7 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     expect(structured[1]!.request.followUp).toBeUndefined();
   });
 
-  it("r297 直接加上 then 重新整理: the appended items go as answers (the owner's words included) on the version they came from", async () => {
+  it("compatible 直接加上 then 重新整理: the appended items go as answers (the owner's words included) on the version they came from", async () => {
     const { structured } = fakeApi();
     act(() => root!.render(h(Box, { initial: "fix the bug" })));
     await flush();
@@ -896,17 +896,17 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     click(host.querySelector("[data-testid=input-refinement-append]"));
     await flush();
     click(host.querySelector("[data-suggestion-id=s3] input[type=checkbox]"));
-    setValue(host.querySelector<HTMLInputElement>("[data-suggestion-id=s3] input[type=text]")!, "Samplehostb");
+    setValue(host.querySelector<HTMLInputElement>("[data-suggestion-id=s3] input[type=text]")!, "Remote");
     click(host.querySelector("[data-testid=input-refinement-regroup]"));
     await flush();
     expect(structured[1]!.request.followUp).toEqual({
       previous: { text: "Fix the bug.", suggestions },
-      answers: [{ id: "s1", text: "https://ci.example/run/42" }, { id: "s2" }, { id: "s3", text: "Samplehostb" }],
+      answers: [{ id: "s1", text: "https://ci.example/run/42" }, { id: "s2" }, { id: "s3", text: "Remote" }],
     });
     expect(structured[1]!.request.protection).toEqual({ literals: ["p1"] });
   });
 
-  it("r297 an expired protection (400 rewrite_protection_invalid): a fresh first round, same target rules, a quiet note", async () => {
+  it("compatible an expired protection (400 rewrite_protection_invalid): a fresh first round, same target rules, a quiet note", async () => {
     const { structured } = fakeApi();
     act(() => root!.render(h(Box, { initial: "fix the bug" })));
     await flush();
@@ -929,7 +929,7 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     expect(panel()?.dataset.phase).toBe("done");
   });
 
-  it("r297 an expired protection on a selection that changed meanwhile: no call, asks for a new selection", async () => {
+  it("compatible an expired protection on a selection that changed meanwhile: no call, asks for a new selection", async () => {
     const { structured } = fakeApi();
     act(() => root!.render(h(Box, { initial: "please fix the login page" })));
     await flush();
@@ -947,7 +947,7 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     expect(panel()?.textContent).toContain("input-refinement.error.selectionMoved");
   });
 
-  it("r297 select-all is a selection: notes typed after it never reach a request (restart or 重新整理); adopting keeps them", async () => {
+  it("compatible select-all is a selection: notes typed after it never reach a request (restart or 重新整理); adopting keeps them", async () => {
     const { structured } = fakeApi();
     act(() => root!.render(h(Box, { initial: "fix the bug" })));
     await flush();
@@ -976,7 +976,7 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     expect(input().value).toBe("Fix the bug.\nprivate: token abc");
   });
 
-  it("r297 a whitespace-only selection: no request, a quiet hint, never the whole draft", async () => {
+  it("compatible a whitespace-only selection: no request, a quiet hint, never the whole draft", async () => {
     const { structured } = fakeApi();
     act(() => root!.render(h(Box, { initial: "fix   the bug" })));
     await flush();
@@ -987,7 +987,7 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     expect(panel()?.textContent).not.toContain("input-refinement.retry");
   });
 
-  it("r297 protection on an older v2 host (replies never carry it): a changed draft still gets a follow-up, without the field", async () => {
+  it("compatible protection on an older v2 host (replies never carry it): a changed draft still gets a follow-up, without the field", async () => {
     const { structured } = fakeApi();
     act(() => root!.render(h(Box, { initial: "fix the bug" })));
     await flush();
@@ -1049,7 +1049,7 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     expect(input().value).toBe("je pense que je pouvais apprendre rapidement");
   });
 
-  it("纠错学习 r297: a wider 取决于你的意思 replaces the whole clause, the change inside it shows as covered; dropped changes noted quietly", async () => {
+  it("纠错学习 compatible: a wider 取决于你的意思 replaces the whole clause, the change inside it shows as covered; dropped changes noted quietly", async () => {
     const { structured } = fakeApi();
     act(() => setLastTemplate("local", "grammar-learning-v1"));
     act(() => root!.render(h(Box, { initial: "je pense que je pouvais apprendre vite" })));
@@ -1077,7 +1077,8 @@ describe("v2 host (text-rewrite-v2): templates, 重新整理, 纠错学习", () 
     const items = [...host.querySelectorAll<HTMLElement>("[data-testid=input-refinement-corrections] li")];
     expect(items[0]!.dataset.coveredBy).toBe("2");
     expect(items[0]!.textContent).toContain('input-refinement.coveredBy {"n":2}');
-    expect(items[1]!.textContent).toContain("je pense que je pouvais → je pensais que je pouvais");
+    expect(items[1]!.textContent).toContain("je pense que je pouvais  je pensais que je pouvais");
+    expect(items[1]!.querySelector('[data-icon="to"]')).not.toBeNull();
     await press(input(), { key: "Enter" });
     expect(input().value).toBe("je pensais que je pouvais apprendre rapidement");
   });
@@ -1274,10 +1275,10 @@ describe("one-time migration of the local v1 route to a v2 host", () => {
     await loadTemplates("local", true);
     expect(patches).toEqual([]);
     expect(promptEnhancePrefs().migrated).toEqual({ local: true });
-    setHostRoute("samplehostb", { mode: "profile", profiles: ["p-claude"] });
-    await loadTemplates("samplehostb", false);
-    expect(patches).toEqual([{ hostId: "samplehostb", id: BUILT_IN, patch: { route: { mode: "profiles", candidates: [{ kind: "profile", profileId: "p-claude" }] } } }]);
-    expect(promptEnhancePrefs().migrated).toEqual({ local: true, samplehostb: true });
+    setHostRoute("remote", { mode: "profile", profiles: ["p-claude"] });
+    await loadTemplates("remote", false);
+    expect(patches).toEqual([{ hostId: "remote", id: BUILT_IN, patch: { route: { mode: "profiles", candidates: [{ kind: "profile", profileId: "p-claude" }] } } }]);
+    expect(promptEnhancePrefs().migrated).toEqual({ local: true, remote: true });
   });
 
   it("a refused or failed PATCH is not recorded: the next read tries again", async () => {
@@ -1303,9 +1304,9 @@ describe("one-time migration of the local v1 route to a v2 host", () => {
   });
 });
 
-// ── r298: one built-in 语法纠错, the old two as owner templates, a global Profile order ──────────────────────────
+// ── compatible: one built-in 语法纠错, the old two as owner templates, a global Profile order ──────────────────────────
 
-describe("global-routing host (text-rewrite-global-route)", () => {
+describe("compatible host (text-rewrite-global-route)", () => {
   const OWN = { mode: "profiles", candidates: [{ kind: "featureProfile", profileId: "fp-haiku" }] };
   const R298_TEMPLATES = [
     { id: "grammar-correction-v1", builtIn: true, kind: "correction", name: "语法纠错", prompt: "G", route: { mode: "agent", model: null, fallback: [] }, routeOverride: null },
@@ -1315,8 +1316,8 @@ describe("global-routing host (text-rewrite-global-route)", () => {
   const FEATURES = ["text-rewrite-v1", "text-rewrite-v2", "text-rewrite-global-route", "feature-profiles"];
   beforeEach(() => {
     v2Host.lists.set("local", structuredClone(R298_TEMPLATES));
-    globalRoutingHost.global = { mode: "agent", model: null, fallback: [] };
-    globalRoutingHost.calls.length = 0;
+    compatibleHost.global = { mode: "agent", model: null, fallback: [] };
+    compatibleHost.calls.length = 0;
     target.features = new Set(FEATURES);
   });
   afterEach(() => { v2Host.lists.clear(); setTemplateEdit(null); });
@@ -1326,7 +1327,7 @@ describe("global-routing host (text-rewrite-global-route)", () => {
     const tpl = (over: object) => parseRewriteTemplateList({ contractVersion: 2, templates: [{ ...R298_TEMPLATES[0], ...over }] })[0]!;
     expect(tpl({}).routeOverride).toBeNull();
     expect(tpl({ routeOverride: OWN }).routeOverride).toEqual(OWN);
-    expect(tpl({ routeOverride: undefined })).not.toHaveProperty("routeOverride"); // older hosts
+    expect(tpl({ routeOverride: undefined })).not.toHaveProperty("routeOverride"); // compatible hosts
     expect(tpl({ routeOverride: { mode: "nope" } })).not.toHaveProperty("routeOverride");
     // Built-ins first: 语法纠错, then the old IDs in host order.
     expect(parseRewriteTemplateList({ contractVersion: 2, templates: [R298_TEMPLATES[2], R298_TEMPLATES[1], R298_TEMPLATES[0]] }).map((t) => t.id)).toEqual(["grammar-correction-v1", "grammar-learning-v1", "prompt-enhance-v1"]);
@@ -1365,8 +1366,8 @@ describe("global-routing host (text-rewrite-global-route)", () => {
     act(() => document.querySelector<HTMLButtonElement>('[role=option][data-value="featureProfile:fp-small"]')!.click());
     click([...global.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "input-refinement.template.save"));
     await flush();
-    expect(globalRoutingHost.calls).toEqual([["patchTextRewriteRoute", { mode: "profiles", candidates: [{ kind: "featureProfile", profileId: "fp-small" }] }]]);
-    // An older host: exactly as before.
+    expect(compatibleHost.calls).toEqual([["patchTextRewriteRoute", { mode: "profiles", candidates: [{ kind: "featureProfile", profileId: "fp-small" }] }]]);
+    // An compatible host: exactly as before.
     act(() => root!.unmount());
     root = createRoot(host);
     target.features = new Set(["text-rewrite-v1", "text-rewrite-v2", "feature-profiles"]);
@@ -1379,7 +1380,7 @@ describe("global-routing host (text-rewrite-global-route)", () => {
   });
 
   it("template sub-page: 跟随全局 shows the global order read-only with a way there; 单独设置 edits; back to follow PATCHes null", async () => {
-    globalRoutingHost.global = { mode: "agent", model: null, fallback: [{ kind: "featureProfile", profileId: "fp-small" }] };
+    compatibleHost.global = { mode: "agent", model: null, fallback: [{ kind: "featureProfile", profileId: "fp-small" }] };
     act(() => setTemplateEdit({ hostId: "local", id: "grammar-correction-v1" }));
     act(() => root!.render(h(TemplateSettings)));
     await flush();
@@ -1395,7 +1396,7 @@ describe("global-routing host (text-rewrite-global-route)", () => {
     expect(host.querySelector("[data-testid=input-refinement-candidates]")).not.toBeNull();
     click(host.querySelector("[data-testid=input-refinement-template-save] button"));
     await flush();
-    expect(globalRoutingHost.calls.at(-1)).toEqual(["patchTextRewriteTemplate", "grammar-correction-v1", { route: { mode: "agent", model: null, fallback: [{ kind: "featureProfile", profileId: "fp-small" }] } }]);
+    expect(compatibleHost.calls.at(-1)).toEqual(["patchTextRewriteTemplate", "grammar-correction-v1", { route: { mode: "agent", model: null, fallback: [{ kind: "featureProfile", profileId: "fp-small" }] } }]);
 
     // A template with its own route: switching back to 跟随全局 PATCHes route null.
     act(() => setTemplateEdit({ hostId: "local", id: "grammar-learning-v1" }));
@@ -1404,7 +1405,7 @@ describe("global-routing host (text-rewrite-global-route)", () => {
     click(radio("input-refinement.template.followGlobal"));
     click(host.querySelector("[data-testid=input-refinement-template-save] button"));
     await flush();
-    expect(globalRoutingHost.calls.at(-1)).toEqual(["patchTextRewriteTemplate", "grammar-learning-v1", { route: null }]);
+    expect(compatibleHost.calls.at(-1)).toEqual(["patchTextRewriteTemplate", "grammar-learning-v1", { route: null }]);
   });
 
   it("a new template follows the global order by default and is created without a route", async () => {
@@ -1419,7 +1420,7 @@ describe("global-routing host (text-rewrite-global-route)", () => {
     setValue(host.querySelector<HTMLTextAreaElement>("textarea")!, "Do it.");
     click(host.querySelector("[data-testid=input-refinement-template-save] button"));
     await flush();
-    expect(globalRoutingHost.calls.at(-1)).toEqual(["createTextRewriteTemplate", { kind: "enhance", name: "我的模板", prompt: "Do it.", route: null }]);
+    expect(compatibleHost.calls.at(-1)).toEqual(["createTextRewriteTemplate", { kind: "enhance", name: "我的模板", prompt: "Do it.", route: null }]);
   });
 
   it("card and wand menu: 跟随全局 where it applies; the menu's model item opens the global order", async () => {

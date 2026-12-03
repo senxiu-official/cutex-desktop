@@ -11,7 +11,8 @@
 // window.search, §26; contract 1.20: pane.desktop Dock / useDockCount, PaneDesktopProps covered / tray —
 // the tray of shortcuts, canvas principles §7; contract 1.21: a `main.page` opens as its own pane in the focused
 // conversation's Shelf — services.ui.openPage / panes.open("page:<id>") — or, 页面打开位置 = 占用会话, over the
-// conversation column with its own page header, §24.4); contract 1.32: composer.action, §31.
+// conversation column with its own page header, §24.4); contract 1.32: composer.action, §31; contract 1.35:
+// project.page / project.overviewCard, §32.
 // Item component types live here; types.ts / host.ts stay React-free.
 import type { ComponentType, ReactNode } from "react";
 import type { MessageKey } from "../i18n";
@@ -284,7 +285,7 @@ export interface NavItem extends SlotItemBase {
   activePages?: readonly ItemId[]; // highlighted while one of these pages is open; default = target.page
   useTitleKey?(): MessageKey | null; // a live label (正在创建…); null = titleKey
   useHint?(): MessageKey | null; // a live tooltip line under the label (桌面: 点一下恢复布局); null = none
-  useBadge?(): { text?: string; dot?: boolean; title?: string; attention?: boolean } | null; // 「⚠ N」, red dot
+  useBadge?(): { text?: string; dot?: boolean; title?: string; attention?: boolean } | null; // 「N」 (attention: drawn with a warning icon), red dot
   Menu?: ComponentType; // drop-down beside the entry; not drawn since sidebar v5 (the entries are window-bar icons: use `menu`)
   /**
    * Sidebar v5 (design 040 §4.1, 2026-10-23): the entry's own menu, opened below its window-bar icon on right-click
@@ -1022,6 +1023,12 @@ export interface ProjectTabItem extends SlotItemBase {
   titleKey: MessageKey;
   Body: ComponentType<ProjectTabProps>;
   /**
+   * v1.34 (owner 2026-12-02, one project page): the segment the item lives in. Absent: 管理, a tab of its row (as
+   * before). "view": the 视图 segment's body (the first such item). "collab": a section of the 协作 segment, stacked
+   * under the core ones (titleKey is not shown as a tab; the Body draws its own section).
+   */
+  segment?: "view" | "collab";
+  /**
    * Optional: a short phrase for the overview's count line (「3 个成果」, a link to the tab); null = nothing
    * to say (still loading, none). A hook: called once per render of the overview, in its own boundary.
    */
@@ -1031,6 +1038,49 @@ export interface ProjectTabProps {
   /** The project's host (calls go there: services.daemonFor(hostId)). */
   hostId: string;
   projectId: string;
+}
+
+/**
+ * v1.35 (§32, owner 2026-12-03: others may later build add-ons for the project page): what a `project.page` /
+ * `project.overviewCard` component gets — a public, read-only summary of the project, nothing else (no daemon, no
+ * store). The same shape as the public package's.
+ */
+export interface ProjectSummaryView {
+  readonly hostId: string;
+  readonly projectId: string;
+  readonly name: string;
+  readonly badge: string;
+  readonly color: string;
+  /** Members, retired ones not counted. */
+  readonly memberCount: number;
+  readonly online: number;
+  readonly directorName: string | null;
+}
+export interface ProjectSlotProps extends ProjectSummaryView {
+  readonly narrow: boolean;
+  /** Another page of this project: a core page id or a `project.page` item's `page`. */
+  openPage(page: string): void;
+}
+
+/** v1.35 `project.page` (§32): a page of the project page, a tab after the core pages and the `project.tab` tabs. */
+export interface ProjectPageItem extends SlotItemBase {
+  // default unavailable "hide"
+  /** Stable deep-link name (`projects.page` param `tab`); unique, never a core page / tab name. */
+  page: string;
+  order: number;
+  titleKey: MessageKey;
+  icon?: Icon;
+  Body: ComponentType<ProjectSlotProps>;
+}
+
+/** v1.35 `project.overviewCard` (§32): a card on 概览 after the core sections; the page draws the title over it. */
+export interface ProjectOverviewCardItem extends SlotItemBase {
+  // default unavailable "hide"
+  order: number;
+  titleKey: MessageKey;
+  /** The heading's link to a page of this project; default text 「打开」. */
+  link?: { page: string; titleKey?: MessageKey };
+  Body: ComponentType<ProjectSlotProps>;
 }
 
 /** v1.4 `ref.target` (§19.9; dispatch lib/refServices.ts): the one provider of a module-defined ref kind. */
@@ -1110,6 +1160,9 @@ export interface SlotMap {
   "profile.fieldAction": ProfileFieldActionItem;
   // Contract 1.12: tabs of the 项目 page (§21).
   "project.tab": ProjectTabItem;
+  // Contract 1.35: a project's extra pages and 概览 cards (§32), public.
+  "project.page": ProjectPageItem;
+  "project.overviewCard": ProjectOverviewCardItem;
   // Contract 1.17: pane kinds (§24); side.component / main.page items derive theirs.
   "pane.kind": PaneKindItem;
   // Contract 1.18: the desktop layer behind the panes (§25).
@@ -1147,6 +1200,8 @@ export const SLOT_SPECS: { readonly [S in SlotId]: SlotSpec } = {
   "ref.target": { unavailable: "hide" },
   "profile.fieldAction": { unavailable: "hide" },
   "project.tab": { unavailable: "hide" },
+  "project.page": { unavailable: "hide" },
+  "project.overviewCard": { unavailable: "hide" },
   "pane.kind": { unavailable: "hide" },
   "pane.desktop": { unavailable: "hide" },
   "window.search": { unavailable: "hide" },

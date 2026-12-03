@@ -5,14 +5,13 @@
 // action id per confirmation, kept across a lost reply (the form is locked meanwhile).
 import { useState } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
-import { Button, Segmented, Select, TextInput } from "../../components/settings/Form";
-import { PA_TASKS, type PaAssistant, type PaRule, type PaTask, type PaTemplate } from "../../../../shared/personalAssistants";
+import { Button, Select } from "../../components/settings/Form";
+import { PA_TASKS, type PaAssistant, type PaTask, type PaTemplate } from "../../../../shared/personalAssistants";
 import { hostApi } from "../../lib/hostLists";
 import { assistantRefs, DEFAULT_RULE, keepsActionId, newActionId } from "../../lib/personalAssistants";
 import { paErrorText, projectName, projectSeat, sessionName, type PaHost } from "./paHooks";
-
-type Kind = PaRule["kind"];
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+import { useRuleDraft } from "./ruleDraft";
+import { RuleFields } from "./RuleFields";
 
 export function TemplateForm({ hostId, assistant, host, initial, onDone, onClose }: { hostId: string; assistant: PaAssistant; host: PaHost | undefined; /** Changing an existing one. */ initial?: PaTemplate; onDone(t: PaTemplate): void; onClose(): void }) {
   const { t } = useI18n();
@@ -21,19 +20,12 @@ export function TemplateForm({ hostId, assistant, host, initial, onDone, onClose
   const startRule = initial?.rule ?? DEFAULT_RULE;
   const [task, setTask] = useState<PaTask>((PA_TASKS as readonly string[]).includes(initial?.template?.task ?? "") ? (initial!.template!.task as PaTask) : "projectStatus");
   const [projectId, setProjectId] = useState(initial?.template?.projectRef.projectId ?? projects[0]?.projectId ?? "");
-  const [kind, setKind] = useState<Kind>(startRule.kind);
-  const [time, setTime] = useState(startRule.kind === "interval" ? "09:00" : startRule.time);
-  const [weekday, setWeekday] = useState(String(startRule.kind === "weekly" ? startRule.weekday : 1));
-  const [hours, setHours] = useState(String(startRule.kind === "interval" ? startRule.hours : 24));
+  const draft = useRuleDraft(startRule);
+  const { kind, rule } = draft;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<{ actionId: string; key: string } | null>(null);
   const seat = projectSeat(host, projectId);
-  const hoursN = Number(hours);
-  const rule: PaRule | null =
-    kind === "interval" ? (Number.isInteger(hoursN) && hoursN >= 1 && hoursN <= 24 * 366 ? { kind, hours: hoursN } : null)
-    : !TIME.test(time) ? null
-    : kind === "weekly" ? { kind, weekday: Number(weekday), time } : { kind, time };
   const ready = !!rule && !!projectId && !!seat?.sessionId && !busy && !!host?.online;
   const submit = async () => {
     if (!rule || !seat?.sessionId) return;
@@ -88,30 +80,7 @@ export function TemplateForm({ hostId, assistant, host, initial, onDone, onClose
       )}
       {row(
         t("personal-assistants.templates.form.rule"),
-        <div className="flex flex-wrap items-center gap-2" data-pa-template-rule={kind}>
-          <Segmented
-            value={kind}
-            onChange={setKind}
-            label={t("personal-assistants.templates.form.rule")}
-            disabled={busy || !!pending}
-            options={[
-              { value: "daily", label: t("personal-assistants.templates.form.daily") },
-              { value: "weekly", label: t("personal-assistants.templates.form.weekly") },
-              { value: "interval", label: t("personal-assistants.templates.form.interval") },
-            ]}
-          />
-          {kind === "weekly" && (
-            <Select value={weekday} onChange={setWeekday} width="w-24" label={t("personal-assistants.templates.form.weekly")} options={[1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: String(d), label: t(`personal-assistants.templates.weekday.${d}` as MessageKey) }))} disabled={busy || !!pending} />
-          )}
-          {kind === "interval" ? (
-            <span className="flex items-center gap-1">
-              <TextInput value={hours} onChange={(v) => setHours(v.replace(/\D/g, "").slice(0, 4))} width="w-16" mono label={t("personal-assistants.templates.form.hours")} disabled={busy || !!pending} />
-              <span className="text-caption/[inherit] text-subtle">{t("personal-assistants.templates.form.hours")}</span>
-            </span>
-          ) : (
-            <TextInput value={time} onChange={(v) => setTime(v.slice(0, 5))} width="w-20" mono placeholder="09:00" label={t("personal-assistants.templates.form.timeHint")} disabled={busy || !!pending} />
-          )}
-        </div>,
+        <RuleFields draft={draft} disabled={busy || !!pending} />,
         kind === "interval" ? undefined : t("personal-assistants.templates.form.timeHint"),
       )}
       {row(

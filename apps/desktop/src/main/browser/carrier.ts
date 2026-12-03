@@ -10,8 +10,9 @@ import { DEFAULT_BROWSER_CARRIER_FRAME_RATE, type BrowserCarrierFrameRate } from
  * app window is minimized / hidden / showing something else, so several agents can drive their
  * own tabs at once (spike: docs/research/browser-background-tabs-spike-20261018.md).
  *
- * Only main creates one, only for the agent partition (owner tabs never get one: their logins and
- * co-control stay on the visible-only webview path). The guest gets exactly the hardened webview
+ * Only main creates one: for an agent partition, and (owner 2026-12-02) for an owner identity's partition when an agent
+ * holds the tab — opened or claimed there, or handed over and needed while not on screen. An owner tab nobody holds
+ * stays on the visible webview path. The guest gets exactly the hardened webview
  * preferences (no preload, no Node, sandboxed, isolated) plus offscreen rendering; network,
  * popup, permission, download and certificate policy are the same session hooks every guest of
  * that partition passes (installBrowserSessionPolicy / hardenBrowserGuest, attributed by
@@ -29,9 +30,9 @@ export function browserCarrierScale(scaleFactor: number | undefined): number {
 }
 
 /** The exact preference bag (webview attach hardening + offscreen); never merged with caller input. */
-export function browserCarrierPreferences(hostId: string, scaleFactor?: number): WebPreferences {
+export function browserCarrierPreferences(hostId: string, scaleFactor?: number, agentIdentity?: string, identityId?: string): WebPreferences {
   const scale = browserCarrierScale(scaleFactor);
-  return { partition: browserPartition(hostId, "agent"), offscreen: scale === 1 ? true : { deviceScaleFactor: scale }, backgroundThrottling: false,
+  return { partition: identityId !== undefined ? browserPartition(hostId, "owner", identityId) : browserPartition(hostId, "agent", undefined, agentIdentity), offscreen: scale === 1 ? true : { deviceScaleFactor: scale }, backgroundThrottling: false,
     contextIsolation: true, sandbox: true, webSecurity: true,
     nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
     webviewTag: false, plugins: false, allowRunningInsecureContent: false,
@@ -39,6 +40,8 @@ export function browserCarrierPreferences(hostId: string, scaleFactor?: number):
 }
 export interface BrowserCarrier {
   readonly guest: WebContents;
+  /** The session partition the page runs in (its tab's own). */
+  readonly partition: string;
   /** 「后台网页帧率」 changed: applies at once to the running page. */
   setFrameRate(frameRate: BrowserCarrierFrameRate): void;
   /** Closes the page and its offscreen window. Idempotent. */
@@ -46,6 +49,10 @@ export interface BrowserCarrier {
 }
 export interface BrowserCarrierOptions {
   hostId: string;
+  /** The tab's agent-class identity (r308): its partition; absent = 「智能体共用（旧）」. */
+  agentIdentity?: string;
+  /** An owner identity's tab held by an agent (owner 2026-12-02): that identity's partition instead. */
+  identityId?: string;
   viewport: { width: number; height: number };
   /** The owner's display scale (the app window's screen): the page and its thumbnail render at it. */
   scaleFactor?: number;
@@ -61,7 +68,8 @@ export interface BrowserCarrierOptions {
 export function createBrowserCarrier(options: BrowserCarrierOptions): BrowserCarrier {
   const window = new BrowserWindow({ show: false, width: options.viewport.width, height: options.viewport.height, useContentSize: true,
     frame: false, skipTaskbar: true, fullscreenable: false, paintWhenInitiallyHidden: true, title: "",
-    webPreferences: browserCarrierPreferences(options.hostId, options.scaleFactor) });
+    webPreferences: browserCarrierPreferences(options.hostId, options.scaleFactor, options.agentIdentity, options.identityId) });
+  const partition = browserCarrierPreferences(options.hostId, options.scaleFactor, options.agentIdentity, options.identityId).partition!;
   markBackgroundWindow(window);
   const guest = window.webContents;
   const now = options.now ?? Date.now;
@@ -103,7 +111,37 @@ export function createBrowserCarrier(options: BrowserCarrierOptions): BrowserCar
     thumbTimer = setTimeout(emit, Math.max(0, lastThumb + BROWSER_THUMBNAIL_INTERVAL_MS - now()));
     thumbTimer.unref?.();
   });
-  return { guest, destroy, setFrameRate };
+  return { guest, partition, destroy, setFrameRate };
+}
+
+/**
+ * 演讲者视图's audience window (docs/design/presenter-view.md): the same hardened guest preferences as a carrier, but a
+ * visible ordinary window (no offscreen rendering) that can go full screen on the projector. It shows only the page:
+ * no menu, no Cutex content. Main hands an owner tab's page over to it and back (browser/install.ts startPresenter).
+ */
+export interface BrowserAudienceCarrier extends BrowserCarrier { readonly window: BrowserWindow }
+export function createBrowserAudienceCarrier(options: { hostId: string; identityId?: string; title: string; guard(guest: WebContents): void; onCloseRequest(): void }): BrowserAudienceCarrier {
+  const { offscreen: _offscreen, ...preferences } = browserCarrierPreferences(options.hostId, undefined, undefined, options.identityId);
+  const window = new BrowserWindow({ show: false, width: 1280, height: 720, useContentSize: true, title: options.title || "Cutex", backgroundColor: "#000000",
+    autoHideMenuBar: true, fullscreenable: true, webPreferences: { ...preferences, backgroundThrottling: false } });
+  window.setMenu(null);
+  // Not one of the app's windows (dialog parents, activate, notifications): it carries only the page.
+  markBackgroundWindow(window);
+  const guest = window.webContents;
+  let destroyed = false, closing = false;
+  const destroy = () => {
+    if (destroyed) return;
+    destroyed = true; closing = true;
+    try { if (!guest.isDestroyed()) guest.close({ waitForBeforeUnload: false }); } catch { /* Already gone. */ }
+    try { if (!window.isDestroyed()) window.destroy(); } catch { /* Already gone. */ }
+  };
+  // Closing the window ends the presentation (the page goes back to its tab) instead of closing the page.
+  window.on("close", event => { if (closing) return; event.preventDefault(); options.onCloseRequest(); });
+  guest.once("destroyed", destroy);
+  window.once("closed", destroy);
+  try { options.guard(guest); }
+  catch (error) { destroy(); throw error; }
+  return { guest, window, partition: preferences.partition!, destroy, setFrameRate: () => {} };
 }
 
 /** The CDP surface the dialog guard needs (a WebContents' debugger). */

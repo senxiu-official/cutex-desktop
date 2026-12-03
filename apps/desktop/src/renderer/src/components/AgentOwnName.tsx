@@ -11,7 +11,7 @@
 // restored separately under the new name, so a taken old name never makes it unrestorable). An agent without
 // an own name (cutex: not_formal_agent) has nothing to rename: only the log (empty: 还没有改过名).
 import { useState } from "react";
-import { AlertCircle, Check, ChevronDown, History, Loader2 } from "lucide-react";
+import { CircleAlert, Check, ChevronDown, History, LoaderCircle } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { renameErrorKey, FORMAL_NAME_MAX, type FormalRenameError, type FormalRenameRequest, type NameHistoryEvent } from "../../../shared/agentRename";
 import { formalNameProblem, holderNames, nameHistory, newRenameRequest, scopeProjectName, sendRename, sessionOf } from "../lib/agentRename";
@@ -126,7 +126,7 @@ export function AgentOwnName({ host, sessionId, ownName, revision, archived, onR
             className={FIELD} />
           <button type="button" disabled={sending} onClick={closeEdit} className={btn({ variant: "ghost" })}>{t("dialog.cancel")}</button>
           {sending ? (
-            <button type="button" disabled className={btn()}><Loader2 size={12} className="animate-spin" />{t("rename.sending")}</button>
+            <button type="button" disabled className={btn()}><LoaderCircle size={12} className="animate-spin" />{t("rename.sending")}</button>
           ) : (
             <ArmedButton shape={btnShape()} idle={btnFace()} testId="agent-own-name-apply" disabled={!!problem} resetKey={name}
               hint={t("rename.confirmHint", { name })} onConfirm={start}>
@@ -138,7 +138,7 @@ export function AgentOwnName({ host, sessionId, ownName, revision, archived, onR
 
       {editing && (shownProblem || failure) && (
         <p role="alert" className="mt-1.5 flex items-start gap-1.5 text-meta text-danger" data-testid="agent-own-name-error">
-          <AlertCircle size={13} className="mt-0.5 shrink-0" />
+          <CircleAlert size={13} className="mt-0.5 shrink-0" />
           <span className="min-w-0">
             {failure ? errorText(failure) : t(`rename.problem.${shownProblem}` as MessageKey)}
             {failure && retryable && <button type="button" onClick={retry} disabled={sending} className="ml-1.5 font-medium underline underline-offset-2 hover:text-foreground">{t("rename.retry")}</button>}
@@ -175,10 +175,10 @@ export function AgentOwnName({ host, sessionId, ownName, revision, archived, onR
             </ol>
           )}
           {!history.loading && !history.error && !history.events.length && <p className="px-2.5 py-2 text-meta text-subtle">{t("rename.historyEmpty")}</p>}
-          {history.loading && <p className="flex items-center gap-1.5 px-2.5 py-2 text-meta text-subtle"><Loader2 size={12} className="animate-spin" />{t("rename.historyLoading")}</p>}
+          {history.loading && <p className="flex items-center gap-1.5 px-2.5 py-2 text-meta text-subtle"><LoaderCircle size={12} className="animate-spin" />{t("rename.historyLoading")}</p>}
           {history.error && (
             <p className="flex items-center gap-1.5 px-2.5 py-2 text-meta text-danger">
-              <AlertCircle size={13} className="shrink-0" /><span className="min-w-0 flex-1">{t("rename.historyFailed", { message: history.error })}</span>
+              <CircleAlert size={13} className="shrink-0" /><span className="min-w-0 flex-1">{t("rename.historyFailed", { message: history.error })}</span>
               <button type="button" onClick={() => void loadHistory(history.before)} className={btn({ variant: "ghost", size: "sm" })}>{t("rename.retry")}</button>
             </p>
           )}

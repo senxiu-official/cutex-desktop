@@ -47,7 +47,7 @@ export function TaskTag({ taskId, assignmentId, title }: { taskId: string; assig
  * letter tile (components/Avatar `agent`): initials as the sidebar will give it, with `hint`'s project / model if known.
  * `realAvatar`: no effect since 2026-11-01 — every place draws an agent's real avatar (components/Avatar, rule A); kept for its callers.
  */
-export function Who({ id: ref, name, size = 16, quiet = false, realAvatar = false, hint, hostId: on }: { id: string | null; name: string | null; size?: number; quiet?: boolean; realAvatar?: boolean; hint?: AgentHint | null; /** Resolve and open on this host (a page outside a conversation, e.g. 审批); another host than the focus shows `@host`. */ hostId?: string }) {
+export function Who({ id: ref, name, label: shown, size = 16, quiet = false, realAvatar = false, hint, hostId: on, strong = false }: { /** An entity name inside running text or a one-line event: semibold (owner 2026-12-03); lists and headers leave it off. */ strong?: boolean; id: string | null; name: string | null; /** Shown instead of the session's name (the agent still resolves and opens by `id`), e.g. a personal assistant's configured name. */ label?: string | null; size?: number; quiet?: boolean; realAvatar?: boolean; hint?: AgentHint | null; /** Resolve and open on this host (a page outside a conversation, e.g. 审批); another host than the focus shows `@host`. */ hostId?: string }) {
   // `ref` may be a short session id from agent-facing tool text (`cutex.…3f9a1c`): resolved
   // against the sidebar; unknown or ambiguous = shown as text, not a link (lib/shortIds).
   const conv = useConvScope();
@@ -79,11 +79,11 @@ export function Who({ id: ref, name, size = 16, quiet = false, realAvatar = fals
     return (
       <span className={`inline-flex min-w-0 max-w-full items-center gap-1 ${quiet ? "" : "text-foreground"}`}>
         <SystemAvatar kind={system} size={size} />
-        <span className="truncate">{t(SYSTEM_SENDER_NAME[system])}</span>
+        <span className={`truncate${strong ? " font-semibold" : ""}`}>{t(SYSTEM_SENDER_NAME[system])}</span>
       </span>
     );
   }
-  const label = session?.displayName ?? name ?? ref;
+  const label = shown || (session?.displayName ?? name ?? ref);
   if (!label) return null;
   const agent = session ? null : { ...hint, hostId: hint?.hostId ?? host };
   // Not resolvable to a session here (deleted, archived beyond the list, not on that host): its letter tile, no link.
@@ -91,7 +91,7 @@ export function Who({ id: ref, name, size = 16, quiet = false, realAvatar = fals
     return (
       <span data-who="" className={`inline-flex min-w-0 max-w-full items-center gap-1 ${quiet ? "" : "text-foreground"}`} title={[label, ref].filter(Boolean).join("\n")}>
         <Avatar name={label} agent={agent} size={size} />
-        <span className="truncate">{label}</span>
+        <span className={`truncate${strong ? " font-semibold" : ""}`}>{label}</span>
         {hostMark}
       </span>
     );
@@ -106,7 +106,7 @@ export function Who({ id: ref, name, size = 16, quiet = false, realAvatar = fals
       className={`inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 hover:underline ${quiet ? "" : "text-foreground"}`}
     >
       <Avatar name={label} avatar={session?.avatar} seed={id} agent={agent} size={size} />
-      <span className="truncate">{label}</span>
+      <span className={`truncate${strong ? " font-semibold" : ""}`}>{label}</span>
       {hostMark}
     </span>
   );
@@ -117,7 +117,7 @@ export function Who({ id: ref, name, size = 16, quiet = false, realAvatar = fals
  * Enter opens its project page on `hostId`. A project the host's sidebar does not list shows `name` (or the id) with
  * a neutral folder icon, not a link.
  */
-export function ProjectRef({ hostId, projectId, name = null, quiet = false }: { hostId: string; projectId: string; name?: string | null; quiet?: boolean }) {
+export function ProjectRef({ hostId, projectId, name = null, quiet = false, strong = false }: { hostId: string; projectId: string; name?: string | null; quiet?: boolean; /** Inside running text: semibold (as Who `strong`). */ strong?: boolean }) {
   const { t } = useI18n();
   const project = useApp((s) => sidebarOf(s, hostId)?.projects?.projects.find((p) => p.project_id === projectId));
   const icons = useProjectIcons();
@@ -129,7 +129,7 @@ export function ProjectRef({ hostId, projectId, name = null, quiet = false }: { 
     return (
       <span data-project-ref="" className={`inline-flex min-w-0 max-w-full items-center gap-1 ${tone}`} title={title}>
         <Folder size={13} strokeWidth={1.75} className="shrink-0 text-subtle" aria-hidden />
-        <span className="truncate">{label}</span>
+        <span className={`truncate${strong ? " font-semibold" : ""}`}>{label}</span>
       </span>
     );
   const open = () => appServices.ui.openPage("projects.page", { project: projectId, ...hostPageParam(hostId) });
@@ -145,7 +145,7 @@ export function ProjectRef({ hostId, projectId, name = null, quiet = false }: { 
       className={`inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 hover:underline ${tone}`}
     >
       <ProjectBadge icon={projectIcon(icons, hostId, projectId)} badge={project.presentation.badge_label || label.slice(0, 1)} color={project.presentation.color} />
-      <span className="truncate">{label}</span>
+      <span className={`truncate${strong ? " font-semibold" : ""}`}>{label}</span>
       {otherHost && <span className="shrink-0 text-subtle">@{otherHost}</span>}
     </span>
   );

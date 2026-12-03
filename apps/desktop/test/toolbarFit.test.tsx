@@ -41,7 +41,10 @@ describe("fitToolbar (wrap decision)", () => {
     expect(fitToolbar(w(399), 0)).toBe(2);
     expect(fitToolbar(w(330), 0)).toBe(2);
     expect(fitToolbar(w(329), 0)).toBe(3);
-    expect(fitToolbar(w(10), 0)).toBe(3);
+    expect(fitToolbar(w(300), 0)).toBe(3);
+    // Narrower than the left group itself: both groups wrap their chips (Settings side by side at 150 %).
+    expect(fitToolbar(w(299), 0)).toBe(4);
+    expect(fitToolbar(w(10), 0)).toBe(4);
   });
 
   it("going back to a roomier step needs the hysteresis slack; tighter steps apply at once", () => {
@@ -59,7 +62,9 @@ describe("fitToolbar (wrap decision)", () => {
     expect(fitToolbar(w(330 + H), 3)).toBe(2);
     // A step can be skipped in either direction.
     expect(fitToolbar(w(2000), 3)).toBe(0);
-    expect(fitToolbar(w(100), 0)).toBe(3);
+    expect(fitToolbar(w(100), 0)).toBe(4);
+    expect(fitToolbar(w(300 + H - 1), 4)).toBe(4);
+    expect(fitToolbar(w(300 + H), 4)).toBe(3);
   });
 
   it("a countdown changing width around the edge does not flap the row", () => {

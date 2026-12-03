@@ -22,7 +22,6 @@ import {
   Type,
   Users,
   UserX,
-  UserPlus,
 } from "lucide-react";
 import type { MessageKey } from "../i18n";
 import { featuresOf, hostApi, sidebarOf, useApp } from "../store";
@@ -44,9 +43,14 @@ import { OWNER_ROTATION_FEATURE } from "../../../shared/directorRotation";
 import { OPTIONAL_DIRECTOR_FEATURE } from "./projectCreate";
 import { rotationRunningOn } from "./rotationProbe";
 import { projectTabsNow } from "./projectTabsView";
+import { projectPageTabs, tabIcon, tabId, tabTitleKey } from "./projectPages";
+import { projectAddonPagesNow } from "./projectAddonsView";
 import { isOwnerFeatures } from "../../../shared/users";
 import { projectMenuExtras } from "./projectMenuExtras";
+import { pausedProjectOf } from "./projectPause";
+import { projectResumeItem } from "./projectPauseMenu";
 import { EntityIcon } from "../components/EntityIcon";
+import { NewAgentIcon } from "../components/AgentIcons";
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 const ICON = 14;
@@ -69,6 +73,17 @@ export function idleStoppable(group: Pick<SidebarGroup, "online">): AgentRow[] {
 export function markedRows(group: Pick<SidebarGroup, "online" | "offline">, host: string): AgentRow[] {
   const marks = turnMarksOn(host);
   return [...group.online, ...group.offline].filter((r) => r.id in marks);
+}
+
+/**
+ * 打开项目页 › its pages (project page v2, owner 2026-12-03): 概览 · 成员 · 委托 · 成果 · 服务 · 记忆 · 设置, then any
+ * other module tab and `project.page` (v1.35) — the same list as the page's title bar (lib/projectPages).
+ */
+function projectPageSubmenu(projectId: string, host: string, t: T): MenuEntry[] {
+  return projectPageTabs(projectTabsNow(host), projectAddonPagesNow(host)).map((x) => {
+    const Glyph = tabIcon(x);
+    return { label: t(tabTitleKey(x)), icon: Glyph ? <Glyph size={14} /> : undefined, onSelect: () => openProjectPage(projectId, host, { tab: tabId(x) }) };
+  });
 }
 
 /** Opens the 项目 page of `projectId` on `host` (the focus host needs no param). */
@@ -160,13 +175,17 @@ export function projectMenu(group: SidebarGroup, workspaceRoot: string | null, c
   const rotating = !!director && host === focus && rotationRunningOn(host, group.id);
   // users: a non-owner connection may only look (no new agents, bulk stop, rename, Director changes).
   const owner = isOwnerFeatures(features);
+  // 恢复项目 while the project is paused (its members carry the pause; lib/projectPause), first: it is why nobody works.
+  const paused = project ? pausedProjectOf(app, host, group.id) : null;
   return [
+    paused && projectResumeItem(host, paused, t),
+    paused && "separator",
     // ── open ──
     project && {
       label: t("menu.openProjectPage"),
       icon: <FolderKanban size={ICON} />,
       onSelect: () => {},
-      submenu: projectTabsNow(host).map(({ tab, titleKey }) => ({ label: t(titleKey), onSelect: () => openProjectPage(group.id, host, { tab }) })),
+      submenu: projectPageSubmenu(group.id, host, t),
     },
     director && { label: t("menu.openDirector", { name: director.displayName }), icon: <EntityIcon entity={{ kind: "agent", id: director.cutexSessionId, name: director.displayName }} />, onSelect: () => void app.select(director.cutexSessionId, host) },
     { label: t("menu.allAgents"), icon: <Users size={ICON} />, onSelect: () => openAgentList(group.id, "online", host) },
@@ -217,20 +236,20 @@ export function projectMenu(group: SidebarGroup, workspaceRoot: string | null, c
     // Device-local (prefs `projectRemarks`): needs no project summary from the daemon.
     project && { label: t("remark.menu"), icon: <StickyNote size={ICON} />, info: t("remark.tooltip"), onSelect: () => void editProjectRemark(group.id, host, name, t) },
     // 添加成员… / 指定·更换主管…: the project page's agent tab with its picker open (param pick).
-    owner && summary && { label: `${t("projects.addMember")}…`, icon: <UserPlus size={ICON} />, onSelect: () => openProjectPage(group.id, host, { tab: "agents", pick: "add" }) },
+    owner && summary && { label: `${t("projects.addMember")}…`, icon: <NewAgentIcon size={ICON} />, onSelect: () => openProjectPage(group.id, host, { tab: "members", pick: "add" }) },
     owner && summary && (director ? features.has(OWNER_ROTATION_FEATURE) : !directorId && features.has(OPTIONAL_DIRECTOR_FEATURE)) && {
       label: t(director ? "projects.changeDirector" : "projects.pickDirector"),
       icon: <Crown size={ICON} />,
       disabled: rotating,
       title: rotating ? t("projects.directorRotating") : undefined,
-      onSelect: () => openProjectPage(group.id, host, { tab: "agents", pick: "director" }),
+      onSelect: () => openProjectPage(group.id, host, { tab: "members", pick: "director" }),
     },
     // 轮换主管… (owner-rotation): the dialog lives on the project page, whose rotation store follows the focus host only.
     // A running rotation stays openable here (the dialog then shows its progress).
     owner && director && host === focus && features.has(OWNER_ROTATION_FEATURE) && {
       label: t("projects.rotation.menu"),
       icon: <ArrowRightLeft size={ICON} />,
-      onSelect: () => openProjectPage(group.id, host, { tab: "agents", rotate: "1" }),
+      onSelect: () => openProjectPage(group.id, host, { tab: "members", rotate: "1" }),
     },
     // 清除主管 (project-optional-director): confirms in place (click twice); the agent stays a member.
     owner && director && features.has(OPTIONAL_DIRECTOR_FEATURE) && {

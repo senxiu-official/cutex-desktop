@@ -68,9 +68,15 @@ const tabOperations: Schema[] = [
   object({ kind: literal('tab.release') }),
 ];
 const list = object({ kind: literal('tabs.list') });
-const open = object({ kind: literal('tabs.open'), url });
+// browser-identities-v1 (relay only, negotiated connections): `identity` names the browser identity of the new tab
+// ("own" default | "once" | an owner identity id or exact name); main resolves it and checks the identity's access.
+const plain = (maxLength: number): Schema => ({ ...text(maxLength, 1), pattern: '^[^\\u0000-\\u001f\\u007f]+$' });
+const open = object({ kind: literal('tabs.open'), url, identity: plain(64) }, ['identity']);
 const claim = object({ kind: literal('tabs.claim') });
-export const browserOperationSchema: Schema = { oneOf: [...tabOperations, list, open, claim] };
+// Direct claim (browser-identities-v1): main picks an owner tab in an identity open to the caller and grants it.
+const claimDirect = object({ kind: literal('tabs.claim'), reason: plain(1000), urlHint: url }, ['urlHint']);
+const identitiesList = object({ kind: literal('identities.list') });
+export const browserOperationSchema: Schema = { oneOf: [...tabOperations, list, open, claim, claimDirect, identitiesList] };
 export const browserRequestSchema: Schema = { oneOf: [
   object({ ...requestContext, ...target, operation: { oneOf: tabOperations } }, ['turnId', 'tabRef']),
   object({ ...requestContext, operation: { oneOf: [list, open] } }, ['turnId']),
@@ -79,7 +85,11 @@ export const browserRequestSchema: Schema = { oneOf: [
 // url: a link's target / an image's source (browser-page-links-v1 hosts only).
 const pageNode = object({ ref: identifier, role: text(MAX_ROLE_CODE_POINTS), name: text(MAX_NODE_TEXT_CODE_POINTS),
   value: text(MAX_NODE_TEXT_CODE_POINTS), truncated: literal(true), url }, ['value', 'truncated', 'url']);
-const tabSummary = object({ guestId: identifier, url, title: text(4096), pageGeneration: generation, tabRef: identifier }, ['tabRef']);
+// identity: browser-identities-v1 hosts only.
+const tabIdentity: Schema = { oneOf: [object({ kind: literal('owner'), name: text(40, 1) }), object({ kind: { enum: ['own', 'once'] } })] };
+const tabSummary = object({ guestId: identifier, url, title: text(4096), pageGeneration: generation, tabRef: identifier, identity: tabIdentity }, ['tabRef', 'identity']);
+const identityEntry = object({ id: identifier, kind: { enum: ['owner', 'own', 'once'] }, name: text(40, 1), confirmSends: { type: 'boolean' },
+  signedInSites: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 253, pattern: '^\\.?[A-Za-z0-9.-]+$' }, maxItems: 50 } }, ['signedInSites']);
 const snapshotFields = { pageGeneration: generation, snapshotId: generation, url,
   nodes: { type: 'array', items: pageNode, maxItems: MAX_SNAPSHOT_NODES } as Schema, truncated: { type: 'boolean' } as Schema };
 const screenshotFields = { kind: literal('tab.screenshot'), pageGeneration: generation, mimeType: { enum: ['image/png', 'image/jpeg'] } as Schema,
@@ -108,6 +118,7 @@ const results: Schema[] = [
   // loadState: staged open (cutex design 059); sent only to hosts with browser-open-stages-v1.
   object({ kind: literal('tabs.open'), tab: tabSummary, loadState: { enum: ['loading', 'loaded'] } }, ['loadState']),
   object({ kind: literal('tabs.claim'), tab: tabSummary }),
+  object({ kind: literal('identities.list'), identities: { type: 'array', items: identityEntry, maxItems: 66 } }),
 ];
 export const browserOperationResultSchema: Schema = { oneOf: results };
 export const browserResultSchema: Schema = { oneOf: [

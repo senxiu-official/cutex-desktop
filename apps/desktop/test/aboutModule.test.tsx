@@ -7,7 +7,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ opened: [] as string[], state: { daemon: { kind: "disconnected" }, hosts: null, features: new Set<string>(), openSettings: () => {} } as Record<string, unknown> }));
+const fx = vi.hoisted(() => ({ version: "0.1.2", opened: [] as string[], state: { daemon: { kind: "disconnected" }, hosts: null, features: new Set<string>(), openSettings: () => {} } as Record<string, unknown> }));
 
 vi.mock("../src/renderer/src/bridge", () => ({
   api: { openExternal: (url: string) => void fx.opened.push(url), capabilities: () => Promise.resolve(null) },
@@ -25,7 +25,7 @@ vi.mock("../src/renderer/src/store", async (importOriginal) => ({
 }));
 vi.mock("../src/renderer/src/lib/update", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useUpdateStatus: () => ({ state: "idle", current: { commit: "abcdef1234567", committedAt: "2026-10-16T09:30:00Z", version: "0.1.2" } }),
+  useUpdateStatus: () => ({ state: "idle", current: { commit: "abcdef1234567", committedAt: "2026-10-16T09:30:00Z", version: fx.version } }),
 }));
 vi.mock("../src/renderer/src/lib/runtimePackagesView", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -41,6 +41,7 @@ vi.mock("../src/renderer/src/modules/Outlet", async () => {
 });
 
 const { AboutPage } = await import("../src/renderer/src/components/settings/AppSettings");
+const { BUNDLED_CHANGELOG } = await import("../src/renderer/src/modules/about/changelog");
 const { BUNDLED_KNOWN_ISSUES, ABOUT_LINKS } = await import("../src/renderer/src/modules/about/knownIssues");
 const { parseKnownIssues } = await import("../src/shared/knownIssues");
 const { applyTerms, DEFAULT_TERMS } = await import("../src/renderer/src/lib/terms");
@@ -53,13 +54,20 @@ const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
 
 describe("about module", () => {
   it("shows the bundled changelog with the installed version open and marked", () => {
+    const newest = BUNDLED_CHANGELOG.releases[0]!.version;
+    fx.version = newest;
     const page = renderToStaticMarkup(h(AboutPage));
+    fx.version = "0.1.2";
     expect(page).toContain('data-changelog=""');
     expect(page).toContain('data-release="0.1.3"');
     expect(page).toContain('data-release="0.1.2"');
-    // 0.1.2 is installed (the mocked update status): its entry is expanded and badged.
-    expect(page).toMatch(/aria-expanded="true" aria-controls="changelog-0\.1\.2"/);
+    // The newest release is installed (the mocked update status): its entry is expanded and badged.
+    expect(page).toContain(`aria-expanded="true" aria-controls="changelog-${newest}"`);
     expect(page).toContain("about.changelog.installed");
+    // A build whose version label lags this list (it bundles newer releases): nothing badged, the newest open.
+    const lagging = renderToStaticMarkup(h(AboutPage));
+    expect(lagging).not.toContain("about.changelog.installed");
+    expect(lagging).toContain(`aria-expanded="true" aria-controls="changelog-${newest}"`);
     expect(page).toContain(`title="https://github.com/senxiu-official/cutex-desktop/blob/release/CHANGELOG.md"`);
   });
 

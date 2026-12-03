@@ -2,7 +2,7 @@
 // that Profile's own catalog, the reasoning effort (kept by default), a preview with ticks, one in-place confirm, then a
 // result per agent. Rules and routes: lib/batchModel. Mounted once (components/Overlays).
 import { useEffect, useMemo } from "react";
-import { Check, Loader2, Replace, X } from "lucide-react";
+import { Check, LoaderCircle, Replace, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { isImeComposing } from "../lib/ime";
 import { useOwnerWindow } from "../lib/ownerContext";
@@ -14,7 +14,7 @@ import { EntitySelect } from "./EntitySelect";
 import { EntityMention } from "./EntityIcon";
 import { tNodes } from "../lib/textNodes";
 import { sidebarOf, useApp } from "../store";
-import { claudeAliasLabels, claudeCatalogChoices, looksClaude } from "../lib/claudeModels";
+import { claudeAliasLabels, claudeCatalogChoices, looksClaude } from "@cutex-desktop/cutex-client/models";
 import { effortAppliesNextTurn } from "../lib/effortNextTurn";
 import { Checkbox } from "./settings/Form";
 import { ArmedButton } from "./ArmedButton";
@@ -184,7 +184,7 @@ function OpenBatchModelDialog() {
                 testId="batch-model-apply"
                 onConfirm={() => void applyBatch(ticked)}
               >
-                {(busy || s.pendingReads > 0) && <Loader2 size={13} className="animate-spin" />}
+                {(busy || s.pendingReads > 0) && <LoaderCircle size={13} className="animate-spin" />}
                 {s.pendingReads > 0 ? t("batchModel.readingRuntimes") : t("batchModel.apply", { n: ticked.length })}
               </ArmedButton>
             </>

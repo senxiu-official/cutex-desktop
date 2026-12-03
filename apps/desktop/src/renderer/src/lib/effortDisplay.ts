@@ -1,9 +1,9 @@
 // Reasoning effort as shown (owner 2026-11-20, docs/design/024-model-list.md 三): an explicit level (低 / 中 / 高 …),
 // never 「默认」. Without a reliable value, or on a model without levels, 「—」 with the tooltip 未上报 / 不支持.
 // Context / compaction 「默认（约 X）」 labels are not affected. The host's wire fields are read in
-// shared/modelResolution; this file only decides what is shown.
+// cutex-client models/modelResolution; this file only decides what is shown.
 import type { MessageKey } from "../i18n";
-import { readReasoningResolution, type ReasoningResolution, type SkippedChoice } from "../../../shared/modelResolution";
+import { readReasoningResolution, rowResolution, type ReasoningResolution, type SkippedChoice } from "@cutex-desktop/cutex-client/models";
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
@@ -62,7 +62,6 @@ export function unsetChoice(t: T, shown: EffortShown | null): string {
 }
 
 /** A Profile catalog row's resolution (`reasoningEffort`); null on an older host. */
-export const rowResolution = (row: { reasoningEffort?: unknown } | null | undefined): ReasoningResolution | null => readReasoningResolution(row?.reasoningEffort);
 
 /**
  * A new agent / chat with no level picked: the host's resolution for that Profile row when it gives one (owner

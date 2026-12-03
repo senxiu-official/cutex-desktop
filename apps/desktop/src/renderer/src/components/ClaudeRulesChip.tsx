@@ -16,7 +16,7 @@ import { CircleHelp, Crown, Plus, ShieldCheck, SquareTerminal, X } from "lucide-
 import type { ClaudePermissionRules } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { CLAUDE_CODE_SOURCES_FEATURE } from "../lib/claudeCodeSources";
-import { claudeRulesChipShown, claudeToolsOff } from "../lib/claudePermissionModes";
+import { claudeRulesChipShown, claudeToolsOff } from "@cutex-desktop/cutex-client/permissions";
 import { featuresOf, useApp } from "../store";
 import { convApi, useConvScope } from "../lib/conversationScope";
 import { ClaudeCodeSourcesNote } from "./ClaudeCodeSourcesNote";

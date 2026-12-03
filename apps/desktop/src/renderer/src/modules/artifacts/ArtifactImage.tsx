@@ -2,7 +2,7 @@
 // object URL that is revoked when the view leaves it. A big one shows its progress; one over
 // IMAGE_PREVIEW_PROMPT_BYTES waits for 仍然打开 (or 用系统应用打开 on this computer).
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import type { ArtifactVersion } from "../../../../shared/artifactStore";
 import { SideImage } from "../../components/SideImage";
 import { useI18n } from "../../i18n";
@@ -75,7 +75,7 @@ export function ArtifactImage({ hostId, name, typed, version }: { hostId: string
   return (
     <div className="m-2 flex flex-col gap-1.5 text-xs text-subtle" role="status" data-artifact-image-loading>
       <span className="flex items-center gap-2">
-        <Loader2 size={13} className="animate-spin" aria-hidden />
+        <LoaderCircle size={13} className="animate-spin" aria-hidden />
         {big ? t("artifacts.image.loading", { done: formatBytes(p?.done ?? 0), total: formatBytes(p?.total ?? version.bytes) }) : t("artifacts.loading")}
       </span>
       {big && <progress className="h-1.5 w-full max-w-80 accent-accent" value={p?.done ?? 0} max={Math.max(p?.total ?? version.bytes, 1)} aria-label={t("artifacts.image.loadingLabel")} />}

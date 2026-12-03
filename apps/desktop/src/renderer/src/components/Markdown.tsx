@@ -24,11 +24,11 @@ import { useDevicePixelRatio } from "../lib/pixelRatio";
 import { Image as ImageIcon } from "lucide-react";
 import { defaultComponents, defaultRehypePlugins, Streamdown } from "streamdown";
 import type { FsFile } from "../../../shared/ipc";
-import { baseName, escapeFileHref, HOST_FILE_READ_FEATURE, resolveFileHref, rootFor, scopeFor, scopeKey, unescapeFileHref, writtenWindowsPath } from "../lib/workspace";
+import { baseName, escapeFileHref, HOST_FILE_READ_FEATURE, resolveFileHref, scopeKey, unescapeFileHref, writtenWindowsPath } from "../lib/workspace";
 import { useHostHome } from "../lib/hostHome";
 import { LOCAL_HOST_ID } from "../../../shared/hosts";
 import { hostApi, useApp } from "../store";
-import { convFeaturesOf, convNotify, useConvHost, useConvScope, useConvSession, useConvSidebar } from "../lib/conversationScope";
+import { convFeaturesOf, convNotify, useConvHost, useConvScope, useConvWorkspace } from "../lib/conversationScope";
 import { useSelectionMenu } from "../lib/useSelectionMenu";
 import { api } from "../bridge";
 import { useI18n } from "../i18n";
@@ -41,7 +41,7 @@ import { useUiPrefs } from "../lib/prefs";
 import { openHostPath, openPath } from "../lib/sideOpen";
 import { escapeCutexHref, parseCutexLink, unescapeCutexHref } from "../lib/cutexLinks";
 import { CutexImage, CutexLink } from "./CutexLink";
-import { parseAgentMention } from "../lib/agentMentions";
+import { parseAgentMention } from "@cutex-desktop/cutex-client/mentions";
 import { AgentMentionChip } from "./AgentMentionChip";
 import { openAgentInScope } from "../lib/scopedAgentOpen";
 import { CodeBlockScope, fenceLanguage } from "../lib/codeBlockScope";
@@ -105,7 +105,6 @@ const rehypePlugins = [
 // remount (switching back to a session) skips the parse. Never while streaming: the text changes.
 const staticRehypePlugins = [...rehypePlugins, createHastCachePlugin()];
 const SAFE_EXTERNAL = /^(https?:|mailto:)/i;
-
 
 /**
  * A file link rendered without a navigable href (the click is ours; middle-click / drag can never
@@ -189,8 +188,7 @@ function useFileLink(href: string | undefined): FileLink | null {
   // Outside a conversation pane (a side chat, a note): opens target the scoped agent and host, not the selected one.
   const source = useContext(MarkdownOpenSource);
   // The conversation's agent / host (lib/conversationScope; elsewhere: the selected agent's).
-  const sidebar = useConvSidebar();
-  const selectedId = useConvSession();
+  const { scope, root } = useConvWorkspace();
   const conv = useConvScope();
   const hostRead = useApp((s) => convFeaturesOf(conv, s).has(HOST_FILE_READ_FEATURE));
   // The open agent's host (it may not be the focus host).
@@ -199,8 +197,6 @@ function useFileLink(href: string | undefined): FileLink | null {
   const { t } = useI18n();
   const home = useHostHome(!inert && !scoped && !!href && /^~(?=$|[\\/])/.test(href));
   if (!href || inert) return null;
-  const scope = scopeFor(sidebar, selectedId);
-  const root = scope ? rootFor(sidebar, scope) : null;
   const ref = resolveFileHref(href, root, home);
   if (!ref) return null;
   if (!relativeFiles && !ABSOLUTE_PATH.test(ref.path)) return null;

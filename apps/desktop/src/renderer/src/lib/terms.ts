@@ -83,6 +83,12 @@ export function autoPlural(one: string): string {
 }
 
 const isZhLocale = (locale: TermLocale) => locale === "zh-CN" || locale === "zh-Hant-CN";
+/**
+ * Whether a language has a plural form of the terms (Settings → 通用 → 术语 shows the 复数 field only then). Without one
+ * (zh, ja, ko) the plural is always the singular, whatever plural is stored: a preset (Maid: 「Lady's Maid」) leaves one,
+ * hidden, and it must never outlive an edited singular (owner 2026-11-29: the 个人助理 group read 「Lady's Maid」 in zh).
+ */
+export const termHasPlural = (locale: TermLocale): boolean => !locale.startsWith("zh") && !locale.startsWith("ja") && !locale.startsWith("ko");
 const isEnLocale = (locale: TermLocale) => locale === "en" || locale === "en-AU";
 
 /** The effective terms for a locale: overrides over defaults; en plural derived from a custom singular. */
@@ -93,9 +99,9 @@ export function resolveTerms(overrides: TermOverrides, locale: TermLocale): Term
     const base = id === "subagent" ? subagentDefault(out.agent, locale) : DEFAULT_TERMS[locale][id];
     const o = overrides[locale]?.[id] ?? {};
     const one = clean(o.one) ?? base.one;
-    // zh / ja have no plural; en derives one; the other languages reuse a custom singular as the
-    // plural unless the plural field is set too (each default carries its own real plural).
-    const many = clean(o.many) ?? (isEnLocale(locale) ? (clean(o.one) ? autoPlural(one) : base.many) : isZhLocale(locale) ? one : clean(o.one) ?? base.many);
+    // zh / ja / ko have no plural (termHasPlural): the singular; en derives one; the other languages reuse a custom
+    // singular as the plural unless the plural field is set too (each default carries its own real plural).
+    const many = !termHasPlural(locale) ? one : clean(o.many) ?? (isEnLocale(locale) ? (clean(o.one) ? autoPlural(one) : base.many) : clean(o.one) ?? base.many);
     out[id] = { one, many };
   }
   return out;

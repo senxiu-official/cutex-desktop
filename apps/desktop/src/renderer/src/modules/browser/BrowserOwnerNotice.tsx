@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, ExternalLink, ShieldAlert, X } from "lucide-react";
+import { Download, ExternalLink, Eye, ShieldAlert, X } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { browserErrorKey } from "./browserState";
 import { ownerNoticeHost, type BrowserOwnerNotice as Notice } from "./ownerNotices";
@@ -30,12 +30,17 @@ export function BrowserOwnerNotice({ notice, open, disabled }: Props) {
     finally { busy.current = false; if (active.current) setPending(false); }
   }
   const host = ownerNoticeHost(notice.url);
+  // 「显示这个标签」(owner 2026-12-02): detail is the agent's name.
+  const agent = notice.kind === "show" ? notice.detail || host : "";
   const text = notice.kind === "certificate" ? t("browser.ownerNotice.certificate", { host })
-    : notice.kind === "download" ? t("browser.ownerNotice.download", { file: notice.detail ?? host }) : t("browser.ownerNotice.popup", { host });
-  const action = t(notice.kind === "certificate" ? "browser.ownerNotice.certificateOpen" : notice.kind === "download" ? "browser.ownerNotice.downloadOpen" : "browser.ownerNotice.popupOpen");
+    : notice.kind === "download" ? t("browser.ownerNotice.download", { file: notice.detail ?? host })
+    : notice.kind === "show" ? t("browser.ownerNotice.show", { agent }) : t("browser.ownerNotice.popup", { host });
+  const action = t(notice.kind === "certificate" ? "browser.ownerNotice.certificateOpen" : notice.kind === "download" ? "browser.ownerNotice.downloadOpen"
+    : notice.kind === "show" ? "browser.ownerNotice.showOpen" : "browser.ownerNotice.popupOpen");
   const hint = notice.kind === "certificate" ? t("browser.ownerNotice.certificateHint", { url: notice.url, fingerprint: notice.detail ?? "" })
+    : notice.kind === "show" ? t("browser.ownerNotice.showHint", { url: notice.url, agent })
     : t(notice.kind === "download" ? "browser.ownerNotice.downloadHint" : "browser.ownerNotice.popupHint", { url: notice.url });
-  const Icon = notice.kind === "certificate" ? ShieldAlert : notice.kind === "download" ? Download : ExternalLink;
+  const Icon = notice.kind === "certificate" ? ShieldAlert : notice.kind === "download" ? Download : notice.kind === "show" ? Eye : ExternalLink;
   return <div data-browser-owner-notice={notice.kind} data-browser-owner-notice-id={notice.id} role="status"
     className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-surface-2 py-1 pr-1.5 pl-3 text-xs text-muted">
     <Icon size={13} aria-hidden="true" className="shrink-0 text-subtle" />

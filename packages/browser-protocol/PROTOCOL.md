@@ -79,8 +79,10 @@ into provider requests. Creation/selection acknowledgements never grant control.
 | Operation | Target / input | Success payload |
 | --- | --- | --- |
 | `tabs.list` | No guest/lease | Allowed tab summaries only |
-| `tabs.open` | No guest/lease; URL | New tab summary only; no lease |
+| `tabs.open` | No guest/lease; URL; optional `identity` (relay, browser-identities-v1) | New tab summary only; no lease |
 | `tabs.claim` | Reserved owner-origin selection; guestId, optional tabRef | Selected tab summary only; no lease |
+| `tabs.claim` (direct, relay) | No guest/lease; `reason`, optional `urlHint` (browser-identities-v1) | Selected owner tab summary; main grants before replying |
+| `identities.list` (relay) | No guest/lease (browser-identities-v1) | Identities the caller may use: id, kind, name, confirmSends, optional signedInSites |
 | `tab.snapshot` | guestId + leaseId + pageGeneration | URL, generation, snapshotId, AX nodes with opaque refs, required `truncated` |
 | `tab.find` | Same target; bounded accessibility query | Same observation shape, at most 100 nodes |
 | `tab.act` | Same target; discriminated action below | Current pageGeneration; not proof of business success |
@@ -101,6 +103,11 @@ success results reject `leaseId`, including a lease smuggled into the tab summar
 The I2c developer MCP exposes the eventual nine-tool vocabulary, including find, open
 and claim, but open/claim return `unsupported_operation`; they do not create a new
 grant path or implement I3 approvals.
+
+`browser-identities-v1` (relay only): `tabs.open.identity`,
+the direct `tabs.claim {reason, urlHint?}`, `identities.list`, and the optional tab summary `identity`
+(`{kind: "owner", name}` | `{kind: "own" | "once"}`). Protocol version stays 1; the fields only cross a negotiated
+connection.
 
 ### I2c action and query input
 

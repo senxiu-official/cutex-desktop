@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
-import { Button } from "./settings/Form";
+import { Button, InfoTip } from "./settings/Form";
 import type { RuntimePruneClaudeProcesses, RuntimePruneKind, RuntimePrunePlan, RuntimePruneVersion } from "../../../shared/runtimes";
 import type { SidebarSnapshot } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { captureHostAction } from "../lib/hostSwitch";
 import { useHostData } from "../lib/useHostScope";
 import { EMPTY_PRUNE, pruneRuntimeVersions, refreshRuntimePrune, runtimePruneEnabled, useRuntimePruneStore, watchRuntimePrune } from "../lib/runtimePruneStore";
-import { CLAUDE_PROCESS_LIST_MAX, claudeProcessInspection, pruneTotalSize, pruneVersionSize, runtimeBytes, runtimePruneReason } from "../lib/runtimePruneView";
+import { CLAUDE_PROCESS_LIST_MAX, claudeProcessInspection, pruneOutcomeSummary, pruneTotalSize, pruneVersionLabel, pruneVersionSize, RUNTIME_PRUNE_RECHECK_TIMEOUT, RUNTIME_PRUNE_RECHECK_UNAVAILABLE, runtimeBytes, runtimePruneReason, shownPruneReasons } from "../lib/runtimePruneView";
 
 /** Keyed by host + kind by its parent, so a target change cannot carry a confirmation across. */
-export function RuntimeCleanup({ hostId, kind }: { hostId: string; kind: RuntimePruneKind }) {
+/** `archivedOnly`: releases only archived agents pin (RuntimeGroup); their 「pinned」 reads 已保留（被已归档 … 使用）. */
+export function RuntimeCleanup({ hostId, kind, archivedOnly }: { hostId: string; kind: RuntimePruneKind; archivedOnly?: ReadonlySet<string> }) {
   const { t } = useI18n();
   const data = useHostData(hostId);
   const enabled = data?.daemon.kind === "connected" && runtimePruneEnabled(hostId);
@@ -28,25 +29,36 @@ export function RuntimeCleanup({ hostId, kind }: { hostId: string; kind: Runtime
   const ask = (versions: RuntimePruneVersion[]) => { if (plan) setConfirm({ plan, versions, current: captureHostAction(hostId) }); };
   if (!enabled) return null;
   const rows = outcome?.result.results.filter(r => outcome.plan.versions.some(v => v.id === r.id && v.kind === kind)) ?? [];
+  const versionOf = (id: string) => outcome?.plan.versions.find(v => v.id === id);
+  const releaseOf = (id: string) => versionOf(id)?.release;
+  const labelOf = (id: string) => { const v = versionOf(id); return v ? pruneVersionLabel(v) : undefined; };
+  const reason = (release: string | undefined, r?: string) => t(r === "pinned" && release && archivedOnly?.has(release) ? "runtimes.prune.archivedOnly" : runtimePruneReason(r));
+  const summary = pruneOutcomeSummary(rows);
   return <div className="flex flex-col gap-2 border-t border-border/60 pt-2 text-xs" data-runtime-cleanup={kind} aria-busy={pending || loading}>
     <div className="flex flex-wrap items-center gap-2">
       {/* Actions are buttons like everywhere else in Settings (they were bare blue / grey words). */}
       {/* Without a plan there is nothing to count: 正在检查… while it loads (it read 清理（0）), no button after a timeout. */}
       {(plan || loading || pending) && <Button disabled={pending || loading || !candidates.length} onClick={() => ask(candidates)}>{pending ? t("runtimes.prune.pending") : loading ? t("runtimes.prune.checking") : t("runtimes.prune.action", { n: candidates.length })}</Button>}
       {timedOut && !loading
-        ? <><span role="status" data-prune-timeout="" className="text-muted">{t("runtimes.prune.timeout")}</span><Button disabled={pending} onClick={() => void refreshRuntimePrune(hostId)}>{t("runtimes.prune.retry")}</Button></>
+        ? <><span role="status" data-prune-timeout="" className="text-muted">{t("runtimes.prune.timeout")}<InfoTip id={`runtime-prune-timeout-${kind}`}>{t("runtimes.prune.timeoutInfo")}</InfoTip></span><Button disabled={pending} onClick={() => void refreshRuntimePrune(hostId)}>{t("runtimes.prune.retry")}</Button></>
         : <Button disabled={pending || loading} onClick={() => void refreshRuntimePrune(hostId)}>{t("runtimes.prune.refresh")}</Button>}
       {inspectionBlocked && <span role="status" data-prune-inspection-blocked="" className="text-subtle">{t("runtimes.prune.inspection_failed")}</span>}
     </div>
     {unresolved && <ClaudeProcessHint inspection={unresolved} sidebar={data?.sidebar ?? null} />}
     {valid && <div className="flex flex-col gap-2 rounded border border-border p-2" data-prune-confirm="">
       <p>{t("runtimes.prune.confirm", { n: confirm.versions.length, size: pruneTotalSize(confirm.versions, t) })}</p>
-      <ul className="max-h-40 overflow-auto">{confirm.versions.map(v => <li key={v.id} className="break-all">{v.release}{v.version && v.version !== v.release ? ` · ${v.version}` : ""} · {pruneVersionSize(v, t)}</li>)}</ul>
+      <ul className="max-h-40 overflow-auto">{confirm.versions.map(v => <li key={v.id} className="break-all">{pruneVersionLabel(v)} · {pruneVersionSize(v, t)}</li>)}</ul>
       <div className="flex gap-3"><button className="rounded px-2 py-1 text-danger enabled:hover:bg-hover disabled:opacity-50" disabled={pending || loading} onClick={() => { const c = confirm; setConfirm(null); void pruneRuntimeVersions(hostId, c.plan, c.versions.map(v => v.id), c.current); }}>{t("runtimes.prune.delete")}</button><button disabled={pending} onClick={() => setConfirm(null)}>{t("runtimes.prune.cancel")}</button></div>
     </div>}
-    {error && <p role="alert" className="text-danger">{t("runtimes.prune.error")}</p>}
-    {rows.length > 0 && <div role="status"><p>{t("runtimes.prune.freed", { size: runtimeBytes(rows.reduce((n, r) => n + r.freedBytes, 0)) })}</p><ul>{rows.map(r => <li key={r.id}>{outcome!.plan.versions.find(v => v.id === r.id)?.release} · {r.status === "deleted" ? t("runtimes.prune.deleted") : t(r.status === "refused" ? "runtimes.prune.refused" : "runtimes.prune.failed")} {r.status !== "deleted" && t(runtimePruneReason(r.reason))}</li>)}</ul></div>}
-    {versions.length > 0 && <details><summary className="cursor-pointer text-muted">{t("runtimes.prune.plan")}</summary><ul className="mt-2 flex flex-col gap-2">{versions.map(v => <li key={v.id} className="flex flex-wrap items-center gap-2"><span className="break-all font-mono">{v.release}{v.version && v.version !== v.release ? ` · ${v.version}` : ""}</span><span className="text-muted">{pruneVersionSize(v, t)}</span>{v.canPrune ? <button className="text-accent disabled:opacity-50" disabled={pending || loading} onClick={() => ask([v])}>{t("runtimes.prune.delete")}</button> : <span className="text-subtle">{v.blockedReasons.length ? v.blockedReasons.map(r => t(runtimePruneReason(r))).join(" · ") : t("runtimes.prune.unknown")}</span>}</li>)}</ul></details>}
+    {error && <p role="alert" className="text-danger">{t(error.includes(RUNTIME_PRUNE_RECHECK_TIMEOUT) ? "runtimes.prune.recheckTimeout" : error.includes(RUNTIME_PRUNE_RECHECK_UNAVAILABLE) ? "runtimes.prune.recheckUnavailable" : "runtimes.prune.error")}</p>}
+    {/* Owner 2026-12-01: a partial cleanup says what it did; a version the host kept is 已保留, not an error. */}
+    {rows.length > 0 && <div role="status" data-prune-outcome="">
+      <p>{[t("runtimes.prune.summary", { n: summary.deleted, size: runtimeBytes(summary.freedBytes) }), summary.kept > 0 && t("runtimes.prune.summaryKept", { n: summary.kept }), summary.failed > 0 && t("runtimes.prune.summaryFailed", { n: summary.failed })].filter(Boolean).join(t("runtimes.prune.summarySep"))}</p>
+      {/* Kept and failed versions stay in view; the deleted ones (EVA: 18 at once) fold under the summary. */}
+      <ul>{rows.filter(r => r.status !== "deleted").map(r => <li key={r.id} data-prune-result={r.status} className={r.status === "failed" ? "text-danger" : undefined}>{labelOf(r.id)} · {r.status === "refused" ? t("runtimes.prune.kept", { reason: reason(releaseOf(r.id), r.reason) }) : `${t("runtimes.prune.failed")} ${reason(releaseOf(r.id), r.reason)}`}</li>)}</ul>
+      {summary.deleted > 0 && <details data-prune-deleted=""><summary className="cursor-pointer text-muted">{t("runtimes.prune.deletedList", { n: summary.deleted })}</summary><ul className="mt-1">{rows.filter(r => r.status === "deleted").map(r => <li key={r.id} data-prune-result="deleted">{labelOf(r.id)} · {t("runtimes.prune.deleted")}</li>)}</ul></details>}
+    </div>}
+    {versions.length > 0 && <details><summary className="cursor-pointer text-muted">{t("runtimes.prune.plan")}</summary><ul className="mt-2 flex flex-col gap-2">{versions.map(v => <li key={v.id} className="flex flex-wrap items-center gap-2"><span className="break-all font-mono">{pruneVersionLabel(v)}</span><span className="text-muted">{pruneVersionSize(v, t)}</span>{v.canPrune ? <button className="text-accent disabled:opacity-50" disabled={pending || loading} onClick={() => ask([v])}>{t("runtimes.prune.delete")}</button> : <span className="text-subtle">{v.blockedReasons.length ? shownPruneReasons(v.blockedReasons).map(r => reason(v.release, r)).join(" · ") : t("runtimes.prune.unknown")}</span>}</li>)}</ul></details>}
   </div>;
 }
 

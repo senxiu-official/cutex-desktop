@@ -10,7 +10,7 @@ import { MoreHorizontal } from "lucide-react";
 import { useI18n } from "../i18n";
 import { openMenuAbove } from "../lib/contextMenu";
 import { ownerWindowOf, resizeObserverFor } from "../lib/ownerWindow";
-import { edgeKeys, hiddenOverflow, moreBottom, moreKeys, nestStickTops, planStack, spanStickHeaders, stuckAt, type EdgeHeader } from "../lib/rosterStick";
+import { coverKeys, edgeKeys, lineKeys, hiddenOverflow, moreBottom, moreKeys, nestStickTops, planStack, spanStickHeaders, stuckAt, type EdgeHeader } from "../lib/rosterStick";
 
 /** The height of the 「+N」 row (a header row's height). */
 const MORE_HEIGHT = 28;
@@ -47,6 +47,8 @@ export function RosterStick() {
     const win = ownerWindowOf(holder);
     const Timeline = (win as unknown as { ScrollTimeline?: TimelineCtor }).ScrollTimeline;
     const running = new Map<HTMLElement, Animation>();
+    // The band's edge line of each stacking header (styles.css: its ::after) and each 项目 title's cover.
+    const bands: Animation[] = [];
     // 「+N」: the list's scroll listener while there are left-out groups.
     let unscroll: (() => void) | null = null;
     let raf = 0;
@@ -123,11 +125,26 @@ export function RosterStick() {
       if (nav) nestStickTops(nav, Timeline ? (g) => stack.under[g.dataset.stickGroup ?? ""] ?? 0 : undefined);
       // Group titles span the list edge to edge (lib/rosterStick spanStickHeaders).
       if (nav) spanStickHeaders(nav);
-      const key = JSON.stringify([headers.map((h) => [h.id, idOf(headerOf(h.section)), h.system, h.top, h.height, h.section.dataset.stickLabel]), listHeight, maxScroll]);
+      // 项目 titles (CSS sticky inside their block, under --stick-top): where each leaves its place, for its cover.
+      const projects = nav && box ? [...nav.querySelectorAll<HTMLElement>('[data-stick="project"]')].flatMap((header) => {
+        const cover = header.querySelector<HTMLElement>(":scope > [data-stick-cover]");
+        const block = header.parentElement;
+        if (!cover || !block) return [];
+        const style = win.getComputedStyle(block);
+        const padTop = parseFloat(style.paddingTop) || 0, padBottom = parseFloat(style.paddingBottom) || 0;
+        // The block's box is not moved by its sticky title: its top is the title's place (the title is its first child).
+        const top = Math.round(block.getBoundingClientRect().top - box.top + nav.scrollTop - nav.clientTop + (block.clientTop || 0) + padTop);
+        const stickTop = parseFloat(block.style.getPropertyValue("--stick-top")) || 0;
+        const group = block.closest<HTMLElement>("section[data-stick-group]")?.dataset.stickGroup ?? "";
+        return [{ cover, top, stickTop, room: block.clientHeight - padTop - padBottom - header.offsetHeight, height: header.offsetHeight, group }];
+      }) : [];
+      const key = JSON.stringify([headers.map((h) => [h.id, idOf(headerOf(h.section)), h.system, h.top, h.height, h.section.dataset.stickLabel]),
+        projects.map((p) => [idOf(p.cover), p.top, p.stickTop, p.room, p.group]), listHeight, maxScroll]);
       if (key === last) return;
       last = key;
       for (const a of running.values()) a.cancel();
       running.clear();
+      for (const a of bands.splice(0)) a.cancel();
       for (const el of stacked) delete el.dataset.stacked;
       stacked.clear();
       unscroll?.();
@@ -143,7 +160,8 @@ export function RosterStick() {
         if (keys) moreSlide = { timeline, keys };
         // Already shown (a new plan while it is up): its new slide now; a 「+N」 still to mount gets it as it mounts.
         attachMore();
-        for (const slot of stack.slots) {
+        const titleOf = (slot: (typeof stack.slots)[number] | undefined) => (slot ? { header: headers.find((x) => x.id === slot.id)!, slot } : null);
+        for (const [i, slot] of stack.slots.entries()) {
           const h = headers.find((x) => x.id === slot.id)!;
           const header = headerOf(h.section);
           if (!header) continue;
@@ -157,6 +175,18 @@ export function RosterStick() {
             { timeline, fill: "both", easing: "linear" } as KeyframeAnimationOptions & { timeline: AnimationTimeline },
           );
           running.set(header, animation);
+          // The stuck band's edge line (owner 2026-12-03 「无缝的黑条」): only where the band meets the rows, never between two
+          // stuck titles; while one of its 项目 titles is stuck under it, that title's cover has the line instead.
+          const covers = projects.filter((p) => p.group === h.id && p.room > 0).map((p): [number, number] => [p.top - p.stickTop, p.top - p.stickTop + p.room + p.height]);
+          const line = lineKeys(titleOf(slot)!, titleOf(stack.slots[i - 1]), titleOf(stack.slots[i + 1]), listHeight, maxScroll, covers);
+          if (line) bands.push(header.animate(line.map((k) => ({ opacity: k.opacity, transform: `translateY(${k.y}px)`, offset: k.offset })),
+            { timeline, fill: "both", easing: "linear", pseudoElement: "::after" } as KeyframeAnimationOptions & { timeline: AnimationTimeline }));
+        }
+        // A 项目 title's cover, likewise only while it is stuck under its group's stack.
+        for (const p of projects) {
+          const keys = coverKeys(p.top, p.stickTop, p.room, maxScroll);
+          if (keys) bands.push(p.cover.animate(keys.map((k) => ({ opacity: k.opacity, offset: k.offset })),
+            { timeline, fill: "both", easing: "linear" } as KeyframeAnimationOptions & { timeline: AnimationTimeline }));
         }
       }
       if (stack.more === null || !stack.overflow.length) return void setMore(null);
@@ -220,6 +250,7 @@ export function RosterStick() {
       mutate.disconnect();
       unscroll?.();
       for (const a of running.values()) a.cancel();
+      for (const a of bands.splice(0)) a.cancel();
       moreAnimation?.animation.cancel();
       attachMoreRef.current = () => {};
       for (const el of stacked) delete el.dataset.stacked;

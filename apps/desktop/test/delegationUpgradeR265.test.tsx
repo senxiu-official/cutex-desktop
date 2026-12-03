@@ -27,7 +27,7 @@ describe("r265 additive compatibility (not the broad legacy mode)", () => {
     const container = document.createElement("div"), root = createRoot(container);
     act(() => root.render(h(DelegationsPage, { params: { agent: "existing-agent" } })));
     expect(container.querySelector('[data-testid="existing-delegation-list"]')?.textContent).toBe("existing asks/views list");
-    expect(fx.list).toHaveBeenLastCalledWith({ agent: "existing-agent", actions: false });
+    expect(fx.list).toHaveBeenLastCalledWith({ agent: "existing-agent" });
     expect(container.querySelector("button")).toBeNull();
     expect(fx.openPage).not.toHaveBeenCalled();
     act(() => root.unmount());

@@ -3,7 +3,8 @@
 // A main without the identities service answers unsupported_operation: `supported` stays false and the UI shows
 // today's single (default) identity.
 import { create } from "zustand";
-import { bridge } from "../../bridge";
+import { browserIdentityBridge } from "../../lib/browserIdentityAccess";
+import { browserIdentityCss } from "../../lib/browserIdentityLook";
 import {
   DEFAULT_BROWSER_IDENTITY_ID, DEFAULT_BROWSER_IDENTITY_PREFS,
   type BrowserIdentityBridge, type BrowserIdentityEvent, type BrowserIdentityPrefs, type BrowserIdentityState, type BrowserIdentitySyncState, type BrowserIdentityView,
@@ -30,10 +31,8 @@ export const useCleanupLater = create<{ keys: ReadonlySet<string>; later(key: st
 /** Which identity the Settings sub-pages (identity / passwords) show; null = the default one. */
 export const useIdentityPage = create<{ id: string | null }>(() => ({ id: null }));
 
-export const identityBridge = (): BrowserIdentityBridge | undefined => bridge.browser?.identities ?? previewBridge();
-/** Dev preview only (mock.ts `?browserIdentities`): the in-memory identities while the preview has no browser bridge. */
-const previewBridge = (): BrowserIdentityBridge | undefined =>
-  import.meta.env.DEV && typeof window !== "undefined" ? (window as { __cutexPreviewBrowserIdentities?: BrowserIdentityBridge }).__cutexPreviewBrowserIdentities : undefined;
+/** Main's identity bridge (lib/browserIdentityAccess: also the dev preview's in-memory one, mock.ts `?browserIdentities`). */
+export const identityBridge = (): BrowserIdentityBridge | undefined => browserIdentityBridge();
 
 const errorCode = (e: unknown): string => {
   const raw = e instanceof Error ? e.message : String(e);
@@ -112,5 +111,4 @@ export function useIdentity(id: string | undefined | null): BrowserIdentityView 
 }
 
 /** The CSS colour of an identity (theme variable; light / dark pairs in styles.css); undefined = untinted. */
-export const identityColor = (view: Pick<BrowserIdentityView, "color"> | undefined): string | undefined =>
-  view?.color ? `var(--identity-${view.color})` : undefined;
+export const identityColor = (view: Pick<BrowserIdentityView, "color"> | undefined): string | undefined => browserIdentityCss(view?.color);

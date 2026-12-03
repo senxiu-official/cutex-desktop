@@ -38,9 +38,10 @@ afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; div?.r
 it("offers all four presets only on capable persistent managed services", () => {
   const choice = menu().find(entry => entry.label === "services.idleStop")!;
   expect(Array.isArray(choice.submenu)).toBe(true);
-  const children = choice.submenu as { label: string; info: string; onSelect(): void }[];
+  const children = choice.submenu as { label: string; info: string; checked?: boolean; onSelect(): void }[];
   expect(children.every(child => child.info === "services.idleStop.hint")).toBe(true);
-  expect(children.map(child => child.label)).toEqual(["services.idleStop.1h", "services.idleStop.24h", "services.idleStop.7d", "✓ services.idleStop.forever"]);
+  expect(children.map(child => child.label)).toEqual(["services.idleStop.1h", "services.idleStop.24h", "services.idleStop.7d", "services.idleStop.forever"]);
+  expect(children.map(child => !!child.checked)).toEqual([false, false, false, true]);
   children[0]!.onSelect(); expect(f.patch).toHaveBeenCalledWith("web", { idleStopPreset: "1h" }); expect(f.action).not.toHaveBeenCalled();
   for (const service of [view({ runtime: "external" }), view({ runtime: "static" }), view({ lifetime: "ephemeral" }), view({ archived: true }), view({ youMayManage: false })])
     expect(menu(service).some(entry => entry.label === "services.idleStop")).toBe(false);

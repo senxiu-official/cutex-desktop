@@ -16,6 +16,14 @@ import { Tag } from "../Tag";
 import { Button, Details, Section, SettingRow, TextInput, Toggle } from "./Form";
 import { useKimiAccountList } from "../../lib/kimiAccounts";
 import { KimiAccountSelect } from "./KimiAccountSelect";
+import { AntigravityStatusBlock } from "./AntigravityStatus";
+import { useAntigravityStatus } from "../../lib/antigravityStatus";
+
+/** An Antigravity-kind Profile (r308): the host's Google sign-in, its state and 刷新; nothing to enter here. */
+function AntigravityCredential() {
+  const state = useAntigravityStatus();
+  return <AntigravityStatusBlock state={state} />;
+}
 
 /** A Kimi-kind Profile (r266): its credential is a Kimi account; changing it applies to new agents only. */
 function KimiCredential({ detail, accountId, busy, onPick }: { detail: ProfileDetail; accountId: string | null; busy: boolean; onPick(id: string): void }) {
@@ -136,6 +144,7 @@ export function ProfileCredentialSection({ detail, onChanged }: { detail: Profil
         {cred.source === "claudeAccount" && cred.claudeAccountId && <ClaudeShared accountId={cred.claudeAccountId} profile={detail.id} />}
         {(cred.source === "kimiAccount" || detail.cliKind === "kimi") && <KimiCredential detail={detail} accountId={cred.kimiAccountId ?? detail.kimiAccount ?? null} busy={busy} onPick={(id) => void run({ kimiAccount: id }, t("variants.credential.kimiChanged"))} />}
         {cred.source === "chatgptLogin" && <p className="py-1 text-xs text-subtle">{t("variants.credential.chatgptHint")}</p>}
+        {(cred.source === "antigravitySubscription" || detail.cliKind === "antigravity") && <AntigravityCredential />}
         {dsh && (
           <Details label={t("variants.credential.advanced")}>
             <SettingRow agents="next" source="host" label={t("variants.credential.useEnv")} hint={t("variants.credential.envHint")}>
@@ -154,7 +163,7 @@ export function ProfileCredentialSection({ detail, onChanged }: { detail: Profil
             )}
           </Details>
         )}
-        {cred.source !== "claudeAccount" && cred.source !== "kimiAccount" && <p className="py-1 text-xs text-subtle" data-credential-affects={agents}>{agents ? t("variants.credential.affects", { n: agents }) : t("variants.credential.affectsNone")}</p>}
+        {cred.source !== "claudeAccount" && cred.source !== "kimiAccount" && cred.source !== "antigravitySubscription" && <p className="py-1 text-xs text-subtle" data-credential-affects={agents}>{agents ? t("variants.credential.affects", { n: agents }) : t("variants.credential.affectsNone")}</p>}
         {status && <p role="status" className={`py-1 text-xs ${status.error ? "text-danger" : "text-ok-text"}`}>{status.text}</p>}
       </div>
     </Section>

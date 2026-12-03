@@ -1,7 +1,20 @@
-import { DEFAULT_BROWSER_IDENTITY_ID, isBrowserIdentityId } from "../../../../shared/browserIdentity";
+import { AGENT_IDENTITY_KEY, DEFAULT_BROWSER_IDENTITY_ID, isBrowserIdentityId, isListedIdentityId, LEGACY_AGENT_IDENTITY_ID, ONCE_IDENTITY_KEY } from "../../../../shared/browserIdentity";
 import { browserCursorView } from "../../../../shared/browserCursor";
 // Passive, host-scoped metadata only. Reading a tab never opens a guest or starts a poll.
-import { BROWSER_ZOOM_BOUNDS, type BrowserTabView } from "../../../../shared/browser";
+import { BROWSER_ZOOM_BOUNDS, type BrowserTabIdentityView, type BrowserTabView } from "../../../../shared/browser";
+
+/** r308: the tab's identity for its label — owner (a listed identity), own (an ag- key) or once (no id); a bounded name. */
+function tabIdentityView(v: BrowserTabView["identity"]): BrowserTabIdentityView | undefined {
+  if (!v || typeof v.name !== "string") return undefined;
+  const name = browserTitle(v.name).slice(0, 80);
+  if (v.kind === "owner" && isListedIdentityId(v.id)) return Object.freeze({ kind: "owner", id: v.id, name });
+  if (v.kind === "own" && typeof v.id === "string" && AGENT_IDENTITY_KEY.test(v.id)) return Object.freeze({ kind: "own", id: v.id, name });
+  if (v.kind === "once") return Object.freeze({ kind: "once", name });
+  return undefined;
+}
+/** An agent-class identity key: legacy-agent, ag- or once- (absent: legacy-agent). */
+const agentIdentityKey = (v: unknown): string | undefined =>
+  typeof v === "string" && (v === LEGACY_AGENT_IDENTITY_ID || AGENT_IDENTITY_KEY.test(v) || ONCE_IDENTITY_KEY.test(v)) ? v : undefined;
 import { browserError, browserTitle, MAX_BROWSER_INPUT, safeBrowserFavicon, safeBrowserUrl } from "./browserState";
 import { browserLoginOrigin } from "./loginHint";
 import { nextBlockedNavigation } from "./blockedNavigation";
@@ -33,6 +46,8 @@ export function createBrowserCache() {
         pool: view.pool === "agent" ? "agent" : "owner",
         // 浏览器身份 of an owner tab (absent: the default identity; never for the agent pool).
         browserIdentityId: view.pool !== "agent" && isBrowserIdentityId(view.browserIdentityId) && view.browserIdentityId !== DEFAULT_BROWSER_IDENTITY_ID ? view.browserIdentityId : undefined,
+        agentIdentity: agentIdentityKey(view.agentIdentity),
+        identity: tabIdentityView(view.identity),
         desktopLoopback: view.desktopLoopback === true ? true : undefined,
         lease: view.lease ? Object.freeze({ ...view.lease }) : undefined,
         confirmedOpen: view.confirmedOpen,
@@ -43,6 +58,10 @@ export function createBrowserCache() {
         control: view.control ? Object.freeze({ grantee: view.control.grantee, state: view.control.state, operating: view.control.operating }) : undefined,
         carrier: view.carrier === "background" ? "background" : undefined,
         handover: view.handover === true ? true : undefined,
+        // 演讲者视图 (owner tabs only).
+        presenter: view.pool !== "agent" && (view.presenter === "available" || view.presenter === "active" || view.presenter === "returning" || view.presenter === "page") ? view.presenter : undefined,
+        presenterDisplayLost: view.pool !== "agent" && view.presenter === "page" && view.presenterDisplayLost === true ? true : undefined,
+        presenterWindow: view.pool !== "agent" && view.presenter === "page" && view.presenterWindow === true ? true : undefined,
         media: view.media && (view.media.playing || view.media.audible || view.media.muted)
           ? Object.freeze({ playing: view.media.playing === true, audible: view.media.audible === true, muted: view.media.muted === true }) : undefined,
         loginOrigin: view.pool === "agent" ? browserLoginOrigin(view.url, view.loginOrigin) : null,

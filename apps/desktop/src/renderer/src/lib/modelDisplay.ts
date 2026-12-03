@@ -90,7 +90,7 @@ export function entryName(profile: string | null | undefined, id: string | null 
   return names.get(profile)?.[id] ?? null;
 }
 
-/** Names Claude alias / mode ids (lib/claudeModels claudeAliasName, registered by i18n); null = not one. */
+/** Names Claude alias / mode ids (cutex-client models/claudeModels claudeAliasName, registered by i18n); null = not one. */
 let aliasNamer: ((id: string) => string | null) | null = null;
 export function setAliasNamer(fn: ((id: string) => string | null) | null): void {
   aliasNamer = fn;

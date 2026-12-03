@@ -10,9 +10,11 @@ import type { MessageKey } from "../i18n";
 import { taskTag } from "./tasks";
 import { hostKey } from "./hostKeys";
 import { attentionOffOn, useHostAttentionVersion } from "./hostAttention";
-import { useOutOfScopeAttention } from "./hostLists";
+import { useHostsWithFeature, useOutOfScopeAttention } from "./hostLists";
 import { needItems, type NeedItem } from "./needItems";
-import { assistantNeedItems, withAssistantNeeds } from "./assistantNeeds";
+import { assistantNeedItems, withAssistantAttention } from "./assistantNeeds";
+import { attentionOn } from "./hostAttention";
+import { PA_ATTENTION_FEATURE } from "../../../shared/personalAssistants";
 import { usePa } from "./personalAssistantStore";
 import { errorKey, needFingerprint, pruneStoredDismissals, runtimeErrorFingerprint, useDismissals } from "./needsYouDismiss";
 import { useScopedAttention, useScopedSidebar } from "./scopedSidebarView";
@@ -48,8 +50,13 @@ export function useNeedsYouView() {
   // 个人助理 requests waiting for the owner, on the hosts in view (lib/assistantNeeds).
   const paHosts = usePa((s) => s.byHost);
   const inScope = scoped.scope.ids as readonly string[] | undefined;
-  const paItems = useMemo(() => assistantNeedItems(paHosts, inScope ?? [focus], dismissals), [paHosts, inScope, focus, dismissals]);
-  const items = useMemo(() => withAssistantNeeds(agentItems, paItems), [agentItems, paItems]);
+  const paScope = inScope ?? [focus];
+  // cutex r305 hosts file the requests as 需要你 items themselves: counted once (lib/assistantNeeds withAssistantAttention).
+  const capableKey = useHostsWithFeature(paScope, PA_ATTENTION_FEATURE);
+  const items = useMemo(() => {
+    const capable = new Set(capableKey ? capableKey.split("\n") : []);
+    return withAssistantAttention({ agentItems, byHost: paHosts, hosts: paScope, dismissals, capable: (h) => capable.has(h), stateOf: attentionOn });
+  }, [agentItems, paHosts, paScope.join("\n"), dismissals, capableKey, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
   // Dismissals whose need or runtime error is gone or changed go (a new one shows the item again).
   useEffect(() => {
     const current = new Map<string, string>();

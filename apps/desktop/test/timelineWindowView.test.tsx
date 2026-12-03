@@ -5,7 +5,7 @@ import { act, createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => ({
-  decide: vi.fn(), limit: 50, notes: {} as Record<string, any>, state: { selectedId: "s1", selectedHost: null, hosts: null, sessions: {}, backgroundItems: {}, outbox: {}, features: new Set<string>(), byHost: {} } as Record<string, unknown>,
+  decide: vi.fn(), limit: 50, markdown: 0, notes: {} as Record<string, any>, state: { selectedId: "s1", selectedHost: null, hosts: null, sessions: {}, backgroundItems: {}, outbox: {}, features: new Set<string>(), byHost: {} } as Record<string, unknown>,
 }));
 
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, bridge: { on: () => {} }, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
@@ -34,7 +34,7 @@ vi.mock("../src/renderer/src/lib/prefs", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/renderer/src/lib/prefs")>();
   return { ...original, useUiPrefs: () => ({ ...original.useUiPrefs(), timelineTurns: fx.limit }) };
 });
-vi.mock("../src/renderer/src/components/Markdown", () => ({ Markdown: ({ text }: { text: string }) => h("span", null, text) }));
+vi.mock("../src/renderer/src/components/Markdown", () => ({ Markdown: ({ text }: { text: string }) => { fx.markdown++; return h("span", null, text); } }));
 vi.mock("../src/renderer/src/components/OwnerNotifyCard", async () => {
   const { SafetyBlockCard } = await import("../src/renderer/src/components/SafetyBlockCard");
   return { OwnerNotifyCard: ({ notificationId, hostId }: { notificationId: string; hostId: string }) => {
@@ -51,6 +51,7 @@ const { record, delivery } = await import("../src/renderer/src/lib/inputLedger/t
 const { applyInputLedgerSnapshot, emptyInputLedgerSession } = await import("../src/renderer/src/lib/inputLedger/alignment");
 const { viewKey } = await import("../src/renderer/src/lib/viewKey");
 const { useFocusRequest } = await import("../src/renderer/src/lib/focusRequest");
+const { ALL_FIRST_TURNS, FILL_BATCH, FILL_QUIET_MS } = await import("../src/renderer/src/lib/allTurnsFill");
 const { OWNER_NOTIFY_FEATURE } = await import("../src/shared/ownerNotify");
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const mounted: Array<{ root: ReturnType<typeof createRoot>; host: HTMLDivElement }> = [];
@@ -216,5 +217,94 @@ describe("safety decision focus", () => {
     await show();
     expect(useFocusRequest.getState().request).toBe(request);
     expect(fx.state.notify).not.toHaveBeenCalled();
+  });
+});
+
+// 「全部」 (timelineTurns 0) on a long history (perf 2026-12-01, lib/allTurnsFill): the newest turns first, the rest in
+// background batches; input pauses them; a selection or an agent switch never mounts a stale or partial window.
+describe("「全部」 fills in the background", () => {
+  const shownTurns = (host: HTMLElement) => new Set([...host.querySelectorAll<HTMLElement>("[data-turn-id]")].map(el => el.dataset.turnId)).size;
+  const tick = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms); }); };
+
+  it("draws the newest turns at once, then every turn in batches", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 0;
+      const { host, show } = mount(fixture(1, { turns: 100, replies: 200 }), { readOnly: true });
+      await show();
+      expect(shownTurns(host)).toBe(ALL_FIRST_TURNS);
+      await tick(20);
+      expect(shownTurns(host)).toBe(ALL_FIRST_TURNS + FILL_BATCH);
+      for (let i = 0; i < 20 && shownTurns(host) < 100; i++) await tick(20);
+      expect(shownTurns(host)).toBe(100);
+      expect(host.textContent).not.toContain("conversation.showEarlier");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("waits while the owner scrolls or types, and goes on after a quiet moment", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 0;
+      const { host, show } = mount(fixture(1, { turns: 100, replies: 200 }), { readOnly: true });
+      await show();
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+      await tick(20);
+      await tick(200);
+      expect(shownTurns(host)).toBe(ALL_FIRST_TURNS);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp" }));
+      await tick(250);
+      expect(shownTurns(host)).toBe(ALL_FIRST_TURNS);
+      await tick(FILL_QUIET_MS);
+      await tick(20);
+      expect(shownTurns(host)).toBeGreaterThan(ALL_FIRST_TURNS);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a selection in the timeline gets every turn at once (select all, then copy)", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 0;
+      const { host, show } = mount(fixture(1, { turns: 100, replies: 200 }), { readOnly: true });
+      host.setAttribute("data-timeline-root", "");
+      await show();
+      expect(shownTurns(host)).toBe(ALL_FIRST_TURNS);
+      await act(async () => {
+        document.getSelection()!.selectAllChildren(host);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      expect(shownTurns(host)).toBe(100);
+      document.getSelection()!.removeAllRanges();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("reaching 「显示更早的回合」 while filling adds the next batch, not the whole history", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 0;
+      const { host, show } = mount(fixture(1, { turns: 100, replies: 200 }), { readOnly: true });
+      await show();
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })); // the owner is scrolling: no background batch
+      const button = [...host.querySelectorAll("button")].find(b => b.textContent?.includes("conversation.showEarlier"))!;
+      await act(async () => button.click());
+      expect(shownTurns(host)).toBe(ALL_FIRST_TURNS + FILL_BATCH);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("another agent in the same timeline starts from the newest turns in its first render", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 0;
+      const timeline = fixture(1, { turns: 100, replies: 200 });
+      const { host, show } = mount(timeline, { readOnly: true });
+      await show();
+      for (let i = 0; i < 20 && shownTurns(host) < 100; i++) await tick(20);
+      expect(shownTurns(host)).toBe(100);
+      // The renders of the new agent draw only its first window's replies (2 a turn here), never the last agent's
+      // 「all」 (each of the 200).
+      fx.markdown = 0;
+      await show({ sessionId: "s2" });
+      expect(fx.markdown).toBeLessThan(200);
+      expect(shownTurns(host)).toBe(ALL_FIRST_TURNS);
+    } finally { vi.useRealTimers(); }
   });
 });

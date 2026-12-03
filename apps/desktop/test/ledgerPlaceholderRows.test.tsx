@@ -129,8 +129,11 @@ describe("ledger placeholder rows", () => {
         data: { askId: ASK, attempt: 2, requester: { kind: "agent", cutexSessionId: LEAD, name: "Lead" }, title: "Fix the flaky test", gated: false },
       }),
     ]);
-    expect(rowLine(placeholder, "[data-ledger-placeholder] [data-delegation-tag]")).toBe(rowLine(native, "[data-delegation-tag]"));
-    expect(rowLine(native, "[data-delegation-tag]")).toContain("Fix the flaky test");
+    // The delegation bubble (owner 2026-11-30): the same header line, and the title in the bubble.
+    const head = (host: HTMLElement) => host.querySelector("[data-ask-row] [data-bubble-head]")?.outerHTML ?? null;
+    expect(head(placeholder)).not.toBeNull();
+    expect(head(placeholder)).toBe(head(native));
+    expect(native.querySelector("[data-ask-row] [data-ask-title]")?.textContent).toBe("Fix the flaky test");
   });
 
   it("an uncached delegation from a paired host keeps its requester a peer: no local agent, no local jump", async () => {

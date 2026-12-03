@@ -10,7 +10,7 @@ import type { TaskRowDelegation } from "../lib/taskRows";
 import { delegationRowLabel } from "../lib/delegationRowLabel";
 import { sidebarOf, useApp } from "../store";
 
-export function DelegationRowRef({ delegation }: { delegation: TaskRowDelegation }) {
+export function DelegationRowRef({ delegation, className = "min-w-0 shrink" }: { delegation: TaskRowDelegation; className?: string }) {
   const hostId = useConvHost();
   const askId = useResolvedAskId(delegation.id, hostId);
   const record = useDelegation(hostId, askId);
@@ -31,7 +31,7 @@ export function DelegationRowRef({ delegation }: { delegation: TaskRowDelegation
       title={title}
       onClick={(e) => (e.stopPropagation(), open())}
       onKeyDown={(e) => e.key === "Enter" && (e.stopPropagation(), open())}
-      className="min-w-0 shrink truncate text-foreground/80 hover:text-foreground hover:underline"
+      className={`${className} truncate text-foreground/80 hover:text-foreground hover:underline`}
     >
       {text}
     </span>

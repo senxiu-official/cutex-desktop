@@ -5,7 +5,7 @@
 // not. Failures show only as the header's 「· N 失败」; a running group shows only its live step on the header line;
 // a new step never opens or closes it, and the owner's own toggle stays as they left it.
 import { memo, useEffect, useRef, useState } from "react";
-import { Brain, Check, ChevronDown, ChevronRight, Loader2, ShieldAlert, X } from "lucide-react";
+import { Brain, Check, ChevronDown, ChevronRight, LoaderCircle, ShieldAlert, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { useUiPrefs } from "../lib/prefs";
 import { reasoningLastLine, reasoningText, type ReasoningEntry } from "../lib/reasoning";
@@ -54,7 +54,7 @@ export function ReasoningRow({ entry }: { entry: ReasoningEntry }) {
   return (
     <div className="my-0.5 text-xs" data-tool-row="reasoning">
       <button onClick={() => userToggle(() => setToggled(!open))} aria-expanded={open} className="flex max-w-full items-center gap-1.5 text-muted hover:text-foreground">
-        {live ? <Loader2 size={13} className="shrink-0 animate-spin text-accent" /> : <Brain size={13} className="shrink-0 text-subtle" />}
+        {live ? <LoaderCircle size={13} className="shrink-0 animate-spin text-accent" /> : <Brain size={13} className="shrink-0 text-subtle" />}
         {/* While live, one shimmer band sweeps across label · time › current line (styles.css). */}
         <span className={`flex min-w-0 items-center gap-1.5 ${live ? "text-shimmer" : ""}`}>
           <span className="shrink-0 font-medium">{label}</span>
@@ -137,7 +137,7 @@ function WorkGroupView({ steps, open: openGroup, summary, sessionId }: { steps: 
     <div className="my-1 min-w-0 max-w-full">
       <button onClick={() => userToggle(() => setExpanded(!open))} className="my-0.5 flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted hover:text-foreground">
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-        {live ? <Loader2 size={13} className="shrink-0 animate-spin text-accent" /> : failed ? <X size={13} className="text-danger" /> : lastBlocked ? <ShieldAlert size={13} className="text-warn-text" /> : <Check size={13} className="text-ok" />}
+        {live ? <LoaderCircle size={13} className="shrink-0 animate-spin text-accent" /> : failed ? <X size={13} className="text-danger" /> : lastBlocked ? <ShieldAlert size={13} className="text-warn-text" /> : <Check size={13} className="text-ok" />}
         <span className="truncate">{summaryText(summary, t)}</span>
         {current && <span data-work-current="" className="min-w-0 truncate font-mono text-subtle">· {current}</span>}
         {failedCount > 0 && <span className={`shrink-0 ${failed || live ? "text-danger" : "text-danger/70"}`}>· {t("work.failed", { n: failedCount })}</span>}

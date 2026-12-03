@@ -20,6 +20,7 @@ import { useMessageEndFollowUp } from "./useEndFollowUp";
 import type { StuckMessagesState } from "./useStuckMessages";
 import { EntityMention } from "../../components/EntityIcon";
 import { senderLabel } from "./stuck";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 type T = ReturnType<typeof useI18n>["t"];
 
@@ -78,7 +79,7 @@ export function StuckMessagesTable({ state, minAge }: { state: StuckMessagesStat
             cells={(m) => ({
               what: m.contentPreview.trim() || <span className="text-subtle">{t("agent-bus.stuck.noContent")}</span>,
               whatTitle: m.contentPreview || undefined,
-              who: <><EntityMention entity={m.from && senderLabel(m) && "name" in senderLabel(m)! ? { kind: "agent", id: m.from.id, name: stuckFrom(m, t) } : null}>{stuckFrom(m, t)}</EntityMention> → <EntityMention entity={m.to ? { kind: "agent", id: m.to.id, name: partyName(m.to) ?? m.to.id } : null}>{partyName(m.to) ?? t("agent-bus.stuck.unknownParty")}</EntityMention></>,
+              who: <><EntityMention entity={m.from && senderLabel(m) && "name" in senderLabel(m)! ? { kind: "agent", id: m.from.id, name: stuckFrom(m, t) } : null}>{stuckFrom(m, t)}</EntityMention> <Icon name="to" size="xs" inline className="text-subtle" /> <EntityMention entity={m.to ? { kind: "agent", id: m.to.id, name: partyName(m.to) ?? m.to.id } : null}>{partyName(m.to) ?? t("agent-bus.stuck.unknownParty")}</EntityMention></>,
               whoTitle: [m.from?.id, m.to?.id].filter(Boolean).join(" → ") || undefined,
               age: cleanupAge(m.ageSecs, t),
               state:

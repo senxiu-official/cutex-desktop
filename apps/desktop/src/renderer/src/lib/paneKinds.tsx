@@ -182,7 +182,12 @@ export function paneKindOfPage(item: PageItem, look: PageLook | null = null, mod
     binding: "none",
     parseParams: parsePageParams,
     init: (params) => params,
-    persist: false,
+    // A page that says which of its params are safe navigation (`refParams`) is restored in its Shelf after a restart
+    // with only those (owner 2026-12-03: the Shelf's project page replaced 项目视图, which was restored); others stay in memory.
+    persist: !!item.refParams,
+    ...(item.refParams
+      ? { restore: (raw: Json): PageParams | null => { const p = parsePageParams(raw); return p ? item.refParams!(p) : null; } }
+      : {}),
     useTitle: usePageTitle,
     Body: PageBody,
     minSize: { w: DEFAULT_MIN_SIZE.w, h: 240 },

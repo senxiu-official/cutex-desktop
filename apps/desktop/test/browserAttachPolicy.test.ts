@@ -13,7 +13,7 @@ describe("browser attach admission", () => {
   it.each(["local", "ssh-test", "dev-test"])("matches only both exact registered partitions for %s", hostId => {
     for (const pool of ["owner", "agent"] as const) {
       const partition = browserPartition(hostId, pool);
-      expect(matchBrowserPartition(partition, [hostId])).toEqual({ hostId, pool });
+      expect(matchBrowserPartition(partition, [hostId])).toEqual(pool === "agent" ? { hostId, pool, agentIdentity: "legacy-agent" } : { hostId, pool });
       for (const bad of [partition + "-extra", partition + "/", partition.toUpperCase(), "x" + partition, partition.replace("persist:", "")])
         expect(matchBrowserPartition(bad, [hostId])).toBeUndefined();
     }

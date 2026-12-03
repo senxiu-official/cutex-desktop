@@ -3,9 +3,9 @@ import { clipToWidth, displayWidth } from "../../lib/badgeWidth";
 // `project-view:<projectId>` (hostId = the project's host; cutex `user-home-page-pins`). The pin list's
 // keeper draws and opens it through lib/pagePins (registered on activate): the project's icon and name, the
 // number of its agents that need you, dimmed when the project is gone or its host offline; a click opens
-// this pane for the project. The action shows only where the list can keep such a pin (lib/trayPins
-// `supports("page")`: an older host refuses page pins). Entries: the pane header (Actions), the 项目 page
-// tab and the sidebar project menu (lib/projectMenuExtras).
+// the project page for the project in the Shelf. The action shows only where the list can keep such a pin (lib/trayPins
+// `supports("page")`: an older host refuses page pins). Entry: the sidebar project menu (lib/projectMenuExtras);
+// PinButton is kept for a header that wants it.
 import { Pin, PinOff } from "lucide-react";
 import { useMemo } from "react";
 import { translate, useI18n } from "../../i18n";
@@ -20,9 +20,7 @@ import { projectColor, rowKey, type ProjectGroup } from "../../lib/sidebar";
 import { trayPins, trayPinSupported, useTrayPin, type TrayPinRef } from "../../lib/trayPins";
 import { sidebarOf, useApp } from "../../store";
 import { services } from "../app";
-import type { SideBodyProps } from "../slots";
-import { KIND, type ViewState } from "./model";
-import { focusedProject } from "./open";
+import { openProjectInShelf } from "../../lib/projectFollow";
 import { projectEntity } from "../../lib/entityIcon";
 
 /** The page id in the pin key (`project-view:<projectId>`). */
@@ -97,9 +95,10 @@ function useProjectPin(hostId: string, projectId: string, title: string | null):
   };
 }
 
+/** A pin click: the project page of the project in the Shelf (owner 2026-12-03). */
 function openProject(hostId: string, projectId: string): boolean {
-  const r = services.panes.open(KIND, { hostId, projectId }, { focus: true });
-  return r.status !== "unavailable";
+  openProjectInShelf({ hostId, projectId });
+  return true;
 }
 
 /** The pin button (pane header, 项目 page tab): shown only where the pin can be kept. */
@@ -125,33 +124,6 @@ export function PinButton({ hostId, projectId, name, className = "" }: { hostId:
       {pinned ? <PinOff size={13} /> : <Pin size={13} />}
     </button>
   );
-}
-
-/** The project a pane state shows (its choice, else the focused conversation's project). */
-function shownProject(state: ViewState): { hostId: string; projectId: string } | null {
-  return state.projectId && state.hostId ? { hostId: state.hostId, projectId: state.projectId } : focusedProject();
-}
-
-/** The pane header's actions (`pane.kind` Actions): the pin button for the project shown. */
-export function ProjectViewActions(props: SideBodyProps<ViewState>) {
-  const state = props.instance.state;
-  const key = useApp(() => {
-    const p = shownProject(state);
-    return p ? `${p.hostId}\n${p.projectId}` : "";
-  });
-  const name = useProjectName(key);
-  if (!key) return null;
-  const [hostId, projectId] = key.split("\n") as [string, string];
-  return <PinButton hostId={hostId} projectId={projectId} name={name ?? projectId} />;
-}
-
-function useProjectName(key: string): string | null {
-  return useApp((s) => {
-    if (!key) return null;
-    const [hostId, projectId] = key.split("\n") as [string, string];
-    const p = sidebarOf(s, hostId)?.projects?.projects.find((x) => x.project_id === projectId);
-    return p?.presentation.display_name || null;
-  });
 }
 
 /** The 「＋ 固定」 picker (desktop, tray): the projects of the connected hosts. */

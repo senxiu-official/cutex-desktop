@@ -8,7 +8,7 @@
 // withdrawn) and a hover with its deadline; past the deadline, or after a restart, it reads 结果未确认; every finished
 // item has its own 清除.
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Activity, AlertCircle, Check, ChevronDown, ChevronRight, CircleDashed, Loader2, RotateCcw, X } from "lucide-react";
+import { Activity, CircleAlert, Check, ChevronDown, ChevronRight, CircleDashed, LoaderCircle, RotateCcw, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { traySide } from "../lib/anchoredPanel";
 import {
@@ -59,7 +59,7 @@ export function BackgroundOperations() {
       >
         {summary.running ? (
           <>
-            <Loader2 size={15} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" aria-hidden />
+            <LoaderCircle size={15} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" aria-hidden />
             <span data-operations-progress="" className="text-caption tabular-nums">
               {summary.done}/{summary.total}
             </span>
@@ -136,7 +136,7 @@ function Operation({ op }: { op: BackgroundOperation }) {
         className="-mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 items-center gap-2 rounded-ctl px-1.5 py-1 text-left hover:bg-hover disabled:hover:bg-transparent"
       >
         <span className={`flex size-4 shrink-0 items-center justify-center ${busy ? "text-accent" : failedNow.length ? "text-danger" : unsettled ? unconfirmedTone : "text-ok-text"}`}>
-          {busy ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden /> : failedNow.length ? <AlertCircle size={14} aria-hidden /> : unsettled ? <CircleDashed size={14} aria-hidden /> : <Check size={14} aria-hidden />}
+          {busy ? <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden /> : failedNow.length ? <CircleAlert size={14} aria-hidden /> : unsettled ? <CircleDashed size={14} aria-hidden /> : <Check size={14} aria-hidden />}
         </span>
         <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
         <span className={`shrink-0 text-meta tabular-nums ${busy ? "text-muted" : failedNow.length ? "text-danger" : unsettled ? unconfirmedTone : "text-muted"}`}>{status}</span>
@@ -204,7 +204,7 @@ function Result({ item, op, busy }: { item: OperationItem; op: BackgroundOperati
         <span className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 truncate">{item.name}</span>
           <span className={`flex shrink-0 items-center gap-1 ${STATE_TONE[item.state] ?? "text-muted"}`} data-tip={stateTip(item, op, t)}>
-            {itemRunning(item) && item.state === "running" && <Loader2 size={11} className="animate-spin motion-reduce:animate-none" aria-hidden />}
+            {itemRunning(item) && item.state === "running" && <LoaderCircle size={11} className="animate-spin motion-reduce:animate-none" aria-hidden />}
             {t(`operations.state.${item.state}` as MessageKey)}
           </span>
         </span>

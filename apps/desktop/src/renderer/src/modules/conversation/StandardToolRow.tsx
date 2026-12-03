@@ -47,7 +47,7 @@ function Details({ item, model }: { item: RawItem; model: StandardToolModel }) {
       {model.pendingNotices.entries.map(notice => <PendingNoticeRow key={notice.id} notice={notice} />)}
       {model.pendingNotices.more && <li className="text-subtle">{t("conversation.tools.pendingNotices.more", { n: model.pendingNotices.entries.length })}</li>}
     </ul>}
-    {(model.kind === "agents" && model.agentCount !== null || model.kind === "artifactRead") ? <details className="mt-2">
+    {(model.kind === "agents" && (model.agentCount !== null || model.pendingNotices) || model.kind === "artifactRead") ? <details className="mt-2">
       <summary className="cursor-pointer text-subtle">{t("conversation.tools.rawResult")}</summary>
       <SelectionActions as="pre" className="selectable mt-1 font-mono whitespace-pre-wrap break-words">{output}</SelectionActions>
     </details> : <SelectionActions as="pre" className="selectable mt-2 font-mono whitespace-pre-wrap break-words">{output}</SelectionActions>}
@@ -70,9 +70,10 @@ export function StandardToolRow({ item }: { item: RawItem; sessionId: string }) 
   });
   if (!model) return <TimelineRowFallback />;
   const decided = waiting && live !== null && live !== "pending";
-  const notices = model.pendingNotices;
+  // Only waiting notices are a conclusion worth a word; total 0 (checked, none) adds nothing, a missing field says nothing.
+  const notices = model.pendingNotices && model.pendingNotices.total > 0 ? model.pendingNotices : null;
   const noticeText = notices ? [t("conversation.tools.pendingNotices", { n: notices.total }), ...NOTICE_KINDS.filter(k => notices.counts[k] > 0).map(k => `${t(`conversation.tools.pendingNotices.${k}`)} ${notices.counts[k]}`)].join(" · ") : null;
-  const detail = model.kind === "agents" && model.agentCount !== null ? [t("conversation.tools.agentCount", { n: model.agentCount }), model.summary, noticeText].filter(Boolean).join(" · ") : model.kind === "memberRuntime" && memberName ? memberName : model.summary;
+  const detail = model.kind === "agents" && (model.agentCount !== null || notices) ? [model.agentCount !== null ? t("conversation.tools.agentCount", { n: model.agentCount }) : null, model.summary, noticeText].filter(Boolean).join(" · ") : model.kind === "memberRuntime" && memberName ? memberName : model.summary;
   const key = model.kind === "memberRuntime" && model.operation ? `conversation.tools.memberRuntime.${model.operation}` as const : `conversation.tools.${model.kind}` as const;
   const state = decided ? t(`conversation.tools.actionStatus.approval.${live}`) : model.state ? t(`conversation.tools.actionStatus.${model.state}`) : null;
   const summary = [detail, state].filter(Boolean).join(" · ");

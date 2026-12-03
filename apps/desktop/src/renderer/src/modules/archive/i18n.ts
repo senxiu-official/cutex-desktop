@@ -7,7 +7,7 @@ export const zhCN = {
   "archive.page": "归档",
   "archive.archiveEmpty": "没有已归档的{{agent}}",
   "archive.archiveHint": "已归档的{{agent}}一定离线；可以查看历史（只读）或恢复",
-  "archive.deleteEmpty": "归档时直接删除空的{{agent}} / 工作",
+  "archive.deleteEmpty": "归档时直接删除空的{{agent}} / 快速对话",
   "archive.deleteEmptyHint": "还没有任何对话的不进归档，直接删除",
   "archive.archiveHintDelete": "已归档的{{agent}}一定离线；可以查看历史（只读）、恢复或永久删除",
   // ---- archived agent: list rows, banner, read-only history (2026-10-09) ----

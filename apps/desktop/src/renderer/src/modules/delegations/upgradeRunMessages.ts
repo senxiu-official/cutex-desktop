@@ -1,4 +1,5 @@
 export const zhCN = {
+  "delegations.upgrade.review.title": "委托与审核",
   "delegations.upgrade.run.title": "项目运行控制",
   "delegations.upgrade.run.phase.running": "运行中",
   "delegations.upgrade.run.phase.pausing": "正在暂停，等待成员回合结束",

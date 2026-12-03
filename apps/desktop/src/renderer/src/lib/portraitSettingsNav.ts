@@ -5,9 +5,13 @@
 // hints and settings search land on the sub-page (SettingsPageItem.subPages anchors). Stored pref keys are unchanged.
 // 2026-11-28 (owner): the short settings (默认头像, 头像底色, the two headwear switches) moved back onto 外观's 「头像」 card
 // (anchor `avatar`); the sub-page holds only the galleries and lists (docs/design/settings-rules.md §8).
+// 2026-11-28 (owner, later): two sub-pages, each opened by its own row on that card — 头像 (头像风格, 完整头像主题, bulk
+// change) and 头饰 (the headwear styles).
 // No imports: shell and settings read these.
 
-/** 外观's sub-page key (`openSettings("appearance", { sub })`). */
+/** 外观's sub-page keys (`openSettings("appearance", { sub })`). */
 export const AVATAR_SUB = "avatar";
-/** The cards on it, in order. */
-export const AVATAR_SUB_ANCHORS = ["portraits", "portrait-library", "portraits-bulk", "headwear"] as const;
+export const HEADWEAR_SUB = "headwear";
+/** The cards on each, in order. */
+export const AVATAR_SUB_ANCHORS = ["portraits", "portrait-library", "portraits-bulk"] as const;
+export const HEADWEAR_SUB_ANCHORS = ["headwear"] as const;

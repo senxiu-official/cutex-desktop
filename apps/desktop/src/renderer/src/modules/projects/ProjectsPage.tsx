@@ -1,30 +1,35 @@
-// Projects page (DESIGN §4.18): project list + detail — presentation, directory, members /
-// Director, project-layer MCP, memory, tasks. Membership and Director changes live only here, on the
-// agent tab (the list + MemberPicker); 设置 only links to it.
+// Projects page (DESIGN §4.18): 全部项目, the 新建 form, or one project. A project has pages (project page v2, owner
+// 2026-12-03; modules/projects/pages): 概览 · 成员 · 委托 · 成果 · 服务 · 记忆 · 设置 and any other module's tab. The page
+// files own their content; this shell owns the project, the page switch, the pickers and dialogs. Membership and
+// Director changes live only here, on 成员 (the list + MemberPicker).
+import { PROJECT_COLOR_HEX_FEATURE } from "../../lib/projectColors";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useArchivedAgents } from "../../lib/useArchivedAgents";
 import { displayWidth, isBadgeLabelError, projectBadgeWidth } from "../../lib/badgeWidth";
 import { BadgeTextInput } from "../../components/BadgeTextInput";
-import { Archive, ArrowRightLeft, ChevronDown, Crown, FolderOpen, Pencil, Plus, Shield, StickyNote, UserMinus, Users, UserX } from "lucide-react";
+import { Archive, ArrowRightLeft, Crown, FolderOpen, Shield, UserMinus, UserX } from "lucide-react";
 import type { ProjectSummary } from "@cutex-desktop/protocol";
 import type { ProjectMemoryView } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
 import { confirmDialog, openMenuFrom, type MenuEntry } from "../../lib/contextMenu";
 import { shortenHome } from "../../lib/workspace";
 import { useSidebarModel } from "../../lib/sidebarView";
-import { ExternalAgentsSection } from "../../components/settings/SecuritySettings";
+import { ExternalAgentsSection, ProjectLinksSection } from "../../components/settings/SecuritySettings";
+import { paHostKeys, usePaAgentsVersion } from "../../lib/paNames";
 import { sidebarOf, useApp } from "../../store";
-import type { PageParams, ProjectTabProps } from "../slots";
-import { ItemBoundary } from "../Outlet";
+import type { PageParams } from "../slots";
 import type { ProjectTabEntry } from "../../lib/projectTabs";
 import { useProjectTabs } from "../../lib/projectTabsView";
-import { openProject } from "./projectNav";
+import { useProjectAddonPages } from "../../lib/projectAddonsView";
+import { openProject, openProjectFollow } from "./projectNav";
+import { isFollowing, useFollowedParams } from "../../lib/projectFollow";
 import { AgentList, type MemberControls } from "../../components/AgentList";
-import { DelegationList } from "../../components/DelegationList";
 import { ProjectMemoryList } from "../../components/ProjectMemory";
-import { PROJECT_MEMORY_FEATURE } from "../../../../shared/projectMemory";
+import { PROJECT_MEMORY_FEATURE, PROJECT_MEMORY_INDEX_V2_FEATURE } from "../../../../shared/projectMemory";
+import { ProjectMemoryPage } from "./MemoryPage";
 import { PageBody } from "../../components/Page";
-import { Button, FormFields, ScopeBaseline, SettingRow, SettingsGroup, Section, Select, TextInput } from "../../components/settings/Form";
+import { Button, FormFields, ScopeBaseline, SettingRow, SettingsGroup, Section, Select, TextInput, Toggle } from "../../components/settings/Form";
+import { MEMBER_SETTINGS_FEATURE } from "../../../../shared/memberSettings";
 import { ProjectColorPicker } from "../../components/ProjectColorPicker";
 import { ProjectIconPicker } from "../../components/ProjectIconPicker";
 import { projectIcon } from "../../lib/projectIcons";
@@ -54,11 +59,19 @@ import { captureHostAction } from "../../lib/hostSwitch";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
 import { AllProjects } from "./AllProjects";
-import { ProjectRail } from "./ProjectRail";
-import { splitProjectTabs } from "./projectTable";
 import { noteProjectOpened } from "./recentProjects";
 import { useProjectFacts, type HostProjectRef } from "./useProjectFacts";
-import { ProjectOverview } from "./ProjectOverview";
+import { ProjectAssistantsCard } from "../../components/ProjectAssistants";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { OverviewHeading } from "../../components/OverviewSection";
+import { DirectorPanel } from "./DirectorPanel";
+import { ModuleTabBody } from "./pages/ModuleTabBody";
+import { AddonPageBody } from "./pages/ProjectAddons";
+import { useProjectSlotProps } from "./pages/addonSummary";
+import { landing, PAGE_COMPONENTS, projectPageTabs, tabId } from "./pages/registry";
+import { NARROW_PAGE_WIDTH, type ProjectPageProps } from "./pages/types";
+import { useSizeFlags, type Box } from "../../lib/sizeFlags";
+import { useProjectMcp, useProjectMemory } from "./pages/data";
 
 /** Pseudo project id for the "new project" form. */
 const NEW = "__new__";
@@ -171,7 +184,7 @@ function NewProjectForm({ target }: { target: CreateHost }) {
         )}
         <SettingRow agents="none" source={["host", "local"]} label={t("projects.name")} info={t("projects.icon.hint")}>
           <div className="flex w-full min-w-0 max-w-sm items-center gap-2" data-project-name-field="">
-            <span className="shrink-0"><ProjectIconPicker value={icon} onIcon={setIcon} badge={badgeText || "?"} color={color} onColor={setColor} /></span>
+            <span className="shrink-0"><ProjectIconPicker value={icon} onIcon={setIcon} badge={badgeText || "?"} color={color} onColor={setColor} colorHex={features.has(PROJECT_COLOR_HEX_FEATURE)} /></span>
             <div className="min-w-0 flex-1"><TextInput width="w-full" value={name} onChange={setName} label={t("projects.name")} /></div>
           </div>
         </SettingRow>
@@ -179,7 +192,7 @@ function NewProjectForm({ target }: { target: CreateHost }) {
           <BadgeTextInput value={badge} onChange={setBadge} maxWidth={projectBadgeWidth(features)} onCompositionChange={setBadgeComposing} aria-label={t("projects.badge")} placeholder={autoBadge(name, projectBadgeWidth(features))} className="w-20 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent" />
         </SettingRow>
         <SettingRow agents="none" source="host" label={t("projects.color")} info={t("projects.colorHint")}>
-          <ProjectColorPicker value={color} onChange={setColor} preview={{ badge: badgeText || "?", icon }} />
+          <ProjectColorPicker value={color} onChange={setColor} hex={features.has(PROJECT_COLOR_HEX_FEATURE)} preview={{ badge: badgeText || "?", icon }} />
         </SettingRow>
         <SettingRow agents="next" source="host" label={t("projects.directory")} hint={t(createRoot ? "projects.directoryCreateHint" : "projects.directoryNewHint")}>
           <div className="flex w-full min-w-0 max-w-xl flex-wrap items-center gap-1.5" data-project-directory-field="">
@@ -206,48 +219,8 @@ function NewProjectForm({ target }: { target: CreateHost }) {
   );
 }
 
-/** A module's tab body (§21), in its own error boundary. */
-function ModuleTabBody({ entry, hostId, projectId }: { entry: ProjectTabEntry; hostId: string; projectId: string }) {
-  const Body = entry.item.Body;
-  return (
-    <ItemBoundary moduleId={entry.moduleId} resetKey={`${hostId}|${projectId}`}>
-      <Body hostId={hostId} projectId={projectId} />
-    </ItemBoundary>
-  );
-}
-
-/** One module's phrase of the overview count line (its `useSummary` hook), a link to its tab. */
-function TabSummary({ entry, props, onOpen }: { entry: ProjectTabEntry; props: ProjectTabProps; onOpen(): void }) {
-  const text = entry.item.useSummary!(props);
-  if (!text) return null;
-  // The "·" separators come from CSS, so a phrase that says nothing leaves no stray dot.
-  return (
-    <span className="before:mr-1.5 before:content-['·'] first:before:content-none">
-      <button onClick={onOpen} className="press rounded-sm hover:text-foreground hover:underline">
-        {text}
-      </button>
-    </span>
-  );
-}
-
-/** 「3 个成果 · 2 个服务」 under the remark: the module tabs that have something to say. */
-function TabSummaries({ tabs, hostId, projectId, onOpen }: { tabs: { tab: string; entry: ProjectTabEntry | null }[]; hostId: string; projectId: string; onOpen(tab: string): void }) {
-  const props = useMemo(() => ({ hostId, projectId }), [hostId, projectId]);
-  const items = tabs.filter((x): x is { tab: string; entry: ProjectTabEntry } => !!x.entry?.item.useSummary);
-  if (!items.length) return null;
-  return (
-    <div className="-mt-2 mb-4 flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-subtle empty:hidden" data-project-summaries="">
-      {items.map((x) => (
-        <ItemBoundary key={x.entry.item.id} moduleId={x.entry.moduleId} resetKey={`${hostId}|${projectId}`}>
-          <TabSummary entry={x.entry} props={props} onOpen={() => onOpen(x.tab)} />
-        </ItemBoundary>
-      ))}
-    </div>
-  );
-}
-
-/** One project of the target host (TargetHostContext: the project's host, which may not be the focus host). */
-function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary; tab: string; rotate: boolean; pick: PickerMode | null }) {
+/** `following`: the page follows the current conversation (lib/projectFollow): its page links keep following. */
+function ProjectDetail({ project, tab: tabParam, focus: focusParam, rotate, pick, following }: { project: ProjectSummary; tab: string | null; focus: string | null; rotate: boolean; pick: PickerMode | null; following: boolean }) {
   const { t } = useI18n();
   const hostId = useTargetHostId();
   const isFocus = useTargetIsFocus();
@@ -257,15 +230,24 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
   const sidebar = useTargetSidebar();
   const refreshHostSidebar = useApp((s) => s.refreshHostSidebar);
   const refreshSidebar = () => refreshHostSidebar(hostId);
-  const setTab = (next: string) => openProject(project.project_id, next, hostId);
-  // Core tabs + `project.tab` items of modules this project's host supports (§21).
-  const tabs = useProjectTabs(hostId);
-  // A tab no longer offered (module off, host without the capability; also while capabilities load)
-  // shows the overview; the param stays, so the tab comes back when it is offered again.
-  const current = tabs.find((x) => x.tab === tab) ?? tabs[0]!;
-  const active = current.tab;
-  const tabNames = useMemo(() => new Set(tabs.map((x) => x.tab)), [tabs]);
-  const moduleTab = current.entry;
+  // The pages this host offers (pages/registry): the fixed ones, then other modules' tabs; older links land on them.
+  const moduleTabs = useProjectTabs(hostId);
+  // v1.35 (§32): modules' `project.page` items come last.
+  const addonPages = useProjectAddonPages(hostId);
+  const pageTabs = useMemo(() => projectPageTabs(moduleTabs, addonPages), [moduleTabs, addonPages]);
+  const want = landing(tabParam, focusParam);
+  // A page no longer offered (module off, host without the capability, capabilities loading) shows 概览; the param
+  // stays, so the page comes back when it is offered again.
+  const current = pageTabs.find((x) => tabId(x) === want.page) ?? pageTabs[0]!;
+  const PageComponent = current.kind === "page" ? PAGE_COMPONENTS[current.meta.id] : undefined;
+  const page = tabId(current);
+  const focus = page === want.page ? want.focus : null;
+  const open = (next: string, part?: string) => (following ? openProjectFollow(next, part) : openProject(project.project_id, next, hostId, part));
+  const setTab = (next: string) => { const to = landing(next); open(to.page, to.focus ?? undefined); };
+  const [bodyRef, { narrow }] = useSizeFlags(BODY_FLAGS);
+  // A `project.page` body gets the public summary only (pages/addonSummary).
+  const slotProps = useProjectSlotProps(hostId, project, narrow, open);
+  const pageEl = useRef<HTMLDivElement | null>(null);
   const [name, setName] = useState(project.presentation.display_name);
   const [badge, setBadge] = useState(project.presentation.badge_label);
   const [badgeComposing, setBadgeComposing] = useState(false);
@@ -274,28 +256,10 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
   const [error, setError] = useState<string | null>(null);
   const allServices = useHostData(hostId)?.services;
   const projectServices = useMemo(() => (allServices ?? []).filter((s) => s.projectId === project.project_id), [allServices, project.project_id]);
-  const [memory, setMemory] = useState<ProjectMemoryView | null | undefined>(undefined);
-  // The latest read wins (a reload after an edit can overlap the one a new presentation started).
-  const memoryRead = useRef(0);
-  const reloadMemory = useCallback(() => {
-    const n = ++memoryRead.current;
-    api.projectMemory(project.project_id).then(
-      (m) => n === memoryRead.current && setMemory(m),
-      () => n === memoryRead.current && setMemory(null),
-    );
-  }, [api, project.project_id]);
-  const model = useSidebarModel();
-  const team = useMemo(() => {
-    const group = model.groups.find((g) => g.kind === "project" && g.id === project.project_id);
-    return { online: group?.online ?? [], offline: group?.offline ?? [] };
-  }, [model, project.project_id]);
-  const waiting = team.online.filter((r) => r.status === "needsInput");
-  const [mcp, setMcp] = useState<{ servers: Record<string, unknown> } | null | undefined>(undefined);
+  const { memory, reload: reloadMemory } = useProjectMemory(project.project_id);
+  const mcp = useProjectMcp(project.project_id);
   const id = project.project_id;
-  const { projectRemarks } = useUiPrefs();
   const projectIcons = useProjectIcons();
-  const remark = projectRemarks[hostKey(hostId, id)] ?? "";
-  const editRemark = () => void editProjectRemark(id, hostId, project.presentation.display_name, t);
 
   // A new saved presentation (保存, a picker colour, another device) replaces only the fields the
   // form hasn't changed, so a picked colour never wipes a half-typed name and 保存 never sends a stale
@@ -311,9 +275,7 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
     setBadge((v) => (same && v !== prev.presentation.badge_label ? v : next.badge_label));
     setColor((v) => (same && v !== prev.presentation.color ? v : next.color));
     setError(null);
-    reloadMemory();
-    api.projectMcp(id).then(setMcp, () => setMcp(null));
-  }, [api, id, project.presentation, reloadMemory]);
+  }, [id, project.presentation]);
 
   const members = useMemo(() => {
     const all = [...(sidebar?.active ?? []), ...(sidebar?.retired ?? [])];
@@ -369,6 +331,25 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
   const switchOn = features.has(OWNER_ROTATION_FEATURE);
   const hasDirector = !!project.director_cutex_session_id;
   const expected = { authorityEpoch: project.authority_epoch, projectRevision: project.project_revision ?? 0 };
+  // 允许主管开极速 (project-member-settings-v1; owner 2026-12-02): off unless the owner turns it on, per project.
+  const ultrafastPolicy = owner && features.has(MEMBER_SETTINGS_FEATURE) && project.lifecycle === "active";
+  const [ultrafastSaving, setUltrafastSaving] = useState(false);
+  const setDirectorUltrafast = async (allowed: boolean) => {
+    if (!ultrafastPolicy || ultrafastSaving) return;
+    const currentHost = captureHostAction(hostId);
+    setUltrafastSaving(true);
+    setError(null);
+    try {
+      await api.projectMutation(id, expected, { kind: "set_director_ultrafast", allowed });
+      await refreshSidebar();
+      const workspace = await api.projectRead(id).catch(() => null);
+      if (currentHost() && workspace?.project_id === id) setOperatorWorkspace(workspace);
+    } catch (e) {
+      if (currentHost()) setError(errorText(e));
+    } finally {
+      if (currentHost()) setUltrafastSaving(false);
+    }
+  };
   // 轮换主管 (owner-rotation): the dialog, opened here or from the agent menu (param rotate=1).
   // The rotation store follows the focus host only (modules/projects/rotationStore).
   const rotationOn = isFocus && features.has(OWNER_ROTATION_FEATURE);
@@ -386,7 +367,7 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
   }, [rotate, rotationOn, hasDirector]);
   const closeRotation = () => {
     setRotating(false);
-    if (rotate) openProject(id, tab, hostId);
+    if (rotate) open(page);
   };
   const rotationRunning = rotationOn && !!rotation && !isTerminalRotation(rotation.state);
 
@@ -399,7 +380,7 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
   }, [pick, owner, canPickDirector]);
   const closePicker = () => {
     setPicker(null);
-    if (pick) openProject(id, tab, hostId);
+    if (pick) open(page);
   };
 
   /** The project as the host snapshot has it now (its revision moves with every mutation). */
@@ -495,7 +476,7 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
     : undefined;
   const directorButton = canPickDirector && (
     <Button disabled={rotationRunning} onClick={() => setPicker("director")}>
-      <Crown size={13} className="mr-1 inline" />
+      <Icon name="director" size="xs" className="mr-1 inline" />
       {t(hasDirector ? "projects.changeDirector" : "projects.pickDirector")}
     </Button>
   );
@@ -537,8 +518,25 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
     }
   };
 
+  const pageProps: ProjectPageProps = {
+    hostId,
+    projectId: id,
+    project,
+    narrow,
+    focus,
+    open,
+    onError: setError,
+    pick: { add: owner ? () => setPicker("add") : null, director: canPickDirector && !rotationRunning ? () => setPicker("director") : null },
+  };
+  // A part asked for (设置 › 协作, 可见用户): scrolled to once it is there.
+  useEffect(() => {
+    if (page !== "settings" || !focus) return;
+    pageEl.current?.querySelector(`#project-settings-${focus}`)?.scrollIntoView({ block: "start" });
+  }, [page, focus]);
+
+  // Lists and boards take the wide column; 设置 (forms) keeps the reading width (owner 2026-12-03).
   return (
-    <PageBody>
+    <PageBody width={page === "settings" ? "reading" : "wide"}>
       {error && <p className="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">{error}</p>}
       {rotationRunning && rotation && !rotating && (
         <div className="mb-3 flex items-center gap-2 rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs">
@@ -551,82 +549,48 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
       )}
       {rotating && <DirectorRotationDialog project={project} director={directorSession} onClose={closeRotation} />}
 
-      <ProjectTabRow tabs={tabs} active={active} onTab={setTab} />
-      {active === "overview" && (
+      <div ref={(el) => { pageEl.current = el; return bodyRef(el); }} data-project-page-body={page}>
+      {current.kind === "module" && current.slot.entry && <ModuleTabBody entry={current.slot.entry} hostId={hostId} projectId={id} />}
+      {current.kind === "addon" && <AddonPageBody entry={current.entry} props={slotProps} />}
+      {current.kind === "page" && PageComponent && <PageComponent {...pageProps} />}
+      {current.kind === "page" && current.meta.moduleTab && (() => {
+        const moduleTab = current.meta.moduleTab;
+        const entry = moduleTabs.find((x) => x.tab === moduleTab)?.entry;
+        return entry ? <ModuleTabBody entry={entry} hostId={hostId} projectId={id} /> : null;
+      })()}
+      {/* 协助本项目的助理 (owner 2026-12-02): read-only, above the members. */}
+      {page === "members" && <ProjectAssistantsCard hostId={hostId} projectId={id} heading />}
+      {/* 成员 (owner 2026-12-03, project page v2): the title and the owner's buttons over the card, as on 概览. */}
+      {page === "members" && (
         <>
-      {/* 本机备注 (device-local prefs; edited here or from the sidebar project menu). */}
-      <div className="mb-4 flex min-w-0 items-center gap-1.5 text-xs text-subtle" data-project-remark="">
-        <StickyNote size={13} className="shrink-0" aria-label={t("remark.label")} />
-        {remark ? (
-          <>
-            <span className="min-w-0 truncate" title={`${remark}\n${t("remark.tooltip")}`}>{remark}</span>
-            <button onClick={editRemark} title={t("remark.edit")} aria-label={t("remark.edit")} className="press-icon shrink-0 rounded p-0.5 hover:bg-surface-2 hover:text-foreground">
-              <Pencil size={12} />
-            </button>
-          </>
-        ) : (
-          <button onClick={editRemark} title={t("remark.tooltip")} className="press shrink-0 rounded-sm hover:text-foreground hover:underline">
-            {t("remark.add")}
-          </button>
-        )}
-      </div>
-      <TabSummaries tabs={tabs} hostId={hostId} projectId={id} onOpen={setTab} />
-      <ProjectOverview
-        hostId={hostId}
-        projectId={id}
-        isFocus={isFocus}
-        team={team}
-        directorId={project.director_cutex_session_id ?? null}
-        waiting={waiting}
-        services={projectServices}
-        memory={memory}
-        mcp={mcp}
-        tabs={tabNames}
-        setTab={setTab}
-        onError={setError}
-        teamActions={<>
-          {canPickDirector && (
-            <button
-              onClick={() => setPicker("director")}
-              disabled={rotationRunning}
-              title={t(hasDirector ? "projects.changeDirector" : "projects.pickDirector")}
-              aria-label={t(hasDirector ? "projects.changeDirector" : "projects.pickDirector")}
-              className="press-icon rounded p-1 font-normal text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-40"
-            >
-              <Crown size={13} />
-            </button>
-          )}
-          {owner && (
-            <button onClick={() => setPicker("add")} title={t("projects.addMember")} aria-label={t("projects.addMember")} className="press-icon rounded p-1 font-normal text-subtle hover:bg-surface-2 hover:text-foreground">
-              <Plus size={13} />
-            </button>
-          )}
-        </>}
-      />
+          <OverviewHeading
+            title={t("projects.page.members")}
+            actions={owner && (
+              <>
+                {directorButton}
+                <Button primary onClick={() => setPicker("add")}>
+                  <Icon name="add" size="xs" className="mr-1 inline" />
+                  {t("projects.addMember")}
+                </Button>
+              </>
+            )}
+          />
+          <AgentList
+            key={id}
+            groupId={id}
+            variant="page"
+            members={memberControls}
+            renderHeader={(tabs) => <div className="flex flex-wrap items-center gap-2 px-4 pt-3">{tabs}</div>}
+          />
+          {/* 主管交接历史 (owner 2026-12-03): under the members; nothing while there is no record. */}
+          <div className="mt-6">
+            <DirectorPanel hostId={hostId} projectId={id} nameOf={(sid, fallback) => (sid ? (nameOf(sid) === sid ? (fallback ?? sid) : nameOf(sid)) : null)} page />
+          </div>
+          {/* 归档与退休 (owner 2026-12-03: moved here from the 委托树 workspace; the delegations module's part). */}
+          {moduleTabs.filter((x) => x.tab === "delegation-members" && x.entry).map((x) => (
+            <div key={x.tab} className="mt-6" data-project-members-part="delegation-members"><ModuleTabBody entry={x.entry!} hostId={hostId} projectId={id} /></div>
+          ))}
         </>
-      )}
-      {moduleTab && <ModuleTabBody entry={moduleTab} hostId={hostId} projectId={id} />}
-      {active === "agents" && (
-        <AgentList
-          key={id}
-          groupId={id}
-          variant="page"
-          members={memberControls}
-          renderHeader={(tabs) => (
-            <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
-              {tabs}
-              {owner && (
-                <span className="ml-auto flex gap-1.5">
-                  {directorButton}
-                  <Button primary onClick={() => setPicker("add")}>
-                    <Plus size={13} className="mr-1 inline" />
-                    {t("projects.addMember")}
-                  </Button>
-                </span>
-              )}
-            </div>
-          )}
-        />
       )}
       {picker && (
         <MemberPicker
@@ -642,18 +606,20 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
           onPickDirector={makeDirector}
         />
       )}
-      {active === "tasks" && <DelegationList projectId={id} />}
-      {active === "memory" && (
+      {page === "memory" && (
         <>
       <Section title={t("projects.memory")} hint={memory ? `${t("projects.memoryHint")} · ${shortenHome(memory.dir)}` : t("projects.memoryHint")}>
         <SettingsGroup agents="none" source="host">
-          <ProjectMemoryList hostId={hostId} projectId={id} memory={memory} editable={features.has(PROJECT_MEMORY_FEATURE)} onChanged={reloadMemory} />
+          {/* cutex project-memory-index-v2: groups, area filter, search, 需要处理 and a generated index; older hosts keep the list. */}
+          {features.has(PROJECT_MEMORY_INDEX_V2_FEATURE)
+            ? <ProjectMemoryPage hostId={hostId} projectId={id} memory={memory} editable={features.has(PROJECT_MEMORY_FEATURE)} onChanged={reloadMemory} />
+            : <ProjectMemoryList hostId={hostId} projectId={id} memory={memory} editable={features.has(PROJECT_MEMORY_FEATURE)} onChanged={reloadMemory} />}
         </SettingsGroup>
       </Section>
 
         </>
       )}
-      {active === "settings" && (
+      {page === "settings" && (
         <ScopeBaseline source="host">
       <Section
         title={t("projects.basics")}
@@ -675,7 +641,7 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
       >
         <SettingRow agents="none" source={["host", "local"]} label={t("projects.name")} info={t("projects.icon.hint")}>
           <div className="flex items-center gap-2">
-            <ProjectIconPicker hostId={hostId} projectId={id} badge={badge.trim() || name.trim().slice(0, 1) || project.presentation.display_name.slice(0, 1)} color={color} onColor={applyColor} disabled={colorSaving} />
+            <ProjectIconPicker hostId={hostId} projectId={id} badge={badge.trim() || name.trim().slice(0, 1) || project.presentation.display_name.slice(0, 1)} color={color} onColor={applyColor} colorHex={features.has(PROJECT_COLOR_HEX_FEATURE)} disabled={colorSaving} />
             <TextInput width="w-56" value={name} onChange={setName} />
           </div>
         </SettingRow>
@@ -684,7 +650,7 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
         </SettingRow>
         {/* Saved at once, like the colour in the icon picker (the 保存 above is for the name and the badge). */}
         <SettingRow agents="none" source="host" label={t("projects.color")} info={t("projects.colorHint")}>
-          <ProjectColorPicker value={color} onChange={applyColor} disabled={colorSaving} preview={{ badge: badge.trim() || name.trim().slice(0, 1) || project.presentation.display_name.slice(0, 1), icon: projectIcon(projectIcons, hostId, id) }} />
+          <ProjectColorPicker value={color} onChange={applyColor} hex={features.has(PROJECT_COLOR_HEX_FEATURE)} disabled={colorSaving} preview={{ badge: badge.trim() || name.trim().slice(0, 1) || project.presentation.display_name.slice(0, 1), icon: projectIcon(projectIcons, hostId, id) }} />
         </SettingRow>
         <SettingRow agents="next" source="host" label={t("projects.directory")} info={t("projects.directoryHint")}>
           <ProjectRootEditor
@@ -697,19 +663,24 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
             }}
           />
         </SettingRow>
+        {ultrafastPolicy && (
+          <SettingRow agents="next" source="host" label={t("projects.directorUltrafast")} info={t("projects.directorUltrafastInfo")}>
+            <Toggle label={t("projects.directorUltrafast")} checked={operatorWorkspace?.allow_director_ultrafast === true} disabled={ultrafastSaving || !operatorWorkspace} onChange={(on) => void setDirectorUltrafast(on)} />
+          </SettingRow>
+        )}
       </Section>
 
-      {/* Members and the Director are managed on the agent tab (one place, owner 2026-10-14). */}
-      <Section title={t("projects.membersTitle")}>
-        <SettingsGroup navigation agents="none" source="host">
-          <button onClick={() => setTab("agents")} className="press flex items-center gap-1.5 rounded-sm py-2 text-xs text-accent hover:underline" data-members-link="">
-            <Users size={13} />
-            {t("projects.membersElsewhere", { tab: t("projects.tab.agents") })} →
-          </button>
-        </SettingsGroup>
-      </Section>
-
-      <ExternalAgentsSection projectId={id} />
+      {/* 协作 (owner 2026-12-03: the former 协作 segment is a part of 设置) and the modules' parts (可见用户). */}
+      <div id="project-settings-collab" data-project-settings-part="collab">
+        <ProjectCollab hostId={hostId} projectId={id} entries={moduleTabs.filter((x) => x.entry?.item.segment === "collab")} />
+      </div>
+      {moduleTabs.filter((x) => x.tab === "users" && x.entry).map((x) => (
+        <div key={x.tab} id="project-settings-users" data-project-settings-part="users"><ModuleTabBody entry={x.entry!} hostId={hostId} projectId={id} /></div>
+      ))}
+      {/* 委托与审核 (owner 2026-12-03: run control and the routing policy, moved here from the 委托树 workspace). */}
+      {moduleTabs.filter((x) => x.tab === "delegation-review" && x.entry).map((x) => (
+        <div key={x.tab} id="project-settings-delegation-review" data-project-settings-part="delegation-review"><ModuleTabBody entry={x.entry!} hostId={hostId} projectId={id} /></div>
+      ))}
 
       <Section title={t("projects.mcp")} hint={t("projects.mcpHint")}>
         {mcp === undefined && <p className="py-2 text-xs text-subtle">…</p>}
@@ -738,39 +709,34 @@ function ProjectDetail({ project, tab, rotate, pick }: { project: ProjectSummary
       </section>
         </ScopeBaseline>
       )}
+      </div>
     </PageBody>
   );
 }
 
+/** The page body's width flag (lib/sizeFlags): narrow = under NARROW_PAGE_WIDTH. */
+const BODY_FLAGS = { narrow: (box: Box) => box.width < NARROW_PAGE_WIDTH };
+
 /**
- * The tab row: the main tabs (projectTable MAIN_PROJECT_TABS) in a row that wraps rather than scrolls, every other tab
- * (modules) under 「更多」, which names the tab shown when it is one of them (owner 2026-11-25: 「委扌」 cut mid-word).
+ * 协作: this project's collaboration settings — external agents it may see, the projects it is linked with, then the
+ * modules' `segment: "collab"` sections (自动审批规则). Host-wide ones (项目边界, message format, delivery, queues) stay in
+ * 设置 › 协作.
  */
-function ProjectTabRow({ tabs, active, onTab }: { tabs: ReturnType<typeof useProjectTabs>; active: string; onTab(tab: string): void }) {
+function ProjectCollab({ hostId, projectId, entries }: { hostId: string; projectId: string; entries: readonly { tab: string; entry: ProjectTabEntry | null }[] }) {
   const { t } = useI18n();
-  const { main, more } = splitProjectTabs(tabs);
-  const extra = more.find((x) => x.tab === active);
-  const tabClass = (on: boolean) => `press -mb-px shrink-0 border-b-2 px-3 py-1.5 whitespace-nowrap ${on ? "border-accent text-foreground" : "border-transparent text-muted hover:text-foreground"}`;
+  const openSettings = useApp((s) => s.openSettings);
   return (
-    <nav className="mb-5 flex flex-wrap gap-x-1 border-b border-border text-sm" data-project-tabs="">
-      {main.map(({ tab: key, titleKey }) => (
-        <button key={key} onClick={() => onTab(key)} className={tabClass(active === key)} data-project-tab={key}>
-          {t(titleKey)}
+    <div data-project-collab="">
+      <p className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
+        <span>{t("projects.collabIntro")}</span>
+        <button type="button" onClick={() => openSettings("collab")} className="press rounded-sm text-accent hover:underline" data-open-global-collab="">
+          {t("projects.collabGlobal")}<Icon name="go" size="xs" inline className="ml-1" />
         </button>
-      ))}
-      {more.length > 0 && (
-        <button
-          type="button"
-          aria-haspopup="menu"
-          data-project-tab-more=""
-          className={`${tabClass(!!extra)} inline-flex items-center gap-0.5`}
-          onClick={(e) => openMenuFrom(e.currentTarget, more.map(({ tab: key, titleKey }) => ({ label: t(titleKey), hint: key === active ? "✓" : undefined, onSelect: () => onTab(key) })), { toggle: true })}
-        >
-          {extra ? t(extra.titleKey) : t("projects.tab.more")}
-          <ChevronDown size={13} className="text-subtle" />
-        </button>
-      )}
-    </nav>
+      </p>
+      <ExternalAgentsSection projectId={projectId} />
+      <ProjectLinksSection projectId={projectId} />
+      {entries.map((x) => x.entry && <ModuleTabBody key={x.tab} entry={x.entry} hostId={hostId} projectId={projectId} />)}
+    </div>
   );
 }
 
@@ -800,15 +766,25 @@ function useScopeProjects(hostId: string): { projects: HostProjectRef[]; known: 
  * The 项目 page (`projects.page`). No `project` (and no `tab`): 「全部项目」, the table of every project of the view
  * (owner 2026-11-25, option B). `project`: an id, or "__new__" for the 新建 form; `tab`; `host`: the project's host.
  */
-export function ProjectsPage({ params }: { params: PageParams }) {
+export function ProjectsPage({ params: given }: { params: PageParams }) {
+  // A Shelf page following the current conversation shows its project (lib/projectFollow).
+  const following = isFollowing(given);
+  const params = useFollowedParams(given);
   const projectId = params.project ?? null;
-  const tab = params.tab ?? "overview";
+  const tab = params.tab ?? null;
   const { t } = useI18n();
   const scope = useHostScope();
   const hostId = params.host ?? scope.focus;
   useArchivedAgents(hostId);
   const { projects, known, loading } = useScopeProjects(hostId);
-  const facts = useProjectFacts(projects);
+  // A 个人助理's coordination project is the assistant's, not a project of the list (stage 4, owner 2026-12-03): the
+  // picker groups it under 个人助理 and a link by id still opens it.
+  const paVersion = usePaAgentsVersion((s) => s.version);
+  const listed = useMemo(() => {
+    const own = paHostKeys().projects;
+    return projects.filter((p) => !own.has(hostKey(p.hostId, p.project.project_id)));
+  }, [projects, paVersion]); // eslint-disable-line react-hooks/exhaustive-deps -- paVersion: the assistants changed
+  const facts = useProjectFacts(listed);
   const creating = projectId === NEW;
   const live = projects.filter((p) => !p.archived);
   // `project` names one; an older link with only a `tab` (组合框 「项目记忆」) opens the first project of the host.
@@ -820,13 +796,13 @@ export function ProjectsPage({ params }: { params: PageParams }) {
         ? (live.find((p) => p.hostId === hostId) ?? null)
         : null;
   const selectedKey = selected ? hostKey(selected.hostId, selected.project.project_id) : null;
+  // 最近: projects opened on purpose, not each one a following page passes through.
   useEffect(() => {
-    if (selectedKey) noteProjectOpened(selectedKey);
-  }, [selectedKey]);
+    if (selectedKey && !following) noteProjectOpened(selectedKey);
+  }, [selectedKey, following]);
   const newProject = () => openProject(NEW);
   return (
     <main className="flex min-w-0 flex-1">
-      <ProjectRail facts={facts} selected={creating ? "new" : (selectedKey ?? "all")} onAll={() => openProject(null)} onNew={newProject} onOpen={(p) => openProject(p.id, undefined, p.hostId)} />
       {creating ? (
         <NewProject />
       ) : selected ? (
@@ -835,8 +811,10 @@ export function ProjectsPage({ params }: { params: PageParams }) {
             key={hostKey(selected.hostId, selected.project.project_id)}
             project={selected.project}
             tab={tab}
+            focus={params.focus ?? null}
             rotate={params.rotate === "1"}
             pick={params.pick === "add" || params.pick === "director" ? params.pick : null}
+            following={following}
           />
         </TargetHostContext.Provider>
       ) : !known && loading ? (

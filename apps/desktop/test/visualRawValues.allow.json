@@ -2,6 +2,7 @@
   "_": "Justified raw text-[Npx] / rounded-[…] / shadow-[…] classes and literal style box-shadows in the renderer (design 040 step 15; test/visualRawValues.test.ts). Key = file (from src/renderer/src) + the exact class; count = how many times it appears there. Use the semantic classes (text-caption/meta/ui/title/display, rounded-chip/ctl/inner/card/dialog, shadow-e1/e2/e3, ring-*) for anything new; add an entry here only with a reason.",
   "entries": [
     { "file": "components/AgentPauseParts.tsx", "match": "text-[8px]", "count": 1, "reason": "❚❚ paused glyph of the agent-paused queue row: an icon size" },
+    { "file": "components/ProjectPauseParts.tsx", "match": "text-[8px]", "count": 2, "reason": "❚❚ paused glyph of the project-paused queue row and the 项目视图 header row (same as the agent-paused row): an icon size" },
     { "file": "components/DelegationQueue.tsx", "match": "text-[8px]", "count": 2, "reason": "❚❚ / grip glyphs in a 16 px cell: icon sizes" },
     { "file": "components/QueuePanel.tsx", "match": "text-[8px]", "count": 1, "reason": "glyph cell of a queue row: an icon size" },
     { "file": "components/TurnQueue.tsx", "match": "text-[8px]", "count": 2, "reason": "❚❚ paused glyph of a queue row: an icon size" },

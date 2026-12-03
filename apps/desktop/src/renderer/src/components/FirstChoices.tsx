@@ -5,6 +5,7 @@ import { availableChoices, type FirstChoice } from "../lib/firstChoices";
 import { setEnabledPortraitThemes, usePortraitThemes, type PortraitThemeInfo } from "../lib/portraitThemes";
 import { ONBOARDING_FACES } from "../lib/onboardingFaces";
 import { decidePortraitThemes, portraitThemesFor, type PortraitAnswer } from "../lib/tour";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 const OPT = "rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors";
 const OPT_ON = "border-accent bg-accent/10 text-foreground";
@@ -77,7 +78,7 @@ function ThemeCard({ theme, on, onToggle }: { theme: PortraitThemeInfo; on: bool
         <span className="line-clamp-2 text-xs leading-tight font-semibold">{theme.name}</span>
         {theme.subtitle && <span className="block truncate text-caption text-subtle">{theme.subtitle}</span>}
       </span>
-      <span aria-hidden className={`flex size-3.5 shrink-0 items-center justify-center self-start rounded border text-caption leading-none ${on ? "border-accent bg-accent text-on-accent" : "border-border"}`}>{on ? "✓" : ""}</span>
+      <span aria-hidden className={`flex size-3.5 shrink-0 items-center justify-center self-start rounded border ${on ? "border-accent bg-accent text-on-accent" : "border-border"}`}>{on && <Icon name="checked" size="xs" />}</span>
     </button>
   );
 }

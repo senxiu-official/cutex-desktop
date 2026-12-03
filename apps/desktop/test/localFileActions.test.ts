@@ -142,6 +142,24 @@ it("refuses to run a script that changed while the dialog was open", async () =>
   expect(shell.openPath).not.toHaveBeenCalled();
 });
 
+it("refuses a change that lands before the fingerprint's first read (a busy machine: the hash starts after the dialog)", async () => {
+  const script = join(root, "raced.ps1"); await writeFile(script, "synthetic fixture");
+  // Hold the fingerprint's first stat until the dialog's write has landed: the baseline must still be the file as the
+  // dialog opened (its identity is pinned before the dialog), not the changed one (the 2026-12-01 full-suite flake).
+  const realStat = fs.stat.bind(fs);
+  let calls = 0, written!: () => void;
+  const landed = new Promise<void>((r) => (written = r));
+  vi.spyOn(fs, "stat").mockImplementation((async (...args: Parameters<typeof fs.stat>) => {
+    // The first bigint stat waits for the write (or 300 ms, when it is the one the dialog itself waits for): before the
+    // fix it was the fingerprint's baseline, read after the dialog opened, so the changed file became the baseline and ran.
+    if (String(args[0]).endsWith("raced.ps1") && (args[1] as { bigint?: boolean } | undefined)?.bigint && ++calls === 1) await Promise.race([landed, new Promise((r) => setTimeout(r, 300))]);
+    return realStat(...args);
+  }) as typeof fs.stat);
+  const confirmRun = async () => { await writeFile(script, "synthetic fixture, changed"); written(); return true; };
+  await expect(localFileAction("local", script, "run", shell, confirmRun)).rejects.toThrow("changed");
+  expect(shell.openPath).not.toHaveBeenCalled();
+});
+
 it("refuses run without a dialog, for a document, or on a remote host", async () => {
   const script = join(root, "no-dialog.ps1"); await writeFile(script, "synthetic fixture");
   await expect(localFileAction("local", script, "run", shell)).rejects.toThrow("unavailable");

@@ -7,9 +7,10 @@
 // Director seat / 移出项目 and a bulk 移出项目 (the page supplies the cutex mutations).
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useArchivedAgents } from "../lib/useArchivedAgents";
-import { Loader2, MoreHorizontal, Search } from "lucide-react";
+import { LoaderCircle, MoreHorizontal, Search } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import type { ActivityPreview } from "../lib/activity";
+import { ToolLineText } from "./ToolLineText";
 import { rawIdTitle, useModelName } from "../lib/modelDisplay";
 import {
   archivedOf,
@@ -49,11 +50,12 @@ import { openBatchModel } from "../lib/batchModel";
 import { RunningTime, StatusAvatar, StatusPill } from "./AgentStatus";
 import { formatAutoRetryWait } from "../lib/modelOverloadRetry";
 import { useModelOverloadRetry } from "../lib/modelOverloadRetryView";
-import { realAgentName, realNameTip } from "../lib/agentAlias";
+import { realNameTip } from "../lib/agentAlias";import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { Tag } from "./Tag";
 import { dataFlags, useSizeFlags, widthBelow } from "../lib/sizeFlags";
 import { EntityMention } from "./EntityIcon";
 import { useStaggeredCount } from "../lib/useStagger";
+import { Icon } from "@cutex-desktop/ui-icons";
 import "./agentListLayout.css";
 
 /** `detach`: 移出项目 (project page only, `members`). */
@@ -161,7 +163,7 @@ function Checkbox({ state, disabled, title, onClick, hit = "-my-2 -ml-4" }: { st
 function PreviewLine({ preview }: { preview: ActivityPreview | undefined }) {
   if (!preview?.text.trim()) return null;
   const tone = preview.kind === "tool" ? "font-mono text-caption/[inherit]" : preview.kind === "received" ? "text-accent/70" : preview.kind === "retry" ? "text-warn" : "";
-  return <div className={`truncate text-xs text-subtle ${tone}`}>{preview.text}</div>;
+  return <div className={`truncate text-xs text-subtle ${tone}`}>{preview.kind === "tool" ? <ToolLineText text={preview.text} /> : preview.text}</div>;
 }
 
 function StatusCell({ p, live }: { p: Progress | undefined; live: AgentRow | undefined }) {
@@ -181,7 +183,7 @@ function StatusCell({ p, live }: { p: Progress | undefined; live: AgentRow | und
     const key = starts ? "agents.state.starting" : p.action === "stop" ? "agents.state.stopping" : p.action === "archive" ? "agents.state.archiving" : p.action === "detach" ? "agents.state.detaching" : "agents.state.restoring";
     return (
       <span className="inline-flex items-center gap-1 text-accent">
-        <Loader2 size={11} className="animate-spin" />
+        <LoaderCircle size={11} className="animate-spin" />
         {t(key)}
       </span>
     );
@@ -198,7 +200,7 @@ function StatusCell({ p, live }: { p: Progress | undefined; live: AgentRow | und
         : p.action === "detach"
           ? "agents.state.detached"
           : "agents.state.restored";
-  return <span className={starts && online ? "text-ok-text" : "text-muted"}>{t(key)}</span>;
+  return <span className={starts && online ? "text-ok-text" : "text-muted"}>{t(key)}<Icon name="checked" size="xs" inline className="ml-1" /></span>;
 }
 
 function Row({

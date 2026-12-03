@@ -9,7 +9,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import type { HostClaudeRuntime, SessionResource } from "@cutex-desktop/protocol";
-import { CLAUDE_REPIN_FEATURE, repinOffer, sessionRepinOffer, type ClaudeRepinOffer, type ClaudeRuntimeView } from "../../../shared/claudeRepin";
+import { CLAUDE_REPIN_FEATURE, claudeRuntimeLabel, repinOffer, sessionRepinOffer, type ClaudeRepinOffer, type ClaudeRuntimeView } from "../../../shared/claudeRepin";
 import type { DaemonApi } from "../../../shared/ipc";
 import type { MessageKey } from "../i18n";
 import { isOwnerFeatures } from "../../../shared/users";
@@ -76,7 +76,7 @@ export function repinMenuOffer(
   hostId: string,
   session: Pick<SessionResource, "cutexSessionId" | "runtime">,
   hostClaude: HostClaudeRuntime | null | undefined,
-): { from: string; to: string } | null {
+): { from: string; to: string; fromLabel: string; toLabel: string } | null {
   const known = sessionRepinOffer(session.runtime.claudeRuntime, hostClaude);
   if (known !== undefined) return known;
   void loadClaudeRuntime(api(), hostId, session.cutexSessionId);
@@ -123,10 +123,10 @@ export async function runRepinFlow(flow: RepinFlow): Promise<RepinFlowResult> {
   putClaudeRuntime(hostId, view);
   const offer = repinOffer(view);
   if (!offer) {
-    await flow.notice(t("menu.upgradeRuntimeNone", { name, release: view.current.release }));
+    await flow.notice(t("menu.upgradeRuntimeNone", { name, release: claudeRuntimeLabel(view.current) }));
     return "none";
   }
-  const vars = { name, from: offer.from, to: offer.to };
+  const vars = { name, from: offer.fromLabel, to: offer.toLabel };
   if (offer.refusal !== null) {
     await flow.notice(t("menu.upgradeRuntimeRefused", { ...vars, reason: offer.refusal }));
     return "refused";
@@ -140,7 +140,11 @@ export async function runRepinFlow(flow: RepinFlow): Promise<RepinFlowResult> {
     return "refused";
   }
   putClaudeRuntime(hostId, result.done.runtime);
-  const { outcome, target } = result.done.result;
+  const { outcome, target: targetRelease } = result.done.result;
+  // The release cutex moved to, shown by its display version (from the offer or the returned view).
+  const after = result.done.runtime;
+  const target = targetRelease === offer.to ? offer.toLabel
+    : claudeRuntimeLabel([after.pending, after.current, after.selected].find((r) => r?.release === targetRelease) ?? { release: targetRelease });
   if (outcome === "unchanged") {
     flow.notify(t("menu.upgradeRuntimeNone", { name, release: target }));
     return "unchanged";

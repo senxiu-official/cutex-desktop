@@ -39,7 +39,7 @@ describe("readContinuationResume", () => {
   it("reads the tree rooted at the delegation on cutex's host and returns its permission and revision", async () => {
     const { fake, c } = client();
     expect(await readContinuationResume(c, "proj", "ask-1")).toEqual({ nodeHostId: "canonical", allowed: true, expectedRevision: 4, projectPaused: false,
-      blockedReason: null, approval: null, limit: { reason: "rounds", maxRounds: 32, maxElapsedSeconds: 86_400 } });
+      blockedReason: null, approval: null, limit: { reason: "rounds", maxRounds: 32, maxElapsedSeconds: 86_400 }, stall: null });
     expect(fake.delegationTree).toHaveBeenCalledWith("proj", { rootId: "ask-1", rootHostId: "canonical" });
   });
 
@@ -186,5 +186,22 @@ describe("ddd0f067", () => {
     const { fake, c } = client({ features: R296 });
     await decideContinuation(c, null, { delegationId: "ask-1", approvalId: "cap-1", actionId: "act-1", expectedRevision: 2, expectedDigest: "c".repeat(64), expectedEpoch: 5, decision: "approve", decisionNote: null });
     expect(fake.continuationApprovals).toHaveBeenCalledWith(null);
+  });
+});
+
+// delegation-continuation-stall-v1 (owner 2026-11-28): paused cards carry stall / quota; the tree has the no-progress count.
+describe("stall host reads", () => {
+  const STALL = [...R296, "delegation-continuation-stall-v1"];
+  it("keeps stall / quota approval cards (an unknown reason is still left out)", async () => {
+    const { c } = client({ features: STALL, approvals: [record({ reason: "stall" }), record({ id: "cap-2", reason: "quota" }), record({ id: "cap-3", reason: "other" })] });
+    expect((await readContinuationApprovals(c, "proj")).map((r) => [r.id, r.reason])).toEqual([["cap-1", "stall"], ["cap-2", "quota"]]);
+  });
+  it("a paused tree node gives the no-progress count and threshold, and no fixed-cap limit", async () => {
+    const paused = node({ continuation: { revision: 6, state: "paused", limitReason: "stall", emptyWakes: 8, stallThreshold: 8, legacyLimitMigratedAt: null, approval: APPROVAL } });
+    const read = await readContinuationResume(client({ features: STALL, nodes: [paused] }).c, "proj", "ask-1");
+    expect(read).toMatchObject({ expectedRevision: 6, limit: null, stall: { emptyWakes: 8, threshold: 8 }, approval: { id: "cap-1", revision: 2 } });
+    // A malformed count is not shown.
+    const bad = node({ continuation: { revision: 6, state: "paused", limitReason: "stall", emptyWakes: -1, stallThreshold: 8 } });
+    expect((await readContinuationResume(client({ features: STALL, nodes: [bad] }).c, "proj", "ask-1"))!.stall).toBeNull();
   });
 });

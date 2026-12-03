@@ -75,8 +75,8 @@ describe("provider cards follow the host's presets and capabilities", () => {
     expect(cardChips(t, card(cards, "openai"))).toEqual(["ChatGPT 登录", "API key"]);
     expect(cardChips(t, card(cards, "kimi"))).toEqual(["API key", "Anthropic 兼容"]);
     expect(cardChips(t, card(cards, "more"))).toEqual(["MiniMax", "Grok", "OpenRouter"]);
-    expect(cardRuntimes(t, card(cards, "gemini"))).toBe("cute-codex · 需填中转地址");
-    expect(cardRuntimes(t, card(cards, "deepseek"))).toBe("cute-codex · Claude · DSH");
+    expect(cardRuntimes(t, card(cards, "gemini"))).toBe("Codex · 需填中转地址");
+    expect(cardRuntimes(t, card(cards, "deepseek"))).toBe("Codex · Claude · DSH");
   });
 });
 
@@ -182,7 +182,7 @@ describe("requests sent to cutex, per provider and login method", () => {
     const r = resolve(cards, "kimi", "apiKey:kimi-code", "kimi-code", "kimi-code-cn");
     expect(plan(r, { name: "Example", address: "https://relay.example/kimi/v1", apiKey: "org-key" })).toEqual({ plan: { account: null, profile: { name: "Example", kind: "apiKey", preset: "kimi-code-cn", baseUrl: "https://relay.example/kimi/v1", apiKey: "org-key" }, color: null } });
     expect(relayHost(r, "https://relay.example/kimi/v1")).toBe("relay.example");
-    expect(summaryLine(t, r, "https://relay.example/kimi/v1")).toBe("Kimi 中国大陆 · Kimi Code 会员 API key · 经 relay.example · 只用 cute-codex");
+    expect(summaryLine(t, r, "https://relay.example/kimi/v1")).toBe("Kimi 中国大陆 · Kimi Code 会员 API key · 经 relay.example · 只用 Codex");
   });
 
   it("Gemini: preset + its required relay; custom OpenAI: baseUrl alone", () => {
@@ -249,7 +249,7 @@ describe("requests sent to cutex, per provider and login method", () => {
           const official = createPlanOf(r, form({ name: "n", address: null }), []);
           const relayed = createPlanOf(r, form({ name: "n", address: "https://relay.example/v1" }), []);
           if ("plan" in official && "plan" in relayed) expect(relayed.plan.profile.kind).toBe(official.plan.profile.kind);
-          expect(summaryLine(t, r, "https://relay.example/v1")).toContain(`只用 ${({ codex: "cute-codex", claude: "Claude", dsh: "DSH", kimi: "Kimi" } as const)[o.runtime]}`);
+          expect(summaryLine(t, r, "https://relay.example/v1")).toContain(`只用 ${({ codex: "Codex", claude: "Claude", dsh: "DSH", kimi: "Kimi", antigravity: "Gemini" } as const)[o.runtime]}`);
         }
       // The cards don't depend on any address at all.
       expect(providerCards(R266, host)).toEqual(before);

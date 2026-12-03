@@ -70,7 +70,7 @@ describe("mainline package adapter: actual settings modules", () => {
     // without peers-v2) is a section of 访问管理 since 2026-10-19; NCI 远程作业 (module nci) is off by default.
     const joined = host.snapshot("settings.page");
     // 功能 Profile (feature-profiles) is a card of Profile since 2026-11-26, not a page.
-    expect(joined.filter(row => !["backend-upgrade.page", "storage.page"].includes(row.item.id))).toEqual(allPages);
+    expect(joined.filter(row => !["backend-upgrade.page", "storage.page", "mention-grants.page"].includes(row.item.id))).toEqual(allPages);
     expect(joined.some(row => row.item.id === "feature-profiles.page")).toBe(false);
     expect(host.snapshot("settings.section").find(row => row.item.id === "feature-profiles.list")).toMatchObject({ mode: "show", item: { page: "profiles" } });
     expect(joined.find(row => row.item.id === "backend-upgrade.page")).toMatchObject({ mode: "show", item: { page: "backend", group: "system" } });

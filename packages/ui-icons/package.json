@@ -1,0 +1,25 @@
+{
+  "name": "@cutex-desktop/ui-icons",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "The shared icon vocabulary of cutex desktop and cutex-mobile: one semantic table (meaning -> lucide icon), the size tiers and the <Icon> component.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./table": "./src/table.ts",
+    "./sizes": "./src/sizes.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "lucide-react": "*",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "lucide-react": "1.17.0",
+    "react": "^19.3.0"
+  }
+}

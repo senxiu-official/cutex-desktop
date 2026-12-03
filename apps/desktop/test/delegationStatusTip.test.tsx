@@ -22,7 +22,7 @@ vi.useRealTimers();
 
 const wait: ContinuationWait = { state: "waiting", kind: "after", since: "2026-11-26T04:50:00.000Z", nextWakeAt: new Date(NOW + 5 * 60_000).toISOString() };
 const row: AskSummary = {
-  askId: "ask-8ab2f5", title: "你接替 macos-backend", requester: { kind: "agent", cutexSessionId: "cutex.lead", name: "Example Lead" }, target: "cutex.helper", targetName: "Helper",
+  askId: "ask-8ab2f5", title: "你接替 macos-backend", requester: { kind: "agent", cutexSessionId: "cutex.lead", name: "example-director" }, target: "cutex.helper", targetName: "Helper",
   execution: "running", hold: null, review: null, closed: null, queuePosition: null, attempts: 3, answerId: null, openQuestions: 0, ownerQuestions: 0,
   createdAt: "2026-11-26T04:00:00.000Z", updatedAt: "2026-11-26T04:50:00.000Z", revision: 12,
   attempt: { n: 3, state: "yielded", turnId: "t3", startedAt: "2026-11-26T04:45:00.000Z", endedAt: "2026-11-26T04:50:00.000Z" },

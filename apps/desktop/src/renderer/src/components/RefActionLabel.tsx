@@ -3,6 +3,7 @@
 // hook runs here, inside the open menu.
 import { useI18n } from "../i18n";
 import type { AppSlotEntry, CutexRef } from "../modules/slots";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 export function RefActionLabel({ entry, cref }: { entry: AppSlotEntry<"ref.action">; cref: CutexRef }) {
   const { t } = useI18n();
@@ -10,7 +11,7 @@ export function RefActionLabel({ entry, cref }: { entry: AppSlotEntry<"ref.actio
   return (
     <span className={state?.disabledReason ? "opacity-50" : undefined} title={state?.tooltip ?? state?.disabledReason}>
       {t(state?.titleKey ?? entry.item.titleKey)}
-      {state?.active && <span className="ml-1.5 text-accent">✓</span>}
+      {state?.active && <Icon name="checked" size="sm" inline className="ml-1.5 text-accent" />}
     </span>
   );
 }

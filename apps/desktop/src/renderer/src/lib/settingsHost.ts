@@ -9,13 +9,14 @@ import type { SettingsTab } from "../store"; // type only (erased)
 import { canTargetHost, keepTargetHost, type AllHostsChoice } from "./hostPick";
 import type { HostScope } from "./hostScope";
 import { INPUT_REFINEMENT_PAGE } from "./inputRefinementNav";
+import { GRANTS_PAGE } from "./mentionGrantNav";
 import { useHostScope } from "./useHostScope";
 
 /**
  * Host pages that follow the picker (lib/targetHost: they read / write the picked host). Device pages
  * keep their own rules and show no picker.
  */
-export const SETTINGS_HOST_PAGES: ReadonlySet<SettingsTab> = new Set<SettingsTab>(["profiles", "defaults", "instructions", "collab", "runtime", "runtime-config", "mcp", "skills", "hooks", "plugins", "access", "remote", "peers", "users", "usage", "archive", "storage", "backend", "nci", INPUT_REFINEMENT_PAGE]);
+export const SETTINGS_HOST_PAGES: ReadonlySet<SettingsTab> = new Set<SettingsTab>(["profiles", "defaults", "instructions", "collab", "runtime", "runtime-config", "mcp", "registered-mcp", "skills", "hooks", "plugins", "access", "remote", "peers", "users", "usage", "archive", "storage", "backend", "nci", INPUT_REFINEMENT_PAGE, GRANTS_PAGE]);
 /**
  * Host pages that also render for a connection that is not the host's owner (the page decides what
  * such a connection sees): 访问管理 — a member sees 你在这台主机上 and their own devices; the management

@@ -124,6 +124,21 @@ export function outcomeText(outcome: ResetOutcome, t: T, left: number | null): s
   return t(`resets.outcome.${outcome}` as MessageKey);
 }
 
+/** A refusal before anything ran (bad request / unsupported / one already running): certainly no credit used. */
+export function refusedBeforeUse(e: unknown): boolean {
+  return /\b(400|409)\b/.test(e instanceof Error ? e.message : String(e));
+}
+
+/**
+ * The toast for a use that threw. Only a certain refusal says so, with cutex's reason. Anything else may have used the
+ * credit at the provider (the retry reuses its key), so it says the result is unconfirmed and to look at the limits and
+ * the credits left — not 「未能用重置券」 (audit 2026-12-01; the schedule's history says 「结果未知」 alike).
+ */
+export function failureText(e: unknown, t: T): string {
+  if (refusedBeforeUse(e)) return t("resets.outcome.failed", { error: e instanceof Error ? e.message : String(e) });
+  return t("resets.outcome.unconfirmed");
+}
+
 // A click whose reply never came may still have used a credit: its retry reuses the key, so cutex /
 // the provider answer alreadyRedeemed instead of using a second one.
 const uncertainKeys = new Map<string, { key: string; at: number }>();
@@ -147,10 +162,8 @@ export async function spendResetCredit(o: { hostId: string; profile: string; vie
     showShelfToast(outcomeText(result.outcome, t, result.outcome === "reset" || result.outcome === "alreadyRedeemed" ? left : null));
     if (result.outcome === "reset" || result.outcome === "alreadyRedeemed") o.afterReset?.();
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    // A refusal before anything ran (bad request / unsupported / one already running) is certain.
-    if (/\b(400|409)\b/.test(message)) uncertainKeys.delete(key);
-    useApp.getState().notify(t("resets.outcome.failed", { error: message }), "error");
+    if (refusedBeforeUse(e)) uncertainKeys.delete(key);
+    useApp.getState().notify(failureText(e, t), "error");
   } finally {
     useResetCredits.setState((s) => ({ using: { ...s.using, [key]: false } }));
     void loadResetCredits(hostId, profile, true);

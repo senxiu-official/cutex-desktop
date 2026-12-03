@@ -2,6 +2,7 @@ import type { zhCN } from "./upgradeMemberMessages";
 
 export const en: Record<keyof typeof zhCN, string> = {
   "delegations.upgrade.members.title": "Members",
+  "delegations.upgrade.members.pageTitle": "Archive and retirement",
   "delegations.upgrade.members.active": "Active members",
   "delegations.upgrade.members.soft": "Soft archived · recoverable",
   "delegations.upgrade.members.permanent": "Permanently retired · cannot restore",

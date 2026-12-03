@@ -1,19 +1,20 @@
 // Appearance: colors, fonts, layout and default avatar display live on this desktop.
 // Portrait themes are local; the explicitly scoped bulk action writes avatars to their hosts.
 import { setUiPref, useUiPrefs } from "../../lib/prefs";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { setAppearance, useAppearance, useFontStatus, type Density } from "../../lib/appearance";
 import { settingsAnchorId } from "../../lib/settingsNav";
-import { applyContrast, applyDarkPalette, applyLightPalette, applyTheme, DARK_PALETTES, LIGHT_PALETTES, PALETTE_SWATCH, loadContrast, loadDarkPalette, loadLightPalette, loadTheme, type ContrastPref, type DarkPalette, type LightPalette, type ThemePref } from "../../lib/theme";
+import { applyContrast, applyDarkPalette, applyLightPalette, applyTheme, appSchemeNow, DARK_PALETTES, LIGHT_PALETTES, PALETTE_SWATCH, loadContrast, loadDarkPalette, loadLightPalette, loadTheme, watchAppScheme, type ContrastPref, type DarkPalette, type LightPalette, type ThemePref } from "../../lib/theme";
 import { ScriptText } from "../ScriptText";
 import { applyAccent, DEFAULT_ACCENT, loadAccent, type AccentPref } from "../../lib/accent";
-import { AccentPicker, AccentSample } from "./AccentPicker";
+import { AccentPicker } from "./AccentPicker";
+import { ColorPreview } from "./ColorPreview";
 import { AppearanceNumberRow, FontRow } from "./AppearanceRows";
 import { ResetButton, Section, Segmented, Select, SettingRow, SwatchPicker } from "./Form";
 import { PreviewBand } from "./PreviewBand";
 import { LaunchArtSection } from "./LaunchArtSettings";
-import { FontPackSection } from "./FontPackSettings";
+import { FontPackRow } from "./FontPackSettings";
 import { AppIconSection } from "./AppIconPicker";
 import { BUNDLED_LATIN_FONTS, PACK_FONTS } from "../../../../shared/fontCatalog";
 import { WorkSurfaceSection } from "../WorkSurfaceSettings";
@@ -51,6 +52,11 @@ export function AppearancePage() {
   const [lightPalette, setLightPalette] = useState<LightPalette>(loadLightPalette);
   const [darkPalette, setDarkPalette] = useState<DarkPalette>(loadDarkPalette);
   const [accent, setAccent] = useState<AccentPref>(loadAccent);
+  // What the 颜色 preview shows: a palette / accent under the pointer before it is picked, else the picked one.
+  const [pointLight, setPointLight] = useState<LightPalette | null>(null);
+  const [pointDark, setPointDark] = useState<DarkPalette | null>(null);
+  const [pointAccent, setPointAccent] = useState<AccentPref | null>(null);
+  const scheme = useSyncExternalStore(watchAppScheme, appSchemeNow, appSchemeNow);
   const pickAccent = (v: AccentPref) => {
     setAccent(v);
     applyAccent(v);
@@ -70,10 +76,11 @@ export function AppearancePage() {
         </SettingRow>
         {/* Both palettes always (owner 2026-10-18): the theme switches quickly from the identity menu. */}
         <SettingRow agents="none" source="local" label={t("appearance.lightPalette")}>
-          <SwatchPicker
+          <SwatchPicker<LightPalette>
             label={t("appearance.lightPalette")}
             value={lightPalette}
             options={LIGHT_PALETTES.map((v) => ({ value: v, label: t(`appearance.palette.${v}` as MessageKey), colors: PALETTE_SWATCH[v] }))}
+            onPoint={setPointLight}
             onChange={(v) => {
               setLightPalette(v);
               applyLightPalette(v);
@@ -81,21 +88,22 @@ export function AppearancePage() {
           />
         </SettingRow>
         <SettingRow agents="none" source="local" label={t("appearance.darkPalette")}>
-          <SwatchPicker
+          <SwatchPicker<DarkPalette>
             label={t("appearance.darkPalette")}
             value={darkPalette}
             options={DARK_PALETTES.map((v) => ({ value: v, label: t(`appearance.palette.${v}` as MessageKey), colors: PALETTE_SWATCH[v] }))}
+            onPoint={setPointDark}
             onChange={(v) => {
               setDarkPalette(v);
               applyDarkPalette(v);
             }}
           />
         </SettingRow>
-        {/* 强调色 (owner 2026-11-25): switches, links, focus and selection; each theme gets a readable value (lib/accent). */}
+        {/* 强调色 (owner 2026-11-25): switches, links, focus and selection; each theme gets a readable value (lib/accent),
+            shown in the card's preview below (owner 2026-11-28: one band for palettes and accent, no sample chips). */}
         <SettingRow agents="none" source="local" label={t("appearance.accent")} info={t("appearance.accentHint")}
-          reset={<ResetButton disabled={accent === DEFAULT_ACCENT} onClick={() => pickAccent(DEFAULT_ACCENT)} />}
-          sample={<AccentSample value={accent} />}>
-          <AccentPicker label={t("appearance.accent")} value={accent} onChange={pickAccent} />
+          reset={<ResetButton disabled={accent === DEFAULT_ACCENT} onClick={() => pickAccent(DEFAULT_ACCENT)} />}>
+          <AccentPicker label={t("appearance.accent")} value={accent} onChange={pickAccent} onPoint={setPointAccent} />
         </SettingRow>
         <SettingRow agents="none" source="local" label={t("shell.contrast")} info={t("shell.contrastHint")}>
           <Segmented
@@ -107,35 +115,34 @@ export function AppearancePage() {
             }}
           />
         </SettingRow>
+        <ColorPreview light={pointLight ?? lightPalette} dark={pointDark ?? darkPalette} accent={pointAccent ?? accent} contrast={contrast} scheme={scheme} />
       </Section>
 
-      <AppIconSection />
-
-      <Section id={settingsAnchorId("fonts")} title={t("appearance.fonts")} hint={t("appearance.fontsHint")}  >
+      <Section id={settingsAnchorId("fonts")} title={t("appearance.fonts")} info={t("appearance.fontsHint")}  >
         {fonts.phase === "loading" && <p role="status" className="text-xs text-subtle">{t("appearance.fontsLoading")}</p>}
         {fonts.phase === "unsupported" && <p role="status" className="text-xs text-warn">{t("appearance.fontsUnsupported")}</p>}
         {fonts.phase === "ready" && fonts.failedFamilies.length > 0 && <p role="status" className="text-xs text-warn">{t("appearance.fontsFallback", { fonts: fonts.failedFamilies.join(", ") })}</p>}
+        {/* 中文字体包 (owner 2026-11-28): one row here, not a card: it only serves the font choice below. */}
+        <FontPackRow />
         {/* 界面 / 对话 / 代码, each CJK first, each followed by its own live preview (owner 2026-10-18, F6). */}
-        <FontRow label={t("appearance.cjkFont")} hint={t("appearance.cjkFontHint")} value={a.cjkFont} fonts={CJK} cjkFonts={CJK} onChange={(v) => setAppearance({ cjkFont: v })} />
-        <FontRow label={t("appearance.uiFont")} hint={t("appearance.uiFontHint")} value={a.uiFont} fonts={[...LATIN, ...CJK]} cjkFonts={CJK} onChange={(v) => setAppearance({ uiFont: v })} />
+        <FontRow field="cjkFont" label={t("appearance.cjkFont")} info={t("appearance.cjkFontHint")} value={a.cjkFont} fonts={CJK} cjkFonts={CJK} onChange={(v) => setAppearance({ cjkFont: v })} />
+        <FontRow field="uiFont" label={t("appearance.uiFont")} info={t("appearance.uiFontHint")} value={a.uiFont} fonts={[...LATIN, ...CJK]} cjkFonts={CJK} onChange={(v) => setAppearance({ uiFont: v })} />
         <PreviewBand inline label={t("appearance.fontPreview.ui")}>
           <p className="text-ui/[inherit] leading-relaxed whitespace-pre-line" style={{ fontFamily: "var(--font-sans)" }}><ScriptText text={`${t("appearance.fontPreview.uiLine")}\n${SAMPLE_UI}`} /></p>
         </PreviewBand>
-        <FontRow label={t("appearance.chatCjkFont")} value={a.chatCjkFont} fonts={CJK} cjkFonts={CJK} defaultLabel={t("appearance.followUi")} onChange={(v) => setAppearance({ chatCjkFont: v })} />
-        <FontRow label={t("appearance.chatFont")} value={a.chatFont} fonts={[...LATIN, ...CJK]} cjkFonts={CJK} defaultLabel={t("appearance.followUi")} onChange={(v) => setAppearance({ chatFont: v })} />
+        <FontRow field="chatCjkFont" label={t("appearance.chatCjkFont")} value={a.chatCjkFont} fonts={CJK} cjkFonts={CJK} defaultLabel={t("appearance.followUi")} onChange={(v) => setAppearance({ chatCjkFont: v })} />
+        <FontRow field="chatFont" label={t("appearance.chatFont")} value={a.chatFont} fonts={[...LATIN, ...CJK]} cjkFonts={CJK} defaultLabel={t("appearance.followUi")} onChange={(v) => setAppearance({ chatFont: v })} />
         <AppearanceNumberRow field="chatFontSize" label="appearance.chatFontSize" unit="px" />
         <PreviewBand inline label={t("appearance.fontPreview.chat")}>
           <p className="font-chat-context whitespace-pre-line leading-relaxed" style={{ fontSize: "var(--chat-font-size)" }}><ScriptText text={`${t("appearance.fontPreview.chatLine")}\n${SAMPLE_CHAT}`} /></p>
         </PreviewBand>
-        <FontRow label={t("appearance.monoCjkFont")} hint={t("appearance.monoCjkFontHint")} value={a.monoCjkFont} fonts={CJK} cjkFonts={CJK} defaultLabel={t("appearance.followUi")} onChange={(v) => setAppearance({ monoCjkFont: v })} />
-        <FontRow label={t("appearance.monoFont")} value={a.monoFont} fonts={MONO} mono onChange={(v) => setAppearance({ monoFont: v })} />
+        <FontRow field="monoCjkFont" label={t("appearance.monoCjkFont")} info={t("appearance.monoCjkFontHint")} value={a.monoCjkFont} fonts={CJK} cjkFonts={CJK} defaultLabel={t("appearance.followUi")} onChange={(v) => setAppearance({ monoCjkFont: v })} />
+        <FontRow field="monoFont" label={t("appearance.monoFont")} value={a.monoFont} fonts={MONO} mono onChange={(v) => setAppearance({ monoFont: v })} />
         <AppearanceNumberRow field="monoFontSize" label="appearance.monoFontSize" unit="px" />
         <PreviewBand label={t("appearance.fontPreview.code")}>
           <p className="break-all whitespace-pre-line font-mono" style={{ fontSize: "var(--mono-font-size, 13px)" }}>{`// ${t("appearance.fontPreview.codeLine")}\n${SAMPLE_CODE}`}</p>
         </PreviewBand>
       </Section>
-
-      <FontPackSection />
 
       <Section id={settingsAnchorId("layout")} title={t("appearance.layout")}  >
         <AppearanceNumberRow field="zoom" label="appearance.zoom" hint="appearance.zoomHint" unit="%" step={5} commitOnRelease />
@@ -156,6 +163,9 @@ export function AppearancePage() {
       <WorkSurfaceSection />
 
       <LaunchArtSection />
+
+      {/* 应用图标 last (owner 2026-11-28: rarely changed). */}
+      <AppIconSection />
     </>
   );
 }

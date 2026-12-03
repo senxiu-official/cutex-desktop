@@ -14,12 +14,12 @@ import { ArmedButton } from "../../components/ArmedButton";
 import { btn, btnFace, btnShape } from "../../components/Button";
 import { Button, Section } from "../../components/settings/Form";
 import { Tag } from "../../components/Tag";
-import type { PaAssistant, PaRun, PaSeat, PaTemplate } from "../../../../shared/personalAssistants";
+import type { PaAssistant, PaRun, PaRunPage, PaSeat, PaTemplate } from "../../../../shared/personalAssistants";
 import { hostApi } from "../../lib/hostLists";
-import { hostOffset, hostWall, offsetOf, type ReconfirmReason, keepsActionId, newActionId, paErrorCode, reconfirmReason, runErrorCode, runKind, STALE_CODES, templateState, type TemplateState } from "../../lib/personalAssistants";
+import { hostOffset, offsetOf, type ReconfirmReason, keepsActionId, newActionId, paErrorCode, reconfirmReason, runErrorCode, runKind, STALE_CODES, templateState, type TemplateState } from "../../lib/personalAssistants";
 import { POLL_MS, usePa } from "../../lib/personalAssistantStore";
-import { formatAbsolute } from "../../lib/time";
 import { TemplateForm } from "./TemplateForm";
+import { hostTime, ruleText } from "./scheduleText";
 import type { TemplateFocus } from "./detailTabs";
 import { paCodeText, paErrorText, projectName, projectSeat, sessionName, usePaTick, useVisiblePoll, type PaHost } from "./paHooks";
 
@@ -30,28 +30,6 @@ type T = ReturnType<typeof useI18n>["t"];
 const STATE_TONE: Record<TemplateState, "ok" | "neutral" | "attention"> = { active: "ok", paused: "attention", cancelled: "neutral" };
 const ORDER: Record<TemplateState, number> = { active: 0, paused: 1, cancelled: 2 };
 
-function ruleText(t: T, tpl: PaTemplate): string {
-  const r = tpl.rule;
-  if (!r) return t("personal-assistants.templates.rule.unknown");
-  if (r.kind === "daily") return t("personal-assistants.templates.rule.daily", { time: r.time });
-  if (r.kind === "weekly") return t("personal-assistants.templates.rule.weekly", { weekday: t(`personal-assistants.templates.weekday.${r.weekday}` as MessageKey), time: r.time });
-  return t("personal-assistants.templates.rule.interval", { n: r.hours });
-}
-/**
- * A time in the host's local time when its offset is known (else this device's, said so). `bare`: no 主机时间 suffix
- * (a list that says it once).
- */
-function hostTime(t: T, iso: string, offset: number | null, bare = false): string {
-  if (offset !== null) {
-    const w = hostWall(iso, offset);
-    if (w) {
-      const at = `${w.date.slice(5)} ${t(`personal-assistants.templates.weekday.${w.weekday}` as MessageKey)} ${w.time}`;
-      return bare ? at : t("personal-assistants.templates.atZone", { at, zone: t("personal-assistants.templates.hostTime") });
-    }
-  }
-  const ms = Date.parse(iso);
-  return t("personal-assistants.templates.atZone", { at: Number.isFinite(ms) ? formatAbsolute(Math.floor(ms / 1000)) : iso, zone: t("personal-assistants.templates.deviceTime") });
-}
 /** Why a run was not sent, in plain words (the run's own sentence, else the refusal's, else cutex's text). */
 const RUN_WHY: Readonly<Record<string, MessageKey>> = {
   director_changed: "personal-assistants.templates.runWhy.director_changed",
@@ -96,7 +74,7 @@ export function TemplatesCard({ hostId, assistant, host, readOnly, onOpenRequest
     <div data-pa-templates="">
       <Section
         title={t("personal-assistants.templates.title")}
-        hint={t("personal-assistants.templates.hint")}
+        info={t("personal-assistants.templates.hint")}
         actions={!readOnly && !form ? <Button onClick={() => setForm({})}><Plus size={13} className="mr-1 inline" />{t("personal-assistants.templates.new")}</Button> : undefined}
       >
         {error && <div className="mb-2 text-caption/[inherit] text-danger" role="alert">{t("personal-assistants.templates.loadFailed", { error })}</div>}
@@ -219,7 +197,7 @@ function TemplateRow({ tpl, hostId, assistant, host, readOnly, onSaved, onStale,
         )}
       </div>
       <div className="mt-0.5 text-caption/[inherit] text-subtle" data-pa-template-meta="">
-        {[ref ? projectName(host, ref.projectId) : null, ruleText(t, tpl), tpl.rule && tpl.rule.kind !== "interval" ? t("personal-assistants.templates.hostTime") : null].filter(Boolean).join(" · ")}
+        {[ref ? projectName(host, ref.projectId) : null, ruleText(t, tpl.rule), tpl.rule && tpl.rule.kind !== "interval" ? t("personal-assistants.templates.hostTime") : null].filter(Boolean).join(" · ")}
       </div>
       {state !== "cancelled" && (
         <div className="text-caption/[inherit] text-subtle" data-pa-template-next="">
@@ -252,12 +230,12 @@ function TemplateRow({ tpl, hostId, assistant, host, readOnly, onSaved, onStale,
         {t("personal-assistants.templates.runsShow")}
         {tpl.lastRun && !runsOpen && <span className="ml-1"><RunTag run={tpl.lastRun} /></span>}
       </button>
-      {runsOpen && <RunList hostId={hostId} assistantId={assistant.id} tpl={tpl} offset={offset} onOpenRequest={onOpenRequest} />}
+      {runsOpen && <RunList load={(cursor) => hostApi(hostId).paTemplateRuns(assistant.id, tpl.id, { cursor, limit: RUNS_PAGE })} tpl={tpl} offset={offset} onOpenRequest={onOpenRequest} />}
     </li>
   );
 }
 
-function RunTag({ run }: { run: PaRun }) {
+export function RunTag({ run }: { run: PaRun }) {
   const { t } = useI18n();
   const kind = runKind(run);
   const tone = kind === "sent" ? "ok" : kind === "refused" ? "danger" : kind === "cancelled" || kind === "other" ? "neutral" : "accent";
@@ -268,7 +246,8 @@ function RunTag({ run }: { run: PaRun }) {
   );
 }
 
-function RunList({ hostId, assistantId, tpl, offset, onOpenRequest }: { hostId: string; assistantId: string; tpl: PaTemplate; offset: number | null; onOpenRequest(requestId: string): void }) {
+/** A 定期任务's runs, newest first; `load` reads a page (a coordination template's runs, or an own schedule's). */
+export function RunList({ load, tpl, offset, onOpenRequest }: { load(cursor: string | null): Promise<PaRunPage>; tpl: PaTemplate; offset: number | null; onOpenRequest?(requestId: string): void }) {
   const { t } = useI18n();
   const [runs, setRuns] = useState<PaRun[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -277,7 +256,7 @@ function RunList({ hostId, assistantId, tpl, offset, onOpenRequest }: { hostId: 
   const read = useCallback(async (cursor: string | null) => {
     setBusy(true);
     try {
-      const page = await hostApi(hostId).paTemplateRuns(assistantId, tpl.id, { cursor, limit: RUNS_PAGE });
+      const page = await load(cursor);
       setRuns((cur) => (cursor ? [...(cur ?? []), ...page.items.filter((r) => !cur?.some((c) => c.id === r.id))] : page.items));
       setNext(page.nextCursor);
       setError(null);
@@ -286,7 +265,8 @@ function RunList({ hostId, assistantId, tpl, offset, onOpenRequest }: { hostId: 
     } finally {
       setBusy(false);
     }
-  }, [hostId, assistantId, tpl.id, t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` is per row; the template id names what it reads.
+  }, [tpl.id, t]);
   // The template's last run moved (a run finished, or a re-confirmation): read the newest again.
   useEffect(() => {
     void read(null);
@@ -313,7 +293,7 @@ function RunList({ hostId, assistantId, tpl, offset, onOpenRequest }: { hostId: 
               )}
               {run.attempts > 1 && <span className="text-caption/[inherit] text-subtle">{t("personal-assistants.templates.run.attempts", { n: run.attempts })}</span>}
               {reason && <span className="min-w-0 basis-full text-caption/[inherit] text-warn break-words" data-pa-run-reason={code ?? ""}>{reason}</span>}
-              {kind === "sent" && run.requestId && (
+              {kind === "sent" && run.requestId && onOpenRequest && (
                 <button type="button" className="press rounded-sm text-caption/[inherit] text-accent" onClick={() => onOpenRequest(run.requestId!)} data-pa-run-request={run.requestId}>
                   {t("personal-assistants.templates.run.openRequest")}
                 </button>

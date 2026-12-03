@@ -12,6 +12,8 @@ import { services } from "../app";
 import { defaultRow, getDefaultAssistant, setDefaultAssistant } from "./defaultAssistant";
 import { allAssistants } from "./todayModel";
 import { hostLabel, openAssistant } from "./todayOpen";
+import { openQuickAdd, openShelf } from "./shelfModel";
+import { sidebarOf, useApp } from "../../store";
 
 /** How many waiting requests / finished ones the popover lists. */
 export const MENU_DECIDE = 3;
@@ -47,7 +49,12 @@ function requestEntry(hostId: string, a: PaAssistant, r: PaRequest): MenuEntry {
           const seat = detail.currentDirector;
           if (detail.request.state !== "awaitingOwner") return { empty: t("personal-assistants.menu.changed") };
           if (!seat?.sessionId) return { empty: t("personal-assistants.card.noDirector") };
-          return { armed: t("personal-assistants.menu.sendArmed") };
+          // The second click names the recipient, as the card does.
+          {
+            const name = sidebarOf(useApp.getState(), hostId)?.active.find((s) => s.cutexSessionId === seat.sessionId)?.displayName ?? seat.sessionId;
+            const project = sidebarOf(useApp.getState(), hostId)?.projects?.projects?.find((p) => p.project_id === r.projectId)?.presentation.display_name ?? r.projectId;
+            return { armed: t("personal-assistants.shelf.menuSendArmed", { name, project, host: hostLabel(hostId) }) };
+          }
         },
         onSelect: async () => {
           const d = detail;
@@ -73,7 +80,7 @@ function requestEntry(hostId: string, a: PaAssistant, r: PaRequest): MenuEntry {
         },
       },
       "separator",
-      { label: t("personal-assistants.menu.openCard"), onSelect: () => void openAssistant(hostId, a) },
+      { label: t("personal-assistants.menu.openCard"), onSelect: () => void openAssistant(hostId, a).then(() => openShelf("today", { focusRequest: r.id })) },
     ],
     onSelect: () => {},
   };
@@ -115,7 +122,8 @@ export function todayMenuEntries(now = Date.now()): MenuEntry[] {
         return { label: where(x), icon: on ? <Check size={12} aria-hidden /> : <span className="inline-block w-3" />, onSelect: () => setDefaultAssistant({ hostId: x.hostId, assistantId: x.assistant.id }) };
       }),
     },
-    { label: t("personal-assistants.menu.settings"), onSelect: () => services.ui.openPage("personal-assistants.page", { host: hostId, id: a.id, tab: "settings" }) },
+    { label: t("personal-assistants.shelf.menuAddReminder"), onSelect: () => void openAssistant(hostId, a).then(() => openQuickAdd("reminder")) },
+    { label: t("personal-assistants.shelf.menuManage"), onSelect: () => void openAssistant(hostId, a).then(() => openShelf("manage")) },
   ];
 }
 

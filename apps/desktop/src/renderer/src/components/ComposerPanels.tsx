@@ -16,6 +16,7 @@ import { hostPageParam } from "../lib/targetHost";
 import { ProjectMemoryList } from "./ProjectMemory";
 import { useOwnerWindow } from "../lib/ownerContext";
 import { EntityMention } from "./EntityIcon";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 function Panel({ title, onClose, actions, tall, children }: { title: ReactNode; onClose(): void; actions?: ReactNode; tall?: boolean; children: ReactNode }) {
   const win = useOwnerWindow();
@@ -140,7 +141,7 @@ export function ProjectMemoryPanel({ projectId, projectName, onClose }: { projec
           }}
           className="shrink-0 text-accent hover:underline"
         >
-          {t("composer.tools.memory.editInProject")} →
+          {t("composer.tools.memory.editInProject")}<Icon name="go" size="xs" inline className="ml-1" />
         </button>
       }
     >

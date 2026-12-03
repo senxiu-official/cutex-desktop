@@ -8,7 +8,7 @@ import { useOwnerWindow } from "../lib/ownerContext";
 import { ownerWindowOf } from "../lib/ownerWindow";
 
 /** Whether `el` is inside the visible part of its scrolling ancestor (else of the window). */
-function inScrollView(el: HTMLElement): boolean {
+export function inScrollView(el: HTMLElement): boolean {
   let box: { top: number; bottom: number } = { top: 0, bottom: ownerWindowOf(el).innerHeight };
   for (let p = el.parentElement; p; p = p.parentElement) {
     const overflow = getComputedStyle(p).overflowY;
@@ -43,7 +43,7 @@ export function OlderHistoryRow({ older, onLoad }: { older: OlderHistory; onLoad
   }, [ready, older.cursor]);
 
   return (
-    <div ref={row} className="my-2 flex min-h-6 items-center justify-center text-xs text-subtle">
+    <div ref={row} className="my-2 flex h-7 items-center justify-center text-xs text-subtle">
       {older.error ? (
         <span title={older.error}>
           {t("conversation.olderFailed")}

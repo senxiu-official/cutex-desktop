@@ -2,7 +2,7 @@
 // a host / one project; the most specific scope covering a project wins. This app evaluates the draft while the
 // owner edits (and says which rule set each project); once saved the host's evaluation is the one that counts.
 import { refKey, type PaProjectRef } from "../../lib/personalAssistants";
-import { PA_DEFAULT_ROLE, type PaProjectRole, type PaRole, type PaScope, type PaScopeKind, type PaScopeRule } from "./phase1Contract";
+import { PA_DEFAULT_ROLE, type PaProjectRole, type PaProjectScopeRule, type PaProjectScopeTarget, type PaRole, type PaScope, type PaScopeKind, type PaScopeRule } from "./phase1Contract";
 
 /** Narrow beats broad. */
 export const SCOPE_RANK: Record<PaScopeKind, number> = { all: 0, group: 1, host: 2, project: 3 };
@@ -119,4 +119,60 @@ export function refreshGroupRule(rule: PaScopeRule, groups: readonly Extract<PaS
   const groupId = rule.scope.groupId;
   const now = groups.find((g) => g.groupId === groupId);
   return now ? { ...rule, scope: now } : rule;
+}
+
+// ---- 项目范围 (owner 2026-11-28): which projects the assistant manages. The same order as the host (r301 contract,
+// ./phase1Contract): a project in `exclude` is out, one in `include` is in, otherwise the narrowest rule covering it
+// decides (folder > host > all; at one rank 排除 wins); no rule = out.
+
+const TARGET_RANK: Record<PaProjectScopeTarget["kind"], number> = { all: 0, host: 1, group: 2 };
+
+/** Why a project is in or out of the scope: an exception, a rule (its id), or nothing covers it. */
+export type ScopeWhy = { kind: "include" | "exclude" } | { kind: "rule"; ruleId: string } | { kind: "none" };
+export interface ScopedProject { ref: PaProjectRef; covered: boolean; why: ScopeWhy }
+
+/** The project scope over `refs` (every project this app knows); `members(groupId)`: the folder's projects now. */
+export function projectScopeOf(rules: readonly PaProjectScopeRule[], include: readonly PaProjectRef[], exclude: readonly PaProjectRef[], refs: readonly PaProjectRef[], members: (groupId: string) => readonly PaProjectRef[]): ScopedProject[] {
+  const inSet = new Set(include.map(refKey)), outSet = new Set(exclude.map(refKey));
+  const hits = (target: PaProjectScopeTarget, ref: PaProjectRef) =>
+    target.kind === "all" ? true : target.kind === "host" ? target.instanceId === ref.instanceId : members(target.groupId).some((m) => refKey(m) === refKey(ref));
+  return refs.map((ref) => {
+    const key = refKey(ref);
+    if (outSet.has(key)) return { ref, covered: false, why: { kind: "exclude" } };
+    if (inSet.has(key)) return { ref, covered: true, why: { kind: "include" } };
+    let best: PaProjectScopeRule | null = null;
+    for (const r of rules) {
+      if (!hits(r.scope, ref)) continue;
+      const rank = TARGET_RANK[r.scope.kind], bestRank = best ? TARGET_RANK[best.scope.kind] : -1;
+      if (rank > bestRank || (rank === bestRank && r.effect === "exclude" && best?.effect === "include")) best = r;
+    }
+    return best ? { ref, covered: best.effect === "include", why: { kind: "rule", ruleId: best.id } } : { ref, covered: false, why: { kind: "none" } };
+  });
+}
+
+/** A folder's projects as refs (sidebar section members are host keys `[hostId, projectId]`). */
+export function folderMembers(memberKeys: readonly string[], instanceOf: (hostId: string) => string | null): PaProjectRef[] {
+  const out: PaProjectRef[] = [];
+  for (const key of memberKeys) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(key); } catch { continue; }
+    if (!Array.isArray(parsed) || typeof parsed[0] !== "string" || typeof parsed[1] !== "string") continue;
+    const instanceId = instanceOf(parsed[0]);
+    if (instanceId) out.push({ instanceId, projectId: parsed[1] });
+  }
+  return out;
+}
+
+/** cutex's folder catalog with `wanted` folders replaced or added (others kept as cutex has them); null when nothing changes. */
+export function mergedFolders(catalog: readonly { id: string; name: string; members: readonly PaProjectRef[] }[], wanted: readonly { id: string; name: string; members: readonly PaProjectRef[] }[]): { id: string; name: string; members: PaProjectRef[] }[] | null {
+  const key = (x: { name: string; members: readonly PaProjectRef[] }) => JSON.stringify([x.name, x.members.map((m) => `${m.instanceId}\n${m.projectId}`).sort()]);
+  const byId = new Map(catalog.map((f) => [f.id, { id: f.id, name: f.name, members: [...f.members] }]));
+  let changed = false;
+  for (const f of wanted) {
+    const cur = byId.get(f.id);
+    if (cur && key(cur) === key(f)) continue;
+    byId.set(f.id, { id: f.id, name: f.name, members: [...f.members] });
+    changed = true;
+  }
+  return changed ? [...byId.values()] : null;
 }

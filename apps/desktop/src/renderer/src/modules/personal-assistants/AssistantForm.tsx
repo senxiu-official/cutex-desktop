@@ -6,12 +6,17 @@
 // qualified refs (r296) take the set as {instance, project} (`projectRefs` on create, `scopedSettings` on save);
 // projects of other hosts are offered only where the host advertises the cross-host scope. Profiles that can't run an
 // assistant are greyed with the reason and never chosen by default (./readiness): r299 hosts say which (create-options),
-// older ones by this app's rule.
-import { useEffect, useMemo, useState } from "react";
+// older ones by this app's rule. r303 hosts name the approval rules a new assistant starts with (create-options
+// `approvalRules`): 「默认自动批准」 shows them as switches and only the kinds the owner flipped are sent.
+import { PA_PROJECT_SCOPE_FEATURE } from "./phase1Contract";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { PageBody } from "../../components/Page";
 import { Button, Section, Select, SettingRow, TextInput } from "../../components/settings/Form";
-import type { PaAssistant, PaChange, PaConfig, PaPermissionMode, PaView } from "../../../../shared/personalAssistants";
+import type { PaApprovalRulesOptions, PaAssistant, PaChange, PaConfig, PaCreateInput, PaPermissionMode, PaView } from "../../../../shared/personalAssistants";
+import { changedRules, type DefaultRules } from "./defaultRules";
+import { DefaultRulesChoice } from "./DefaultRulesChoice";
+import { seedApprovalRules } from "../../lib/rulesSnapshot";
 import { PA_AGENT_FEATURE, PA_NAME_MAX } from "../../../../shared/personalAssistants";
 import { hostApi } from "../../lib/hostLists";
 import { assistantRefs, draftOverlaps, homeProjectIds, keepsActionId, newActionId, paErrorCode, refKey, remoteProjectsSupported, STALE_CODES, type PaProjectRef } from "../../lib/personalAssistants";
@@ -22,15 +27,20 @@ import { paErrorText, type PaHost } from "./paHooks";
 import { assistantProfileChoices, pickAssistantProfile, type ProfileChoice } from "./readiness";
 import { adoptFirstAssistant } from "./defaultAssistant";
 import { PermissionModeChoice } from "./RuntimeCard";
+import { phase1 } from "./phase1Api";
+import { useRetryId } from "./retryId";
+import { services } from "../app";
 
 /** One empty list (a new [] per read would make the store selector loop while a host is not read yet). */
 const NO_ASSISTANTS: readonly PaAssistant[] = [];
 
 /** Reason codes with their own words (others: 「这台主机不让用（code）」). */
-const KNOWN_REASONS = new Set(["notClaude", "notSubscription", "notListed", "assistant_profile_runtime_unsupported", "assistant_runtime_unavailable", "assistant_runtime_unsupported", "assistant_account_unavailable", "assistant_account_runtime_unsupported", "assistant_profile_selector_unsupported"]);
+const KNOWN_REASONS = new Set(["notClaude", "notSubscription", "notListed", "assistant_profile_runtime_unsupported", "assistant_runtime_unavailable", "assistant_runtime_unsupported", "assistant_account_unavailable", "assistant_account_runtime_unsupported", "assistant_profile_selector_unsupported", "assistant_provider_unqualified", "assistant_runtime_agent_upgrade_required", "assistant_runtime_facade_unverified"]);
+/** A runtime pin that is only a content hash (e.g. `3f…a9.json`): nothing the owner can read, so not shown. */
+const HASH_PIN = /^[0-9a-f]{32,}(\.json)?$/i;
 
 /** `initialHost`: the home host to start with (新建智能体's 个人助理 choice passes its host), when it can host one. */
-export function CreateAssistant({ hosts, onCreated, initialHost }: { hosts: readonly PaHost[]; onCreated(hostId: string, id: string): void; initialHost?: string }) {
+export function CreateAssistant({ hosts, onCreated, initialHost, picker }: { hosts: readonly PaHost[]; onCreated(hostId: string, id: string): void; initialHost?: string; /** The page's assistant picker, above the form. */ picker?: ReactNode }) {
   const { t } = useI18n();
   const choices = hosts.filter((h) => h.supported);
   const [hostId, setHostId] = useState(() => (choices.find((h) => h.hostId === initialHost) ?? choices.find((h) => h.online) ?? choices[0])?.hostId ?? "");
@@ -45,7 +55,13 @@ export function CreateAssistant({ hosts, onCreated, initialHost }: { hosts: read
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** An attempt without a known outcome: retried exactly (same id, same config, same mode). */
-  const [pending, setPending] = useState<{ actionId: string; config: PaConfig; permissionMode?: PaPermissionMode } | null>(null);
+  const [pending, setPending] = useState<{ actionId: string; config: PaConfig; permissionMode?: PaPermissionMode; approvalRules?: PaCreateInput["approvalRules"] } | null>(null);
+  /** r303: the host's default rules and the owner's choice (null: the host does not offer them; nothing is sent). */
+  const [rules, setRules] = useState<{ options: PaApprovalRulesOptions; chosen: DefaultRules } | null>(null);
+  /** r303 create-options `defaultProjectRole`: what a new assistant does for its projects (shown as one line). */
+  const [projectRole, setProjectRole] = useState<string | null>(null);
+  /** r303 409 approval_rules_full: the host's rule store is full; the same creation is retried after clearing. */
+  const [rulesFull, setRulesFull] = useState(false);
   /** r299 normal-agent assistants: the modes the host offers and the one chosen (its default: 自动). */
   const [modes, setModes] = useState<{ offered: PaPermissionMode[]; chosen: PaPermissionMode } | null>(null);
   const agentHost = !!host?.featureSet?.has(PA_AGENT_FEATURE);
@@ -55,6 +71,8 @@ export function CreateAssistant({ hosts, onCreated, initialHost }: { hosts: read
     setVerdictError(null);
     setRefs([]);
     setModes(null);
+    setRules(null);
+    setProjectRole(null);
     if (!hostId || !host?.online) return;
     let live = true;
     const api = hostApi(hostId);
@@ -63,6 +81,8 @@ export function CreateAssistant({ hosts, onCreated, initialHost }: { hosts: read
       ? api.paCreateOptions().then(
           (o) => {
             const offered = o.permissionModes?.length ? o.permissionModes : null;
+            if (live && o.approvalRules) setRules({ options: o.approvalRules, chosen: { ...o.approvalRules.defaults } });
+            if (live && o.defaultProjectRole) setProjectRole(o.defaultProjectRole);
             if (live && offered) setModes({ offered, chosen: o.defaultPermissionMode && offered.includes(o.defaultPermissionMode) ? o.defaultPermissionMode : offered.includes("auto") ? "auto" : offered[0]! });
             return o.profiles;
           },
@@ -88,7 +108,7 @@ export function CreateAssistant({ hosts, onCreated, initialHost }: { hosts: read
   const reasonText = (code: string | null) => (code && KNOWN_REASONS.has(code) ? t(`personal-assistants.form.profileReason.${code}` as MessageKey) : t("personal-assistants.form.profileReason.other", { code: code ?? "" }));
   const profileOptions = (profiles ?? []).map((p) => ({
     value: p.name,
-    label: `${p.model ? `${p.name} · ${p.model}` : p.name}${p.eligible ? (p.runtimePin ? ` · ${p.runtimePin}` : "") : ` — ${reasonText(p.reason)}`}`,
+    label: `${p.model ? `${p.name} · ${p.model}` : p.name}${p.eligible ? (p.runtimePin && !HASH_PIN.test(p.runtimePin) ? ` · ${p.runtimePin}` : "") : ` — ${reasonText(p.reason)}`}`,
     disabled: !p.eligible,
     group: p.eligible ? t("personal-assistants.form.profileUsable") : t("personal-assistants.form.profileUnusable"),
     entity: { kind: "profile" as const, ref: p.name, hostId },
@@ -99,17 +119,40 @@ export function CreateAssistant({ hosts, onCreated, initialHost }: { hosts: read
     : usable.length === 0 ? <span className="text-warn" data-pa-no-usable-profile="">{t(hostSays ? "personal-assistants.form.noUsableProfileHost" : "personal-assistants.form.noUsableProfile")}</span>
     : usable.length < profiles.length ? <span data-pa-some-unusable="">{t(hostSays ? "personal-assistants.form.someUnusableHost" : "personal-assistants.form.someUnusable", { n: profiles.length - usable.length })}</span>
     : t("personal-assistants.form.profileHint");
-  const submit = async (attempt: { actionId: string; config: PaConfig; permissionMode?: PaPermissionMode }) => {
+  // r301 project scope (nextup-delivery-study 2026-11-28): create's project list is the old static input (256 cap); on
+  // hosts with project scope the assistant is created with none and the picked projects are saved after it as scope
+  // exceptions (总是包含), so the scope stays rules + exceptions and never a flattened copy of what matches today.
+  const scopeHost = !!host?.featureSet?.has(PA_PROJECT_SCOPE_FEATURE);
+  const scopeId = useRetryId("project-scope");
+  const submit = async (attempt: { actionId: string; config: PaConfig; permissionMode?: PaPermissionMode; approvalRules?: PaCreateInput["approvalRules"]; scope?: PaProjectRef[] }) => {
     setBusy(true);
     setError(null);
+    setRulesFull(false);
     try {
-      const view = await createAssistant(hostId, attempt.actionId, attempt.config, attempt.permissionMode);
+      const view = await createAssistant(hostId, attempt.actionId, attempt.config, attempt.permissionMode, attempt.approvalRules);
+      // r303: the rules written for it go straight into the host's rules snapshot (its 权限 shows them); a 202 reply
+      // (null: not bound yet) reads them again.
+      if (view.approvalRules !== undefined) seedApprovalRules(hostId, view.approvalRules);
       setPending(null);
       // 默认助理 (owner 2026-11-27): the first one created is the default.
       adoptFirstAssistant({ hostId, assistantId: view.assistant.id });
+      if (attempt.scope?.length) {
+        try {
+          const cur = await phase1.projectScope(hostId, host?.featureSet, view.assistant.id);
+          if (cur) {
+            const input = { expectedRevision: cur.revision, rules: cur.rules, include: attempt.scope, exclude: cur.exclude.filter((r) => !attempt.scope!.some((x) => refKey(x) === refKey(r))) };
+            await phase1.saveProjectScope(hostId, view.assistant.id, { actionId: scopeId.next([view.assistant.id, input]), ...input }).catch((e: unknown) => { scopeId.settle(e); throw e; });
+            scopeId.settle();
+          }
+        } catch (e) {
+          // Created: say the projects were not saved (权限 › 项目范围 can set them) and go on to the new assistant.
+          services.ui.toast(t("personal-assistants.form.scopeNotSaved", { error: paErrorText(e, t) }));
+        }
+      }
       onCreated(hostId, view.assistant.id);
     } catch (e) {
       setPending(keepsActionId(e) ? attempt : null);
+      setRulesFull(paErrorCode(e) === "approval_rules_full");
       setError(paErrorText(e, t));
     } finally {
       setBusy(false);
@@ -118,14 +161,26 @@ export function CreateAssistant({ hosts, onCreated, initialHost }: { hosts: read
   const remoteOk = remoteProjectsSupported(host?.features ?? null);
   const create = () => {
     if (!instanceId) return;
-    const config: PaConfig = { name: name.trim(), profile, homeInstanceId: instanceId, projectIds: homeProjectIds(refs, instanceId) };
-    if (host?.features.qualifiedRefs) config.projectRefs = storable(refs, instanceId, remoteOk);
-    void submit({ actionId: newActionId("create"), config, ...(agentHost && modes ? { permissionMode: modes.chosen } : {}) });
+    const picked = storable(refs, instanceId, remoteOk);
+    const config: PaConfig = { name: name.trim(), profile, homeInstanceId: instanceId, projectIds: scopeHost ? [] : homeProjectIds(refs, instanceId) };
+    if (host?.features.qualifiedRefs) config.projectRefs = scopeHost ? [] : picked;
+    const approvalRules = changedRules(rules?.options, rules?.chosen ?? null);
+    void submit({ actionId: newActionId("create"), config, ...(agentHost && modes ? { permissionMode: modes.chosen } : {}), ...(approvalRules ? { approvalRules } : {}), ...(scopeHost ? { scope: picked } : {}) });
   };
   const locked = busy || !!pending;
   return (
     <PageBody scrollKey="pa-new">
-      {error && <div className="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger" role="alert" data-pa-error="">{error}</div>}
+      {picker && <div className="mb-3 flex min-w-0" data-pa-page-title="">{picker}</div>}
+      {error && (
+        <div className="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger" role="alert" data-pa-error={rulesFull ? "approval_rules_full" : ""}>
+          {error}
+          {rulesFull && (
+            <button type="button" className="ml-1.5 font-medium underline underline-offset-2 hover:no-underline" data-pa-rules-settings="" onClick={() => services.ui.openSettings("collab", { anchor: "approvals.rules.settings" })}>
+              {t("personal-assistants.form.rulesFullLink")}
+            </button>
+          )}
+        </div>
+      )}
       <Section
         title={t("personal-assistants.create")}
         hint={t("personal-assistants.empty.hint")}
@@ -150,7 +205,7 @@ export function CreateAssistant({ hosts, onCreated, initialHost }: { hosts: read
         <SettingRow agents="none" source="host" label={t("personal-assistants.form.profile")} hint={profileHint}>
           <Select value={profile} disabled={locked || !profiles?.length} label={t("personal-assistants.form.profile")} onChange={setProfile} options={profileOptions} />
         </SettingRow>
-        <SettingRow agents="none" source="host" label={t("personal-assistants.form.projects")} hint={t("personal-assistants.form.projectsHint")}>
+        <SettingRow agents="none" source="host" label={t("personal-assistants.form.projects")} hint={scopeHost ? t("personal-assistants.form.projectsScopeHint") : t("personal-assistants.form.projectsHint")}>
           <ProjectSetPicker hosts={hosts} homeHostId={hostId} remoteOk={remoteOk} value={refs} onChange={setRefs} disabled={locked} />
         </SettingRow>
         {agentHost && modes && (
@@ -158,9 +213,24 @@ export function CreateAssistant({ hosts, onCreated, initialHost }: { hosts: read
             <PermissionModeChoice name="pa-new-mode" value={modes.chosen} offered={modes.offered} disabled={locked} onChange={(chosen) => setModes({ ...modes, chosen })} />
           </SettingRow>
         )}
+        {rules && <DefaultRulesChoice hostId={hostId} value={rules.chosen} disabled={locked} onChange={(chosen) => setRules({ ...rules, chosen })} />}
+        {projectRole && <ProjectRoleLine role={projectRole} />}
         <OverlapNotice rows={overlaps} selfId={null} host={host} />
       </Section>
     </PageBody>
+  );
+}
+
+/** r303: the role a new assistant takes for its projects, one line; how to change one project in the ⓘ. */
+function ProjectRoleLine({ role }: { role: string }) {
+  const { t } = useI18n();
+  const known = role === "observe" || role === "coordinate" || role === "confirmForYou";
+  const name = known ? t(`personal-assistants.role.${role}` as MessageKey) : role;
+  return (
+    <SettingRow agents="none" source="host" label={t("personal-assistants.form.projectRole")} hint={role === "confirmForYou" ? t("personal-assistants.form.projectRoleConfirmForYou") : undefined}
+      info={t("personal-assistants.form.projectRoleInfo")}>
+      <span className="rounded-full bg-accent/12 px-2 py-0.5 text-xs text-accent" data-pa-default-role={role}>{name}</span>
+    </SettingRow>
   );
 }
 
@@ -193,13 +263,15 @@ export function AssistantSettings({ hostId, view, hosts, readOnly }: { hostId: s
   const projectIds = homeProjectIds(refs, a.config.homeInstanceId);
   const kept = storable(refs, a.config.homeInstanceId, remoteOk);
   const stored = storable(assistantRefs(a), a.config.homeInstanceId, true);
-  const changed = name.trim() !== a.config.name || kept.map(refKey).join(",") !== stored.map(refKey).join(",");
+  // Hosts with project scope: projects live in 权限 › 项目范围; this form only renames (r301 `name`, the dynamic scope untouched).
+  const scopeHost = !!host?.featureSet?.has(PA_PROJECT_SCOPE_FEATURE);
+  const changed = name.trim() !== a.config.name || (!scopeHost && kept.map(refKey).join(",") !== stored.map(refKey).join(","));
   const ready = !readOnly && changed && !!name.trim() && name.trim().length <= PA_NAME_MAX && !busy;
   const save = async () => {
     setBusy(true);
     setNote(null);
     try {
-      const change: PaChange = host?.features.qualifiedRefs ? { kind: "scopedSettings", name: name.trim(), projectRefs: kept } : { kind: "settings", name: name.trim(), projectIds };
+      const change: PaChange = scopeHost ? { kind: "name", name: name.trim() } : host?.features.qualifiedRefs ? { kind: "scopedSettings", name: name.trim(), projectRefs: kept } : { kind: "settings", name: name.trim(), projectIds };
       await updateAssistant(hostId, a, change);
       setNote({ tone: "ok", text: t("personal-assistants.form.saved") });
     } catch (e) {
@@ -223,9 +295,16 @@ export function AssistantSettings({ hostId, view, hosts, readOnly }: { hostId: s
         <SettingRow agents="none" source="host" label={t("personal-assistants.form.profile")} hint={t("personal-assistants.form.profileSwitch")}>
           <span className="text-ui/[inherit] text-muted" data-pa-profile="">{t("personal-assistants.form.profileNow", { created: a.config.profile, active: view.activeProfile ?? "—" })}</span>
         </SettingRow>
-        <SettingRow agents="none" source="host" label={t("personal-assistants.form.projects")} hint={t("personal-assistants.form.projectsHint")}>
-          <ProjectSetPicker hosts={hosts} homeHostId={hostId} remoteOk={remoteOk} value={refs} onChange={setRefs} disabled={readOnly || busy} />
-        </SettingRow>
+        {scopeHost ? (
+          // 项目范围 (proposed r301): rules and exceptions on the 权限 tab replace the list here.
+          <SettingRow agents="none" source="host" label={t("personal-assistants.form.projects")}>
+            <span className="text-ui/[inherit] text-muted" data-pa-projects-by-scope="">{t("personal-assistants.pscope.inGrants")}</span>
+          </SettingRow>
+        ) : (
+          <SettingRow agents="none" source="host" label={t("personal-assistants.form.projects")} hint={t("personal-assistants.form.projectsHint")}>
+            <ProjectSetPicker hosts={hosts} homeHostId={hostId} remoteOk={remoteOk} value={refs} onChange={setRefs} disabled={readOnly || busy} />
+          </SettingRow>
+        )}
         <OverlapNotice key={refs.map(refKey).join(",")} rows={overlapRows} more={!changed && view.moreOverlaps} selfId={a.id} host={host} />
       </Section>
     </div>

@@ -1,5 +1,5 @@
 // LEGACY(input-ledger-v1): frozen delivery inference for older hosts.
-// Delete only when EVERY host advertises input-ledger-v1 (including hostc).
+// Delete only when EVERY host advertises input-ledger-v1 (including secondary).
 // Agent messages v2 (留言 note / 唤醒 wake; docs/research/agent-messaging.md §4, capability
 // `agent-messages-v2`): one record per agent-bus message id, built from the cutex events
 // (`cutex/agentBus/messageSent|Queued|Delivered|Failed`) and the bootstrap snapshots

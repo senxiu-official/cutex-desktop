@@ -87,7 +87,7 @@ making a new module — e.g. a widget for delegations goes into `modules/delegat
   (from the repo root). It converts your `zhCN` block (one entry per line) and writes the `zhHantCN` block into the file:
   the first time with the `ModuleZhHantMessages` declaration and `export const locales`, later by replacing the block.
   Without `--write` it only prints it. It needs the OpenCC Python package and gets it itself through `uvx --with opencc`
-  when it is not installed; `uvx` is found on `PATH` or at `~/.local/bin/uvx` (on hostc it is there, often not on an
+  when it is not installed; `uvx` is found on `PATH` or at `~/.local/bin/uvx` (on secondary it is there, often not on an
   agent's `PATH`, which is fine). Without uv it says so and how to install it. Run it again after changing a Chinese
   string, and read the diff. It is character-level s2t: mainland words stay (软件 → 軟件, not 軟體), which is what
   zh-Hant-CN means. Other locales fall back to English.

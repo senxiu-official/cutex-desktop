@@ -19,7 +19,6 @@ const projectView = {
   "project-view.stream.includeOwnerTurns": "Inclure les tours que j’ai lancés",
   "project-view.stream.emptyAutonomous": "Aucune autre activité pour le moment. Choisissez « Tours » pour inclure les tours que vous avez lancés.",
   "project-view.title": "Vue projet",
-  "project-view.description": "Un volet qui montre ce que fait chaque {{agent}} d’un projet, qui a délégué à qui, le travail en arrière-plan et l’activité récente. S’ouvre dans un {{shelf}} ; aussi depuis ⌘K et le menu du projet",
   "project-view.tabTitle": "Projet · {name}",
   "project-view.pick": "Choisir un projet",
   "project-view.follow": "Suivre la conversation actuelle",

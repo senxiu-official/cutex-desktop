@@ -215,7 +215,8 @@ function Num({ value, children }: { value: number | null; children?: React.React
 
 function ProjectRow({ p, wide, hostColumn, slot, host, checked, disabled, onToggle }: { p: ProjectFacts; wide: boolean; hostColumn: boolean; slot: number; host: ReturnType<ReturnType<typeof useHostScope>["host"]>; checked: boolean; disabled: boolean; onToggle(e: MouseEvent): void }) {
   const { t } = useI18n();
-  const open = () => openProject(p.id, undefined, p.hostId);
+  // 全部项目 is 项目管理: a row opens the project's 管理 segment (owner 2026-12-02).
+  const open = () => openProject(p.id, "overview", p.hostId);
   const who = p.directorName ? t("projects.all.director", { name: p.directorName }) : t("projects.all.noDirector");
   const online = <Num value={p.online}><span className="tabular-nums">{p.online ? <span className="mr-1 inline-block size-1.5 rounded-full bg-ok align-middle" aria-hidden /> : null}{p.online}<span className="text-subtle"> / {p.members}</span></span></Num>;
   const needs = <Num value={p.needsYou}>{p.needsYou ? <span className="rounded-full bg-warn/20 px-1.5 text-xs font-semibold text-warn tabular-nums" data-projects-needs="">{p.needsYou}</span> : <span className="text-subtle">—</span>}</Num>;

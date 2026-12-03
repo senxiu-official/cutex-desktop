@@ -1,6 +1,8 @@
 // The composer's settings row (permissions … | profile · quota | model · context) on a narrow pane: instead of
 // clipping its right end, the right group moves to a second row, right-aligned; still too tight there, the quota
-// countdown text goes (its hover keeps it), then the Profile name truncates. Never more than two rows.
+// countdown text goes (its hover keeps it), then the Profile name truncates. Two rows at most, except in a column too
+// narrow for even the left group (Settings side by side at 150 %, audit 2026-12-01): there both groups wrap their own
+// chips over more rows rather than leaving them clipped behind the pane's edge.
 //
 // Measured with the shared ResizeObserver (lib/resizeHub), no `@container` (lib/sizeFlags explains why). Each group's
 // natural width is its max-content width, read by laying it out once at `width: max-content` inside the observer
@@ -10,8 +12,11 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { sharedResizeObserver, type SharedResizeObserver } from "./resizeHub";
 import { contentBox } from "./sizeFlags";
 
-/** 0 = one row; 1 = the right group on a second row; 2 = also without countdown text; 3 = also a truncated Profile name. */
-export type ToolbarStep = 0 | 1 | 2 | 3;
+/**
+ * 0 = one row; 1 = the right group on a second row; 2 = also without countdown text; 3 = also a truncated Profile name;
+ * 4 = the left group alone does not fit a row: each group wraps its own chips.
+ */
+export type ToolbarStep = 0 | 1 | 2 | 3 | 4;
 
 export interface ToolbarWidths {
   /** The row's content box width. */
@@ -30,14 +35,15 @@ export const TOOLBAR_HYSTERESIS = 24;
 
 /**
  * The roomiest step that fits `w`. A step roomier than `prev` must fit with `hysteresis` px to spare; the current
- * step and tighter ones only need to fit. Step 3 is the floor (it always applies when nothing else fits).
+ * step and tighter ones only need to fit. Step 4 is the floor (it always applies when nothing else fits); step 3 needs
+ * only the left group to fit its row (the right group's name truncates to whatever is left).
  */
 export function fitToolbar(w: ToolbarWidths, prev: ToolbarStep, hysteresis = TOOLBAR_HYSTERESIS): ToolbarStep {
-  const needs: readonly number[] = [w.left + w.gap + w.right, w.right, w.rightNoReset];
+  const needs: readonly number[] = [w.left + w.gap + w.right, w.right, w.rightNoReset, w.left];
   for (let step = 0; step < needs.length; step++) {
     if (needs[step]! + (step < prev ? hysteresis : 0) <= w.width) return step as ToolbarStep;
   }
-  return 3;
+  return 4;
 }
 
 /** `el`'s width laid out at max-content, unshrunk (inline styles restored before returning). */

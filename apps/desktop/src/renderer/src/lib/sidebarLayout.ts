@@ -237,7 +237,7 @@ export function layoutSidebar(groups: readonly SidebarGroup[], ctx: LayoutContex
 
 /**
  * Pinned rows (menu 置顶) of a group shown while the group itself is collapsed (a one-row project, a
- * project folded by its header, the folded 快速会话 list): a pin is never folded away.
+ * project folded by its header, the folded 快速对话 list): a pin is never folded away.
  */
 export function pinnedRows(rows: readonly AgentRow[]): AgentRow[] {
   return rows.filter((r) => r.pinned);

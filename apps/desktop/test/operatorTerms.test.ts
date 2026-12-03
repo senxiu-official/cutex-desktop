@@ -3,7 +3,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { STATIC_SCAN } from "./staticScan";
-import { applyTerms, DEFAULT_TERMS, TERM_IDS, TERM_LOCALES, resolveTerms, type TermOverrides } from "../src/renderer/src/lib/terms";
+import { applyTerms, DEFAULT_TERMS, TERM_IDS, TERM_LOCALES, resolveTerms, termHasPlural, type TermOverrides } from "../src/renderer/src/lib/terms";
 import { termPresets, presetOverrides, currentTermPreset } from "../src/renderer/src/lib/termPresets";
 import { migrateAssistantTerm, migrateMaidTerms } from "../src/renderer/src/lib/termPresetMigration";
 import { APP_LOCALES } from "../src/shared/locales";
@@ -30,7 +30,7 @@ it("applies operator in every preset and keeps Mentor Maid distinct from Chief M
     expect(terms.operator.one).toBeTruthy();
     if (preset.id !== "default") expect(preset.terms.operator).toBeDefined();
     if (preset.id === "maid") {
-      expect(terms.operator).toEqual({ one: "Deputy Maid", many: locale.startsWith("zh") ? "Deputy Maid" : "Deputy Maids" });
+      expect(terms.operator).toEqual({ one: "Deputy Maid", many: termHasPlural(locale) ? "Deputy Maids" : "Deputy Maid" });
       expect(terms.parentagent.one).toBe("Mentor Maid");
       expect(terms.director.one).toBe("Chief Maid");
     }

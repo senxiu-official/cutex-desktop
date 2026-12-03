@@ -214,9 +214,10 @@ export function claudeCompactsAt(c: ClaudeCompaction | null, modelContext: numbe
   return modelContext ? compactAt({ window: modelContext, percent: c?.percent ?? 100 }) : null;
 }
 
-/** A token amount in the hints and the catalog: 万 in Chinese ("43.2 万"), else K / M. */
-export function formatTokens(n: number, locale: string): string {
-  return locale.startsWith("zh") && n >= 10_000 ? `${+(n / 10_000).toFixed(1)} 万` : formatWindow(n);
+/** A token amount in the hints and the catalog: k / M in every language (owner 2026-12-02: 「432k」, never 「43.2 万」,
+ *  like the context window beside it). `_locale` is kept for the callers; 万 is still accepted as input (parseCustomCompact). */
+export function formatTokens(n: number, _locale?: string): string {
+  return formatWindow(n);
 }
 
 // ---------- 自定义 text ----------
@@ -266,6 +267,8 @@ export function contextReasonMessage(code: string): { key: string; vars?: Record
       return { key: "settings.modelContext.unsupportedDsh" };
     case "kimiContextSettingsUnsupported":
       return { key: "settings.modelContext.unsupportedKimi" };
+    case "antigravityContextSettingsUnsupported":
+      return { key: "settings.modelContext.unsupportedAntigravity" };
     default:
       return { key: "settings.modelContext.reason.other", vars: { code } };
   }

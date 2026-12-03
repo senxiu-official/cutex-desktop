@@ -29,7 +29,7 @@ import { SettingsShelf } from "./SettingsShelf";
 import { useSettingsShelf } from "../lib/settingsShelf";
 import { useSettingsShelfMaximized } from "../lib/portrait";
 import { useDeskSidebarWidth } from "../lib/windowSidebar";
-import { CaptionSpace, LinuxControls } from "./WindowControls";
+import { WindowButtons } from "./WindowControls";
 import { FullscreenHint } from "./PanelFullscreen";
 import { ColumnPickLayer } from "./ColumnPickLayer";
 import { ShelfToast } from "./side/ShelfToast";
@@ -71,8 +71,9 @@ function DeskBar({ desk, n }: { desk: DeskRecord; n: number }) {
     <div data-desk-bar="" className="flex h-10 shrink-0 items-stretch bg-transparent select-none [app-region:drag]">
       {bridge.window?.nativeControls === "left" && <div className="w-[76px] shrink-0" />}
       <div className="flex min-w-0 flex-1 items-center px-3 text-sm text-muted">{t("desk.title", { n })}</div>
-      <LinuxControls deskId={desk.deskId} />
-      <CaptionSpace />
+      <div className="flex shrink-0 items-center pr-2">
+        <WindowButtons deskId={desk.deskId} />
+      </div>
     </div>
   );
 }

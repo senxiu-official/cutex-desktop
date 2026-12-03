@@ -6,6 +6,8 @@
 // Shared by the sidebar, the project flyout and the Projects page.
 import { useAgentPause } from "../lib/agentPause";
 import { AgentPauseTag } from "./AgentPauseParts";
+import { ProjectPauseTag } from "./ProjectPauseParts";
+import { CreatorAssistantMark } from "./StandaloneFilterRow";
 import { MoreHorizontal, Pin, Volume2, VolumeX } from "lucide-react";
 import { useAgentAudio } from "../lib/agentAudio";
 import { memo, useContext, useMemo, useSyncExternalStore, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -16,6 +18,7 @@ import { formatAutoRetryWait } from "../lib/modelOverloadRetry";
 import { useModelOverloadRetry } from "../lib/modelOverloadRetryView";
 import { AllRowsCompact } from "../lib/allRowsCompact";
 import { previewFromResource, previewLine, shortToolLine, type ActivityPreview } from "../lib/activity";
+import { ToolLineText } from "./ToolLineText";
 import { getTurnMarks, subscribeTurnMarks, turnMarksOn, unreadCount, type TurnMark } from "../lib/turnUnread";
 import { AgentBadge } from "./AgentBadge";
 import { TurnErrorBadge } from "./TurnErrorSurface";
@@ -49,9 +52,11 @@ import { HostMark } from "./HostMark";
 import { PassiveText, RunningDot, RunningTime, StatusAvatar, StatusPill } from "./AgentStatus";
 import { useChipFit } from "../lib/useChipFit";
 import { ScriptText } from "./ScriptText";
-import { realAgentName, realNameTip } from "../lib/agentAlias";
+import { realNameTip } from "../lib/agentAlias";import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { CountBadge, Tag } from "./Tag";
 import { SelectionMark } from "./SelectionMark";
+import { SpeedMark } from "./SpeedMark";
+import { useAgentSpeed } from "../lib/agentSpeed";
 
 /** Width of the avatar column (px) shared by every row variant; smaller avatars sit centred in it (design 040 §3.1 scale: 20 in a 32 px row). The offline 「更多」 link (Sidebar) indents to the name column: 6 + 20 + 8 = 34px. */
 const AVATAR_COL = 20;
@@ -79,6 +84,11 @@ function AudioMark({ hostId, sessionId }: { hostId: string | null | undefined; s
   );
 }
 
+/** ⚡ / ⚡⚡ after the name while the agent runs at Fast / Ultrafast (owner 2026-12-02; lib/agentSpeed). */
+function RowSpeed({ row }: { row: AgentRow }) {
+  return <SpeedMark speed={useAgentSpeed(row.hostId, row.session)} size={10} />;
+}
+
 /** Same row-local name tag look for 主管 and 新 (they describe the agent, not its state). */
 
 /** The 📌 after a pinned row's name (menu 置顶; device-local). */
@@ -102,12 +112,11 @@ function Preview({ row, preview, running }: { row: AgentRow; preview: ActivityPr
   const line = previewLine(preview, running);
   if (!line) return <span>{t(`status.${row.status}`)}</span>;
   // A command shows only its first word (design 060 §6: 「$ cargo」); the whole line in the tooltip.
-  if (line.kind === "tool") return <span className="font-mono text-caption/[inherit]" data-tip={line.text}>{shortToolLine(line.text)}</span>;
+  if (line.kind === "tool") return <span className="font-mono text-caption/[inherit]" data-tip={line.text}><ToolLineText text={shortToolLine(line.text)} /></span>;
   if (line.kind === "input") return <span><span className="text-muted">{t("sidebar.previewYou")}</span><ScriptText text={line.text} /></span>;
   const tone = line.kind === "received" ? "text-accent/80" : line.kind === "retry" ? "text-warn" : "";
   return <span className={tone}><ScriptText text={line.text} /></span>;
 }
-
 
 /**
  * Right side of a row, one tier of lib/statusTail: the attention pill (needs-you / 出错) or 完成, the
@@ -203,7 +212,7 @@ function useRowHost(row: AgentRow, withPreview = true) {
 }
 
 /** Same row content and variant (the memo of AgentRowButton). */
-const sameRowButton = (a: { row: AgentRow; compact?: boolean }, b: { row: AgentRow; compact?: boolean }) => !!a.compact === !!b.compact && sameAgentRow(a, b);
+const sameRowButton = (a: { row: AgentRow; compact?: boolean; lead?: boolean }, b: { row: AgentRow; compact?: boolean; lead?: boolean }) => !!a.compact === !!b.compact && !!a.lead === !!b.lead && sameAgentRow(a, b);
 
 /** Width (px) the IM line's preview keeps before a needs-you pill shrinks to its count (状态标签 自动). */
 const PREVIEW_ROOM = 72;
@@ -222,8 +231,10 @@ function useRowMark(row: AgentRow, host: string, own: boolean) {
  * name in the tooltip). Otherwise IM-style
  * (消息预览 on, the default): avatar, name and time over the last message and the badge (需要你 /
  * 出错 pill, unread count); the running dot and time on the first line. 消息预览 off: one line.
+ * `lead` (the 个人助理 group, owner 2026-11-28): laid out exactly like a Director's row (消息预览 「主管」 shows it in
+ * two lines too, so its avatar is the Director row's size); ignored for compact rows.
  */
-export const AgentRowButton = memo(function AgentRowButton({ row, compact: compactRow = false }: { row: AgentRow; compact?: boolean }) {
+export const AgentRowButton = memo(function AgentRowButton({ row, compact: compactRow = false, lead = false }: { row: AgentRow; compact?: boolean; lead?: boolean }) {
   const { t, locale } = useI18n();
   const terms = useTermOverrides();
   const director = resolveSidebarRoleLabel(terms, locale, "director"), operator = resolveSidebarRoleLabel(terms, locale, "operator"), assistantLabel = resolveSidebarRoleLabel(terms, locale, "assistant");
@@ -240,7 +251,7 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
   const background = !unavailable && showsBackgroundWork(row.session.runtime, signal, backgroundSupported);
   const mark = useRowMark(row, host, own);
   const last = Math.max(row.lastActivity, preview?.at ?? 0);
-  const twoLines = !compact && showsPreview(row, rowPreview);
+  const twoLines = !compact && showsPreview({ isDirector: row.isDirector || lead }, rowPreview);
   const flagged = signal === "needsYou" || signal === "done" || signal === "error";
   // Created recently and not opened yet (lib/freshAgents): a small 「新」 marker.
   const fresh = useIsFreshAgent(rowKey(row));
@@ -253,7 +264,9 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
       {row.isDirector && director && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.director")} data-director-tag="">{director}</Tag>}
       {row.isOperator && operator && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.operator")} data-operator-tag="">{operator}</Tag>}
       {assistant && assistantLabel && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.assistant")} data-assistant-tag="">{assistantLabel}</Tag>}
+      <CreatorAssistantMark hostId={host} row={row} />
       <AgentPauseTag hostId={host} sessionId={row.session.cutexSessionId} />
+      <ProjectPauseTag hostId={host} sessionId={row.session.cutexSessionId} />
       {!twoLines && row.operatorRestartRequired && <Tag fit className="flex-1 max-w-max" data-operator-restart-required="" tone="attention" data-tip={t("sidebar.operatorRestartRequired")}>{t("sidebar.operatorRestartRequired")}</Tag>}
       {row.pinned && <PinMark />}
       {fresh && (
@@ -299,6 +312,7 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
       data-row-selected={selected ? "" : undefined}
       data-row-compact={compact ? "" : undefined}
       data-row-im={twoLines ? "" : undefined}
+      data-row-lead={lead ? "" : undefined}
       data-tip={offlineTitle ?? (twoLines ? undefined : [labelOf(row), preview?.text].filter(Boolean).join("\n"))}
       className={`density-row press group flex w-full cursor-default items-center rounded-md px-1.5 text-left ${twoLines ? "gap-2.5 rounded-lg py-1.5" : compact ? "gap-2 py-px" : "gap-2 py-[3px]"} ${
         selected ? "bg-selected" : "hover:bg-hover"
@@ -314,6 +328,7 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
             <span data-tip={row.shortName ? labelOf(row) : undefined} className={`min-w-0 truncate text-ui/[inherit] ${flagged ? "font-semibold" : "font-medium"} ${signal === "offline" || signal === "unknown" ? "text-muted" : ""}`}><ScriptText text={shownName(row)} /></span>
             <TurnErrorBadge session={row.session} hostId={host} />
             <AudioMark hostId={row.hostId} sessionId={row.session.cutexSessionId} />
+            <RowSpeed row={row} />
             <AgentBadge badge={row.session.badge} hostId={row.hostId} onAvatar={avatarCarriesMark(avatar)} />
             {nameTags}
             <span className="ml-auto" />
@@ -338,6 +353,7 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
             <span data-fit-name="" className={`min-w-0 truncate text-ui/[inherit] ${flagged ? "font-semibold" : signal === "offline" || signal === "unknown" ? "text-muted" : ""}`}><ScriptText text={shownName(row)} /></span>
             <TurnErrorBadge session={row.session} hostId={host} />
             <AudioMark hostId={row.hostId} sessionId={row.session.cutexSessionId} />
+            <RowSpeed row={row} />
             {nameTags}
             <span className="ml-auto" />
             {background && <BackgroundBot />}
@@ -427,10 +443,13 @@ export const OfflineRow = memo(function OfflineRow({ row }: { row: AgentRow }) {
         <span className={`min-w-0 truncate text-ui/[inherit] ${selected ? "text-foreground" : "text-muted group-hover:text-foreground"}`}><ScriptText text={shownName(row)} /></span>
         <TurnErrorBadge session={row.session} hostId={host} />
         <AudioMark hostId={row.hostId} sessionId={row.session.cutexSessionId} />
+            <RowSpeed row={row} />
         {row.isDirector && director && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.director")} data-director-tag="">{director}</Tag>}
         {row.isOperator && operator && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.operator")} data-operator-tag="">{operator}</Tag>}
         {assistant && assistantLabel && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.assistant")} data-assistant-tag="">{assistantLabel}</Tag>}
+      <CreatorAssistantMark hostId={host} row={row} />
         <AgentPauseTag hostId={host} sessionId={row.session.cutexSessionId} />
+      <ProjectPauseTag hostId={host} sessionId={row.session.cutexSessionId} />
         {row.operatorRestartRequired && <Tag fit className="flex-1 max-w-max" data-operator-restart-required="" tone="attention" data-tip={t("sidebar.operatorRestartRequired")}>{t("sidebar.operatorRestartRequired")}</Tag>}
         {row.pinned && <PinMark />}
         <span className="ml-auto" />

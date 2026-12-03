@@ -3,6 +3,8 @@ import { browserKindForUrl, browserNavigationUrl, isBrowserTabKey } from "./brow
 
 export interface BrowserAgentOpenIntent {
   requestId: string; hostId: string; epoch: string; tabKey: string; cutexSessionId: string; url: string; remainingMs: number;
+  /** r308: "owner" when the agent opens in an owner identity (shared BrowserOpenIntent). */
+  pool?: "owner" | "agent";
 }
 export type BrowserAgentOpenRefusal = "lease_limit" | "scope_invalid" | "scope_unsupported" | "target_closed" | "stale_connection" | "browser_disabled" | "invalid_request";
 export function browserOpenRefusal(reason: SideOpenHeldRefusal | "stale"): BrowserAgentOpenRefusal {
@@ -47,7 +49,9 @@ export function createBrowserAgentOpens(options: {
       // its cancellation event is lost; never race main's confirmation at the same tick.
       const deadline = now() + intent.remainingMs + 30_000;
       let opened: ReturnType<ModuleServices["side"]["openHeld"]>;
-      try { opened = options.side.openHeld(browserKindForUrl(intent.url), { url: intent.url, tabKey: intent.tabKey, pendingOpen: intent.requestId },
+      // r308: an open in an owner identity (`pool: "owner"`) is a visible owner-pool page, not the background carrier.
+      const ownerPool = intent.pool === "owner";
+      try { opened = options.side.openHeld(browserKindForUrl(intent.url), { url: intent.url, tabKey: intent.tabKey, pendingOpen: intent.requestId, ...(ownerPool ? { ownerPool: true } : {}) },
         { binding: { kind: "agent", hostId: intent.hostId, sessionId: intent.cutexSessionId }, hostEpoch: intent.epoch }); }
       catch { refuse(intent, "browser_disabled"); return; }
       if (opened.status !== "opened") { refuse(intent, browserOpenRefusal(opened.status === "stale" ? "stale" : opened.reason)); return; }

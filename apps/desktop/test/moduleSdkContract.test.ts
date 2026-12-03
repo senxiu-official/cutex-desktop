@@ -27,13 +27,13 @@ export const componentRequiresListProbe: AppModule = { id: "probe", titleKey: "j
 export const packEntryProbe: SDK.ModulePackEntry<SlotMap, ModuleServices, MessageKey> = { moduleApi: "^1.16", module: componentRequiresProbe, messages: { en: { "probe.title": "Probe" } } };
 // @ts-expect-error A pack entry must say which MODULE_API_VERSION range it was built for.
 export const packEntryNoRangeProbe: SDK.ModulePackEntry<SlotMap, ModuleServices, MessageKey> = { module: componentRequiresProbe };
-it("v1.16 pack ranges: ^ / ~ / comparator sets, and which side must update (through v1.33: additive, ^1.16 packs still load)", async () => {
+it("v1.16 pack ranges: ^ / ~ / comparator sets, and which side must update (through v1.35: additive, ^1.16 packs still load)", async () => {
   const { moduleApiSatisfies, moduleApiVerdict, MODULE_API_VERSION, MODULE_PACK_HOST_GLOBAL } = await import("@cutex-desktop/plugin-sdk");
-  expect(MODULE_API_VERSION).toBe("1.33");
+  expect(MODULE_API_VERSION).toBe("1.35");
   expect(MODULE_PACK_HOST_GLOBAL).toBe("__CUTEX_MODULE_HOST__");
   expect(moduleApiSatisfies(`^${MODULE_API_VERSION}`, MODULE_API_VERSION)).toBe(true);
   expect(moduleApiSatisfies("^1.16", MODULE_API_VERSION)).toBe(true);
-  expect(moduleApiVerdict("^1.34", MODULE_API_VERSION)).toBe("needsNewerApp");
+  expect(moduleApiVerdict("^1.36", MODULE_API_VERSION)).toBe("needsNewerApp");
   expect(moduleApiVerdict("~1.15", MODULE_API_VERSION)).toBe("needsNewerModule");
 });
 
@@ -170,6 +170,13 @@ function compileContract(ctx: ModuleContext) {
   ctx.contribute("project.tab", { id: "probe.projectTab", tab: "probe", order: 350, titleKey: "side.column", Body: ({ hostId, projectId }) => (hostId && projectId ? null : null), useSummary: ({ projectId }) => projectId });
   // @ts-expect-error A project tab needs its deep-link name.
   ctx.contribute("project.tab", { id: "probe.projectTab", order: 350, titleKey: "side.column", Body: () => null });
+  // v1.35 (§32): a project page and an 概览 card; their components get the public summary only.
+  ctx.contribute("project.page", { id: "probe.projectPage", page: "probe", order: 100, titleKey: "side.column", Body: ({ name, memberCount, openPage }) => (name && memberCount ? (openPage("overview"), null) : null) });
+  ctx.contribute("project.overviewCard", { id: "probe.projectCard", order: 100, titleKey: "side.column", link: { page: "probe" }, Body: ({ directorName, narrow }) => (directorName && narrow ? null : null) });
+  // @ts-expect-error A project page needs its deep-link name.
+  ctx.contribute("project.page", { id: "probe.projectPage", order: 100, titleKey: "side.column", Body: () => null });
+  // @ts-expect-error No host call reaches a project slot component: its props have no api.
+  ctx.contribute("project.overviewCard", { id: "probe.projectCard", order: 100, titleKey: "side.column", Body: ({ api }) => (api ? null : null) });
   // v1.13 (§19.3): the session's opening above its first turn (read-only props, one per session).
   ctx.contribute("timeline.intro", { id: "probe.intro", order: 100, when: (p) => !!p.agentName, render: (p) => (p.sessionId ? null : null) });
   // @ts-expect-error An intro item must render.
@@ -282,6 +289,9 @@ it("pins the declared slot defaults and placement choices", () => {
     "profile.fieldAction": { unavailable: "hide" },
     // v1.12 (§21): tabs of the 项目 page.
     "project.tab": { unavailable: "hide" },
+    // v1.35 (§32): a project's extra pages and 概览 cards.
+    "project.page": { unavailable: "hide" },
+    "project.overviewCard": { unavailable: "hide" },
     // v1.13 (§19.3): the session's opening above its first turn.
     "timeline.intro": { unavailable: "hide" },
     // v1.14 (§22): actions in a reply's code-block toolbar.

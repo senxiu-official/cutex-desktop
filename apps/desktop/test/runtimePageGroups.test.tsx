@@ -10,7 +10,7 @@ vi.mock("../src/renderer/src/i18n", async () => {
   const catalog: Record<string,string> = { ...zhCN, "dsh.ready": "已就绪", "dsh.notReady": "未就绪" };
   return { useI18n: () => ({ locale: fx.locale, t: (key: string, vars: Record<string,unknown> = {}) => ((fx.locale === "en" ? en[key as keyof typeof en] : catalog[key]) ?? key).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? `{${k}}`)) }) };
 });
-vi.mock("../src/renderer/src/components/settings/Form", () => ({ Section: ({title, children}: any) => h("section",null,h("h2",null,title),children), Loading: () => h("p",null,"loading"), ErrorNote: ({children}: any) => h("p",null,children) }));
+vi.mock("../src/renderer/src/components/settings/Form", () => ({ Section: ({title, children}: any) => h("section",null,h("h2",null,title),children), Loading: () => h("p",null,"loading"), ErrorNote: ({children}: any) => h("p",null,children), InfoTip: ({children}: any) => h("span",{"data-info-tip":""},children) }));
 vi.mock("../src/renderer/src/components/Tag", () => ({ Tag: ({children}: any) => h("span", null, children) }));
 vi.mock("../src/renderer/src/components/ComponentCard", () => ({ ComponentCard: ({hostId,name,state}: any) => h("div", {"data-install-host":hostId}, `${name}:${state.kind}:安装`) }));
 vi.mock("../src/renderer/src/lib/componentView", () => ({ useComponentState: (_host: string, name: string) => ({ state: { kind: fx.components[name]?.state === "missing" ? "missing" : "body" }, entry: { list: { components: Object.values(fx.components) } } }), useHostComponents: () => ({ list: { components: Object.values(fx.components) } }) }));
@@ -30,7 +30,7 @@ let node: HTMLDivElement, root: Root;
 beforeEach(() => { node=document.createElement("div");document.body.append(node);root=createRoot(node);fx.locale="zh-CN";fx.data=null;fx.ensureArchived.mockReset();fx.open.mockReset();fx.host.mockReset();fx.components={"dsh-runtime":{name:"dsh-runtime",state:"ready",selected:"0.2.1-rc.3",versions:[{version:"0.2.1-rc.3",pinnedBy:3}],dsh:{version:"0.2.1-rc.3",node:{minimum:"24.9.0",version:"24.21.0",ready:true}}},"claude-runtime":{name:"claude-runtime",state:"ready",claudeCli:{selected:"bundled",bundled:{version:"2.1.7"},system:{version:"2.1.9"}}}};fx.view=adaptRuntimes({native:[{release:"r260",version:"0.160.0-r52.4",selected:true,agentCount:0},{release:"r238",missing:true,agentCount:1},{release:"r35",agentCount:0}],claude:[{release:"claude-r29",selected:true,agentCount:2}]}); });
 afterEach(async () => {await act(async()=>root.unmount());node.remove();});
 it("keeps current and pinned/missing releases visible and folds only unused old versions", async () => {
-  await act(async()=>root.render(h(RuntimeGroup,{kind:"native",title:"cute-codex",list:fx.view.native})));
+  await act(async()=>root.render(h(RuntimeGroup,{kind:"native",title:"Codex",list:fx.view.native})));
   const details=node.querySelector("details")!;expect(details.open).toBe(false);expect(details.textContent).toContain("1 个旧版本未使用，可清理");expect(details.textContent).toContain("未知版本");expect(details.textContent).not.toContain("r260");expect(details.textContent).not.toContain("文件已删除");
   expect(node.querySelector("[data-runtime-cleanup]")).toBeNull();
   expect(node.textContent).toContain("0.160.0-r52.4");expect(node.querySelector("strong")!.className).not.toContain("truncate");
@@ -38,12 +38,14 @@ it("keeps current and pinned/missing releases visible and folds only unused old 
 });
 it("shows pinned names on demand and preserves long full version labels", async () => {
   const list=adaptRuntimes({native:[{release:"r52",version:"0.160.0-r52.4-long-release-label",selected:true,agents:[{cutexSessionId:"a",name:"Rei"}]}]})!.native;
-  await act(async()=>root.render(h(RuntimeGroup,{kind:"native",title:"cute-codex",list})));
+  await act(async()=>root.render(h(RuntimeGroup,{kind:"native",title:"Codex",list})));
   const button=node.querySelector("button")!;expect(button.textContent).toContain("0.160.0-r52.4-long-release-label");expect(node.textContent).not.toContain("Rei");await act(async()=>button.click());expect(node.textContent).toContain("Rei");expect(button.getAttribute("aria-expanded")).toBe("true");
 });
 it("renders matching native/Claude groups with selected versions, Python and the actual CLI source", async () => {
   await act(async()=>root.render(h(RuntimesSection)));
-  expect([...node.querySelectorAll("[data-runtime-group]")].map(e=>e.getAttribute("data-runtime-group"))).toEqual(["cute-codex","Claude"]);
+  expect([...node.querySelectorAll("[data-runtime-group]")].map(e=>e.getAttribute("data-runtime-group"))).toEqual(["Codex","Claude"]);
+  // Owner 2026-12-01: the section reads 「Codex」, the program name (cute-codex) only in its (i).
+  expect(node.querySelector("section h2")!.textContent).toBe("Codexruntime.codexInfo"); // the tip key (this test resolves only module texts)
   expect(node.textContent).toContain("内置 Python");expect(node.textContent).toContain("Claude CLI：内置 · 2.1.7");
   fx.components["claude-runtime"].claudeCli.selected="system";await act(async()=>root.render(h(RuntimesSection)));expect(node.textContent).toContain("Claude CLI：系统 · 2.1.9");
 });
@@ -78,7 +80,7 @@ it.each(["zh-CN", "en"])("labels unregistered native SHAs in current and install
     {release: "unused-sha", sha256Prefix: "fed987cba654"},
   ], claude: [{release: "claude-r29", selected: true, sha256Prefix: "aaa111bbb222"}]});
   await act(async () => root.render(h(RuntimesSection)));
-  const native = node.querySelector('[data-runtime-group="cute-codex"]')!;
+  const native = node.querySelector('[data-runtime-group="Codex"]')!;
   const unknown = locale === "en" ? "Unknown version" : "未知版本";
   expect(native.querySelector("strong")?.textContent).toBe(`${unknown} · abc123def456`);
   // Rows name the folder of a build cutex has not registered (2026-11-15: 「未登记的构建（r177 目录）· ecf43c…」).
@@ -106,7 +108,7 @@ it("keeps known native versions with SHA metadata and handles old entries withou
 it("does not select a registry entry when the host reports no selected runtime", async () => {
   fx.view = adaptRuntimes({native: [{release: "r52", version: "0.160.0-r52.4"}]});
   await act(async () => root.render(h(RuntimesSection)));
-  expect(node.querySelector('[data-runtime-group="cute-codex"] strong')).toBeNull();
+  expect(node.querySelector('[data-runtime-group="Codex"] strong')).toBeNull();
   expect(node.textContent).toContain("未安装或未设置默认版本");
 });
 
@@ -117,7 +119,7 @@ it("keeps expanded agent lists attached to the SHA when equal-release rows reord
   ];
   const render = async (native: typeof entries) => {
     const list = adaptRuntimes({native})!.native;
-    await act(async () => root.render(h(RuntimeGroup, {kind: "native", title: "cute-codex", list})));
+    await act(async () => root.render(h(RuntimeGroup, {kind: "native", title: "Codex", list})));
   };
   await render(entries);
   await act(async () => node.querySelector("button")!.click());
@@ -199,6 +201,9 @@ it("Kimi: the same Node line (range from external, observed version)", async () 
   const { AcpRuntimeCard } = await import("../src/renderer/src/components/DshRuntimeCard");
   await act(async () => root.render(h(AcpRuntimeCard, { runtime: "kimi", hostId: "remote-host" })));
   expect(node.querySelector("[data-runtime-node]")!.textContent).toBe("Node ≥ 24.9.0, < 25 · 当前 v24.10.0");
+  // Runtime parity (2026-12-01): the card says who enforces workspace-write, with the details in its (i).
+  expect(node.querySelector("[data-runtime-permission=kimi]")!.textContent).toContain("kimi.permission.runtime");
+  expect(node.querySelector("[data-runtime-permission=kimi] [data-info-tip]")!.textContent).toBe("kimi.permission.info");
 });
 
 describe("Settings → 运行时 on host-a (2026-11-15 study)", () => {
@@ -208,7 +213,7 @@ describe("Settings → 运行时 on host-a (2026-11-15 study)", () => {
       { release: "r177", version: null, sha256Prefix: "ecf43c49808f", agentCount: 2, agents: [] },
       { release: "dddddddddddd", version: null, sha256Prefix: "dddddddddddd", agentCount: 1, agents: [] },
     ] })!.native;
-    await act(async () => root.render(h(RuntimeGroup, { kind: "native", title: "cute-codex", list })));
+    await act(async () => root.render(h(RuntimeGroup, { kind: "native", title: "Codex", list })));
     const rows = [...node.querySelectorAll("[data-unregistered-build]")];
     expect(rows.map(r => r.textContent)).toEqual(["未登记的构建（r177 目录）· ecf43c49808f", "未登记的构建 · dddddddddddd"]);
     expect(rows[0]!.getAttribute("data-tip")).toContain("SHA-256");
@@ -221,7 +226,7 @@ describe("Settings → 运行时 on host-a (2026-11-15 study)", () => {
       { release: "r178", version: null, sha256Prefix: "aaaabbbbcccc", agentCount: 1 },
     ];
     const list = adaptRuntimes({ native: entries })!.native;
-    await act(async () => root.render(h(RuntimeGroup, { kind: "native", title: "cute-codex", list })));
+    await act(async () => root.render(h(RuntimeGroup, { kind: "native", title: "Codex", list })));
     const rows = [...node.querySelectorAll("li")];
     expect(rows[0]!.textContent).toContain("0.167.0-r61");
     expect(rows[0]!.querySelector("[data-verification-pending]")!.textContent).toBe("尚未核对");
@@ -236,7 +241,7 @@ describe("Settings → 运行时 on host-a (2026-11-15 study)", () => {
     expect(rows[2]!.textContent).toContain("未登记的构建（r178 目录）· aaaabbbbcccc");
     // A pending selected build without a version: the header names its folder, not 「未知版本 · sha」.
     const pendingCurrent = adaptRuntimes({ native: [{ release: "r177", version: null, sha256Prefix: "ecf43c49808f", selected: true, verificationPending: true }] })!.native;
-    await act(async () => root.render(h(RuntimeGroup, { kind: "native", title: "cute-codex", list: pendingCurrent })));
+    await act(async () => root.render(h(RuntimeGroup, { kind: "native", title: "Codex", list: pendingCurrent })));
     expect(node.querySelector("strong")!.textContent).toBe("r177");
     // Claude rows get the same hint.
     const claude = adaptRuntimes({ claude: [{ release: "claude-r43", agentCount: 1, verificationPending: true }] })!.claude;
@@ -250,7 +255,7 @@ describe("Settings → 运行时 on host-a (2026-11-15 study)", () => {
       { release: "r260", version: "0.160.0-r52.4", agentCount: 1 },
       { release: "r52", version: "0.160.0-r52", agentCount: 1 },
     ] })!.native;
-    await act(async () => root.render(h(RuntimeGroup, { kind: "native", title: "cute-codex", list })));
+    await act(async () => root.render(h(RuntimeGroup, { kind: "native", title: "Codex", list })));
     expect([...node.querySelectorAll("li")].map(li => li.querySelector("button span span:last-child")!.textContent)).toEqual(["0.167.0-r61", "0.167.0", "0.160.0-r52.4", "0.160.0-r52"]);
   });
   it("a bundled-CLI runtime with no CLI report reads as the runtime's own CLI; older ones keep 未报告", async () => {

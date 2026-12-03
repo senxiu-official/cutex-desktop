@@ -25,8 +25,11 @@ export function SlashPalette({
   onHover,
   onPick,
   listId,
+  header,
 }: {
   title: string;
+  /** Under the title, outside the listbox (the @ list's category strip). */
+  header?: ReactNode;
   rows: PaletteRow[];
   selected: number;
   empty: string;
@@ -42,6 +45,7 @@ export function SlashPalette({
   return (
     <div data-popover="" className="float absolute right-0 bottom-full left-0 z-[160] mb-1.5 p-1" onMouseDown={(e) => e.preventDefault()}>
       <div className="px-2.5 pt-1.5 pb-1 text-xs text-subtle">{title}</div>
+      {header}
       <div ref={list} id={listId} role="listbox" aria-label={title} className="float-scroll max-h-64 overflow-y-auto">
         {rows.length === 0 && <p className="px-2.5 py-1.5 text-sm text-subtle">{empty}</p>}
         {rows.map((row, i) => (<Fragment key={row.key}>

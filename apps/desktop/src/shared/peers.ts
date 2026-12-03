@@ -125,6 +125,10 @@ export interface PeerRemoteAgent {
   short: string;
   status: "idle" | "busy" | "offline" | (string & {});
   runtime: "codex" | "claude" | (string & {});
+  /** The legacy avatar (session-avatar-pictures keeps a picture apart, in avatarPicture). */
+  avatar?: import("@cutex-desktop/protocol").SessionAvatar | null;
+  /** peer-agent-avatar-pictures: the picture, read with its version through this host (null clears it). */
+  avatarPicture?: import("@cutex-desktop/protocol").SessionAvatar | null;
 }
 
 /** `GET /v2/peers/{id}/agents`: the refreshed directory, or the last cached one on failure. */

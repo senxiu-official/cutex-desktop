@@ -12,6 +12,13 @@ export function parentResource(s: State, hostId: string, sessionId: string | nul
   const sidebar = sidebarOf(s, hostId);
   return sidebar?.active.find(r => r.cutexSessionId === sessionId) ?? sidebar?.retired.find(r => r.cutexSessionId === sessionId);
 }
+/**
+ * Only a parent known to be down reads as offline for a new side chat: busy is online, a parent still starting is
+ * on its way (the open retries quietly), and a row missing for a moment (a sidebar refresh) is unknown, not offline.
+ */
+export function parentDown(resource: ReturnType<typeof parentResource>): boolean {
+  return !!resource && resource.runtime.status !== "online" && resource.runtime.status !== "starting";
+}
 export function launcherParams() {
   const s = useApp.getState(), resource = parentResource(s, agentHost(s), s.selectedId);
   // Codex agents, and Claude agents whose adapter declares sideChat (claude-r21+).
@@ -25,7 +32,7 @@ export function useFromTurnState(ref: CutexRef) {
   const resource = useApp(s => parentResource(s, ref.hostId, ref.params.sessionId ?? null));
   const features = ref.hostId === viewHost ? focusFeatures : agentFeaturesOf(resource);
   return lacks(features, "sideChat") ? { disabledReason: t("side-chat.runtimeUnsupported") }
-    : resource?.runtime.status !== "online" ? { disabledReason: t("side-chat.offline") } : null;
+    : parentDown(resource) ? { disabledReason: t("side-chat.offline") } : null;
 }
 export function useSideTab({ instance, hostId }: SideTabProps<SideState>) {
   const { t } = useI18n();

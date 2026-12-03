@@ -93,9 +93,9 @@ function tabOpen(slug: string, hostId: string, path: string): "opened" | "browse
 /**
  * Whether a host's services can open in the system browser: this machine's only (its loopback URL). A remote host's
  * service is reached only through the app's own connection to that host (the in-app tab: view ticket over the SSH /
- * management forward). cutex's `url` names the daemon machine (`http://hosta:<port>`): it works only where that name
+ * management forward). cutex's `url` names the daemon machine (`http://workstation:<port>`): it works only where that name
  * resolves and the service listens beyond loopback, and depends on the route — never used (owner report 2026-11-23,
- * Hostb → EVA over the relay). A ticket for the system browser through main waits for the owner's decision.
+ * Remote → EVA over the relay). A ticket for the system browser through main waits for the owner's decision.
  */
 export const systemBrowserOpens = (hostId: string): boolean => hostId === LOCAL_HOST_ID;
 
@@ -265,7 +265,8 @@ export function serviceMenu(s: ServiceView, t: T, onError: (e: string) => void, 
     supportsIdle && supervised && manage && !s.archived && s.lifetime === "persistent" && {
       label: t("services.idleStop"), onSelect: () => {},
       submenu: (["1h", "24h", "7d", "forever"] as const).map(preset => ({
-        label: `${(s.idleStopPreset ?? "forever") === preset ? "✓ " : ""}${t(`services.idleStop.${preset}`)}`,
+        label: t(`services.idleStop.${preset}`),
+        checked: (s.idleStopPreset ?? "forever") === preset,
         info: t(worker ? "services.worker.idleStop.hint" : "services.idleStop.hint"),
         onSelect: () => run(() => api.patchService(s.slug, { idleStopPreset: preset })),
       })),
@@ -280,7 +281,8 @@ export function serviceMenu(s: ServiceView, t: T, onError: (e: string) => void, 
       },
     remoteRow && "separator",
     remoteRow && {
-      label: `${s.remoteAccess ? "✓ " : ""}${t("services.remoteAccess")}`,
+      label: t("services.remoteAccess"),
+      checked: !!s.remoteAccess,
       info: t("services.remoteAccess.hint"),
       // Opening it to the iPad: medium risk, confirmed in place (armed); closing it: low risk, at once.
       // Not destructive: the armed row in the app's primary colour, not the red of 删除.
@@ -307,7 +309,8 @@ export function serviceMenu(s: ServiceView, t: T, onError: (e: string) => void, 
       s.lifetime === "persistent" && {
         label: t("services.purpose"),
         submenu: (["foreground", "background", "unknown"] as const).map((purpose) => ({
-          label: `${s.purpose === purpose || (!s.purpose && purpose === "unknown") ? "✓ " : ""}${t(`services.purpose.${purpose}`)}`,
+          label: t(`services.purpose.${purpose}`),
+          checked: s.purpose === purpose || (!s.purpose && purpose === "unknown"),
           onSelect: () => run(() => api.patchService(s.slug, { purpose: purpose === "unknown" ? null : purpose })),
         })),
         onSelect: () => {},

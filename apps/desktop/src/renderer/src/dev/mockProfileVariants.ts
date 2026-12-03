@@ -3,6 +3,8 @@
 // computed like cutex (contract §2); keys are write-only here too — only presence and a version are kept. `omega`
 // (DeepSeek API key) carries a DSH variant with one bound agent, so the editor's refused delete can be seen.
 // `?dsh=ready` = the DSH component is installed (else 需要安装). Only dev/mockBridge.ts imports this.
+// r308 `?agy[=signedOut|verificationRequired|cliMissing|componentMissing|unknown]`: Antigravity (Gemini) Profiles; the
+// host sign-in state matches modules/runtimes/mock.ts (default ready: signed in, two models).
 import type { RuntimeCompatibility, ProfileRuntimeVariant, VariantDefaults, VariantRuntime, CredentialSourcePatch, LaunchBinding } from "../../../shared/profileVariants";
 import type { CutexRefusal } from "../../../shared/ipc";
 
@@ -14,6 +16,16 @@ const DSH_READY = QUERY.get("dsh") === "ready";
 const KIMI_READY = QUERY.get("kimi") === "ready";
 /** The Kimi accounts of modules/kimi-accounts/mock.ts that are signed in (a Kimi-kind Profile's credential.present). */
 const KIMI_SIGNED_IN = new Set(["ka-work7k2m9q"]);
+/** r308: the Antigravity scene and its host sign-in (the same query as modules/runtimes/mock.ts). */
+export const AGY_SCENE = QUERY.has("agy");
+const AGY_MODE = QUERY.get("agy") || "ready";
+const AGY_SIGNED_IN = AGY_MODE === "ready";
+const AGY_INSTALLED = AGY_MODE !== "componentMissing";
+/** What the official CLI reported once signed in (efforts verified for the default model only, like the probe). */
+const AGY_MODELS = [
+  { id: "gemini-3.5-pro", displayName: "Gemini 3.5 Pro", inputModalities: ["text", "image"], supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "high", isDefault: true },
+  { id: "gemini-3.5-flash", displayName: "Gemini 3.5 Flash", inputModalities: ["text"], supportedReasoningEfforts: [], defaultReasoningEffort: null, isDefault: false },
+];
 /** The signed-in account's provisioned catalog (Kimi-kind profiles' primary variant `models`). */
 const KIMI_MODELS = [
   { id: "kimi-code/kimi-for-coding", displayName: "Kimi for Coding", inputModalities: ["text", "image"], supportedReasoningEfforts: ["off", "low", "medium", "high", "max"], defaultReasoningEffort: "high", isDefault: true },
@@ -23,7 +35,7 @@ const KIMI_MODELS = [
 /** The core profile record fields this mock reads (dev/mockBridge.ts mockProfiles). */
 export interface VariantProfileRecord {
   name: string;
-  cliKind?: "codex" | "claude" | "dsh" | "kimi";
+  cliKind?: "codex" | "claude" | "dsh" | "kimi" | "antigravity";
   /** Kimi-kind profiles: the Kimi account (`ka-…`). */
   kimiAccount?: string | null;
   authKind: "apiKey" | "chatgpt" | "none";
@@ -40,7 +52,7 @@ interface VariantState {
   envName: string | null;
   storedPresent: boolean;
   version: number;
-  /** Kimi-kind profiles: the primary variant's defaults (cutex `kimi_defaults`). */
+  /** Kimi- and Antigravity-kind profiles: the primary variant's defaults (cutex `kimi_defaults` / the antigravity variant). */
   kimiDefaults: VariantDefaults;
   dshBaseUrl?: string;
 }
@@ -71,6 +83,13 @@ function compatibility(p: VariantProfileRecord, s: VariantState): RuntimeCompati
   const row = (runtime: VariantRuntime, status: RuntimeCompatibility["status"], reason: string | null = null): RuntimeCompatibility => ({ runtime, status, reason, variantPresent: has(runtime) });
   const dsh = DSH_READY ? "supported" : "componentNotInstalled";
   const kimi = KIMI_READY ? "supported" : "componentNotInstalled";
+  const agy = (rows: RuntimeCompatibility[]) => (AGY_SCENE ? [...rows, row("antigravity", "unsupported", "antigravitySubscriptionRequired")] : rows);
+  if (p.cliKind === "antigravity") { const only = "antigravitySubscriptionOnly"; return [row("codex", "unsupported", only), row("claude", "unsupported", only), row("dsh", "unsupported", only), row("kimi", "unsupported", only), row("antigravity", AGY_INSTALLED ? "supported" : "componentNotInstalled")]; }
+  return agy(baseCompatibility(p, s, row, dsh, kimi));
+}
+
+function baseCompatibility(p: VariantProfileRecord, s: VariantState, row: (runtime: VariantRuntime, status: RuntimeCompatibility["status"], reason?: string | null) => RuntimeCompatibility, dsh: RuntimeCompatibility["status"], kimi: RuntimeCompatibility["status"]): RuntimeCompatibility[] {
+  void s;
   if (p.cliKind === "kimi") return [row("codex", "unsupported", "kimiAccountKimiOnly"), row("claude", "unsupported", "kimiAccountKimiOnly"), row("dsh", "unsupported", "kimiAccountKimiOnly"), row("kimi", kimi)];
   if (p.cliKind === "claude") return [row("codex", "unsupported", "claudeCredentialClaudeOnly"), row("claude", "supported"), row("dsh", "unsupported", "claudeCredentialClaudeOnly"), row("kimi", "unsupported", "claudeCredentialClaudeOnly")];
   if (p.cliKind === "dsh") return [row("codex", "unsupported", "dshProfileCodexVariantNotYetSupported"), row("claude", "unsupported", "anthropicRouteNotYetSupported"), row("dsh", dsh), row("kimi", "unsupported", "providerNotKimiNative")];
@@ -96,14 +115,16 @@ export function variantFields(p: VariantProfileRecord, sessions: readonly { cute
   const s = stateOf(p);
   const primary = primaryOf(p);
   const c = p.config;
-  const primaryDefaults: VariantDefaults = primary === "kimi" ? { ...s.kimiDefaults } : primary === "dsh"
+  const primaryDefaults: VariantDefaults = primary === "kimi" || primary === "antigravity" ? { ...s.kimiDefaults } : primary === "dsh"
     ? { model: p.options?.dsh?.model ?? "deepseek-flash", reasoningEffort: p.options?.dsh?.reasoningEffort ?? null }
     : { model: (c.model as string) ?? (primary === "claude" ? "sonnet" : null), reasoningEffort: (c.modelReasoningEffort as string) ?? null };
   const variants: ProfileRuntimeVariant[] = [
-    { id: primary, runtime: primary, primary: true, defaults: primaryDefaults, inUse: inUse(p, primary, sessions), ...(primary === "kimi" ? { models: p.kimiAccount && KIMI_SIGNED_IN.has(p.kimiAccount) ? KIMI_MODELS : [] } : {}) },
+    { id: primary, runtime: primary, primary: true, defaults: primaryDefaults, inUse: inUse(p, primary, sessions), ...(primary === "kimi" ? { models: p.kimiAccount && KIMI_SIGNED_IN.has(p.kimiAccount) ? KIMI_MODELS : [] } : {}), ...(primary === "antigravity" ? { models: AGY_SIGNED_IN ? AGY_MODELS : [] } : {}) },
     ...s.secondary.map((v) => ({ id: v.id, runtime: v.runtime, primary: false, defaults: { ...v.defaults }, inUse: inUse(p, v.id, sessions), ...(v.runtime === "kimi" ? { models: null } : {}) })),
   ];
-  const credential = p.cliKind === "kimi"
+  const credential = p.cliKind === "antigravity"
+    ? { source: "antigravitySubscription", present: AGY_SIGNED_IN, envName: null, claudeAccountId: null, version: null, writable: false }
+    : p.cliKind === "kimi"
     ? { source: "kimiAccount", present: !!p.kimiAccount && KIMI_SIGNED_IN.has(p.kimiAccount), kimiAccountId: p.kimiAccount ?? null, envName: null, claudeAccountId: null, version: null, writable: false }
     : p.cliKind === "claude"
     ? { source: "claudeAccount", present: true, envName: null, claudeAccountId: "default", version: null, writable: false }
@@ -112,7 +133,7 @@ export function variantFields(p: VariantProfileRecord, sessions: readonly { cute
       : p.authKind === "apiKey"
         ? { source: "stored", present: p.apiKeyPresent, envName: null, claudeAccountId: null, version: p.apiKeyPresent ? Math.max(1, s.version) : null, writable: true }
         : { source: "chatgptLogin", present: p.authKind === "chatgpt", envName: null, claudeAccountId: null, version: null, writable: false };
-  const interfaces: { kind: string; baseUrl: string | null }[] = p.cliKind === "kimi" ? [{ kind: "kimiAccount", baseUrl: null }]
+  const interfaces: { kind: string; baseUrl: string | null }[] = p.cliKind === "antigravity" ? [{ kind: "antigravitySubscription", baseUrl: null }] : p.cliKind === "kimi" ? [{ kind: "kimiAccount", baseUrl: null }]
     : p.cliKind === "claude" ? [{ kind: "claudeSubscription", baseUrl: null }]
     : p.cliKind === "dsh" ? [{ kind: "deepseekNative", baseUrl: s.dshBaseUrl ?? "https://api.deepseek.com/" }]
       : p.authKind === "apiKey" ? [{ kind: "openaiCompatible", baseUrl: (c.providerBaseUrl as string) ?? null }, ...(deepseekNative(p) ? [{ kind: "deepseekNative", baseUrl: s.dshBaseUrl ?? "https://api.deepseek.com/" }] : [])]
@@ -199,7 +220,7 @@ export function variantApi(find: (name: string) => VariantProfileRecord | undefi
       if (!p) return refusal("profile_not_found", `no profile ${name}`);
       const s = stateOf(p);
       if (variantId === primaryOf(p)) {
-        if (p.cliKind === "kimi") Object.assign(s.kimiDefaults, defaults);
+        if (p.cliKind === "kimi" || p.cliKind === "antigravity") Object.assign(s.kimiDefaults, defaults);
         else if (p.cliKind === "dsh") p.options = { dsh: { ...(p.options?.dsh ?? { model: "deepseek-flash" }), ...(defaults.model ? { model: defaults.model } : {}), ...(defaults.reasoningEffort !== undefined ? { reasoningEffort: defaults.reasoningEffort ?? undefined } : {}) } };
         else {
           if (defaults.model !== undefined) p.config.model = defaults.model;
@@ -245,11 +266,11 @@ export function bindNewSession(p: VariantProfileRecord | undefined, variantId: s
   if (!v) throw new Error(`unknown_variant: profile ${p.name} has no variant ${id}`);
   const row = compatibility(p, s).find((r) => r.runtime === v.runtime);
   if (row?.status !== "supported") throw new Error(`variant_runtime_unavailable: ${v.runtime} is ${row?.status ?? "unsupported"} (${row?.reason ?? "component not installed"})`);
-  const defaults = primary && p.cliKind === "kimi" ? { ...s.kimiDefaults } : primary ? { model: (p.config.model as string) ?? null, reasoningEffort: (p.config.modelReasoningEffort as string) ?? null } : (s.secondary.find((x) => x.id === id)?.defaults ?? { model: null, reasoningEffort: null });
+  const defaults = primary && (p.cliKind === "kimi" || p.cliKind === "antigravity") ? { ...s.kimiDefaults } : primary ? { model: (p.config.model as string) ?? null, reasoningEffort: (p.config.modelReasoningEffort as string) ?? null } : (s.secondary.find((x) => x.id === id)?.defaults ?? { model: null, reasoningEffort: null });
   const binding: LaunchBinding = {
     profileId: p.name, variantId: id, runtime: v.runtime,
-    credential: p.cliKind === "kimi" ? { source: "kimiAccount", kimiAccountId: p.kimiAccount ?? null } : p.cliKind === "dsh" ? { source: s.source, envName: s.source === "env" ? s.envName : null, version: s.source === "stored" ? s.version : null } : { source: p.authKind === "apiKey" ? "stored" : p.cliKind === "claude" ? "claudeAccount" : "chatgptLogin", version: p.authKind === "apiKey" ? Math.max(1, s.version) : null },
-    model: defaults.model, reasoningEffort: defaults.reasoningEffort, runtimePackageVersion: v.runtime === "dsh" ? "0.2.1-rc.3" : v.runtime === "kimi" ? "2.3.3" : null, boundAt: new Date().toISOString(),
+    credential: p.cliKind === "antigravity" ? { source: "antigravitySubscription" } : p.cliKind === "kimi" ? { source: "kimiAccount", kimiAccountId: p.kimiAccount ?? null } : p.cliKind === "dsh" ? { source: s.source, envName: s.source === "env" ? s.envName : null, version: s.source === "stored" ? s.version : null } : { source: p.authKind === "apiKey" ? "stored" : p.cliKind === "claude" ? "claudeAccount" : "chatgptLogin", version: p.authKind === "apiKey" ? Math.max(1, s.version) : null },
+    model: defaults.model, reasoningEffort: defaults.reasoningEffort, runtimePackageVersion: v.runtime === "dsh" ? "0.2.1-rc.3" : v.runtime === "kimi" ? "2.3.3" : v.runtime === "antigravity" ? "1.4.0" : null, boundAt: new Date().toISOString(),
   };
   bindings.set(sessionId, binding);
   return binding;

@@ -325,6 +325,7 @@ describe("no hard-coded handler for a registry command", () => {
     "lib/draftUndo.ts": "Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo and redo of the focused composer draft",
     "modules/quick-switch/model.ts": "Ctrl+N / Ctrl+P move in the open palette",
     "modules/workspace/explorer/Explorer.tsx": "the file tree's own filter / copy keys while it has focus",
+    "presenter/PresenterApp.tsx": "the 演讲者视图 presenter window is its own document (presenter.html, no app bridge or keybinding settings): B mirrors the report page's own B (service README 2026-12-02), page turns are a clicker's fixed keys",
     "components/ImageEditor.tsx": "Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo and redo inside the modal image editor (its own edit history)",
   };
   const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? files(join(dir, f)) : /\.(ts|tsx)$/.test(f) ? [join(dir, f)] : []));

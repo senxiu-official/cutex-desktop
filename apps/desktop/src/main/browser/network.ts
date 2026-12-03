@@ -1,4 +1,5 @@
 import type { Certificate, DownloadItem, HandlerDetails, Session, WebContents } from "electron";
+import { applyChromeUserAgent, chromeRequestHeaders } from "./chromeIdentity";
 import { matchBrowserPartition } from "./attachPolicy";
 import { isIP } from "node:net";
 import { isLanEgressAddress, parseLanBrowserUrl, parsePublicBrowserUrl } from "./egressAddress";
@@ -188,6 +189,7 @@ export interface BrowserSessionOptions {
   partition: string;
   registeredHostIds: Iterable<string>;
   identityOfPartition?: import("./attachPolicy").BrowserIdentityPartitionLookup;
+  agentOfPartition?: import("./attachPolicy").BrowserAgentPartitionLookup;
   policy: BrowserUrlPolicy;
   /** Unknown guests and workers without a current registry association fail closed. */
   acceptWebContents: (id: number) => boolean;
@@ -206,6 +208,8 @@ export interface BrowserSessionOptions {
   onRequestEnd?: (webContentsId: number, requestId: string) => void;
   /** Observation only: a guest's own XHR / fetch that the gate let through, and its end. */
   onPageRequest?: (webContentsId: number, requestId: string, phase: "start" | "end") => void;
+  /** Observation only (r308 send audit): a non-GET request of an accepted guest the gate let through. Method and URL only. */
+  onWriteRequest?: (webContentsId: number, method: string, url: string) => void;
   /** Main's attribution of a download (owner / agent), or false to cancel it. Omitted = cancel
    * every download. An allowed download must still go through a save dialog (no setSavePath). */
   download?: (webContentsId: number | undefined, item: DownloadItem) => boolean;
@@ -234,9 +238,9 @@ export function revokeBrowserSessionPolicy(session: Session): void { installed.g
 
 /** Call only on session.fromPartition(main-derived partition), before permitting attach. */
 export function installBrowserSessionPolicy(session: Session, options: BrowserSessionOptions): Promise<BrowserSessionPolicy> {
-  const partition = matchBrowserPartition(options.partition, options.registeredHostIds, options.identityOfPartition);
+  const partition = matchBrowserPartition(options.partition, options.registeredHostIds, options.identityOfPartition, options.agentOfPartition);
   if (!partition) return Promise.reject(new Error("Unregistered browser partition"));
-  // Only the owner partition may hand a refused certificate to its guest; the agent partition rejects outright.
+  // Only an owner-identity partition may hand a refused certificate to its guest; agent-class partitions reject outright.
   const certificateOverridable = partition.pool === "owner" ? options.certificateOverridable : undefined;
   const old = installed.get(session);
   if (old) return old.partition === options.partition ? old.ready : Promise.reject(new Error("Session partition changed"));
@@ -261,6 +265,13 @@ export function installBrowserSessionPolicy(session: Session, options: BrowserSe
     } catch { return false; }
   });
   session.setDevicePermissionHandler(() => false);
+  // Plain desktop Chrome of the bundled Chromium (./chromeIdentity; owner P1 2026-12-03): browser partitions only.
+  if (typeof session.setUserAgent === "function") applyChromeUserAgent(session);
+  session.webRequest.onBeforeSendHeaders?.({ urls: ["<all_urls>"] }, (details, callback) => {
+    let requestHeaders: Record<string, string> | null = null;
+    try { requestHeaders = chromeRequestHeaders(details.requestHeaders); } catch { requestHeaders = null; }
+    callback(requestHeaders ? { requestHeaders } : {});
+  });
   session.setCertificateVerifyProc((request, callback) => callback(browserCertificateVerdict(request, active ? certificateOverridable : undefined)));
   if (options.download) downloadDeciders.set(session, options.download); else downloadDeciders.delete(session);
   if (!downloadGuarded.has(session)) {
@@ -298,6 +309,7 @@ export function installBrowserSessionPolicy(session: Session, options: BrowserSe
               else options.onRefused?.(id!, reason);
             } catch { /* Reporting only. */ }
             if (allow && details.resourceType === "xhr") try { options.onPageRequest?.(id!, String(details.id), "start"); } catch { /* Observation only. */ }
+            if (allow && details.method && !["GET", "HEAD", "OPTIONS"].includes(details.method.toUpperCase())) try { options.onWriteRequest?.(id!, details.method.toUpperCase(), details.url); } catch { /* Observation only. */ }
           }
         }
       } catch { /* Host removal and malformed state deny. */ }

@@ -88,7 +88,7 @@ it("cards and login options follow the host's capabilities", () => {
 it("DeepSeek API key through a relay: relay tag, restore, payload; the key field is cleared after submit", async () => {
   render();
   pickCard("deepseek");
-  expect(q("[data-auth-consequence]")?.textContent).toBe('newProfile.auth.consequence.only{"runtime":"cute-codex"}');
+  expect(q("[data-auth-consequence]")?.textContent).toBe('newProfile.auth.consequence.only{"runtime":"Codex"}');
   const address = input("newProfile.address.label");
   expect(address.value).toBe("https://api.deepseek.com/");
   expect(q("[data-address-relay]")).toBeNull();

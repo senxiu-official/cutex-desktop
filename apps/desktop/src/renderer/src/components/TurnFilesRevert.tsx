@@ -1,7 +1,7 @@
 // 撤销文件改动 in the turn summary's expanded card (Codex agents, lib/filesRevert): the footer's
 // 撤销这些改动 button, then cutex's dry-run plan in place — what happens to each file, why a file blocks,
 // later turns that touched the same files — with 撤销 N 个文件 / 取消. Files only: history stays.
-import { AlertTriangle, Check, CircleSlash, Loader2, Undo2 } from "lucide-react";
+import { TriangleAlert, Check, CircleSlash, LoaderCircle, Undo2 } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import type { FilesRevertFile, FilesRevertPlan } from "../../../shared/filesRevert";
 import { applyFilesRevert, canApply, closeFilesRevert, filesRevertKey, previewFilesRevert, useFilesRevert } from "../lib/filesRevert";
@@ -34,7 +34,7 @@ function FileRow({ file }: { file: FilesRevertFile }) {
   const status = STATUSES.has(file.status) ? t(`conversation.filesRevert.status.${file.status}` as MessageKey) : file.status;
   return (
     <li className="flex h-6 min-w-0 items-center gap-2" data-files-revert-file={file.status}>
-      {ok ? <Undo2 size={12} className="shrink-0 text-subtle" /> : blocks ? <AlertTriangle size={12} className="shrink-0 text-warn-text" /> : <Check size={12} className="shrink-0 text-subtle" />}
+      {ok ? <Undo2 size={12} className="shrink-0 text-subtle" /> : blocks ? <TriangleAlert size={12} className="shrink-0 text-warn-text" /> : <Check size={12} className="shrink-0 text-subtle" />}
       <span className="min-w-0 flex-1 truncate text-foreground" title={file.path}>{shown}</span>
       {ok && <span className="shrink-0 text-subtle">{action}</span>}
       {!ok && (
@@ -63,7 +63,7 @@ function Warnings({ plan }: { plan: FilesRevertPlan }) {
     <>
       {lines.map((line) => (
         <p key={line} className="flex items-start gap-1.5 text-warn-text">
-          <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+          <TriangleAlert size={12} className="mt-0.5 shrink-0" />
           <span>{line}</span>
         </p>
       ))}
@@ -90,7 +90,7 @@ export function FilesRevertPanel({ hostId, sessionId, turnId }: { hostId: string
   if (state.phase === "previewing") {
     return frame(
       <p className="flex items-center gap-1.5 text-muted">
-        <Loader2 size={12} className="animate-spin" />
+        <LoaderCircle size={12} className="animate-spin" />
         {t("conversation.filesRevert.checking")}
       </p>,
     );
@@ -150,7 +150,7 @@ export function FilesRevertPanel({ hostId, sessionId, turnId }: { hostId: string
       <div className="flex justify-end gap-1">
         {runnable && (
           <button type="button" data-testid="files-revert-apply" disabled={applying} onClick={() => void applyFilesRevert(hostId, sessionId, turnId)} className={btn({ size: "sm", danger: true })}>
-            {applying ? <Loader2 size={12} className="animate-spin" /> : <Undo2 size={12} />}
+            {applying ? <LoaderCircle size={12} className="animate-spin" /> : <Undo2 size={12} />}
             {applying ? t("conversation.filesRevert.applying") : t("conversation.filesRevert.apply", { n })}
           </button>
         )}

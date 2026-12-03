@@ -9,6 +9,7 @@ import { btn } from "../../components/Button";
 import { Checkbox, SettingsGroup } from "../../components/settings/Form";
 import { BROWSER_HISTORY_RANGES, type BrowserClearDataType, type BrowserHistoryRange, type BrowserIdentityView } from "../../../../shared/browserIdentity";
 import { identityRequest } from "./identities";
+import { identityDisplayName } from "./identityLabel";
 
 function Modal({ title, label, busy, onClose, children, footer }: { title: ReactNode; label: string; busy: boolean; onClose(): void; children: ReactNode; footer: ReactNode }) {
   const { t } = useI18n();
@@ -71,7 +72,7 @@ export function ClearDataDialog({ identity, hosts, sites: sitesByHost, onClose, 
       onDone(); onClose();
     } catch (e) { setError(errorCode(e)); } finally { setBusy(false); }
   }
-  const title = t("browser.identity.clear.title", { name: identity.name });
+  const title = t("browser.identity.clear.title", { name: identityDisplayName(identity, t) });
   const row = (type: BrowserClearDataType, label: MessageKey, hint?: MessageKey) => <TypeRow checked={types.has(type)} onChange={(v) => toggle(type, v)} label={t(label)} hint={hint && t(hint)} />;
   return (
     <Modal title={title} label={title} busy={busy} onClose={onClose}
@@ -152,9 +153,9 @@ export function IdentityConfirmDialog({ identity, kind, passwords, host, onClose
     } catch (e) { setError(errorCode(e)); } finally { setBusy(false); }
   }
   const title = t(CONFIRM[kind].title);
-  const text = t(CONFIRM[kind].text, { name: identity.name, n: identity.openTabs, passwords, host: host?.name ?? "" });
+  const text = t(CONFIRM[kind].text, { name: identityDisplayName(identity, t), n: identity.openTabs, passwords, host: host?.name ?? "" });
   return (
-    <Modal title={host ? `${title} · ${identity.name} · ${host.name}` : `${title} · ${identity.name}`} label={title} busy={busy} onClose={onClose}
+    <Modal title={host ? `${title} · ${identityDisplayName(identity, t)} · ${host.name}` : `${title} · ${identityDisplayName(identity, t)}`} label={title} busy={busy} onClose={onClose}
       footer={<>
         <button type="button" className={btn({ variant: "ghost", size: "sm" })} disabled={busy} onClick={onClose}>{t("browser.identity.page.cancel")}</button>
         <button type="button" data-identity-confirm={kind} className={btn({ size: "sm", danger: true })} disabled={busy} onClick={() => void run()}>{title}</button>

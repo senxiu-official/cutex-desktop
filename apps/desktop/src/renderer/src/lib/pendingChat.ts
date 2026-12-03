@@ -6,7 +6,7 @@
 import type { ExtraInput, ProfileItem } from "../../../shared/ipc";
 import { imageInputItems, type DraftImage } from "../../../shared/input";
 import type { ClaudeLaunchMode, LaunchOverrides } from "../../../shared/launch";
-import type { PermissionMode } from "./permissionModes";
+import type { PermissionMode } from "@cutex-desktop/cutex-client/permissions";
 import { profileKind } from "./profileKind";
 import { boundSkills } from "./slashCommands";
 
@@ -95,7 +95,7 @@ export function pendingSettingLocked(p: Pick<PendingChatState, "applied">, which
  * profile hides the entry (it would only fail after creation). Unknown profile (list not
  * loaded yet / none picked): offered, like before. */
 export function draftOffersGoal(profile: Pick<ProfileItem, "cliKind" | "authKind" | "providerFamily"> | null | undefined): boolean {
-  return !profile || !["claude", "dsh", "kimi"].includes(profileKind(profile));
+  return !profile || !["claude", "dsh", "kimi", "antigravity"].includes(profileKind(profile));
 }
 
 /** The draft's `/` palette commands; `goal` drops out for the same runtimes as above. */

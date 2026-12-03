@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { catalogRowFor, observedVersionFor, claudeAliasName, claudeShortName } from "../src/renderer/src/lib/claudeModels";
+import { catalogRowFor, observedVersionFor, claudeAliasName, claudeShortName, profileMentionModelChoices, withSessionAlias } from "@cutex-desktop/cutex-client/models";
 import { defaultModelMenu } from "../src/renderer/src/lib/profileDefaultModel";
 import { forgetCatalogNames, modelName, modelLabel, setAliasNamer } from "../src/renderer/src/lib/modelDisplay";
-import { profileMentionModelChoices } from "../src/renderer/src/lib/profileMentionModels";
-import { withSessionAlias } from "../src/shared/modelResolution";
 import type { ProfileItem, ProfileModelsView } from "../src/shared/ipc";
-const t = ((key: string, vars?: Record<string, string | number>) => key === "claudeModels.latestTag" ? "Follow latest" : key === "claudeModels.oneMName" ? `${vars?.model} · 1M` : key) as Parameters<typeof claudeAliasName>[1];
+const t = ((key: string, vars?: Record<string, string | number>) => key === "claudeModels.latestTag" ? "Follow latest" : key === "claudeModels.oneMName" ? `${vars?.model} · 1M` : key) as Parameters<typeof profileMentionModelChoices>[3];
 const alias = { id: "opus", displayName: "Opus (alias)", resolvedModel: "claude-opus-5-5", resolvedModelSource: "sdkHandshake", resolvedDisplayVersion: "5.5", supportedReasoningEfforts: ["medium"] };
 afterEach(() => { setAliasNamer(null); forgetCatalogNames(); });
 
@@ -18,13 +16,13 @@ describe("11-23 alias family-version independent review", () => {
   it("the Profile card model menu uses the alias row's handshake version", () => {
     setAliasNamer(id => claudeAliasName(id, t));
     const view = { models: [alias], selectedModel: "opus", modelsSource: { kind: "claudeReference" } } as unknown as ProfileModelsView;
-    const entries = defaultModelMenu({ view, profileId: "claude-review", claude: true, model: "opus", effort: null, modelName, labels: { current: "checked", effort: "Effort", effortDefault: "Unset", effortName: x => x }, onPick: () => {} });
+    const entries = defaultModelMenu({ view, profileId: "claude-review", claude: true, model: "opus", effort: null, modelName, labels: { effort: "Effort", effortDefault: "Unset", effortName: x => x }, onPick: () => {} });
     expect((entries[0] as { label: string }).label).toBe("Opus 5.5");
   });
   it.each(["opus[1m]", "opus"])("the Profile card menu retains the 1M alias version with current selection %s", (current) => {
     setAliasNamer(id => claudeAliasName(id, t));
     const view = { models: [alias, { ...alias, id: "opus[1m]", displayName: "Opus 1M (alias)" }], selectedModel: current, modelsSource: { kind: "claudeReference" } } as unknown as ProfileModelsView;
-    const entries = defaultModelMenu({ view, profileId: "claude-review", claude: true, model: current, effort: null, modelName, labels: { current: "checked", effort: "Effort", effortDefault: "Unset", effortName: x => x }, onPick: () => {} });
+    const entries = defaultModelMenu({ view, profileId: "claude-review", claude: true, model: current, effort: null, modelName, labels: { effort: "Effort", effortDefault: "Unset", effortName: x => x }, onPick: () => {} });
     expect((entries[1] as { label: string }).label).toBe("Opus 5.5 · 1M");
   });
   it("@Profile distinguishes the alias from a retained fixed row of the same version", () => {

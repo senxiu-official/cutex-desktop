@@ -1,7 +1,7 @@
 // Host-owned auto-approval rules (design 047). The composer control lives in
 // components/CutexRulesChip; this module owns the complete Settings view.
 import { useEffect, useMemo, useState } from "react";
-import { CircleHelp, Loader2 } from "lucide-react";
+import { CircleHelp, LoaderCircle } from "lucide-react";
 import { usePending } from "../../lib/usePending";
 import type { ApprovalKind, ApprovalRule, ApprovalRuleAudit, ApprovalRuleAuditPage, ApprovalRuleDraft, ApprovalRulesView, DaemonApi } from "../../../../shared/ipc";
 import { Button } from "../../components/Button";
@@ -130,6 +130,33 @@ export function ApprovalRulesAll() {
   </Section>;
 }
 
+/** 项目页 › 协作: the rules for this project (`rule.projectId`) and their audit; the host's other rules stay in 设置 › 协作. */
+export function ProjectApprovalRules({ projectId }: { hostId: string; projectId: string }) {
+  const { t } = useI18n();
+  const api = useTargetApi();
+  const [view, setView] = useState<ApprovalRulesView | null>(null);
+  const [audit, setAudit] = useState<ApprovalRuleAudit[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = async () => {
+    try {
+      setError(null);
+      const [rules, log] = await Promise.all([api.approvalRules(), api.approvalRuleAudit(0, 100)]);
+      setView(rules && ({ ...rules, rules: rules.rules.filter((rule) => rule.projectId === projectId) } as ApprovalRulesView));
+      setAudit(log.audit.filter((row) => row.projectId === projectId));
+    } catch (e) { setError(message(e)); }
+  };
+  useEffect(() => { void refresh(); }, [api, projectId]);
+  return <div data-project-approval-rules="">
+    <Section title={t("approvals.rules.settings")} hint={t("approvals.rules.projectHint")}>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!view && !error && <Loading rows={2} />}
+      {view && !view.rules.length && <EmptyState>{t("approvals.rules.projectNone")}</EmptyState>}
+      {view && <RuleGroups api={api} view={view} refresh={refresh} />}
+      {audit.length > 0 && <RowGroup title={t("approvals.rules.audit")}><ul>{audit.slice(0, AUDIT_ON_PAGE).map((row) => <AuditRow key={row.auditId} row={row} />)}</ul></RowGroup>}
+    </Section>
+  </div>;
+}
+
 export function ApprovalRulesSettings() {
   const { t } = useI18n();
   const api = useTargetApi();
@@ -149,7 +176,7 @@ export function ApprovalRulesSettings() {
   const reloading = usePending(useTargetHostId());
   const longest = Math.max(view?.rules.filter(isDirectorRoleRule).length ?? 0, view?.rules.filter((rule) => !isDirectorRoleRule(rule)).length ?? 0);
   return <div data-approval-rules-settings="">
-    <Section title={t("approvals.rules.settings")} hint={t("approvals.rules.settings.hint")} actions={<div className="flex items-center gap-2"><span title={t("approvals.rules.explainer")} aria-label={t("approvals.rules.explainer")} className="text-subtle"><CircleHelp size={15} aria-hidden /></span><SettingsGroup agents="none" source="host" navigation><Button size="sm" aria-busy={reloading.pending || undefined} data-pending={reloading.pending ? "" : undefined} onClick={() => reloading.run(refresh)}>{reloading.pending && <Loader2 size={12} aria-hidden className="animate-spin" />}{t("approvals.rules.refresh")}</Button></SettingsGroup></div>}>
+    <Section title={t("approvals.rules.settings")} hint={t("approvals.rules.settings.hint")} actions={<div className="flex items-center gap-2"><span title={t("approvals.rules.explainer")} aria-label={t("approvals.rules.explainer")} className="text-subtle"><CircleHelp size={15} aria-hidden /></span><SettingsGroup agents="none" source="host" navigation><Button size="sm" aria-busy={reloading.pending || undefined} data-pending={reloading.pending ? "" : undefined} onClick={() => reloading.run(refresh)}>{reloading.pending && <LoaderCircle size={12} aria-hidden className="animate-spin" />}{t("approvals.rules.refresh")}</Button></SettingsGroup></div>}>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!view && !error && <Loading rows={2} />}
       {view && !view.rules.length && <EmptyState>{t("approvals.rules.none")}</EmptyState>}

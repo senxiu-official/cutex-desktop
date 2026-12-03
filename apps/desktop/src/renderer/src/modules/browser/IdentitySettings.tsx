@@ -16,6 +16,9 @@ import { ClearDataDialog, IdentityConfirmDialog } from "./IdentityDialogs";
 import { openIdentityHistory, openIdentityPage, openIdentityPasswords } from "./identityMenus";
 import { BrowserSitePermissionSettings } from "./BrowserSettings";
 import { formatBytes } from "./identityFormat";
+import { AgentIdentitiesSection, IdentityAccessSection, IdentityAccessSummary } from "./IdentityAccess";
+import type { BrowserIdentityWithAccess } from "../../lib/browserIdentityAccess";
+import { identityDisplayName } from "./identityLabel";
 
 export function BrowserIdentitiesSection() {
   const { t } = useI18n();
@@ -34,19 +37,20 @@ export function BrowserIdentitiesSection() {
             <IdentityBadge view={view} size={22} />
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-center gap-1.5 text-sm text-foreground">
-                <span className="truncate">{view.name}</span>
+                <span className="truncate">{identityDisplayName(view, t)}</span>
                 {view.isDefault && <span className="shrink-0 rounded-chip bg-surface-2 px-1.5 text-caption text-muted">{t("browser.identity.settings.original")}</span>}
+                {(view as BrowserIdentityWithAccess).legacy && <span className="shrink-0 rounded-chip bg-surface-2 px-1.5 text-caption text-muted" title={t("browser.access.legacyInfo")} data-identity-legacy-tag="">{t("browser.access.legacy")}</span>}
                 {state.current === view.id && <span className="shrink-0 text-caption text-subtle">· {t("browser.identity.current")}</span>}
               </span>
               <span className="block truncate text-xs text-subtle">
                 {view.openTabs ? t("browser.identity.settings.openTabs", { n: view.openTabs }) : t("browser.identity.settings.noTabs")}
                 {view.hosts.length > 0 && ` · ${t("browser.identity.settings.hosts", { hosts: view.hosts.map(hostLabel).join("、") })}`}
               </span>
+              <span className="block truncate text-xs text-muted"><IdentityAccessSummary view={view as BrowserIdentityWithAccess} /></span>
             </span>
             <span aria-hidden className="shrink-0 text-subtle">›</span>
           </button>
         ))}
-        {supported && <p className="pt-2 text-xs text-subtle">{t("browser.identity.settings.agentPool")}</p>}
       </div></SettingsGroup>
       {creating && <IdentityEditDialog onClose={() => setCreating(false)} />}
     </Section>
@@ -139,7 +143,7 @@ export function BrowserIdentitySubPage() {
   return (
     <SettingsDevicePart title={t("browser.part.device")} hint={t("browser.part.deviceHint")}>
       <div data-identity-page={identity.id} className="contents">
-        <Section title={<span className="flex items-center gap-2"><IdentityBadge view={identity} size={20} />{identity.name}</span>}
+        <Section title={<span className="flex items-center gap-2"><IdentityBadge view={identity} size={20} />{identityDisplayName(identity, t)}</span>}
           hint={identity.isDefault ? `${t("browser.identity.settings.original")} · ${t("browser.identity.page.storage")}` : t("browser.identity.page.storage")}
           actions={<button type="button" data-identity-rename onClick={() => setDialog("edit")} className="rounded text-xs text-accent hover:underline">{t("browser.identity.edit.renameTitle")}</button>}>
           <SettingsGroup agents="none" source="local">
@@ -149,7 +153,8 @@ export function BrowserIdentitySubPage() {
             <p data-identity-sync-note className="pt-1 pb-2 text-xs text-subtle">{t("browser.identity.page.syncNote")}</p>
           </SettingsGroup>
         </Section>
-        <Section title={t("browser.identity.page.signedIn")} hint={t("browser.identity.page.signedInHint")}>
+        <IdentityAccessSection identity={identity as BrowserIdentityWithAccess} />
+        <Section title={t("browser.identity.page.signedIn")} hint={t("browser.identity.page.signedInHint")} info={t("browser.access.signedInInfo")}>
           <SettingsGroup agents="none" source="local"><div data-identity-signed-in>
             {!storage ? <Loading rows={1} /> : allSites.length ? Object.entries(sites).filter(([, list]) => list.length).map(([hostId, list]) => (
               <ListRow key={hostId} title={hostLabel(hostId)} detail={list.map((d) => d.replace(/^\./, "")).join(" · ")} />

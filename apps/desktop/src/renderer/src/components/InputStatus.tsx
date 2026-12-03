@@ -133,7 +133,10 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
     canStart: delivery?.state === "offline",
     canReadNow: delivery?.state === "idle",
     // The host refuses 现在读取 for a note an automatic delivery batch holds (cutex agent_bus_wake ordered_batch_pending).
-    readNowBlock: (() => { const b = noteDiagnostics(record)?.readNowBlocked; return b ? (b === "other" ? "other" : "auto") : null; })(),
+    readNowBlock: (() => {
+      const b = noteDiagnostics(record)?.readNowBlocked;
+      return !b ? null : b === "orderedBatchPending" ? "auto" : b === "orderedBindingReplaced" ? "replaced" : b === "orderedBindingRechecking" ? "rechecking" : "other";
+    })(),
     idle: delivery?.state === "idle",
     hasText: !!ownerDraft?.text,
     disposal,

@@ -2,13 +2,15 @@ import "./lib/debugReact";
 import { DebugMode } from "./components/DebugMode";
 // First: the pane layout starts loading (IndexedDB) while the rest of the app loads.
 import { panesLoaded } from "./lib/paneDbBoot";
+// The remembered desktop cover (IndexedDB, modules/home/coverDb): drawn in the first frame.
+import { coverDbLoaded } from "./modules/home/coverDb";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { I18nProvider, startLocaleReady, translate } from "./i18n";
+import { I18nProvider, registerModuleMessages, startLocaleReady, translate } from "./i18n";
 import { setAliasNamer } from "./lib/modelDisplay";
-import { claudeAliasName } from "./lib/claudeModels";
+import { claudeAliasName } from "@cutex-desktop/cutex-client/models";
 // Claude alias ids known only by id show 「Opus」 in every model name (lib/modelDisplay).
 setAliasNamer((id) => claudeAliasName(id, translate));
 import "./styles.css";
@@ -33,6 +35,7 @@ import { startModulePacks } from "./modules/packs";
 import { BUNDLED_PACK_VERSIONS } from "./modules/packVersions";
 import { followActingUsers } from "./lib/actingUsers";
 import { followAgentMcpStatus } from "./lib/agentMcpLive";
+import { followMemberSettings } from "./lib/memberSettingsLive";
 import { startIdentitySync } from "./lib/identitySync";
 import { startPortraitSave } from "./lib/portraitSave";
 import { startAutoEmojiCleanup } from "./lib/autoEmojiCleanup";
@@ -61,6 +64,9 @@ installPerfMode();
 startMotion();
 // The rest starts once the UI language is loaded (i18n: only zh-CN is bundled; another start-up language — en
 // included — is its own chunk), so nothing they note or draw comes out in zh-CN first. zh-CN: at once.
+// 主管改成员设置: the member timeline rows (lib/memberSettingsLive). Draws nothing, so it listens from the start (an
+// event arriving while another UI language loads would otherwise be missed).
+followMemberSettings();
 void startLocaleReady.then(() => {
   // Built-in modules (docs/desktop-modules.md): gated on the active host, before the first render.
   const moduleHost = startAppModules(MODULES);
@@ -68,6 +74,15 @@ void startLocaleReady.then(() => {
   startModulePacks(moduleHost, moduleHost.modules, BUNDLED_PACK_VERSIONS, bridge.modulePacks);
   // Developer mode (§30.5): modules loaded from a folder, replaced as they are rebuilt.
   startDevModules(moduleHost, bridge.moduleDev);
+  // Contract 1.35's example (modules/project-addon-example): a 概览 card and a page on every project, only in the mock
+  // preview with `?projectAddon`. Dev builds only: a release build drops this import.
+  if (import.meta.env.DEV && /[?&#]projectAddon\b/.test(location.search + location.hash)) {
+    void import("./modules/project-addon-example").then((m) => {
+      // Its strings are not in the app catalogs (dev-only): registered like a signed pack's.
+      registerModuleMessages("project-addon-example", m.EXAMPLE_MESSAGES);
+      return moduleHost.addModules([m.default]);
+    }).catch((error) => console.warn("[project-addon-example]", error));
+  }
   followActingUsers();
   followAgentMcpStatus();
   // 「你」 (Settings → 用户): publish name + picture to hosts with users-self-profile.
@@ -103,4 +118,4 @@ const render = () =>
 // The first render waits for the pane layout (lib/paneDbBoot; not loaded — no IndexedDB, or it failed: it stays in
 // localStorage as before) and the UI language (after the modules started, above).
 const panesSettled = panesLoaded.then(() => undefined, () => undefined);
-void Promise.all([panesSettled, startLocaleReady]).then(render);
+void Promise.all([panesSettled, coverDbLoaded, startLocaleReady]).then(render);

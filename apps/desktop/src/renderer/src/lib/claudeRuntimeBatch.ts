@@ -18,8 +18,12 @@ import { isHostBusyActionPending } from "./hostBusyActions";
 export interface OutdatedClaudeRuntimeAgent {
   cutexSessionId: string;
   name: string;
+  /** Release identities (compared, sent to repin). */
   current: string;
   target: string;
+  /** What is shown: display versions when cutex sends them (`claude-runtime-display-version`), else the releases. */
+  currentLabel: string;
+  targetLabel: string;
   runtimeStatus: string;
   online: boolean;
   busy: boolean;
@@ -76,6 +80,8 @@ export function outdatedClaudeRuntimeAgents(features: ReadonlySet<string>, sideb
       name: session.displayName,
       current: offer.from,
       target: offer.to,
+      currentLabel: offer.fromLabel,
+      targetLabel: offer.toLabel,
       runtimeStatus: session.runtime.status,
       online: session.runtime.status !== "offline",
       busy: busyReason !== null,
@@ -104,6 +110,8 @@ function item(agent: OutdatedClaudeRuntimeAgent): RuntimePackageRunItem {
     backOnline: null,
     previousRuntimeVersion: agent.current,
     targetRuntimeVersion: agent.target,
+    previousRuntimeLabel: agent.currentLabel,
+    targetRuntimeLabel: agent.targetLabel,
     previousFacadeRelease: null,
     targetFacadeRelease: null,
     actionId: null,
@@ -178,7 +186,7 @@ export async function runClaudeRuntimeBatch(
         continue;
       }
       if (fresh && fresh.target !== pending.targetRuntimeVersion) {
-        batch = replaceItem(batch, id, { state: "failed", step: null, code: "selectedChanged", reason: `the selected Claude runtime changed from ${pending.targetRuntimeVersion ?? "unknown"} to ${fresh.target}` });
+        batch = replaceItem(batch, id, { state: "failed", step: null, code: "selectedChanged", reason: `the selected Claude runtime changed from ${pending.targetRuntimeLabel ?? pending.targetRuntimeVersion ?? "unknown"} to ${fresh.targetLabel}` });
         batch = { ...batch, run: { ...batch.run, currentAgentId: null } };
         onUpdate(batch);
         continue;
@@ -192,7 +200,7 @@ export async function runClaudeRuntimeBatch(
           ? replaceItem(batch, id, { state: "skipped", step: null, code: "alreadyCurrent", reason: null })
           : replaceItem(batch, id, { state: "failed", step: null, code: "notEligible", reason: view.selectedError ?? "the Claude runtime is no longer upgradeable" });
       } else if (offer.to !== pending.targetRuntimeVersion) {
-        batch = replaceItem(batch, id, { state: "failed", step: null, code: "selectedChanged", reason: `the selected Claude runtime changed from ${pending.targetRuntimeVersion ?? "unknown"} to ${offer.to}` });
+        batch = replaceItem(batch, id, { state: "failed", step: null, code: "selectedChanged", reason: `the selected Claude runtime changed from ${pending.targetRuntimeLabel ?? pending.targetRuntimeVersion ?? "unknown"} to ${offer.toLabel}` });
       } else if (offer.refusal !== null) {
         batch = replaceItem(batch, id, { state: "failed", step: null, code: "claudeRepinRefused", reason: offer.refusal || "cutex refused the Claude runtime change" });
       } else {

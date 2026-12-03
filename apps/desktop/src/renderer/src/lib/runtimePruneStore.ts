@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { RUNTIME_PRUNE_FEATURE, RUNTIME_PRUNE_PLAN_TIMEOUT, type RuntimePrunePlan, type RuntimePruneResult } from "../../../shared/runtimes";
+import { RUNTIME_PRUNE_FEATURE, type RuntimePrunePlan, type RuntimePruneResult } from "../../../shared/runtimes";
 import { apiFor } from "../bridge";
 import { useApp } from "../store";
 import { hostData } from "./hostScope";
@@ -12,7 +12,8 @@ export interface HostRuntimePrune {
   loading: boolean;
   pending: boolean;
   error: string | null;
-  /** The last plan read did not answer in time (EVA 2026-11-15: it never did); the panel offers 重试. */
+  /** The last plan read gave no plan — no answer in time (EVA 2026-11-15) or cutex's 503 `runtime_prune_unavailable`
+   *  (EVA 2026-12-01: its 3 s plan budget runs out on every read); the panel says the plan can't be read and offers 重试. */
   timedOut: boolean;
   outcome: { plan: RuntimePrunePlan; result: RuntimePruneResult } | null;
 }
@@ -41,7 +42,8 @@ export function refreshRuntimePrune(host: string): Promise<void> {
   const existing = reads.get(host);
   if (existing) return existing.promise;
   const current = captureHostAction(host);
-  patch(host, { loading: true, plan: null, timedOut: false });
+  // A new read also drops the last error: 「正在检查…」 next to an old red line read as the cleanup failing again.
+  patch(host, { loading: true, plan: null, timedOut: false, error: null });
   let settle: (outcome: "timeout" | "dropped") => void = () => {};
   const stopped = new Promise<"timeout" | "dropped">(resolve => { settle = resolve; });
   // Main stops waiting too, so the request does not hold the host's read slot. Sent at once: a cancel sent after a
@@ -64,7 +66,8 @@ export function refreshRuntimePrune(host: string): Promise<void> {
           if (answer === "timeout" && live()) patch(host, { timedOut: true, error: null });
         } else if (live()) patch(host, { plan: answer.plan, error: null });
       } catch (error) {
-        if (live()) patch(host, String(error).includes(RUNTIME_PRUNE_PLAN_TIMEOUT) ? { timedOut: true, error: null } : { error: String(error) });
+        // Not a cleanup result (owner 2026-12-01: every plan read failing read 「无法确认清理结果」): nothing was deleted.
+        if (live()) patch(host, { timedOut: true, error: null });
       } finally {
         clearTimeout(timer);
         if (live()) { patch(host, { loading: false }); reads.delete(host); }

@@ -129,7 +129,7 @@ describe("assistant requests in 需要你", () => {
     expect(item!.key).toBe(assistantNeedKey("a", "pa-1"));
     expect(item!.chip).toMatchObject({ name: "生活助理", signal: "needsYou", count: 2, hostId: "a" });
     expect(item!.need).toEqual({ count: 2, reasons: [], askIds: ["r1", "r2"] });
-    expect(item!.assistant).toEqual({ assistantId: "pa-1" });
+    expect(item!.assistant).toEqual({ assistantId: "pa-1", sessionId: "pa-1-s" }) // its face is its agent's avatar (test/paAvatarSync);
     expect(item!.row).toBeUndefined();
     // lib/attentionActivate opens the assistant's 请求 tab for this id.
     expect(item!.chip.id).toBe(`${ASSISTANT_NEED_PREFIX}pa-1`);
@@ -181,12 +181,15 @@ const view = (a: PaAssistant, caps: PaView["capabilities"]): PaView => ({ assist
 describe("权限 card", () => {
   it("levels and operations the host can't carry out can't be chosen; everything set is in effect", async () => {
     await render(h(GrantsCard, { hostId: "a", hostLabel: "EVA", view: view(assistant("pa-1", "生活助理"), { localDirectorRequests: true, ownerOperationDelegation: false }), readOnly: false }));
-    const radio = (v: string) => [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')][["inbox", "coordinator", "projectAdmin", "operational"].indexOf(v)]!;
+    // Pills (owner 2026-11-28): one compact row; what each means is its tooltip, an unsupported one is greyed.
+    const radio = (v: string) => $(`[data-pa-pills=radio] [data-pa-pill="${v}"]`) as HTMLButtonElement;
     expect(radio("inbox").disabled).toBe(false);
     expect(radio("coordinator").disabled).toBe(false);
     expect(radio("projectAdmin").disabled).toBe(true);
     expect(radio("operational").disabled).toBe(true);
-    expect(container.querySelectorAll("[data-pa-op-unsupported]")).toHaveLength(4);
+    expect(radio("projectAdmin").hasAttribute("data-pa-pill-off")).toBe(true);
+    expect(radio("inbox").dataset.tip).toBeTruthy();
+    expect(container.querySelectorAll("[data-pa-pills=checkbox] [data-pa-pill-off]")).toHaveLength(4);
     const boxes = [...container.querySelectorAll<HTMLButtonElement>("[data-pa-operations] [role=checkbox]")];
     expect(boxes).toHaveLength(4);
     expect(boxes.every((c) => c.disabled)).toBe(true);
@@ -197,11 +200,11 @@ describe("权限 card", () => {
   it("an unsupported level set earlier stays shown and says what takes effect instead", async () => {
     const a = assistant("pa-1", "生活助理", { grants: { tier: "operational", operations: ["publishing"], fullOwner: false } });
     await render(h(GrantsCard, { hostId: "a", hostLabel: "EVA", view: view(a, { localDirectorRequests: true }), readOnly: false }));
-    const radios = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    expect(radios[3]!.checked).toBe(true);
+    const radios = [...container.querySelectorAll<HTMLButtonElement>("[data-pa-pills=radio] [role=radio]")];
+    expect(radios[3]!.getAttribute("aria-checked")).toBe("true");
     expect(radios[3]!.disabled).toBe(false);
     expect(radios[2]!.disabled).toBe(true);
-    const publishing = $('[data-pa-operation="publishing"] [role=checkbox]') as HTMLButtonElement;
+    const publishing = $('[data-pa-pills=checkbox] [data-pa-pill="publishing"]') as HTMLButtonElement;
     expect(publishing.getAttribute("aria-checked")).toBe("true");
     expect(publishing.disabled).toBe(false);
     const effective = $("[data-pa-grants-effective]")!;

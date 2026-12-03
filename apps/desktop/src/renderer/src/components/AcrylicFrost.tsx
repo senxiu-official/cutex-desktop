@@ -62,8 +62,11 @@ export function AcrylicFrost({ children }: { children: ReactNode }) {
   );
 }
 
-/** The window bar's frost over the desktop (styles.css `[data-window-titlebar]`), drawn the same way. */
-export const TITLEBAR_SELECTOR = "[data-window-titlebar]";
+/**
+ * The window bar's frost over the desktop (styles.css `[data-window-titlebar]`), drawn the same way. While the desktop
+ * itself shows the bar has no band: the frost is clipped to its floating capsules (owner 2026-12-02).
+ */
+export const TITLEBAR_SELECTOR = ':root:not([data-desk-state="empty"]) [data-window-titlebar], :root[data-desk-state="empty"] [data-window-titlebar] .titlebar-capsule';
 
 /**
  * The title bar's frost over the desktop, blurred once like the cards' (any material): its own

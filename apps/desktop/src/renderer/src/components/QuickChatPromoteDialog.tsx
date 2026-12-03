@@ -2,7 +2,7 @@
 // and 独立 or a project (the shared searchable picker); a running chat is stopped first, after the owner's click.
 // The conversation, its history and the session ID stay; on success the sidebar shows it as an agent in place.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { closeDialog } from "../lib/contextMenu";
 import { captureHostAction, onHostReset } from "../lib/hostSwitch";
@@ -10,12 +10,13 @@ import { isImeComposing } from "../lib/ime";
 import { useUiPrefs } from "../lib/prefs";
 import { securityProjectIds } from "../lib/securityPicker";
 import { chatRunning, newPromoteRequest, promoteNameProblem, sendPromote, sessionOn, stopChat, takenNamesOn, type PromoteOutcome } from "../lib/quickChatPromote";
-import { isQuickChat } from "../lib/sidebar";
+import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
 import { sidebarOf, useApp } from "../store";
 import { FORMAL_NAME_MAX } from "../../../shared/agentRename";
 import { promoteErrorKey, type PromoteRequest } from "../../../shared/quickChatPromote";
 import { Button } from "./Button";
 import { SearchableSelect, type SearchablePickerOption } from "./SearchablePicker";
+import { AgentIcon } from "./AgentIcons";
 
 const STANDALONE = "";
 /** cutex's placeholder thread name ("Session 01a110ec"): not offered as the agent's name. */
@@ -94,7 +95,7 @@ export function QuickChatPromoteDialog({ sessionId, hostId, resolve }: { session
     return (
       <div className="space-y-3 text-sm" data-testid="quick-chat-promote-dialog" data-done="">
         <h2 className="flex items-center gap-1.5 font-medium text-foreground">
-          <Bot size={14} className="text-subtle" />
+          <AgentIcon size={14} className="text-subtle" />
           {t("promote.title")}
         </h2>
         <p role="status">{t(where ? "promote.doneProject" : "promote.done", { name: done, project: where ?? "" })}</p>
@@ -122,7 +123,7 @@ export function QuickChatPromoteDialog({ sessionId, hostId, resolve }: { session
     >
       <div>
         <h2 className="flex items-center gap-1.5 font-medium text-foreground">
-          <Bot size={14} className="text-subtle" />
+          <AgentIcon size={14} className="text-subtle" />
           {t("promote.title")}
         </h2>
         <p className="mt-1 text-xs text-muted">{t("promote.hint")}</p>
@@ -162,7 +163,7 @@ export function QuickChatPromoteDialog({ sessionId, hostId, resolve }: { session
       <div className="flex items-center justify-end gap-2">
         {busy && (
           <span className="mr-auto flex items-center gap-1.5 text-xs text-muted">
-            <Loader2 size={12} className="animate-spin" />
+            <LoaderCircle size={12} className="animate-spin" />
             {t(busy === "stopping" ? "promote.stopping" : "promote.promoting")}
           </span>
         )}

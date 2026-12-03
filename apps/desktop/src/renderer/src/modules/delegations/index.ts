@@ -19,8 +19,9 @@ import { DETAIL, DETAIL_GROUP, DETAIL_STATE_VERSION, detailKey, initDetail, pars
 import { DetailBody, useDetailTab } from "./DetailView";
 import { openDelegationRef, useDelegationLink } from "./refTarget";
 import { lazyPage } from "../../lib/lazyPage";
-const UpgradeTreePage = lazyPage(() => import("./UpgradeWorkspace").then(m => m.UpgradeTreePage));
-const UpgradeWorkspace = lazyPage(() => import("./UpgradeWorkspace").then(m => m.UpgradeWorkspace));
+const TreePageRedirect = lazyPage(() => import("./UpgradeWorkspace").then(m => m.TreePageRedirect));
+const DelegationMembersPart = lazyPage(() => import("./UpgradeWorkspace").then(m => m.DelegationMembersPart));
+const DelegationReviewPart = lazyPage(() => import("./UpgradeWorkspace").then(m => m.DelegationReviewPart));
 
 export default defineModule({
   id: "delegations",
@@ -45,9 +46,16 @@ export default defineModule({
     "nav.primary": [{ id: "delegations.nav", order: 500, icon: ArrowLeftRight, titleKey: "delegations.nav", target: { page: "delegations.page" }, useBadge: useDelegationsBadge }],
     "main.page": [
       { id: "delegations.page", Page: DelegationsPage, useTitle: pageTitle("delegations.nav") },
-      { id: "delegations.treePage", Page: UpgradeTreePage, useTitle: pageTitle("delegations.upgrade.tree.title"), requires: { capabilities: ["delegation-tree-stop-v1"] } },
+      // The former 委托树 page (owner 2026-12-03: one project at a time, so the project page's 委托 replaces it); old
+      // links and saved tabs open that page.
+      { id: "delegations.treePage", Page: TreePageRedirect, useTitle: pageTitle("delegations.upgrade.tree.title") },
     ],
-    "project.tab": [{ id: "delegations.treeProject", tab: "delegation-tree", order: 310, titleKey: "delegations.upgrade.tree.title", Body: UpgradeWorkspace, requires: { capabilities: ["delegation-tree-stop-v1"] } }],
+    // The project page's parts of the delegation upgrade (owner 2026-12-03): the tree's operations are on 委托 itself;
+    // members' archive / retirement on 成员, run control and the routing policy on 设置 › 委托与审核 (lib/projectPages).
+    "project.tab": [
+      { id: "delegations.membersProject", tab: "delegation-members", order: 311, titleKey: "delegations.upgrade.members.pageTitle", Body: DelegationMembersPart, requires: { capabilities: ["delegation-tree-stop-v1"] } },
+      { id: "delegations.reviewProject", tab: "delegation-review", order: 312, titleKey: "delegations.upgrade.review.title", Body: DelegationReviewPart, requires: { capabilities: ["delegation-tree-stop-v1"] } },
+    ],
     // One delegation's detail on the right side (owner 2026-10-13: list clicks show it instead of
     // jumping to the timeline card; 跳到委托卡片 stays in the ⋯ / right-click menu).
     "side.component": [

@@ -9,7 +9,8 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { ArmedButton } from "../../components/ArmedButton";
 import { btnFace, btnShape } from "../../components/Button";
 import { Tag } from "../../components/Tag";
-import { Button, Checkbox, RadioList, Section, SettingRow } from "../../components/settings/Form";
+import { Check } from "lucide-react";
+import { Button, Section, SettingRow } from "../../components/settings/Form";
 import { PA_OPERATIONS, PA_TIERS, type PaGrants, type PaOperation, type PaTier, type PaView } from "../../../../shared/personalAssistants";
 import { paErrorCode, STALE_CODES } from "../../lib/personalAssistants";
 import { refreshAssistant, updateAssistant } from "../../lib/personalAssistantStore";
@@ -20,6 +21,30 @@ const tierKey = (tier: PaTier) => `personal-assistants.grants.tier.${tier}` as M
 /** r299 reasons the assistant itself can't act (worded); others are shown as the host wrote them. */
 const BINDING_REASONS = new Set(["assistant_disabled", "provisioning_in_progress", "session_missing", "session_inactive", "assistant_runtime_unsupported", "project_scope_empty"]);
 const opKey = (op: PaOperation) => `personal-assistants.grants.op.${op}` as MessageKey;
+
+/**
+ * The levels / operations as one compact run of pills (owner 2026-11-28: no wide empty label column, no paragraph per
+ * option): what each means is its tooltip and the row's ⓘ; one this host can't carry out yet is greyed (one already
+ * set stays choosable so it can be cleared), and the row's one-line hint names those.
+ */
+function Pills<T extends string>({ items, on, label, onToggle, disabled, kind }: { items: readonly { value: T; label: string; tip: string; off: boolean }[]; on(v: T): boolean; label: string; onToggle(v: T): void; disabled: boolean; kind: "radio" | "checkbox" }) {
+  return (
+    <div role={kind === "radio" ? "radiogroup" : "group"} aria-label={label} className="flex flex-wrap justify-end gap-1 group-data-[narrow]/card:justify-start" data-pa-pills={kind}>
+      {items.map((o) => {
+        const checked = on(o.value);
+        const blocked = disabled || (o.off && !checked);
+        return (
+          <button key={o.value} type="button" role={kind} aria-checked={checked} disabled={blocked} data-tip={o.tip} data-pa-pill={o.value} data-pa-pill-off={o.off || undefined}
+            onClick={() => onToggle(o.value)}
+            className={`press inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs whitespace-nowrap ${checked ? "border-accent bg-accent/10 text-foreground" : "border-border text-muted hover:bg-surface-2"} ${o.off ? "opacity-50" : ""} disabled:cursor-default`}>
+            {kind === "checkbox" && checked && <Check size={11} aria-hidden />}
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function GrantsCard({ hostId, hostLabel, view, readOnly }: { hostId: string; hostLabel: string; view: PaView; readOnly: boolean }) {
   const { t, locale } = useI18n();
@@ -65,39 +90,29 @@ export function GrantsCard({ hostId, hostLabel, view, readOnly }: { hostId: stri
   const liveText = live.source === "effective"
     ? same ? t("personal-assistants.grants.effectiveSame") : `${t("personal-assistants.grants.effectiveNow", { tier: t(tierKey(live.tier)), ops: opsText(live.operations) })}${why ? ` · ${why}` : ""}`
     : same ? t("personal-assistants.grants.effectiveUnknown") : t("personal-assistants.grants.effective", { tier: t(tierKey(live.tier)), ops: opsText(live.operations) });
+  const sep = locale.startsWith("zh") ? "、" : ", ";
+  const offTiers = PA_TIERS.filter((v) => !support.tiers.has(v)).map((v) => t(tierKey(v)));
+  const offOps = PA_OPERATIONS.filter((op) => !support.operations.has(op)).map((op) => t(opKey(op)));
+  const infoList = (rows: readonly [string, string][]) => (
+    <span className="flex max-w-72 flex-col gap-0.5 text-left">{rows.map(([k, v]) => <span key={k}><b className="font-semibold">{k}</b>{locale.startsWith("zh") ? "：" : ": "}{v}</span>)}</span>
+  );
+  const tierInfo = infoList(PA_TIERS.map((v) => [t(tierKey(v)), t(`${tierKey(v)}Hint` as MessageKey)]));
+  const opInfo = infoList(PA_OPERATIONS.map((op) => [t(opKey(op)), t(`${opKey(op)}Hint` as MessageKey)]));
   return (
     <div data-pa-grants="">
       <Section title={t("personal-assistants.tab.grants")} actions={<Button primary disabled={readOnly || busy || !changed} onClick={save}>{t("personal-assistants.form.save")}</Button>}>
         {note && <div className={`mb-2 text-caption/[inherit] ${note.tone === "ok" ? "text-subtle" : note.tone === "warn" ? "text-warn" : "text-danger"}`} role="status" data-pa-grants-note={note.tone}>{note.text}</div>}
-        <SettingRow agents="none" source="host" label={t("personal-assistants.grants.tier")}>
-          <RadioList
-            name={`pa-tier-${a.id}`}
-            value={tier}
-            label={t("personal-assistants.grants.tier")}
-            onChange={(v) => !readOnly && setTier(v)}
-            options={PA_TIERS.map((v) => {
-              const off = !support.tiers.has(v);
-              return { value: v, label: t(tierKey(v)), disabled: off && v !== a.grants.tier, hint: off ? `${t(`${tierKey(v)}Hint` as MessageKey)} · ${t("personal-assistants.grants.unsupported")}` : t(`${tierKey(v)}Hint` as MessageKey) };
-            })}
-          />
+        <SettingRow agents="none" source="host" label={t("personal-assistants.grants.tier")} info={tierInfo} hint={offTiers.length ? t("personal-assistants.grants.unsupportedNames", { names: offTiers.join(sep) }) : undefined}>
+          <Pills kind="radio" label={t("personal-assistants.grants.tier")} disabled={readOnly || busy} on={(v) => v === tier} onToggle={(v) => setTier(v)}
+            items={PA_TIERS.map((v) => ({ value: v, label: t(tierKey(v)), tip: t(`${tierKey(v)}Hint` as MessageKey), off: !support.tiers.has(v) }))} />
         </SettingRow>
-        <SettingRow agents="none" source="host" label={t("personal-assistants.grants.operations")}>
-          <ul className="flex flex-col gap-1" data-pa-operations="">
-            {PA_OPERATIONS.map((op) => (
-              <li key={op} className="flex items-center gap-2" data-pa-operation={op}>
-                <Checkbox checked={ops.includes(op)} disabled={readOnly || busy || (!support.operations.has(op) && !a.grants.operations.includes(op))} label={t(opKey(op))} onChange={(on) => setOps(on ? [...ops, op] : ops.filter((o) => o !== op))} />
-                <span className={`text-ui/[inherit] ${support.operations.has(op) ? "" : "text-muted"}`}>{t(opKey(op))}</span>
-                {!support.operations.has(op) && !ops.includes(op) && <span className="text-caption/[inherit] text-subtle" data-pa-op-unsupported="">{t("personal-assistants.grants.unsupported")}</span>}
-                {!support.operations.has(op) && ops.includes(op) && (
-                  <Tag tone="neutral" title={t("personal-assistants.grants.notYetHint")} data-pa-not-yet="">
-                    {t("personal-assistants.grants.notYet")}
-                  </Tag>
-                )}
-              </li>
-            ))}
-          </ul>
+        <SettingRow agents="none" source="host" label={t("personal-assistants.grants.operations")} info={opInfo} hint={offOps.length ? t("personal-assistants.grants.unsupportedNames", { names: offOps.join(sep) }) : undefined}>
+          <div data-pa-operations="" className="contents">
+            <Pills kind="checkbox" label={t("personal-assistants.grants.operations")} disabled={readOnly || busy} on={(op) => ops.includes(op)} onToggle={(op) => setOps(ops.includes(op) ? ops.filter((o) => o !== op) : [...ops, op])}
+              items={PA_OPERATIONS.map((op) => ({ value: op, label: t(opKey(op)), tip: support.operations.has(op) ? t(`${opKey(op)}Hint` as MessageKey) : `${t(`${opKey(op)}Hint` as MessageKey)} · ${ops.includes(op) ? t("personal-assistants.grants.notYetHint") : t("personal-assistants.grants.unsupported")}`, off: !support.operations.has(op) }))} />
+          </div>
         </SettingRow>
-        <SettingRow agents="none" source="host" label={t("personal-assistants.grants.fullOwner")} hint={t("personal-assistants.grants.fullOwnerHint")}>
+        <SettingRow agents="none" source="host" label={t("personal-assistants.grants.fullOwner")} info={t("personal-assistants.grants.fullOwnerHint")}>
           {a.grants.fullOwner ? (
             <span className="flex items-center gap-2" data-pa-full-owner="on">
               <Tag tone="attention">{t("personal-assistants.grants.fullOwnerOn")}</Tag>

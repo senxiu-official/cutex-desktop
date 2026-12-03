@@ -263,6 +263,8 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
       // 已结束 has the long words (已结束跟进 · 进程可能仍在运行); a cut word is whole in the hover.
       // Narrow enough that 作业 keeps room in the side panel (a <col> cannot clamp to a percentage).
       width: scope === "done" ? (hosts.marks ? "9rem" : "8rem") : hosts.marks ? "7.5rem" : "6.5rem",
+      narrowWidth: hosts.marks ? "7.5rem" : "6.5rem",
+      narrow: "tight",
       cell: (j) => (
         <span className={`flex min-w-0 items-center gap-1.5 ${hosts.stale.has(j.hostId) ? "opacity-50" : ""}`}>
           <RowHost host={hosts.look(j.hostId)} show={hosts.marks} />
@@ -293,6 +295,7 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
       key: "agent",
       header: t("jobs.col.agent"),
       width: "7rem",
+      narrow: "second",
       cell: (j) => {
         const w = who(j.hostId, j.sessionId, j.agentName);
         return (
@@ -303,14 +306,24 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
         );
       },
     },
-    { key: "started", header: t("jobs.col.started"), width: "5rem", cell: (j) => <Started at={j.createdAt} /> },
-    { key: "time", header: t(scope === "done" ? "jobs.col.duration" : "jobs.col.elapsed"), width: "3.75rem", align: "right", cell: (j) => <Time job={j} /> },
+    { key: "started", header: t("jobs.col.started"), width: "5rem", narrow: "second", cell: (j) => <Started at={j.createdAt} /> },
+    {
+      key: "time",
+      header: t(scope === "done" ? "jobs.col.duration" : "jobs.col.elapsed"),
+      width: "3.75rem",
+      align: "right",
+      narrow: "second",
+      cell: (j) => <Time job={j} />,
+      secondCell: (j) => <span className="inline-flex gap-1">{t(scope === "done" ? "jobs.col.duration" : "jobs.col.elapsed")}<Time job={j} /></span>,
+    },
     {
       key: "exit",
       header: t("jobs.col.exit"),
       width: "3.5rem",
       align: "right",
+      narrow: "second",
       cell: (j) => (j.exitCode != null ? <span className={`font-mono text-caption/[inherit] ${j.exitCode === 0 ? "text-subtle" : "text-danger"}`}>{j.exitCode}</span> : null),
+      secondCell: (j) => (j.exitCode != null ? <span className="inline-flex gap-1">{t("jobs.col.exit")}<span className={`font-mono ${j.exitCode === 0 ? "" : "text-danger"}`}>{j.exitCode}</span></span> : null),
     },
     {
       key: "menu",
@@ -355,11 +368,9 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
       {!error && !loaded && <p className="text-sm text-subtle">{t("delegations.loading")}</p>}
       {loaded && rows.length === 0 && <p className="py-2 text-sm text-subtle">{t(`jobs.none.${scope}` as MessageKey)}</p>}
       {rows.length > 0 && (
-        // A very narrow Shelf scrolls sideways rather than squeezing 作业 to nothing.
-        <div className="overflow-x-auto" data-jobs-table="">
-          <div className="min-w-[32rem]">
-            <DataTable columns={shown} groups={groups} rowKey={(j) => j.key} foldPrefix="jobs" onRowContextMenu={(e, j) => contextMenu(() => menu(j))(e)} />
-          </div>
+        // Never sideways (owner 2026-12-03): where 作业 would get less than 12rem, 提交者 / 开始 / 用时 / 退出码 go under it.
+        <div className="min-w-0" data-jobs-table="">
+          <DataTable columns={shown} groups={groups} rowKey={(j) => j.key} foldPrefix="jobs" fit={12} onRowContextMenu={(e, j) => contextMenu(() => menu(j))(e)} />
         </div>
       )}
       {focusServed && activeCursor && scope !== "done" && (
@@ -384,7 +395,7 @@ export function JobsPage({ params }: { params: PageParams }) {
   useArchivedAgents();
   const scope = params.scope === "active" || params.scope === "queued" || params.scope === "done" ? params.scope : undefined;
   return (
-    <PageBody>
+    <PageBody width="wide">
       <JobList preset={agent} presetScope={scope} />
     </PageBody>
   );

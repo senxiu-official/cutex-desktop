@@ -3,7 +3,7 @@
 // cancelled, rolled back, failed, or needs-owner with the commands to run on the host. Also the
 // history list (each run expands to the same view).
 import { useState } from "react";
-import { Check, ChevronDown, ChevronRight, CircleDashed, Copy, Loader2, Minus, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleDashed, Copy, LoaderCircle, Minus, X } from "lucide-react";
 import type { UpgradeRun } from "../../../../shared/backendUpgrade";
 import { Button, EmptyState, ErrorNote, IconButton, Loading, RefreshButton, Section } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -43,7 +43,7 @@ function StepIcon({ state }: { state: StepState }) {
     case "done":
       return <Check size={13} className="text-ok" />;
     case "current":
-      return <Loader2 size={13} className="animate-spin text-accent" />;
+      return <LoaderCircle size={13} className="animate-spin text-accent" />;
     case "failed":
       return <X size={13} className="text-danger" />;
     case "stopped":

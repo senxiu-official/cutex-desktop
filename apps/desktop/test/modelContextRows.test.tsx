@@ -111,7 +111,7 @@ it("shows the first rows with 上下文 / 自动压缩 and their sources, and fo
   const models = Array.from({ length: 7 }, (_, i) => model(`m${i}`));
   act(() => root.render(h(ModelList, { profile: "p", view: view(models), setView: vi.fn(), limit: MODELS_ON_PAGE })));
   expect(host.querySelectorAll("[data-model-effort]")).toHaveLength(MODELS_ON_PAGE);
-  expect(host.querySelector('[data-model-compact="m0"]')!.textContent).toBe("245Ksettings.modelContext.source.default90");
+  expect(host.querySelector('[data-model-compact="m0"]')!.textContent).toBe("245ksettings.modelContext.source.default90");
   const all = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("settings.modelContext.allModels:7"))!;
   act(() => all.click());
   expect(env.shelf).toHaveBeenCalledWith({ tab: "profiles", profile: "p", sub: "models" });
@@ -199,7 +199,7 @@ it("reads a stored Claude percent-only value back unchanged", () => {
 it("marks a model's own value in the catalog with its percentage", () => {
   const own = model("gpt", { autoCompactPercent: 50, effective: { contextWindow: 128_000, contextWindowSource: "model", autoCompactTokenLimit: 64_000, autoCompactTokenLimitSource: "model", autoCompactPercent: 50, autoCompactPercentSource: "model" } });
   act(() => root.render(h(ModelList, { profile: "p", view: view([own]), setView: vi.fn() })));
-  expect(host.querySelector('[data-model-compact="gpt"]')!.textContent).toBe("64K50% · settings.modelContext.source.thisModel");
+  expect(host.querySelector('[data-model-compact="gpt"]')!.textContent).toBe("64k50% · settings.modelContext.source.thisModel");
 });
 
 it("saves a migrated model's own percentage from its dialog, exclusive with the token limit", async () => {
@@ -319,4 +319,21 @@ it("shows models missing from the offline catalog as a quiet info line, a newer 
   expect(notice("missing")).not.toBeNull();
   render({ ...cache, clientVersion: "0.160.0", notInBundled: [] });
   expect(host.querySelector("[data-upstream-notice]")).toBeNull();
+});
+
+it("hide / show in the model menu: the eye and 已隐藏 only on a host that stores visibility (owner 2026-11-29)", async () => {
+  const patchModel = vi.fn(async () => view([model("a"), model("b", { hidden: true })]));
+  env.api = { patchModel };
+  const rev = (n: number) => n.toString(16).padStart(64, "0");
+  const v = view([model("a", { visibility: "list", revision: rev(3) }), model("b", { visibility: "hide", revision: rev(7) })], { modelVisibilitySupported: true });
+  act(() => root.render(h(ModelList, { profile: "P", view: v, setView: vi.fn() })));
+  expect(host.querySelector('[aria-label="agent-config.profile.hideFromPicker"]')).toBeNull();
+  // The tag still says the row is hidden.
+  expect(host.querySelector('[data-model-row="b"] [data-model-hidden]')).not.toBeNull();
+  env.features = new Set([...env.features, "profile-model-visibility"]);
+  act(() => root.render(h(ModelList, { profile: "P", view: { ...v }, setView: vi.fn() })));
+  const show = host.querySelector<HTMLButtonElement>('[data-model-row="b"] [aria-label="agent-config.profile.showInPicker"]')!;
+  await act(async () => show.click());
+  expect(patchModel).toHaveBeenCalledWith("P", "b", { visibility: "list", expectedRevision: rev(7) });
+  expect(host.querySelector('[data-model-row="a"] [aria-label="agent-config.profile.hideFromPicker"]')).not.toBeNull();
 });

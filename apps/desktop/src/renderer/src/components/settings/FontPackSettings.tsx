@@ -1,28 +1,37 @@
-// Settings → 外观 → 中文字体包 (shared/fontCatalog.ts): the big CJK fonts that are not part of the install. 下载并安装
-// (main downloads the pinned release asset and installs only files that match the catalog; progress, 取消, plain-word
-// errors, 继续下载 after an interruption), 导入字体包… as the fallback (main's folder dialog) and 打开文件夹. One row per
-// family: its name in its own preview font, weights, size, whether it is installed, 删除. Nothing here reads files.
+// 设置 → 外观 → 字体 → 中文字体包 (shared/fontCatalog.ts; owner 2026-11-28: the pack only serves the font choice, so it
+// is one row of the 字体 card, not a card or a module). The row says whether the pack is downloaded and its size, with
+// 下载并安装 / 继续下载 and 删除; 导入字体包… (main's folder dialog) and 打开文件夹 as small links under it; the long
+// explanation in its ⓘ. Picking a pack font in a font row downloads it from there (PackFontProgress under that row:
+// progress, 取消, the error and 重试), and the row switches once installed (lib/fontPack pickPackFont).
+// Nothing here reads files.
 import { useState } from "react";
 import { FONT_PACK_ARCHIVE, PACK_FONTS, type FontPackDownload, type FontPackImportResult } from "../../../../shared/fontCatalog";
 import { useI18n, type MessageKey } from "../../i18n";
-import { cancelFontPackDownload, downloadFontPack, importFontPack, openFontPackFolder, removeFontPack, useFontPack } from "../../lib/fontPack";
-import { fontLabel, FONT_SAMPLE, previewFontFamily } from "../../lib/fontPreview";
+import { cancelFontPackDownload, downloadFontPack, importFontPack, openFontPackFolder, removeFontPack, useFontPack, usePackFontPickCount } from "../../lib/fontPack";
+import { fontLabel } from "../../lib/fontPreview";
 import { formatSize } from "../../lib/docPreview";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { bridge } from "../../bridge";
-import { ArmedRemove, Button, ListRow, Notice, Section, SettingsGroup } from "./Form";
+import { ArmedRemove, Button, Notice, SettingRow, SettingsGroup, TextLink } from "./Form";
 
 type Line = { text: string; tone: "info" | "warn" };
 
-export function FontPackSection() {
+/** 中文字体包's row in the 字体 card (anchor `fontPack`). */
+export function FontPackRow() {
   const { t, locale } = useI18n();
   const pack = useFontPack();
+  const picks = usePackFontPickCount();
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   if (!bridge.fontPack) return null;
   const download = pack?.download;
   const running = !!download && download.phase !== "failed";
-  const complete = !!pack && pack.families.every((f) => f.installed === f.total);
+  const installed = PACK_FONTS.filter((e) => {
+    const f = pack?.families.find((x) => x.id === e.id);
+    return f && f.installed === f.total;
+  }).length;
+  const anyInstalled = !!pack?.families.some((f) => f.installed > 0);
+  const status = installed === PACK_FONTS.length ? "imported" : anyInstalled ? "partial" : "missing";
   const run = async (action: () => Promise<Line[]>) => {
     setBusy(true);
     try {
@@ -42,62 +51,90 @@ export function FontPackSection() {
     return out;
   };
   const resumable = download?.phase === "failed" && download.received > 0 && download.error !== "mismatch";
+  const size = formatSize(FONT_PACK_ARCHIVE.bytes);
+  const summary =
+    status === "imported" ? t("appearance.fontPack.line.installed", { n: PACK_FONTS.length, size })
+    : status === "partial" ? t("appearance.fontPack.line.partial", { installed, total: PACK_FONTS.length, size })
+    : t("appearance.fontPack.line.missing", { size });
+  const names = PACK_FONTS.map((e) => fontLabel(e.family, locale)).join("、");
   return (
-    <Section
-      id={settingsAnchorId("fontPack")}
-      title={t("appearance.fontPack")}
-      hint={t("appearance.fontPackHint", { size: formatSize(FONT_PACK_ARCHIVE.bytes) })}
-      actions={
-        <>
-          {!complete && (
+    <div id={settingsAnchorId("fontPack")}>
+      <SettingRow
+        agents="none"
+        source="local"
+        label={t("appearance.fontPack")}
+        info={t("appearance.fontPackHint", { size, fonts: names })}
+        hint={<span data-font-pack-status={status}>{summary}</span>}
+        sample={
+          <div className="mt-1 space-y-1.5">
+            {/* A download started from a font row shows its progress there. */}
+            {download && picks === 0 && <DownloadLine download={download} />}
+            {lines.length > 0 && (
+              <div role="status">
+                {lines.map((line, i) => (
+                  <Notice key={i} tone={line.tone}>
+                    {line.text}
+                  </Notice>
+                ))}
+              </div>
+            )}
+            <span className="flex flex-wrap gap-3 text-xs">
+              <TextLink onClick={() => void run(async () => describe(await importFontPack()))}>{t("appearance.fontPack.import")}</TextLink>
+              <TextLink onClick={openFontPackFolder}>{t("appearance.fontPack.openFolder")}</TextLink>
+            </span>
+          </div>
+        }
+      >
+        <span className="flex items-center gap-1.5">
+          {status !== "imported" && (
             <SettingsGroup agents="none" source="local"><Button primary disabled={busy || running} onClick={() => void run(async () => (setLines([]), await downloadFontPack(), []))}>
               {resumable ? t("appearance.fontPack.resume") : t("appearance.fontPack.download")}
             </Button></SettingsGroup>
           )}
-          <SettingsGroup agents="none" source="local"><Button disabled={busy || running} onClick={() => void run(async () => describe(await importFontPack()))}>
-            {t("appearance.fontPack.import")}
-          </Button></SettingsGroup>
-          <SettingsGroup agents="none" source="local"><Button onClick={openFontPackFolder}>{t("appearance.fontPack.openFolder")}</Button></SettingsGroup>
-        </>
-      }
-    >
-      {download && <DownloadRow download={download} />}
-      {PACK_FONTS.map((entry) => {
-        const state = pack?.families.find((f) => f.id === entry.id);
-        const installed = state?.installed ?? 0, total = entry.faces.length;
-        const status = installed === total ? "imported" : installed > 0 ? "partial" : "missing";
-        const name = fontLabel(entry.family, locale);
-        return (
-          <ListRow
-            key={entry.id}
-            title={<span data-font-pack={entry.id} style={{ fontFamily: previewFontFamily(entry.family) }}>{name} <span className="text-subtle">{FONT_SAMPLE.cjk}</span></span>}
-            detail={t("appearance.fontPack.detail", { weights: entry.faces.map((f) => f.weight).join(" / "), size: formatSize(entry.faces.reduce((n, f) => n + f.bytes, 0)) })}
-            actions={
-              <>
-                <span data-font-pack-status={status} className={`text-xs ${status === "imported" ? "text-accent" : "text-subtle"}`}>
-                  {status === "partial" ? t("appearance.fontPack.status.partial", { installed, total }) : t(`appearance.fontPack.status.${status}` as MessageKey)}
-                </span>
-                {installed > 0 && <ArmedRemove title={t("appearance.fontPack.remove", { name })} label={t("appearance.fontPack.removeShort")} disabled={busy || running} onRemove={() => void run(async () => (await removeFontPack(entry.id), []))} />}
-              </>
-            }
-          />
-        );
-      })}
-      {lines.length > 0 && (
-        <div role="status">
-          {lines.map((line, i) => (
-            <Notice key={i} tone={line.tone}>
-              {line.text}
-            </Notice>
-          ))}
-        </div>
-      )}
-    </Section>
+          {anyInstalled && (
+            <ArmedRemove
+              title={t("appearance.fontPack.removeAll")}
+              label={t("appearance.fontPack.removeShort")}
+              disabled={busy || running}
+              onRemove={() => void run(async () => {
+                for (const f of pack?.families ?? []) if (f.installed > 0) await removeFontPack(f.id);
+                return [];
+              })}
+            />
+          )}
+        </span>
+      </SettingRow>
+    </div>
+  );
+}
+
+/** Under a font row that waits for the pack: the download for `family`, 取消; or why it stopped, 重试. */
+export function PackFontProgress({ family, onCancel }: { family: string; onCancel(): void }) {
+  const { t, locale } = useI18n();
+  const pack = useFontPack();
+  const download = pack?.download;
+  const name = fontLabel(family, locale);
+  if (download?.phase === "failed") {
+    return (
+      <div role="status" data-font-pack-pick="failed" className="mt-1 space-y-1">
+        <Notice tone="warn">{t(`appearance.fontPack.error.${download.error ?? "network"}` as MessageKey)}</Notice>
+        <span className="flex gap-1.5">
+          <Button primary onClick={() => void downloadFontPack().catch(() => {})}>{t("appearance.fontPack.retry")}</Button>
+          <Button onClick={onCancel}>{t("appearance.fontPack.cancel")}</Button>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div data-font-pack-pick={download?.phase ?? "starting"} className="mt-1">
+      <span className="block text-xs text-muted">{t("appearance.fontPack.switchAfter", { name })}</span>
+      {download ? <DownloadLine download={download} onCancel={onCancel} /> : <span className="text-xs text-subtle">{t("appearance.fontPack.progress.starting")}</span>}
+    </div>
   );
 }
 
 /** The running download (bar, bytes, 取消) or why the last one stopped. */
-function DownloadRow({ download }: { download: FontPackDownload }) {
+function DownloadLine({ download, onCancel = cancelFontPackDownload }: { download: FontPackDownload; onCancel?(): void }) {
   const { t } = useI18n();
   if (download.phase === "failed") {
     return (
@@ -112,22 +149,14 @@ function DownloadRow({ download }: { download: FontPackDownload }) {
       ? t("appearance.fontPack.progress.downloading", { received: formatSize(download.received), total: formatSize(download.total) })
       : t(`appearance.fontPack.progress.${download.phase}` as MessageKey);
   return (
-    <ListRow
-      frame="bg-surface-2/40"
-      title={<span data-font-pack-download={download.phase}>{label}</span>}
-      detail={
-        <span
-          role="progressbar"
-          aria-label={label}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          className="mt-1 block h-1.5 w-full max-w-80 overflow-hidden rounded-full bg-surface-2"
-        >
+    <div className="flex items-center gap-2" data-font-pack-download={download.phase}>
+      <span className="min-w-0 flex-1">
+        <span className="block text-xs text-subtle">{label}</span>
+        <span role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-1 block h-1.5 w-full max-w-80 overflow-hidden rounded-full bg-surface-2">
           <span className="block h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${download.phase === "downloading" ? percent : 100}%` }} />
         </span>
-      }
-      actions={download.phase === "downloading" ? <Button onClick={cancelFontPackDownload}>{t("appearance.fontPack.cancel")}</Button> : undefined}
-    />
+      </span>
+      {download.phase === "downloading" && <Button onClick={onCancel}>{t("appearance.fontPack.cancel")}</Button>}
+    </div>
   );
 }

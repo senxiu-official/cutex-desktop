@@ -4,6 +4,8 @@ export const DELEGATION_CAPABILITIES = {
   continuation: "delegation-continuation-v1", activity: "agent-activity-v1", settlement: "agent-bus-message-settlement-v1",
   /** r296 continuation approval (cutex docs/continuation-approval.md): new owner decision fields and the approval lists. */
   continuationApproval: "delegation-continuation-approval-v1",
+  /** Stall / quota pause replaces the fixed 32-wake / 24 h cap (cutex feat/continuation-stall-detect). */
+  continuationStall: "delegation-continuation-stall-v1",
 } as const;
 export type DelegationCapability = typeof DELEGATION_CAPABILITIES[keyof typeof DELEGATION_CAPABILITIES];
 export interface DelegationRef { hostId: string; id: string }
@@ -25,9 +27,11 @@ export interface DelegationGrant {
 export interface DelegationGrants { grants: DelegationGrant[]; allowedActions: { create: boolean } }
 export type DelegationParty = (DelegationRef & { name: string }) | { kind: "owner" } | { kind: "redacted"; reason: "crossHostIdentityUnverified" };
 export interface DelegationContinuation {
-  state: "declared" | "waiting" | "ready" | "resuming" | "limited" | "cancelled"; revision: number; budgetEpoch: number;
-  roundNumber: number; startedAt: string; deadlineAt: string; nextWakeAt: string | null; limitReason: "rounds" | "elapsed" | null;
-  cancelReason?: string | null; reconciling?: boolean; maxRounds: number; maxElapsedSeconds: number;
+  state: "declared" | "waiting" | "ready" | "resuming" | "limited" | "paused" | "cancelled"; revision: number; budgetEpoch: number;
+  /** deadlineAt / maxRounds / maxElapsedSeconds: older hosts' fixed cap, absent on delegation-continuation-stall-v1 hosts. */
+  roundNumber: number; startedAt: string; deadlineAt?: string; nextWakeAt: string | null; limitReason: "rounds" | "elapsed" | "stall" | "quota" | null;
+  cancelReason?: string | null; reconciling?: boolean; maxRounds?: number; maxElapsedSeconds?: number;
+  emptyWakes?: number; stallThreshold?: number; legacyLimitMigratedAt?: string | null;
   waitingFor: { kind: "after"; delaySeconds: number } | { kind: "children"; children: { kind: "delegation" | "native"; id: string }[]; until: "all" | "any" } | null;
   sourceAttemptId: string | null;
   /** r296: the pending approval, only to views allowed to decide (absent on older hosts). */
@@ -40,7 +44,7 @@ export type ResumeContinuationBlockedReason = "notPending" | "handlerUnavailable
 /** r296 continuation approval: one per expired budget epoch, decided by the owner or the current Director. */
 export interface DelegationContinuationApproval {
   id: string; delegationId: string; budgetEpoch: number; authorityEpoch: number; directorSessionId: string | null; revision: number; digest: string;
-  reason: "elapsed" | "rounds"; requestedAt: string; briefPreview: string; progressPreview: string | null;
+  reason: "elapsed" | "rounds" | "stall" | "quota"; requestedAt: string; briefPreview: string; progressPreview: string | null;
   decision: "approve" | "deny" | null; decisionNote: string | null; decidedBy: unknown; decidedAt: string | null;
   allowedActions: { approve: boolean; deny: boolean };
 }

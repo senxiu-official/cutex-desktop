@@ -44,14 +44,14 @@ function fixture(extra: Partial<InAppProviderOptions> = {}) {
 const ref = async (f: ReturnType<typeof fixture>) => (await f.provider.snapshot(guestId)).nodes.find(node => node.name === "Message")!.ref;
 
 describe("shared tab co-control", () => {
-  it("owner clicks, scrolls and typing never pause; they only make the agent read again", async () => {
+  // Owner 2026-12-02: the owner's clicks, scrolls and typing never pause or interrupt the agent — its refs stay
+  // valid (a ref the page itself changed is still stale_ref by the executor's own element check).
+  it("owner clicks, scrolls and typing never pause the agent or expire its refs", async () => {
     const f = fixture(); await f.provider.grant(guestId);
     const first = await ref(f);
     f.provider.ownerActivity(guestId, "guest-pointer");
     expect(f.provider.controlView(guestId)?.state).toBe("granted");
-    await expect(f.provider.act(guestId, first, "click")).rejects.toMatchObject({ code: "stale_ref" });
-    const second = await ref(f);
-    await expect(f.provider.act(guestId, second, "click")).resolves.toMatchObject({ status: "dispatched" });
+    await expect(f.provider.act(guestId, first, "click")).resolves.toMatchObject({ status: "dispatched" });
     // Reads are never held back by owner input.
     f.provider.ownerActivity(guestId, "guest-keyboard");
     await expect(f.provider.snapshot(guestId)).resolves.toBeDefined();

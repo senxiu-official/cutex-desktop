@@ -91,8 +91,15 @@ export interface ClientTokenList {
 }
 
 export type SummaryAgentStatus = "working" | "idle" | "offline" | "needsInput";
-/** owner-notify adds `ownerMessage` (a pending agent → owner message) and `ownerReply` (one that needs a reply); `id` = notificationId. */
-export type SummaryNeedKind = "approval" | "question" | "input" | "ownerApproval" | "delegationReview" | "acceptance" | "ownerMessage" | "ownerReply";
+/**
+ * owner-notify adds `ownerMessage` (a pending agent → owner message) and `ownerReply` (one that needs a reply); `id` = notificationId.
+ * cutex r305 (`personalAssistantsAttentionV1`, PA_ATTENTION_FEATURE) adds `personalAssistantRequest`: a 个人助理 request
+ * waiting for the owner (`awaitingOwner`), filed under the assistant's agent; `id` = requestId, with `assistantId`.
+ */
+export type SummaryNeedKind = "approval" | "question" | "input" | "ownerApproval" | "delegationReview" | "acceptance" | "ownerMessage" | "ownerReply" | "personalAssistantRequest";
+
+/** The need kind of a 个人助理 request waiting for the owner (cutex r305). */
+export const PA_REQUEST_NEED = "personalAssistantRequest";
 
 /** `cutex/summary/messageToOwner` params (owner-notify; once per record whose channels contain `phone`). */
 export interface SummaryMessageToOwner {
@@ -109,6 +116,8 @@ export interface SummaryNeed {
   id: string;
   title: string;
   at: string;
+  /** `personalAssistantRequest`: the assistant whose request it is. */
+  assistantId?: string;
 }
 
 export interface SummaryLastTurn {

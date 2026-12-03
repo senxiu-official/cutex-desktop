@@ -3,6 +3,10 @@
 import type { zhCN } from "./i18n";
 
 export const en: Record<keyof typeof zhCN, string> = {
+  "conversation.agentView": "{{Agent}} view",
+  "conversation.agentView.all": "All",
+  "conversation.agentView.none": "Nothing in:",
+  "conversation.agentView.noAgent": "Open an {{agent}}'s conversation first",
   "conversation.tools.memberRuntime": "Change member runtime",
   "conversation.tools.memberRuntime.online": "Request member online",
   "conversation.tools.memberRuntime.offline": "Request member offline",
@@ -52,12 +56,16 @@ export const en: Record<keyof typeof zhCN, string> = {
   "conversation.timelineTurns.n": "Last {n} turns",
   "conversation.timelineIntro": "Show the session opening",
   "conversation.timelineIntroHint": "Shows the profile's portrait and greeting above the first turn; set them in Profile → Appearance",
+  "conversation.showMyAvatar": "Show my avatar",
+  "conversation.showMyAvatar.hint": "Show your picture and name above the messages you send. Messages from shared users always show their names.",
   "conversation.reasoningView": "Reasoning",
   "conversation.reasoningView.hint": "Shows the full reasoning when available, otherwise its summary",
   "conversation.reasoningView.expanded": "Expanded",
   "conversation.reasoningView.collapsed": "Collapsed",
   "conversation.reasoningView.hidden": "Hidden",
   "conversation.interactions": "Keep answered questions and approvals",
+  "conversation.splitInteractions": "Show {{agent}} interactions on their own",
+  "conversation.splitInteractions.hint": "Delegations, notes and notices to the {{owner}} get their own row instead of folding into tool calls",
   "conversation.interactionsHint": "Kept as one row in the timeline; click to see the chosen option. Cleared when the app restarts",
   "conversation.turnSummary": "Turn summary",
   "conversation.turnSummary.hint": "Lists the files the turn changed and related links under the reply",

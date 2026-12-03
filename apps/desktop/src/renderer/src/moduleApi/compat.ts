@@ -35,6 +35,8 @@ export const slotsFit: { [S in Public.SlotId]: Fits<S> } = {
   "tray.entry": true,
   "identity.menu": true,
   "desktop.widget": true,
+  "project.page": true,
+  "project.overviewCard": true,
 };
 
 /** The app's services provide every public one. */

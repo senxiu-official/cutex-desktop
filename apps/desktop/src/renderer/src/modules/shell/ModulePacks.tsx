@@ -2,7 +2,7 @@
 // module's tags (ModuleTags, modules/moduleTags.ts), Download / Update / Remove / other versions, and the
 // install progress + error in the same shape as 主机后端更新 (step rows, red error + 重试).
 import { useEffect } from "react";
-import { Check, CircleDashed, Loader2, MoreHorizontal } from "lucide-react";
+import { Check, CircleDashed, LoaderCircle, MoreHorizontal } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { bridge } from "../../bridge";
 import { confirmDialog, openMenuFrom } from "../../lib/contextMenu";
@@ -70,7 +70,7 @@ export function PackIndexHeader() {
       detail={<span className={view.check && view.check.kind !== "noRelease" ? "text-danger" : undefined} title={status}>{status}</span>}
       actions={
         <Button onClick={() => void run(() => api.check())} disabled={view.checking}>
-          {view.checking ? <Loader2 size={13} className="animate-spin" /> : t("modules.pack.check")}
+          {view.checking ? <LoaderCircle size={13} className="animate-spin" /> : t("modules.pack.check")}
         </Button>
       }
     /></SettingsGroup>
@@ -193,7 +193,7 @@ export function PackBelow({ row }: { row: PackRow }) {
         {STEPS.map((step, i) => (
           <li key={step} className="flex items-center gap-2 text-xs">
             <span className="flex w-4 shrink-0 justify-center">
-              {i < current ? <Check size={13} className="text-ok" /> : i === current ? <Loader2 size={13} className="animate-spin text-accent" /> : <CircleDashed size={13} className="text-subtle/60" />}
+              {i < current ? <Check size={13} className="text-ok" /> : i === current ? <LoaderCircle size={13} className="animate-spin text-accent" /> : <CircleDashed size={13} className="text-subtle/60" />}
             </span>
             <span className={i > current ? "text-subtle" : undefined}>{t(stepKey(step))}</span>
           </li>

@@ -20,6 +20,7 @@ import { hostRoute, panelKey, rewriteRoute, setLastTemplate, usePromptEnhancePre
 import { PromptEnhancePanel } from "./RewritePanel";
 import { followsGlobal, GLOBAL_ROUTE_SECTION, refOf, templateSummaryKey, SETTINGS_PAGE, setTemplateEdit, TEMPLATE_SUB, templateName, useTemplates, V1_TEMPLATE } from "./templates";
 import { shownVersion, usePromptEnhance, type TemplateRef } from "./useRewrite";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 export const PICK_COMMAND = "inputRefinementPick";
 export const START_COMMAND = "promptEnhance";
@@ -152,7 +153,7 @@ export function RewriteAction({ hostId, sessionId, composer, button, panel }: Co
                   <span className="block truncate text-sm">{x.name}</span>
                   <span className="block text-xs text-subtle">{t(templateSummaryKey({ id: x.ref.id, kind: x.kind, builtIn: list?.find((y) => y.id === x.ref.id)?.builtIn }))}</span>
                 </span>
-                <span className="w-3 text-xs text-accent">{x.ref.id === current?.ref.id ? "✓" : ""}</span>
+                <span className="flex w-3 justify-center text-accent">{x.ref.id === current?.ref.id && <Icon name="checked" size="xs" />}</span>
                 <span className="w-3 text-right text-xs text-subtle">{i < 9 ? i + 1 : ""}</span>
               </button>
             ))}

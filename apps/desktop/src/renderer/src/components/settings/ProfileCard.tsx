@@ -35,6 +35,7 @@ import { Tag } from "../../components/Tag";
 import { ProfileAccountBadge } from "../ProfileAccountBadge";
 import { ProfileLinkedAppearance } from "../ProfileLinkedAppearance";
 import { ProfileAgentsButton } from "./ProfileAgentsButton";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 /** Agent pictures shown before the count. */
 const STACK = 4;
@@ -145,7 +146,7 @@ export function ProfileCard({ item, isDefault, armed, deleting, onOpen, onMenu, 
             <span className="min-w-0 truncate text-title/[inherit] font-semibold">{item.name}</span>
             {isDefault && <Tag tone="accent">{t("agent-config.profile.default")}</Tag>}
             {problems.map((p) => (
-              <span key={p} className="shrink-0 truncate text-xs text-warn">⚠ {t(`agent-config.profile.problem.${p}` as MessageKey)}</span>
+              <span key={p} className="shrink-0 truncate text-xs text-warn"><Icon name="warning" size="xs" inline className="mr-0.5" />{t(`agent-config.profile.problem.${p}` as MessageKey)}</span>
             ))}
           </div>
           <div className="mt-0.5 truncate text-xs text-subtle" title={kindLine}>

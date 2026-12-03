@@ -59,6 +59,9 @@ const valueAt = new Set([channelAt, pageAt, versionAt].filter((i) => i >= 0).map
 const destArg = args.find((a, i) => !a.startsWith("--") && !valueAt.has(i));
 if (!destArg) throw new Error("usage: node scripts/package-portable.mjs <dest-dir> [--no-source] [--channel <branch>] [--release-page <https-url>] [--version <semver>] [--update-test-hooks]");
 const dest = resolve(destArg);
+const pkg = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
+const version = versionArg ?? pkg.version;
+const numericVersion = version.split(/[-+]/, 1)[0];
 const signIdentity = process.platform === "darwin" ? codesignIdentity(process.env.CUTEX_DESKTOP_CODESIGN_IDENTITY) : null;
 if (existsSync(dest)) throw new Error(`${dest} already exists`);
 if (!existsSync(join(app, "out/main/index.cjs"))) throw new Error("apps/desktop/out is missing — build first");
@@ -78,7 +81,7 @@ cpSync(dist, dest, { recursive: true, verbatimSymlinks: true });
 // app payload outside the bundle and the launch would fall back to Electron's default app).
 const bundle = process.platform === "darwin" ? join(dest, "Cutex.app") : null;
 if (bundle) {
-  stampAppBundle(bundle);
+  stampAppBundle(bundle, version, numericVersion);
   rmSync(join(bundle, "Contents", "Resources", "default_app.asar"), { force: true });
 } else {
   rmSync(join(dest, "resources/default_app.asar"), { force: true });
@@ -86,8 +89,9 @@ if (bundle) {
 const exe = process.platform === "win32" ? "electron.exe" : "electron";
 if (process.platform !== "darwin") renameSync(join(dest, exe), join(dest, process.platform === "win32" ? "cutex.exe" : "cutex"));
 
-const pkg = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
-if (process.platform === "win32") await stampExe(join(dest, "cutex.exe"), join(app, "resources/icons/icon.ico"), pkg);
+if (process.platform === "win32") {
+  await stampExe(join(dest, "cutex.exe"), join(app, "resources/icons/icon.ico"), pkg.productName, version, numericVersion);
+}
 const target = bundle ? join(bundle, "Contents", "Resources", "app") : join(dest, "resources/app");
 mkdirSync(target, { recursive: true });
 cpSync(join(app, "out"), join(target, "out"), { recursive: true });
@@ -143,7 +147,7 @@ try {
 writeFileSync(
   join(target, "package.json"),
   JSON.stringify(
-    { name: pkg.name, productName: pkg.productName, version: versionArg ?? pkg.version, private: true, main: pkg.main, commit, committedAt, dirty, sourceDir: noSource ? null : root, nodeDir: noSource ? null : dirname(process.execPath), releaseDir: noSource ? null : dest, ...(channel ? { channel } : {}), ...(releasePage ? { releasePage } : {}), ...(testHooks ? { updateTestHooks: true } : {}), ...(signIdentity && !noSource ? { codesignIdentity: signIdentity } : {}) },
+    { name: pkg.name, productName: pkg.productName, version, private: true, main: pkg.main, commit, committedAt, dirty, sourceDir: noSource ? null : root, nodeDir: noSource ? null : dirname(process.execPath), releaseDir: noSource ? null : dest, ...(channel ? { channel } : {}), ...(releasePage ? { releasePage } : {}), ...(testHooks ? { updateTestHooks: true } : {}), ...(signIdentity && !noSource ? { codesignIdentity: signIdentity } : {}) },
     null,
     2,
   ) + "\n",
@@ -154,7 +158,7 @@ if (bundle) {
   execFileSync("codesign", ["--force", "--deep", "--sign", signIdentity ?? "-", bundle], { stdio: "pipe" });
   execFileSync("codesign", ["--verify", "--deep", "--strict", bundle], { stdio: "pipe" });
 }
-console.log(`portable ${pkg.productName} ${versionArg ?? pkg.version} (${commit?.slice(0, 7)}${dirty ? ", dirty" : ""}${bundle ? `, signed ${signIdentity ?? "ad hoc"}` : ""}) → ${dest}`);
+console.log(`portable ${pkg.productName} ${version} (${commit?.slice(0, 7)}${dirty ? ", dirty" : ""}${bundle ? `, signed ${signIdentity ?? "ad hoc"}` : ""}) → ${dest}`);
 
 /** --release-page: an https URL the app opens in the system browser (shared/update.ts parseReleasePage accepts the same). */
 function releasePageUrl(value) {
@@ -187,13 +191,17 @@ function codesignIdentity(value) {
  * contents are final (after the app payload is in, at the end of the script); this is not a
  * developer-ID signature and nothing is notarized.
  */
-function stampAppBundle(bundle) {
+function stampAppBundle(bundle, version, numericVersion) {
   renameSync(join(dest, "Electron.app"), bundle);
   const plist = join(bundle, "Contents", "Info.plist");
   const pb = (op, ...args) => execFileSync("/usr/libexec/PlistBuddy", ["-c", [op, ...args].join(" "), plist], { stdio: "pipe" });
   pb("Set", ":CFBundleName", "Cutex");
   try { pb("Set", ":CFBundleDisplayName", "Cutex"); } catch { pb("Add", ":CFBundleDisplayName", "string", "Cutex"); }
   pb("Set", ":CFBundleIdentifier", "dev.cutex.desktop");
+  // Apple's system version fields require digits and periods. Keep the full product version in the bundle too.
+  pb("Set", ":CFBundleShortVersionString", numericVersion);
+  pb("Set", ":CFBundleVersion", numericVersion);
+  pb("Add", ":CutexProductVersion", "string", version);
   try { pb("Set", ":NSHumanReadableCopyright", COPYRIGHT); } catch { pb("Add", ":NSHumanReadableCopyright", "string", COPYRIGHT); }
   // app.isPackaged is false while the executable is called "Electron" (the updater would then call the
   // install a dev run). The helper apps keep their names: Electron finds "Electron Helper.app" first.
@@ -226,7 +234,7 @@ function buildIcns() {
 }
 
 /** Replace Electron's icon and version strings in the Windows executable. */
-async function stampExe(exePath, icoPath, pkg) {
+async function stampExe(exePath, icoPath, productName, version, numericVersion) {
   const { NtExecutable, NtExecutableResource, Data, Resource } = await import("resedit");
   // electron.exe is Authenticode-signed; editing resources invalidates that, so drop the certificate.
   const exe = NtExecutable.from(readFileSync(exePath), { ignoreCert: true });
@@ -236,14 +244,13 @@ async function stampExe(exePath, icoPath, pkg) {
   const group = Resource.IconGroupEntry.fromEntries(res.entries)[0] ?? { id: 1, lang: 1033 };
   Resource.IconGroupEntry.replaceIconsForResource(res.entries, group.id, group.lang, ico.icons.map((i) => i.data));
   const vi = Resource.VersionInfo.fromEntries(res.entries)[0] ?? Resource.VersionInfo.createEmpty();
-  const name = pkg.productName ?? "Cutex";
+  const name = productName ?? "Cutex";
   // LegalCopyright replaces Electron's own ("GitHub, Inc."), which would otherwise show in Explorer → Properties.
-  const strings = { FileDescription: name, ProductName: name, CompanyName: name, LegalCopyright: COPYRIGHT, InternalName: "cutex", OriginalFilename: "cutex.exe", FileVersion: pkg.version, ProductVersion: pkg.version };
+  vi.setFileVersion(numericVersion);
+  vi.setProductVersion(numericVersion);
+  const strings = { FileDescription: name, ProductName: name, CompanyName: name, LegalCopyright: COPYRIGHT, InternalName: "cutex", OriginalFilename: "cutex.exe", FileVersion: version, ProductVersion: version };
   const langs = vi.getAllLanguagesForStringValues();
   for (const lang of langs.length ? langs : [{ lang: 1033, codepage: 1200 }]) vi.setStringValues(lang, strings);
-  const numeric = String(pkg.version).match(/^\d+(\.\d+){0,3}/)?.[0] ?? "0.0.0";
-  vi.setFileVersion(numeric);
-  vi.setProductVersion(numeric);
   vi.outputToResourceEntries(res.entries);
   res.outputResource(exe);
   writeFileSync(exePath, Buffer.from(exe.generate()));

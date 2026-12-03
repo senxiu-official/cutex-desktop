@@ -1,6 +1,6 @@
 import { BROWSER_CURSOR_MOVE_MS, browserCursorView, DEFAULT_BROWSER_CURSOR_COLOR, type BrowserCursorCue } from "../../shared/browserCursor";
 import type { WebContents } from "electron";
-import { BrowserCdpExecutor, type BrowserSnapshot, type CdpTransport, type DispatchResult, type ExecutorOperation, type OperationOptions } from "@cutex-desktop/browser-cdp";
+import { BrowserCdpExecutor, type BrowserSnapshot, type CdpTransport, type CommitTarget, type DispatchResult, type ExecutorOperation, type OperationOptions } from "@cutex-desktop/browser-cdp";
 import { ProtocolError, type BrowserAction, type BrowserFindQuery, type BrowserScreenshotMetadata } from "@cutex-desktop/browser-protocol";
 import { DEFAULT_BROWSER_CONTROL_SETTINGS, isBrowserControlSettings, type BrowserControlSettings, type BrowserControlView, type BrowserOwnerInputKind } from "../../shared/browser";
 import { browserScreenshotDimensions } from "./capture";
@@ -41,6 +41,20 @@ export interface InAppProviderOptions {
   /** True for a guest that shares no input focus with the app (main's offscreen background carrier
    * of an agent tab): the owner typing in the app's composer cannot collide with it. */
   isolated?(guestId: string): boolean;
+  /**
+   * A write was refused because the page is not on the owner's screen (target_hidden) or does not hold the app's
+   * keyboard focus (fill / press): main asks the owner to show this tab (an owner notice with 「显示这个标签」).
+   * Returns true when it asked; the refusal then carries the reason `owner_asked_to_show` so the agent waits.
+   */
+  needsShow?(guestId: string, operation: ExecutorOperation): boolean;
+  /**
+   * Owner 2026-12-02: the same refused write first asks main to carry the tab in its background carrier (an owner
+   * identity's tab an agent holds). True: the move started (or runs); the write answers busy (moving_to_background) and
+   * the agent retries on the moved page. False: not possible here; needsShow is asked instead.
+   */
+  toBackground?(guestId: string): boolean;
+  /** A write went through: an earlier 「显示这个标签」 request for this tab is done. */
+  shown?(guestId: string): void;
   /** Right before the provider attaches the guest's debugger / right after it let it go: a
    * background carrier's dialog guard hands the debugger over (carrier.ts). Never grants anything. */
   beforeAttach?(guestId: string): void;
@@ -75,7 +89,6 @@ type Entry = {
   operation?: BrowserProviderOperationOptions;
   cue?: BrowserCursorCue;
   cueSequence?: number;
-  ownerInputVersion?: number;
   idle?: ReturnType<typeof setTimeout>; linger?: ReturnType<typeof setTimeout>;
 };
 const denied = () => new ProtocolError("permission_denied", "Browser control is not granted or is paused");
@@ -164,10 +177,10 @@ export class InAppProvider {
   }
 
   /**
-   * Co-control (0.1.3): the owner's own clicks, scrolls and reading never pause the agent. Owner
-   * input in the guest makes the agent's earlier snapshot stale (it must read again before a ref
-   * action); owner typing (guest or app) makes agent writes wait for a short quiet.
-   * kind: where the input happened. Never grants, resumes or forwards anything.
+   * Co-control: the owner's own clicks, scrolls, reading and typing never pause or interrupt the agent (owner
+   * 2026-12-02: only 「暂停」 pauses). A ref the page changed under the agent is still stale_ref (the executor's own
+   * check of the element); owner typing (guest or app) makes agent writes wait for a short quiet so keystrokes never
+   * interleave. kind: where the input happened. Never grants, resumes or forwards anything.
    */
   ownerActivity(guestId: string | undefined, kind: "guest-keyboard" | "guest-pointer" | "app-keyboard"): void {
     const now = this.now();
@@ -175,10 +188,8 @@ export class InAppProvider {
       if (kind === "app-keyboard" && this.options.isolated?.(entry.id)) continue;
       const agentEcho = kind !== "app-keyboard" && (entry.acting || now <= entry.agentInputUntil);
       if (kind !== "guest-pointer" && !agentEcho) entry.typingAt = now;
-      if (kind !== "app-keyboard" && !agentEcho) {
-        entry.ownerInputVersion = (entry.ownerInputVersion ?? 0) + 1;
-        entry.cue = undefined; entry.binding?.executor?.expireRefs(); this.changed(entry);
-      }
+      // The agent's moving cursor gives way to the owner's own pointer (no ref expiry).
+      if (kind !== "app-keyboard" && !agentEcho && entry.cue) { entry.cue = undefined; this.changed(entry); }
     }
   }
   /** Input arriving now is the agent's own dispatch (during it or within its short echo window). */
@@ -255,6 +266,20 @@ export class InAppProvider {
   action(guestId: string, action: BrowserAction, options?: OperationOptions): Promise<DispatchResult> {
     return this.run(guestId, action.kind, options, (executor, control) => executor.action(action, control));
   }
+  /**
+   * Read-only structural description of the element a click / press would act on (send gate).
+   * Runs as a read: no owner-typing wait, keyboard-focus gate, cursor cue or agent-input window.
+   * It still takes the guest's single operation slot and binds like the action itself (foreground
+   * visibility), so a hidden-card fallback viewport cannot expire the ref between it and the action.
+   */
+  describeCommit(guestId: string, action: BrowserAction, options?: BrowserProviderOperationOptions): Promise<CommitTarget | null> {
+    // The send gate reads the target of a click / press first: a page not on screen is the write's own refusal (carried
+    // to the background, or 「显示这个标签」), not a bare target_hidden.
+    return this.run(guestId, "read", options, (executor, control) => executor.describeCommit(action, control), false).catch(error => {
+      const entry = this.entries.get(guestId);
+      throw entry && (error as { code?: unknown })?.code === "target_hidden" ? this.unshown(entry, action.kind as ExecutorOperation, error as Error) : error;
+    });
+  }
   act(guestId: string, ref: string, action: "click" | "fill" | "press", value = "", options?: OperationOptions): Promise<DispatchResult> {
     return this.run(guestId, action, options, (executor, control) => executor.act(ref, action, value, control));
   }
@@ -306,6 +331,15 @@ export class InAppProvider {
       await waitOperation(new Promise<void>(resolve => { const timer = setTimeout(resolve, Math.min(wait, 100)); timer.unref?.(); }), control);
       this.authorize(entry);
     }
+  }
+  /** A write refused on a page the owner cannot see / focus: ask the owner to show it (needsShow), and say so. */
+  private unshown<T extends Error>(entry: Entry, operation: ExecutorOperation, error: T): T | ProtocolError {
+    let moving = false;
+    try { moving = this.options.toBackground?.(entry.id) === true; } catch { /* Fall back to asking the owner. */ }
+    if (moving) return busyError(new ProtocolError("busy", "This tab is moving to the background so it can be operated off screen; it reloads there. Wait a moment, read the page again and retry"), "moving_to_background");
+    let asked = false;
+    try { asked = this.options.needsShow?.(entry.id, operation) === true; } catch { /* The refusal stands either way. */ }
+    return asked ? busyError(error, "owner_asked_to_show") : error;
   }
   private authorize(entry: Entry): void {
     if (this.disposed || this.options.getGuest(entry.id) !== entry.guest || entry.guest.isDestroyed()) throw closed();
@@ -424,7 +458,6 @@ export class InAppProvider {
             x: feedback.x * sx, y: feedback.y * sy, viewport: { ...binding.bounds }, color: DEFAULT_BROWSER_CURSOR_COLOR,
             ...(feedback.rect ? { rect: { x: feedback.rect.x * sx, y: feedback.rect.y * sy, width: feedback.rect.width * sx, height: feedback.rect.height * sy } } : {}) });
           if (!candidate) return false;
-          const ownerInputVersion = entry.ownerInputVersion ?? 0;
           if (feedback.phase === "move") entry.acting = false; // real owner input during the animation is never an agent echo
           if (feedback.phase === "dispatch") {
             if (this.ownerTyping(entry.id)) throw busyError(new ProtocolError("busy", "Owner started typing before dispatch; inspect again"), "owner_typing");
@@ -442,12 +475,10 @@ export class InAppProvider {
             if (ms > 0) await waitOperation(new Promise<void>(resolve => { const timer = setTimeout(resolve, Math.min(ms, 300)); timer.unref?.(); }), entry.operation ?? {});
             this.authorize(entry); checkOperation(entry.operation ?? {});
             if (!binding.alive || entry.binding !== binding) throw closed();
-            if ((entry.ownerInputVersion ?? 0) !== ownerInputVersion) throw new ProtocolError("stale_ref", "Owner used the page during feedback; inspect again");
             // All long waits finish before the executor re-inspects the target geometry.
             await this.ownerQuiet(entry, entry.operation ?? {});
             this.authorize(entry); checkOperation(entry.operation ?? {});
             if (!binding.alive || entry.binding !== binding) throw closed();
-            if ((entry.ownerInputVersion ?? 0) !== ownerInputVersion) throw new ProtocolError("stale_ref", "Owner used the page during feedback; inspect again");
           }
           return true;
         },
@@ -505,7 +536,7 @@ export class InAppProvider {
     entry.idle.unref?.();
   }
   private async run<T>(guestId: string, operation: ExecutorOperation, options: BrowserProviderOperationOptions | undefined,
-    body: (executor: BrowserCdpExecutor, options: OperationOptions) => Promise<T>): Promise<T> {
+    body: (executor: BrowserCdpExecutor, options: OperationOptions) => Promise<T>, background = BACKGROUND_READS.has(operation)): Promise<T> {
     const entry = this.entries.get(guestId);
     if (!entry) throw denied();
     this.authorize(entry);
@@ -527,11 +558,13 @@ export class InAppProvider {
       if (KEYBOARD_OPERATIONS.has(operation) && this.options.keyboardFocused) {
         const focused = await waitOperation(this.options.keyboardFocused(guestId), control);
         this.authorize(entry);
-        if (focused !== true) throw new ProtocolError("unsupported_operation",
-          "Keyboard input needs this page to hold the app's keyboard focus; the in-app browser never moves focus, so fill/press are unavailable here");
+        if (focused !== true) throw this.unshown(entry, operation, new ProtocolError("unsupported_operation",
+          "Keyboard input needs this page to hold the app's keyboard focus; the in-app browser never moves focus, so fill/press are unavailable here"));
       } else if (write && this.options.restoreFocus && this.options.keyboardFocused)
         focusedBefore = await waitOperation(this.options.keyboardFocused(guestId), control).catch(() => undefined);
-      const executor = await this.ensureBinding(entry, control, BACKGROUND_READS.has(operation));
+      let executor: BrowserCdpExecutor;
+      try { executor = await this.ensureBinding(entry, control, background); }
+      catch (error) { throw write && (error as { code?: unknown })?.code === "target_hidden" ? this.unshown(entry, operation, error as Error) : error; }
       checkOperation(control);
       if (write) await this.ownerQuiet(entry, control); // owner may have started typing meanwhile
       let result: T;
@@ -550,6 +583,7 @@ export class InAppProvider {
         throw error;
       }
       if (operation === "navigate" && entry.blocked !== blocked) throw denied();
+      if (write) try { this.options.shown?.(guestId); } catch { /* Display only. */ }
       return result;
     } catch (error) {
       if (write) { entry.cue = undefined; this.changed(entry); }

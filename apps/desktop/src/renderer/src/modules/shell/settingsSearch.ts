@@ -54,8 +54,8 @@ export const APPEARANCE_SEARCH: Search = {
     // 窗口与卡片 (design 006 v1: what stays here is the whole window's; the panels' rows are on their 面板 pages).
     { anchor: "work-surface", titleKey: "workSurface.title", keywords: ["workSurface.material", "workSurface.width", "workSurface.edge", /* 贴边显示's old name (窗格铺满时占满整个窗口) still finds it */ "workSurface.fill", "foretell.setting", "workSurface.dropPreview", "orientation.setting", "orientation.position", "orientation.split"] },
     { anchor: "portraits", titleKey: "avatarStyle.title", keywords: ["appearance.portraits", "appearance.portraits.selectAll", "appearance.portraits.replaceAll", "appearance.portraits.reassign", "info.avatar.packs", "avatarStyle.kind.portrait", "avatarStyle.kind.emoji", "avatarStyle.kind.letter", "avatarStyle.bulk.replaceAll", "avatarStyle.bulk.reassign"] },
-    // On the 头像 sub-page (lib/portraitSettingsNav, like avatars / portraits / headwear): a result opens it at the card.
-    { anchor: "avatar", titleKey: "avatarPage.title", keywords: ["avatarPage.row", "settings.ia.avatars", "appearance.agentAvatar", "appearance.avatarTint", "appearance.headwear.operators", "appearance.headwear.seasonal", "avatarStyle.title", "portraitLib.title", "appearance.headwear"] },
+    // 外观's 头像 card; portraits / headwear are on the 头像 / 头饰 sub-pages (lib/portraitSettingsNav): a result opens it at the card.
+    { anchor: "avatar", titleKey: "avatarPage.title", keywords: ["avatarPage.styleRow", "settings.ia.avatars", "appearance.agentAvatar", "appearance.avatarTint", "appearance.headwear.operators", "appearance.headwear.seasonal", "avatarStyle.title", "portraitLib.title", "appearance.headwear"] },
     { anchor: "portrait-library", titleKey: "portraitLib.title", keywords: ["portraitLib.download", "portraitLib.check"] },
     { anchor: "portraits-bulk", titleKey: "avatarStyle.bulk.title", keywords: ["avatarStyle.bulk.replaceAll", "avatarStyle.bulk.reassign", "avatarStyle.bulk.repair"] },
     { anchor: "fontPack", titleKey: "appearance.fontPack", keywords: ["appearance.fontPack.import", "appearance.fonts"] },

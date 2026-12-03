@@ -1,4 +1,4 @@
-import { badgeColor, badgeDraft, validBadgeText } from "../lib/sessionBadge";
+import { badgeColor, badgeDraft, validBadgeText, type BadgeTint } from "../lib/sessionBadge";
 import { BadgeTintPicker } from "./BadgeTintPicker";
 // 编辑信息: 显示名, avatar and note in one dialog; all are cutex session metadata
 // (`cutex/session/metadata/update`), saved by the caller. 显示名 = cutex `displayNameOverride`, display
@@ -15,7 +15,8 @@ import { useRef, useState } from "react";
 import type { AvatarMode, SessionAvatar } from "@cutex-desktop/protocol";
 import { Upload } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
-import { AVATAR_PALETTE, AVATAR_VALUE_MAX, cleanAvatar, hashColor, isHexColor, type AgentInfo, type AgentInfoOptions } from "../lib/avatar";
+import { AVATAR_VALUE_MAX, cleanAvatar, hashColor, isHexColor, type AgentInfo, type AgentInfoOptions } from "../lib/avatar";
+import { ColorChoices } from "./ColorChoices";
 import { DISPLAY_NAME_MAX } from "../lib/agentAlias";
 import { agentPictureOf, avatarSourceProblem, newPictureAvatar, saveAgentPicture } from "../lib/agentPicture";
 import { bundledEmoji } from "../lib/agentEmoji";
@@ -28,7 +29,6 @@ import { Avatar } from "./Avatar";
 import { ProjectBadge } from "./ProjectBadge";
 import { isImeComposing } from "../lib/ime";
 import { BadgeTextInput } from "./BadgeTextInput";
-import type { SessionBadge } from "@cutex-desktop/protocol";
 import { EmojiGrid } from "./EmojiGrid";
 import { DirectorAvatarGrid } from "./DirectorAvatarGrid";
 import { PortraitPackGrid } from "./PortraitPackGrid";
@@ -38,6 +38,7 @@ import { ProfilePictureCrop } from "./settings/ProfilePictureCrop";
 import { btn } from "./Button";
 import { useOwnerDocument } from "../lib/ownerContext";
 import { AgentOwnName } from "./AgentOwnName";
+import { useAgentPictureUrl } from "../lib/agentAvatar";
 
 type Kind = AvatarTab | "inherit";
 /** What sits inside the circle (combined mode; 颜色 is not a face there). */
@@ -70,7 +71,7 @@ export function AgentInfoDialog({ name, color, seed, initial, options, resolve }
   const [tint, setTint] = useState<string | null>(start?.kind === "color" ? start.value : isHexColor(start?.color) ? start.color : null);
   const [badgeText, setBadgeText] = useState(initial.badge?.text ?? "");
   const [badgeComposing, setBadgeComposing] = useState(false);
-  const [badgeTint, setBadgeTint] = useState<NonNullable<SessionBadge["tint"]>>(initial.badge?.tint ?? "blue");
+  const [badgeTint, setBadgeTint] = useState<BadgeTint>(initial.badge?.tint ?? "blue");
   const badge = badgeDraft(badgeText, badgeTint, initial.badge);
   const [alias, setAlias] = useState(initial.displayName ?? "");
   const [emoji, setEmoji] = useState(start?.kind === "emoji" ? start.value : "");
@@ -78,7 +79,9 @@ export function AgentInfoDialog({ name, color, seed, initial, options, resolve }
   const [otherOpen, setOtherOpen] = useState(start?.kind === "emoji" && !bundledEmoji(start.value));
   const [swatch, setSwatch] = useState(start?.kind === "color" ? start.value : (color ?? hashColor(name)));
   // 图片: the stored icon avatar (kept as is unless replaced) or a freshly cropped one.
-  const [icon, setIcon] = useState<SessionAvatar | null>(start?.kind === "icon" && !isGalleryAvatar(start) ? start : null);
+  // A picture kept by cutex (session-avatar-pictures) is the stored picture too: shown from main's cache, kept as is.
+  const [icon, setIcon] = useState<SessionAvatar | null>((start?.kind === "icon" && !isGalleryAvatar(start)) || start?.kind === "picture" ? start : null);
+  const remoteStart = useAgentPictureUrl(start?.kind === "picture" ? start : null, seed);
   const [picture, setPicture] = useState<string | null>(() => (start?.kind === "icon" && !isGalleryAvatar(start) ? agentPictureOf(start) : null));
   const [fresh, setFresh] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
@@ -87,11 +90,12 @@ export function AgentInfoDialog({ name, color, seed, initial, options, resolve }
   const [note, setNote] = useState(initial.note ?? "");
   // cutex agent-memory-injection: shown when the caller passes the current value.
   const [memoryOn, setMemoryOn] = useState(initial.memoryInjection ?? true);
-  const avatar: SessionAvatar | null = kind === "inherit" ? null : combineColor ? combinedAvatar(face, emoji, face === "portrait" ? portrait : icon, tint) :
+  const keptCutexPicture = icon?.kind === "picture" && (combineColor ? face : kind) === "picture" ? icon : null;
+  const avatar: SessionAvatar | null = kind === "inherit" ? null : keptCutexPicture ? keptCutexPicture : combineColor ? combinedAvatar(face, emoji, face === "portrait" ? portrait : icon, tint) :
     kind === "emoji" ? cleanAvatar({ kind: "emoji", value: emoji }) : kind === "color" ? { kind: "color", value: swatch } : kind === "picture" && icon ? { kind: "icon", value: icon.value } :
     kind === "portrait" && portrait ? { kind: "icon", value: portrait.value } : null;
   const shown: Kind = kind === "inherit" ? "inherit" : combineColor ? face : kind;
-  const shownPicture = shown === "picture" ? picture : null;
+  const shownPicture = shown === "picture" ? (picture ?? (icon?.kind === "picture" ? remoteStart : null)) : null;
   const pick = (c: string) => { fixed(); if (combineColor) setTint(c); else setSwatch(c); };
   const picked = combineColor ? tint : swatch;
   const done = (v: AgentInfo | null) => {
@@ -161,11 +165,13 @@ export function AgentInfoDialog({ name, color, seed, initial, options, resolve }
       {rename && (ownName || rename.archived) && <AgentOwnName host={rename.host} sessionId={rename.sessionId} revision={rename.revision} archived={rename.archived} ownName={ownName ?? ""} onRenamed={setOwnName} />}
       {options.editBadge && <div className="mb-3 space-y-1.5">
         <label htmlFor="agent-info-badge" className="block text-xs text-muted">{t("info.badge")}</label>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3">
+        <div className={`grid items-center gap-3 ${options.badgeTintHex ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
           <BadgeTextInput id="agent-info-badge" value={badgeText} onChange={setBadgeText} onCompositionChange={setBadgeComposing} className={FIELD} placeholder={t("info.badgePlaceholder")} />
-          <BadgeTintPicker value={badgeTint} onChange={setBadgeTint} />
+          {!options.badgeTintHex && <BadgeTintPicker value={badgeTint} onChange={setBadgeTint} />}
           {badge && <ProjectBadge badge={badge.text} color={badgeColor(badgeTint)} />}
         </div>
+        {/* r318 agent-badge-tint-hex: the shared colour picker on its own row (it wraps). */}
+        {options.badgeTintHex && <BadgeTintPicker hex value={badgeTint} onChange={setBadgeTint} />}
         <p className="text-caption/[inherit] text-subtle">{t("info.badgeHint")}</p>
       </div>}
       <div className="mb-1.5 text-xs text-muted">{t("info.avatar")}</div>
@@ -225,30 +231,14 @@ export function AgentInfoDialog({ name, color, seed, initial, options, resolve }
         )}
         {kind === "color" && (
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {combineColor && (
+            {/* The shared colour range (components/ColorChoices), as 新建智能体 and Profile → 外观. */}
+            <ColorChoices value={isHexColor(picked) ? picked : null} fallback={color && isHexColor(color) ? color : "#4c8dff"} onChange={pick}
+              leading={combineColor ? (
                 <button type="button" onClick={() => { fixed(); setTint(null); }} title={t("info.avatar.profileColor")} aria-label={t("info.avatar.profileColor")} aria-pressed={tint === null}
                   className="press h-6 rounded-full border border-dashed border-border px-2 text-caption/[inherit] text-muted hover:text-foreground aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-surface">
                   {t("info.avatar.profileColor")}
                 </button>
-              )}
-              {AVATAR_PALETTE.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => pick(c)}
-                  title={c}
-                  aria-label={c}
-                  aria-pressed={picked?.toLowerCase() === c}
-                  className="press-solid h-6 w-6 rounded-full hover:brightness-110 aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-surface"
-                  style={{ background: c }}
-                />
-              ))}
-              <label className="ml-1 flex cursor-pointer items-center gap-1 text-xs text-muted" title={t("info.customColor")}>
-                <input type="color" value={isHexColor(picked) ? picked : (color && isHexColor(color) ? color : "#4c8dff")} onChange={(e) => pick(e.target.value)} className="h-6 w-8 cursor-pointer border-0 bg-transparent p-0" />
-                {t("info.customColor")}
-              </label>
-            </div>
+              ) : undefined} />
             <p className="text-xs text-subtle">{t(combineColor ? "info.avatar.colorHintCombined" : "info.avatar.colorHint")}</p>
             {!combineColor && <p className="text-caption/[inherit] text-subtle/80">{t("info.avatar.colorComboUnsupported")}</p>}
           </div>

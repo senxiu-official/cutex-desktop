@@ -24,7 +24,7 @@ import { onHostSwitch } from "../../lib/hostSwitch";
 import { imageFileToDataUrl } from "../../lib/images";
 import { draftOffersGoal, draftSlashCommands, pendingSettingLocked } from "../../lib/pendingChat";
 import { claudeLaunchModes, shownClaudeMode } from "../../lib/newAgentClaude";
-import { LAUNCH_FOR_MODE, PERMISSION_MODES, permissionModeOfLaunch } from "../../lib/permissionModes";
+import { LAUNCH_FOR_MODE, PERMISSION_MODES, permissionModeOfLaunch } from "@cutex-desktop/cutex-client/permissions";
 import { cachedProfile, cachedProfileList, loadProfileList } from "../../lib/profileSnapshot";
 import { useOrderedProfiles } from "../../lib/profileOrder";
 import { useUiPrefs } from "../../lib/prefs";
@@ -49,10 +49,11 @@ import { profileProvider } from "../../lib/provider";
 import { draftRuntime, variantDefaultModel, variantModelRows, type DraftModelRow } from "../../lib/draftRuntime";
 import { variantEffort } from "../../lib/profileVariants";
 import { runtimeEfforts } from "../../lib/runtimeChoices";
-import { claudeCatalogChoices, claudeShortName, isClaudeCatalog } from "../../lib/claudeModels";
+import { claudeCatalogChoices, claudeShortName, isClaudeCatalog } from "@cutex-desktop/cutex-client/models";
 import { effortText, effortTip, launchEffortShown } from "../../lib/effortDisplay";
 import { btn } from "../../components/Button";
 import { useOwnerWindow } from "../../lib/ownerContext";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 /** Same box as the bar's popover triggers, for chips that are locked after the first send (the text
  *  goes in a `trim-cap` span, like the triggers' labels, so it shares their centre line). */
@@ -91,7 +92,7 @@ function DraftProfileList({ profiles, defaultProfile, current, locked, onPick, c
           <ProfileAvatar profile={p} size={18} />
           <span className="truncate">{p.name}</span>
           <span className="ml-auto truncate text-xs text-subtle">{p.id === defaultProfile || p.name === defaultProfile ? t("quick-chats.defaultProfile") : modelName(p.model, null, p.id)}</span>
-          <span className="w-3 shrink-0 text-xs text-accent">{p.id === current ? "✓" : ""}</span>
+          <span className="flex w-3 shrink-0 justify-center text-accent">{p.id === current && <Icon name="checked" size="xs" />}</span>
         </button>
       ))}
     </div>

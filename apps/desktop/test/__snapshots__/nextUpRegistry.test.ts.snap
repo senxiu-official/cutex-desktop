@@ -1,10 +1,10 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`registry snapshot ↔ docs change log > the table matches its snapshot and REGISTRY_VERSION is the doc's newest change-log entry > registry 2.12 1`] = `
+exports[`registry snapshot ↔ docs change log > the table matches its snapshot and REGISTRY_VERSION is the doc's newest change-log entry > registry 2.13 1`] = `
 {
   "delegationEnding": {
     "approval": {
-      "by": "Cutex maintainers (terminal notices)",
+      "by": "Cutex maintainers (delegation-55420e, r295 terminal notices)",
       "date": "2026-11-25",
       "why": "The requester must see when a delegation is stopped, closed or its handler fails, and by whom",
     },
@@ -34,7 +34,7 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
   },
   "delegationSteps": {
     "approval": {
-      "by": "Cutex maintainers (navigation metadata)",
+      "by": "Cutex maintainers (delegation-d032d8, r295 Z3)",
       "date": "2026-11-25",
       "why": "Show the host's next step on delegation rows; only navigation, never a decision",
     },
@@ -713,6 +713,6 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
       "tone": "warn",
     },
   },
-  "version": "2.12",
+  "version": "2.13",
 }
 `;

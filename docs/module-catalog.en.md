@@ -57,10 +57,10 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 - Default: on
 - Lean: turned off
 
-### Project view (`project-view`)
+### Project page (`project-view`)
 
-- What it does: View a project’s agent work, delegations, jobs and recent activity; open it from the Shelf, quick switcher or project menu
-- Shows up in: Sidebar entry, Shelf tab, Project tab
+- What it does: Opens the project page in the Shelf to see a project’s agent work and delegations; with no project picked it follows the current conversation’s project. Open it from the Shelf, quick switcher or project menu
+- Shows up in: Sidebar entry, Shelf tab
 - Default: on
 - Lean: turned off
 
@@ -89,7 +89,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 ### Personal assistants (`personal-assistants`)
 
 - What it does: Personal assistants you set up: they arrange work in the projects you choose and pass requests to each project's director after you confirm
-- Shows up in: Sidebar entry, Page, Shelf tab, Project tab
+- Shows up in: Sidebar entry, Page, Shelf tab, Timeline, Project tab
 - Default: on
 - Lean: turned off
 
@@ -399,7 +399,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 ### Approvals (`approvals`)
 
 - What it does: Review agent actions awaiting the owner’s approval
-- Shows up in: Sidebar entry, Page, Timeline, Settings section
+- Shows up in: Sidebar entry, Page, Timeline, Project tab, Settings section
 - Default: required, always on: Everything waiting for your approval is handled here
 
 ### Archive (`archive`)
@@ -454,6 +454,12 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 - What it does: One entry whenever the UI stalls for more than 100 ms: when, what was on screen, what you just did and which code took longest. Kept on this computer only, never sent
 - Shows up in: Settings section
+- Default: core, always on
+
+### Mention sharing (`mention-grants`)
+
+- What it does: When a message @-mentions an agent or artifact the recipient cannot reach, the message shares view (or message, delegate) access with it; review and revoke under Settings → Collaboration
+- Shows up in: Settings page, Settings section
 - Default: core, always on
 
 ### About & known issues (`about`)

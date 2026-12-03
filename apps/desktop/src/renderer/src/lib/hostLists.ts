@@ -65,7 +65,13 @@ export function useListHosts(): ListHosts {
   }, [scope, all]);
 }
 
+/** Of `hosts`, the ones that announce `feature`, as one string (ids joined by newlines; a stable selector value). */
+export function useHostsWithFeature(hosts: readonly string[], feature: string): string {
+  return useApp((s) => hosts.filter((h) => hostData(s, h)?.features.has(feature)).join("\n"));
+}
+
 /** One host's data outside React (actions: the requester's sidebar row, …). */
+
 export function hostDataNow(hostId: string): HostData | null {
   return hostData(useApp.getState(), hostId);
 }

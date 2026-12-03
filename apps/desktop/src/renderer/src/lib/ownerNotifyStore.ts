@@ -13,7 +13,8 @@ import type { OwnerNotification } from "@cutex-desktop/protocol";
 import type { DaemonApi, OwnerNotifyAction, OwnerNotifyResult, SafetyCheckDecision, SafetyCheckResult } from "../../../shared/ipc";
 import { deletedIdOfEvent, isAlerting, isPending, isSystemNotice, mergeRecords, OWNER_NOTIFY_CREATED, OWNER_NOTIFY_FEATURE, previewText, recordOfEvent } from "../../../shared/ownerNotify";
 import { api, apiFor, bridge } from "../bridge";
-import { translate } from "../i18n";
+import { currentLocale, translate, type MessageKey } from "../i18n";
+import { noticeTextFor, RECURRING_FAILED_KIND, recurringCause, recurringScheduleId, shortScheduleId } from "../../../shared/personalAssistants";
 import { useFocusRequest } from "./focusRequest";
 import { appHasFocus } from "./appFocus";
 import { onHostReset } from "./hostSwitch";
@@ -369,7 +370,7 @@ export function startOwnerNotifySync(handle: OwnerNotifyAppHandle): void {
       agentName: name,
       projectId: row ? (row.projectId ?? null) : undefined,
       title: `${label ? `${label} · ` : ""}${from} · ${level}`,
-      body: previewText(record.text, 200),
+      body: previewText(noteBody(record, name), 200),
       looking: focus && appHasFocus() && s.view.kind === "conversation" && s.selectedId === record.agentId,
       skip: ["bigAlert", ...(record.channels.includes("bigAlert") ? ["sound"] : [])],
       onClick: () => focusHostOwnerNote(hostId, record.agentId, record.notificationId),
@@ -391,4 +392,19 @@ export function startOwnerNotifySync(handle: OwnerNotifyAppHandle): void {
     if (state.features !== prev.features && state.features.has(OWNER_NOTIFY_FEATURE)) void refreshPendingOwnerNotes(focusHost(state));
   });
   if (supported(focusHost())) void refreshPendingOwnerNotes();
+}
+
+/**
+ * The OS notification's text: a 定期任务 run that could not be submitted (`assistantRecurringFailed` + `recurringHealth`)
+ * as the card's first two lines (task by short id here); another cutex notice's `中文 / English` text as this language's
+ * half; an agent's own message as written.
+ */
+export function noteBody(record: OwnerNotification, assistantName: string): string {
+  const h = record.systemKind === RECURRING_FAILED_KIND && record.recurringHealth?.event === "failed" ? record.recurringHealth : null;
+  if (h) {
+    const id = recurringScheduleId(h.sourceKey);
+    const title = translate("personal-assistants.recurringFailed.title" as MessageKey, { assistant: assistantName, task: id ? shortScheduleId(id) : h.sourceKey });
+    return `${title}\n${translate(`personal-assistants.recurringFailed.cause.${recurringCause(h.cause)}` as MessageKey)}`;
+  }
+  return isSystemNotice(record) ? noticeTextFor(record.text, currentLocale()) : record.text;
 }

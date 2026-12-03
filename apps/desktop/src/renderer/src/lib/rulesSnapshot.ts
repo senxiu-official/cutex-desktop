@@ -1,5 +1,5 @@
 // Read-only popover snapshots. Mutations still use cutex's revision checks.
-import type { ApprovalRulesView, ClaudePermissionRules, DaemonApi } from "../../../shared/ipc";
+import type { ApprovalRule, ApprovalRulesView, ClaudePermissionRules, DaemonApi } from "../../../shared/ipc";
 import { bridge } from "../bridge";
 import { captureHostAction, onHostReset } from "./hostSwitch";
 
@@ -32,6 +32,21 @@ function read<T>(cache: Map<string, Entry<T>>, key: string, hostId: string, fetc
 export const cachedApprovalRules = (hostId: string) => approvals.get(hostId)?.value ?? null;
 export const loadApprovalRules = (hostId: string, api: DaemonApi, force = false) => read(approvals, hostId, hostId, () => api.approvalRules(), force);
 export function rememberApprovalRules(hostId: string, value: ApprovalRulesView): void { approvals.set(hostId, { value, at: Date.now() }); }
+/**
+ * Rules a write just created (r303: a new personal assistant's default rules, in its create reply): merged into the
+ * host's snapshot so its 权限 shows them without a read. No snapshot yet, an older one than `created`, or none given
+ * (null): the snapshot is dropped and its views read again.
+ */
+export function seedApprovalRules(hostId: string, created: { revision: number; rules: readonly ApprovalRule[] } | null): void {
+  const cached = approvals.get(hostId)?.value;
+  if (created && cached && cached.revision <= created.revision) {
+    const ids = new Set(created.rules.map((r) => r.ruleId));
+    rememberApprovalRules(hostId, { ...cached, revision: created.revision, rules: [...cached.rules.filter((r) => !ids.has(r.ruleId)), ...created.rules] });
+  } else if (!created || !cached || cached.revision > created.revision) {
+    approvals.delete(hostId);
+  }
+  notify(hostId, "rules");
+}
 export const cachedClaudeRules = (hostId: string, sessionId: string) => claude.get(keyOf(hostId, sessionId))?.value ?? null;
 export const loadClaudeRules = (hostId: string, sessionId: string, api: DaemonApi, force = false) => read(claude, keyOf(hostId, sessionId), hostId, () => api.claudePermissionRules(sessionId), force);
 export function rememberClaudeRules(hostId: string, sessionId: string, value: ClaudePermissionRules): void { claude.set(keyOf(hostId, sessionId), { value, at: Date.now() }); }

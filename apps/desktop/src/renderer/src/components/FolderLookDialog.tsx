@@ -1,7 +1,7 @@
 // 外观… (folder menu, owner 2026-11-06): a sidebar folder's colour and icon, each 自动 (picked from the folder's id)
-// or one the owner chose, with the folder header as a live preview in the current theme. Colours: the automatic
-// palette, more swatches (red included: by hand only), the colours the owner's other folders use, and any custom
-// colour (the native colour input — no network, fine under the renderer's CSP — or a hex). A colour outside the
+// or one the owner chose, with the folder header as a live preview in the current theme. Colours: 自动, the shared
+// colour range (lib/colorRange, as projects, Profiles and avatars; owner 2026-12-03), the colours the owner's other
+// folders use, and any custom colour (the native colour input — no network, fine under the renderer's CSP — or a hex). A colour outside the
 // palette gets its own ink (lib/folderInk), so the name stays ≥ 4.5:1; the preview shows it. Icons: lib/folderIcons in
 // groups, with a search, in a scrolling area so the dialog keeps its size.
 import type { ReactNode } from "react";
@@ -9,14 +9,16 @@ import { useMemo, useState } from "react";
 import { useI18n, type MessageKey } from "../i18n";
 import { closeDialog } from "../lib/contextMenu";
 import { searchFolderIcons } from "../lib/folderIcons";
-import { cleanFolderColor, FOLDER_COLOR_NAMES, FOLDER_COLORS, FOLDER_EXTRA_COLORS, folderColor, folderIcon, folderLook, folderStyle, type FolderLookChoice } from "../lib/folderLook";
+import { cleanFolderColor, folderColor, folderIcon, folderLook, folderStyle, type FolderLookChoice } from "../lib/folderLook";
+import { SHARED_COLOR_HEXES } from "../lib/colorRange";
+import { ColorChoices } from "./ColorChoices";
 import { isImeComposing } from "../lib/ime";
 import { useUiPrefs } from "../lib/prefs";
 import { btn } from "./Button";
 
 const LABEL = "mb-1.5 text-xs text-muted";
 const SELECTED = "ring-2 ring-foreground ring-offset-2 ring-offset-surface";
-const KNOWN = new Set<string>([...FOLDER_COLORS, ...FOLDER_EXTRA_COLORS.map(([, c]) => c)]);
+const KNOWN = new Set<string>(SHARED_COLOR_HEXES.map((c) => c.toUpperCase()));
 
 export function FolderLookDialog({ id, name, initial, resolve }: { id: string; name: string; initial: FolderLookChoice | undefined; resolve(value: { look: FolderLookChoice | null } | null): void }) {
   const { t } = useI18n();
@@ -24,17 +26,14 @@ export function FolderLookDialog({ id, name, initial, resolve }: { id: string; n
   // A stored value this build does not know is shown (and saved back) as automatic.
   const [color, setColor] = useState<string | null>(folderColor(initial?.color));
   const [icon, setIcon] = useState<string | null>(folderIcon(initial?.icon) ? initial!.icon! : null);
-  const [hex, setHex] = useState(color ?? "");
   const [query, setQuery] = useState("");
   const auto = folderLook(id);
   const look = folderLook(id, { color: color ?? undefined, icon: icon ?? undefined });
   // Custom colours the owner's other folders use (not this one's, not a swatch): one click to reuse.
   const used = useMemo(() => [...new Set(sidebarSections.map((s) => cleanFolderColor(s.look?.color)).filter((c): c is string => !!c && !KNOWN.has(c)))].slice(0, 8), [sidebarSections]);
   const groups = searchFolderIcons(query, (g) => t(`section.iconGroup.${g}` as MessageKey));
-  const typed = cleanFolderColor(hex);
   const pick = (c: string | null) => {
     setColor(c);
-    setHex(c ?? "");
   };
   const done = (v: { look: FolderLookChoice | null } | null) => {
     closeDialog();
@@ -47,10 +46,6 @@ export function FolderLookDialog({ id, name, initial, resolve }: { id: string; n
       {mark}
       {t("section.lookAuto")}
     </button>
-  );
-  const swatch = (c: string, label: string) => (
-    <button key={c} type="button" onClick={() => pick(c)} aria-pressed={color === c} aria-label={label} data-tip={label}
-      className={`press-solid h-5 w-5 shrink-0 rounded-full border border-foreground/20 hover:brightness-110 ${color === c ? SELECTED : ""}`} style={{ background: c }} />
   );
   return (
     <div
@@ -72,24 +67,9 @@ export function FolderLookDialog({ id, name, initial, resolve }: { id: string; n
       </div>
       <div>
         <p className={LABEL}>{t("section.lookColor")}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          {autoChip(color === null, () => pick(null), <span aria-hidden className="h-3 w-3 rounded-full" style={{ background: auto.color }} />)}
-          {FOLDER_COLORS.map((c, i) => swatch(c, t(`section.color.${FOLDER_COLOR_NAMES[i]!}`)))}
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2" data-folder-extra-colors="">
-          {FOLDER_EXTRA_COLORS.map(([n, c]) => swatch(c, t(`section.color.${n}` as MessageKey)))}
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2" data-folder-custom-color="">
-          <span className="text-xs text-muted">{t("section.lookCustom")}</span>
-          {/* The native picker (no network); a pick applies at once, like a swatch. */}
-          <input type="color" value={(color ?? auto.color).toLowerCase()} onChange={(e) => pick(cleanFolderColor(e.target.value))} aria-label={t("section.lookCustom")}
-            className={`h-6 w-8 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0 ${color && !KNOWN.has(color) ? SELECTED : ""}`} />
-          <input type="text" value={hex} maxLength={7} spellCheck={false} placeholder="#RRGGBB" aria-label={t("section.lookCustomHex")} aria-invalid={!!hex && !typed}
-            onChange={(e) => { setHex(e.target.value); const c = cleanFolderColor(e.target.value); if (c) setColor(c); }}
-            className="w-[86px] rounded-md border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground outline-none focus:border-accent" />
-          {used.map((c) => swatch(c, c))}
-        </div>
-        {hex && !typed && <p className="mt-1 text-caption text-danger">{t("section.lookCustomInvalid")}</p>}
+        {/* The shared range (lib/colorRange) after 自动; the custom colours other folders use, one click to reuse. */}
+        <ColorChoices value={color} fallback={auto.color} recent={used} onChange={(c) => pick(cleanFolderColor(c))}
+          leading={autoChip(color === null, () => pick(null), <span aria-hidden className="h-3 w-3 rounded-full" style={{ background: auto.color }} />)} />
         {look.ink && <p className="mt-1 text-caption text-subtle" data-folder-ink-hint="">{t("section.lookInkHint")}</p>}
       </div>
       <div>

@@ -75,7 +75,7 @@ const STATUS_COLOR: Record<McpServerConnectionStatus, string> = {
 };
 
 /** A labelled block whose control is too wide for a SettingRow's right column (lists, maps). */
-function FieldBlock({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
+export function FieldBlock({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
   const decoration = useSettingsRowDecoration();
   return (
     <div {...decoration?.attributes} className="border-b border-border py-2.5 last:border-b-0">
@@ -87,7 +87,7 @@ function FieldBlock({ label, hint, children }: { label: ReactNode; hint?: ReactN
 }
 
 /** Key / value rows (env, headers). Existing secrets show "已设置 · 修改" and are never prefilled. */
-function MapEditor({ entries, onChange, secret, keyPlaceholder, valuePlaceholder }: { entries: MapEntry[]; onChange(next: MapEntry[]): void; secret?: boolean; keyPlaceholder: string; valuePlaceholder: string }) {
+export function MapEditor({ entries, onChange, secret, keyPlaceholder, valuePlaceholder }: { entries: MapEntry[]; onChange(next: MapEntry[]): void; secret?: boolean; keyPlaceholder: string; valuePlaceholder: string }) {
   const { t } = useI18n();
   const patch = (i: number, p: Partial<MapEntry>) => onChange(entries.map((e, j) => (j === i ? { ...e, ...p } : e)));
   return (
@@ -193,7 +193,7 @@ function McpServerForm({ name: editing, original, tools, taken, onDone }: { name
           <SettingRow agents="next" source="codex" label="URL">
             <TextInput mono width="w-64" value={draft.url} onChange={(v) => set({ url: v })} placeholder="https://…/mcp" />
           </SettingRow>
-          <SettingRow agents="next" source="codex" label={t("codex-config.mcp.tokenEnv")} hint={t("codex-config.mcp.tokenEnvHint")}>
+          <SettingRow agents="next" source="codex" label={t("codex-config.mcp.tokenEnv")} info={t("codex-config.mcp.tokenEnvHint")}>
             <TextInput mono value={draft.bearerTokenEnvVar} onChange={(v) => set({ bearerTokenEnvVar: v })} placeholder="MY_TOKEN" />
           </SettingRow>
           <SettingsGroup agents="next" source="codex"><FieldBlock label={t("codex-config.mcp.headers")} hint={t("codex-config.mcp.secretHint")}>

@@ -4,7 +4,7 @@
 // a personal assistant — and is ticked when done. 收起 leaves a chip; 不再显示 removes it (帮助 → 开始使用 brings it
 // back). The device item is ticked by hand for now (a host signal for "a device opened this agent" is future work).
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ArrowLeftRight, Check, ChevronDown, ConciergeBell, Paintbrush, PanelRight, Smartphone, X } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronDown, Paintbrush, PanelRight, Smartphone, X } from "lucide-react";
 import { PERSONAL_ASSISTANTS_FEATURE } from "../../../../shared/personalAssistants";
 import { api } from "../../bridge";
 import { Button } from "../../components/settings/Form";
@@ -19,12 +19,13 @@ import { IPAD_GUIDE_URL } from "./pages";
 /** 自定义桌面 (the look choices, as step 4 of 开始使用): loaded when opened. */
 const CustomizePanel = lazy(() => import("./CustomizePanel").then((m) => ({ default: m.CustomizePanel })));
 import { dismissTryNext, markTryNextDone, setTryNextCollapsed, tryNextFor, TRY_NEXT_ITEMS, useStartState, type TryNextItem } from "./state";
+import { AssistantIcon } from "../../components/AgentIcons";
 
 const ICONS: Record<TryNextItem, ReactNode> = {
   side: <PanelRight size={14} />,
   delegate: <ArrowLeftRight size={14} />,
   device: <Smartphone size={14} />,
-  assistant: <ConciergeBell size={14} />,
+  assistant: <AssistantIcon size={14} />,
   customize: <Paintbrush size={14} />,
 };
 

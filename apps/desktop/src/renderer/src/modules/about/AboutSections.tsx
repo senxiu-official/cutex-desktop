@@ -7,7 +7,7 @@
 // link's label, nothing is rendered as HTML or linked.
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import { applicableIssues, localizedText } from "../../../../shared/knownIssues";
+import { applicableIssues, cutexRangeVersion, localizedText } from "../../../../shared/knownIssues";
 import { changelogText, type ChangelogBlock, type ChangelogRelease } from "../../../../shared/changelog";
 import { api } from "../../bridge";
 import { useI18n } from "../../i18n";
@@ -18,7 +18,7 @@ import { PROJECT_REPO_URL, RELATED_REPO_URLS, useUpdateStatus } from "../../lib/
 import { INSTALL_GUIDE_URL } from "../../lib/firstRun";
 import { useApp } from "../../store";
 import { ABOUT_LINKS, KNOWN_ISSUES_URL, useKnownIssues } from "./knownIssues";
-import { BUNDLED_CHANGELOG, initialOpen, inlineTokens, newSince, readSeenVersion, writeSeenVersion } from "./changelog";
+import { BUNDLED_CHANGELOG, initialOpen, inlineTokens, installedRelease, newSince, readSeenVersion, writeSeenVersion } from "./changelog";
 import { Tag } from "../../components/Tag";
 
 const FOCUS = "focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none";
@@ -82,7 +82,8 @@ export function KnownIssuesSection() {
   const view = useKnownIssues();
   // Entries with `appliesTo` hide on versions outside their range (unknown versions: shown).
   const desktop = useUpdateStatus()?.current?.version ?? null;
-  const cutex = useApp((s) => s.hosts?.hosts.find((h) => h.id === s.hosts?.active)?.conn?.cutexBuild?.release ?? null);
+  // Not `cutexBuild.release` alone: our own builds name it `r306`, which is no version (every entry showed).
+  const cutex = useApp((s) => cutexRangeVersion(s.hosts?.hosts.find((h) => h.id === s.hosts?.active)?.conn?.cutexBuild));
   const issues = applicableIssues({ schema: 1, issues: [...view.issues] }, { desktop, cutex });
   const text = (value: Parameters<typeof localizedText>[0]) => applyTerms(localizedText(value, locale), terms, locale);
   const fetchedAt = view.fetchedAt ? Date.parse(view.fetchedAt) / 1000 : null;
@@ -198,13 +199,13 @@ function ReleaseRow({ release, open, onToggle, installed, fresh }: { release: Ch
 }
 
 /**
- * 更新记录: this desktop's released versions, newest first; the installed version (binary installs know
+ * 更新记录: this desktop's released versions, newest first; the running build's release (binary installs know
  * it) opens first and is marked, versions newer than the one last seen here are marked 新.
  */
 export function ChangelogSection() {
   const { t } = useI18n();
   const releases = BUNDLED_CHANGELOG.releases;
-  const installed = useUpdateStatus()?.current?.version ?? null;
+  const installed = installedRelease(releases, useUpdateStatus()?.current?.version ?? null);
   // Read once per visit: what is new is decided against the version seen before this visit.
   const [fresh] = useState(() => newSince(releases, readSeenVersion()));
   // null = untouched: the installed version's entry (else the newest) is open. The update status arrives

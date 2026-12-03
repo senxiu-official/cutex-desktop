@@ -5,7 +5,8 @@
 // desktop after start (显示桌面), `?homeprofile` opens the 个人页, `?homeedit` turns on 编辑主页 (dev/devDesktop.ts),
 // `?nocover` starts without a cover, `?homeconflict` answers the first PUT with 409 (another device wrote),
 // `?nopins` starts with nothing pinned (the empty tray: 「＋ 固定」 and its hint), `?manypins` pins ten agents,
-// `?traynotes` puts notes on two apps.
+// `?traynotes` puts notes on two apps. `?cover=light`: a pale cover (white walls, a bright sky; owner 2026-12-02: white
+// text could not be read on it), `?cover=night`: a dark one (the desktop text colour, ./ink).
 import type { ModuleMock } from "../../dev/mockTypes";
 import type { HomeDoc, HomeView } from "../../../../shared/home";
 import { readHomeDoc } from "../../../../shared/home";
@@ -68,6 +69,8 @@ function paintCover(): string | null {
   c.height = 900;
   const g = c.getContext("2d");
   if (!g) return null;
+  const tone = params.get("cover");
+  if (tone === "light" || tone === "night") return paintTone(c, g, tone);
   const sky = g.createLinearGradient(0, 0, 0, 900);
   sky.addColorStop(0, "#9fbbe8");
   sky.addColorStop(0.55, "#f2cdb4");
@@ -90,6 +93,24 @@ function paintCover(): string | null {
   hill("#8fa9d6", 620, 70, 0.4);
   hill("#6f8cc4", 700, 55, 1.7);
   hill("#4f6aa3", 790, 40, 2.9);
+  return c.toDataURL("image/jpeg", 0.86);
+}
+
+function paintTone(c: HTMLCanvasElement, g: CanvasRenderingContext2D, tone: "light" | "night"): string {
+  const light = tone === "light";
+  const sky = g.createLinearGradient(0, 0, 0, 900);
+  sky.addColorStop(0, light ? "#eef3f8" : "#0d1324");
+  sky.addColorStop(1, light ? "#fbf8f2" : "#1d2340");
+  g.fillStyle = sky;
+  g.fillRect(0, 0, 1600, 900);
+  // A few buildings / shapes so the background is not flat (the busy parts test the plate).
+  const blocks = light ? ["#ffffff", "#e6e9ee", "#d9dfe6", "#c9d3de"] : ["#222b4a", "#2c3660", "#38447a", "#f2d38a"];
+  for (let i = 0; i < 14; i++) {
+    g.fillStyle = blocks[i % blocks.length]!;
+    const x = (i * 131) % 1600, w = 90 + ((i * 37) % 120), h = 160 + ((i * 53) % 260);
+    g.fillRect(x, 900 - h, w, h);
+  }
+  if (!light) for (let i = 0; i < 60; i++) { g.fillStyle = "rgba(255,255,255,0.7)"; g.fillRect((i * 263) % 1600, (i * 71) % 420, 2, 2); }
   return c.toDataURL("image/jpeg", 0.86);
 }
 

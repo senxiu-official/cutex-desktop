@@ -22,7 +22,9 @@ import type { AgentSignal } from "./agentSignal";
  * command a runtime safety check stopped that the owner may approve once (claude-safety-grants). Other
  * notices cutex wrote itself (owner-notify origin system) are records only and never a reason.
  */
-export type NeedsYouReason = "confirm" | "question" | "approval" | "acceptance" | "review" | "check" | "ownerMessage" | "ownerReply" | "safetyBlock";
+export type NeedsYouReason = "confirm" | "question" | "approval" | "acceptance" | "review" | "check" | "ownerMessage" | "ownerReply" | "safetyBlock"
+  // delegation-continuation-stall-v1: a delegation's auto-continue paused (stall / quota); resume or stop it.
+  | "continuationPaused";
 
 export interface NeedsYou {
   count: number;

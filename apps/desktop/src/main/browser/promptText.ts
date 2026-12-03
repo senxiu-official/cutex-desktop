@@ -27,12 +27,12 @@ export function browserPermissionPromptText(locale: string | undefined, input: {
   const agent = input.agentName || (l === "en" ? "The agent" : l === "zh" ? "智能体" : locale === "zh-Hant-TW" ? "智慧體" : "智能體");
   if (l === "en") return { title: "Site permission", message: `${input.origin} wants to use: ${list.join(", ")}`,
     detail: [input.agentActing ? `${agent} is operating this tab right now — it asked through the page; only you can answer.` : "",
-      input.pool === "agent" ? "This tab is in the agents' separate login pool." : "", "Only this site (this exact origin) gets it; other sites still ask."].filter(Boolean).join("\n"),
+      input.pool === "agent" ? "This tab is in an agent's browser identity, not one of yours." : "", "Only this site (this exact origin) gets it; other sites still ask."].filter(Boolean).join("\n"),
     allow: "Allow", deny: "Block", remember: "Remember for this site" };
   const zh = l === "zh";
   return { title: zh ? "网站权限" : "網站權限", message: `${input.origin} ${zh ? "想使用" : "想使用"}：${list.join("、")}`,
     detail: [input.agentActing ? (zh ? `${agent}正在操作这个标签——请求来自网页，只有你能决定。` : `${agent}正在操作這個${l === "tw" ? "分頁" : "標籤"}——請求來自網頁，只有你能決定。`) : "",
-      input.pool === "agent" ? (zh ? "这个标签在智能体专用的登录池里。" : (l === "tw" ? `這個分頁在${locale === "zh-Hant-TW" ? "智慧體" : "智能體"}專用的登入池裡。` : "這個標籤在智能體專用的登錄池裏。")) : "",
+      input.pool === "agent" ? (zh ? "这个标签在智能体的浏览器身份里，不是你的身份。" : (l === "tw" ? `這個分頁在${locale === "zh-Hant-TW" ? "智慧體" : "智能體"}的瀏覽器身分裡，不是你的身分。` : "這個標籤在智能體的瀏覽器身份裏，不是你的身份。")) : "",
       zh ? "只授予这个网站（这个确切来源），其他网站仍会询问。" : "只授予這個網站（這個確切來源），其他網站仍會詢問。"].filter(Boolean).join("\n"),
     allow: zh ? "允许" : "允許", deny: zh ? "阻止" : "阻止", remember: zh ? "对这个网站记住我的选择" : "對這個網站記住我的選擇" };
 }

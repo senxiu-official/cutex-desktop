@@ -214,7 +214,7 @@ function ArchiveDialog({ targets, snapshot, busy, onAction, reviewRetirement, ar
 
 const statusTone = { busy: "accent", idle: "attention" } as const;
 
-export function UpgradeMembers(props: UpgradeSectionProps) {
+export function UpgradeMembers(props: UpgradeSectionProps & { title?: string }) {
   const { snapshot, busy, onAction } = props;
   const { t } = useI18n();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -234,9 +234,10 @@ export function UpgradeMembers(props: UpgradeSectionProps) {
     catch { setError(t("delegations.upgrade.members.failed")); }
     finally { lock.current = false; setSending(false); }
   };
-  return <section aria-label={t("delegations.upgrade.members.title")} className="space-y-3">
+  const title = props.title ?? t("delegations.upgrade.members.title");
+  return <section aria-label={title} className="space-y-3">
     <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
-      <h2 className={SECTION_TITLE}>{t("delegations.upgrade.members.title")}</h2>
+      <h2 className={SECTION_TITLE}>{title}</h2>
       <Button size="sm" disabled={disabled || candidates.length === 0} onClick={() => setTargets(candidates)}>{t("delegations.upgrade.members.batch", { n: candidates.length })}</Button>
     </div>
     {error && <p role="alert" className="text-meta text-danger">{error}</p>}

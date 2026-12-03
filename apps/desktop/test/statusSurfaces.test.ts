@@ -290,7 +290,8 @@ describe("S6 turning the capsule off releases it", () => {
     const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n)) : /\.tsx?$/.test(n) ? [join(dir, n)] : []));
     const callers = files(SRC).filter((f) => /\.item\.useStatus\(|\bitem\.useStatus\(/.test(readFileSync(f, "utf8"))).map((f) => relative(SRC, f).replaceAll("\\", "/"));
     // lib/sideComponents.tsx: the status:<id> card body, mounted only while that card is shown.
-    expect(callers).toEqual(["lib/sideComponents.tsx", "modules/status-capsule/StatusCapsule.tsx"]);
+    // modules/conversation/AgentView.tsx: the 智能体视图 card (owner 2026-12-03), mounted only while it is shown.
+    expect(callers).toEqual(["lib/sideComponents.tsx", "modules/conversation/AgentView.tsx", "modules/status-capsule/StatusCapsule.tsx"]);
     const conversation = readFileSync(join(SRC, "components/Conversation.tsx"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(conversation).not.toMatch(/StatusCapsule|status-capsule|capsule/i);
     // No second path pokes the capsule DOM from shell code.

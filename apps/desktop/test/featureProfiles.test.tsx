@@ -195,7 +195,8 @@ describe("Settings → 功能 Profile", () => {
     act(() => root.render(h(FeatureProfilesSection)));
     await settle();
     const missing = node.querySelector("[data-feature-profile-key-missing]")!;
-    expect(missing.textContent).toBe("⚠ feature-profiles.key.missing");
+    expect(missing.textContent).toBe("feature-profiles.key.missing");
+    expect(missing.querySelector('[data-icon="warning"]')).not.toBeNull();
     expect(missing.closest("[data-list-row-title]")!.textContent).toContain("便宜的小模型");
     act(() => root.unmount());
     resetFeatureProfilesForTests();

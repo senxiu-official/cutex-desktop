@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const m = vi.hoisted(() => ({ shown: "ssh-samplehostb", sideOpen: vi.fn(), openService: vi.fn(), openExternal: vi.fn(), openAgent: vi.fn() }));
+const m = vi.hoisted(() => ({ shown: "ssh-remote", sideOpen: vi.fn(), openService: vi.fn(), openExternal: vi.fn(), openAgent: vi.fn() }));
 
 vi.mock("../src/renderer/src/bridge", () => ({
   api: { openService: (...a: unknown[]) => m.openService(...a), openExternal: (...a: unknown[]) => m.openExternal(...a) },
@@ -41,7 +41,7 @@ import { openRevealed } from "../src/renderer/src/modules/services/live";
 import { openServiceRef } from "../src/renderer/src/modules/services/refTarget";
 import { LOCAL_HOST_ID } from "../src/shared/hosts";
 
-const SAMPLEHOSTB = "ssh-samplehostb";
+const REMOTE = "ssh-remote";
 let host: HTMLDivElement;
 let root: Root;
 const toastOnScreen = () => document.querySelector("[data-shelf-toast]")?.textContent ?? null;
@@ -53,18 +53,18 @@ const flush = async (fn: () => unknown) => {
 };
 
 beforeEach(() => {
-  // 所有主机, a Samplehostb agent open: the Shelf shows Samplehostb; this machine lists its agent `eva`.
-  m.shown = SAMPLEHOSTB;
+  // 所有主机, a Remote agent open: the Shelf shows Remote; this machine lists its agent `eva`.
+  m.shown = REMOTE;
   m.sideOpen.mockReset().mockReturnValue({ status: "opened" });
-  m.openService.mockReset().mockResolvedValue({ slug: "board", url: "http://samplehosta:26180/", localUrl: "http://127.0.0.1:26180/" });
+  m.openService.mockReset().mockResolvedValue({ slug: "board", url: "http://workstation:26180/", localUrl: "http://127.0.0.1:26180/" });
   m.openExternal.mockReset().mockResolvedValue(undefined);
   m.openAgent.mockReset().mockImplementation(async (id: string, hostId: string) => {
     m.shown = hostId;
     useApp.setState({ selectedId: id, selectedHost: hostId });
   });
   useApp.setState({
-    selectedId: "lead", selectedHost: SAMPLEHOSTB, view: { kind: "conversation" }, openAgent: m.openAgent,
-    hosts: { active: LOCAL_HOST_ID, scope: { kind: "all" }, hosts: [{ id: LOCAL_HOST_ID, label: "SAMPLEHOSTA" }, { id: SAMPLEHOSTB, label: "Samplehostb" }] } as never,
+    selectedId: "lead", selectedHost: REMOTE, view: { kind: "conversation" }, openAgent: m.openAgent,
+    hosts: { active: LOCAL_HOST_ID, scope: { kind: "all" }, hosts: [{ id: LOCAL_HOST_ID, label: "WORKSTATION" }, { id: REMOTE, label: "Remote" }] } as never,
     // The focus host (this machine) keeps its data at the top level (lib/hostScope hostData).
     sidebar: { active: [{ cutexSessionId: "eva", lastActivityAt: "2026-11-28T00:00:00Z", visible: true }], retired: [], projects: null, hostRows: {} } as never,
   });

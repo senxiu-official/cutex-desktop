@@ -16,6 +16,8 @@ export interface LedgerOwnerOutbox {
   /** interrupt-send-many-v1: the unread 插话 this interrupt takes along before the draft (kept so a retry names the
    *  same batch; the host answers a replay from its durable batch mark, never interrupting again). */
   interruptSend?: InputInterruptSendManyParams;
+  /** mention-grants-v1: the grants this message carries; a retry sends the same ones under the same id. */
+  mentionGrants?: import("@cutex-desktop/cutex-client/mentions").MentionGrantsSubmit;
   /** First-request prediction, kept until cutex supplies a record. Never recomputed on a connection change. */
   predictedSurface?: "timeline" | "nextUp";
   createdAt: string;

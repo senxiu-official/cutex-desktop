@@ -10,10 +10,12 @@ import { usePortraitOn } from "../lib/portrait";
 // functional overflow menu at narrow widths or with the one-line preference. lib/convHeader.ts
 // observes only these layout stages; service/notification data is subscribed once in AgentActions.
 import { AgentPauseTag } from "./AgentPauseParts";
+import { AgentSpendChip } from "./AgentSpendChip";
+import { ProjectPauseTag } from "./ProjectPauseParts";
 import { agentPauseSupported } from "../lib/agentPause";
 import { agentPauseItem } from "../lib/menus";
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AppWindow, ArrowLeftToLine, ArrowRightToLine, Bell, BellOff, BellRing, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Expand, GitBranch, Loader2, Maximize2, Minimize2, Minus, MoreHorizontal, PanelRight, PanelRightClose, PanelRightOpen, Plus, Shrink, Star, X } from "lucide-react";
+import { CalendarCheck, AppWindow, ArrowLeftToLine, ArrowRightToLine, Bell, BellOff, BellRing, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Expand, GitBranch, LoaderCircle, Maximize2, Minimize2, Minus, MoreHorizontal, PanelRight, PanelRightClose, PanelRightOpen, Plus, Shrink, Star, X } from "lucide-react";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { GitStatus, NotificationLevel, WorkspaceScope } from "../../../shared/ipc";
 import { INDEPENDENT_PROJECT } from "../../../shared/notificationLevels";
@@ -26,13 +28,16 @@ import { replaceColumnEntry } from "../lib/replaceColumn";
 import { ARMED_COUNTDOWN, useArmed } from "../lib/armedConfirm";
 import { useRuntimeStartSince } from "../lib/runtimeStart";
 import { agentMenu, runtimeItem } from "../lib/menus";
-import { isQuickChat } from "../lib/sidebar";
+import { isQuickChat, realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { projectIcon } from "../lib/projectIcons";
 import { useProjectIcons } from "../lib/projectIconSync";
 import { hostListKeys, toggleStarred, useUiPrefs } from "../lib/prefs";
 import { gitStatusFlight } from "../lib/gitStatusFlight";
 import { hostKey } from "../lib/hostKeys";
 import { services as appServices } from "../modules/app";
+import { CountBadge } from "./Tag";
+import { usePa } from "../lib/personalAssistantStore";
+import { openHostAgent } from "../lib/hostLists";
 import { hostPageParam } from "../lib/targetHost";
 import { toggleProjectMuted, useProjectMuted, useProjectMuteSupported } from "../lib/notificationLevelsStore";
 import { notifyHidden, notifyLook, notifyMenu, notifyTooltip, type NotifyState } from "../lib/notifyControl";
@@ -58,7 +63,8 @@ import { usePeerSource, usePeerViewContext } from "../lib/shelfSource";
 import { convKey } from "../lib/convShelves";
 import { sideDragHandle } from "../lib/sideDnd";
 import { useHostScope } from "../lib/useHostScope";
-import { realAgentName, realNameTip } from "../lib/agentAlias";
+import { realNameTip } from "../lib/agentAlias";import { paAgentOf, usePaAgentsVersion, type PaAgentEntry } from "../lib/paNames";
+import { resolveSidebarRoleLabel, useTermOverrides } from "../lib/terms";
 import { agentHost, hostApi, sidebarOf, useApp, viewOf } from "../store";
 import { Avatar } from "./Avatar";
 import type { AvatarPresence } from "../lib/avatarStatus";
@@ -77,8 +83,12 @@ import { RuntimeTag } from "./RuntimeTag";
 import { bindingLabel, keyVar } from "../lib/keybindings";
 import { InfoMark } from "./InfoMark";
 import { isElement } from "../lib/ownerWindow";
-import { PRESS_ICON } from "./Button";
+import { PANE_ICON, PRESS_ICON } from "./Button";
 import { EntityIcon } from "./EntityIcon";
+import { openPaSurface } from "../lib/paOpen";
+import { useAgentAvatar } from "../lib/agentAvatar";
+import { SpeedMark } from "./SpeedMark";
+import { useAgentSpeed } from "../lib/agentSpeed";
 
 /** Quiet pass: a control in its default state shows on hover / keyboard focus of the header. */
 /** Status items that show on hover / focus of the header only (在线 when idle, the bell when plain on). */
@@ -186,7 +196,7 @@ function OnlineState({ session, hostId, info, compact = false }: { session: Sess
         // Online and idle: shows on hover / focus of the header (the avatar's dot says 在线); offline, starting or armed: always.
         className={`flex h-6 shrink-0 items-center gap-1 rounded-ctl ${compact ? "px-0.5" : "px-1.5"} text-meta ${armed ? `${ARMED_COUNTDOWN} press-solid bg-danger-solid text-white` : `press text-subtle hover:bg-hover ${online ? `hover:text-danger ${starting ? "" : HOVER_ONLY}` : "hover:text-accent"}`}`}
       >
-        {starting && !online ? <Loader2 size={11} className="animate-spin text-accent" /> : dot}
+        {starting && !online ? <LoaderCircle size={11} className="animate-spin text-accent" /> : dot}
         {!compact && label}
       </button>
       {armed && item.armed && <ArmedHint anchor={ref} text={item.armed} />}
@@ -213,7 +223,7 @@ function ProjectChip({ project, hostId }: { project: NonNullable<ConvHeaderInfo[
           data-side-nodrag
           onClick={() => appServices.ui.openPage("projects.page", { project: projectId, ...hostPageParam(hostId) })}
           data-tip={t("titlebar.openProject", { name })}
-          className="press flex min-w-0 items-center gap-1 rounded-chip px-0.5 hover:bg-hover hover:text-foreground"
+          className="press -mx-0.5 flex min-w-0 items-center gap-1 rounded-chip px-0.5 hover:bg-hover hover:text-foreground"
         >
           {presentation && <ProjectBadge icon={projectIcon(projectIcons, hostId, projectId)} badge={presentation.badge_label || name.slice(0, 1)} color={presentation.color} />}
           <span className="truncate">
@@ -233,9 +243,9 @@ function ProjectChip({ project, hostId }: { project: NonNullable<ConvHeaderInfo[
         data-tip={t(projectId ? (starred ? "titlebar.unstar" : "titlebar.star") : starred ? "titlebar.unstarIndependent" : "titlebar.starIndependent")} aria-label={t(projectId ? (starred ? "titlebar.unstar" : "titlebar.star") : starred ? "titlebar.unstarIndependent" : "titlebar.starIndependent")}
         aria-pressed={starred}
         // Unstarred: takes no room until the header is hovered / focused (like the branch's +/−), so line 2 has no gap.
-        className={`press-icon shrink-0 rounded-chip p-0.5 hover:bg-hover ${starred ? "text-warn" : "hidden text-subtle hover:text-foreground group-hover/phead:inline-flex group-focus-within/phead:inline-flex"}`}
+        className={`press-icon ml-1 shrink-0 rounded-chip p-0.5 hover:bg-hover ${starred ? "text-warn" : "hidden text-subtle hover:text-foreground group-hover/phead:inline-flex group-focus-within/phead:inline-flex"}`}
       >
-        <Star size={13} className={starred ? "fill-warn" : ""} />
+        <Star size={12} className={starred ? "fill-warn" : ""} />
       </button>
     </span>
   );
@@ -249,10 +259,47 @@ const Sep = () => (
 );
 
 /**
+ * A 个人助理's agent (owner 2026-11-28): its own coordination project and its workspace folder
+ * (…\personal-assistant-workspaces\pa-…) say nothing to the owner, so line 2 has the role chip instead (the 术语's
+ * sidebar word), opening the assistant's page; the folder stays in its tooltip.
+ */
+function AssistantChip({ pa, hostId, cwd }: { pa: PaAgentEntry; hostId: string; cwd: string }) {
+  const { t, locale } = useI18n();
+  const role = resolveSidebarRoleLabel(useTermOverrides(), locale, "assistant") || t("sidebar.assistant");
+  const decide = usePa((s) => (s.byHost[hostId]?.requests[pa.assistantId] ?? []).filter((r) => r.state === "awaitingOwner").length);
+  const avatar = useAgentAvatar(pa.sessionId);
+  // The assistant as a profile title (owner 2026-11-29): its avatar and name; a click goes to its conversation (from a
+  // side column or a desk window too). 「今日」 is the second button: it shows the 今日 Shelf (the module's pane kind,
+  // through the panes service; a count of what waits); right-click offers the full page.
+  const tip = [`${role} · ${pa.name}`, t("personal-assistants.open"), cwd].filter(Boolean).join("\n");
+  const openToday = () => void appServices.panes.open("personal-assistants.today", {}, { focus: true });
+  const menu = (el: HTMLElement) => openMenuFrom(el, [
+    { label: t("personal-assistants.todayView.title"), onSelect: openToday },
+    { label: t("personal-assistants.shelf.openPage"), onSelect: () => openPaSurface("main", { host: hostId, id: pa.assistantId }) },
+  ]);
+  return (
+    <span key="assistant" className="inline-flex min-w-0 shrink-0 items-center gap-1" data-conv-item="assistant">
+      <button type="button" data-side-nodrag data-pa-header-assistant={pa.assistantId} disabled={!pa.sessionId} onClick={() => pa.sessionId && void openHostAgent(hostId, pa.sessionId)} data-tip={tip}
+        className="press inline-flex min-w-0 items-center gap-1 rounded-chip px-0.5 text-meta text-muted hover:bg-hover hover:text-foreground">
+        <Avatar name={pa.name} avatar={avatar} seed={pa.sessionId ?? pa.assistantId} size={16} />
+        <span className="truncate">{pa.name}</span>
+      </button>
+      <button type="button" data-side-nodrag data-pa-header-today="" onClick={openToday} onContextMenu={(e) => (e.preventDefault(), menu(e.currentTarget))}
+        data-tip={t("personal-assistants.shelf.headerHint")}
+        className="press inline-flex shrink-0 items-center gap-1 rounded-chip border border-border px-1.5 text-meta text-muted hover:bg-hover hover:text-foreground">
+        <CalendarCheck size={11} aria-hidden />
+        {t("personal-assistants.todayView.title")}
+        {decide > 0 && <CountBadge count={decide} tone="attention" />}
+      </button>
+    </span>
+  );
+}
+
+/**
  * Line 2 (design 040 step 7): one line of secondary text joined by 「·」 — project (+ star) · host · cwd (keeps its
  * tail) · branch (+/− on hover).
  */
-function LocationLine({ hostId, sessionId, cwd, note, project, services }: { hostId: string; sessionId: string; cwd: string; note: string | null; project: ReactNode; services?: ReactNode }) {
+function LocationLine({ hostId, sessionId, name, cwd, note, project, services }: { hostId: string; sessionId: string; name: string; cwd: string; note: string | null; project: ReactNode; services?: ReactNode }) {
   const { t } = useI18n();
   const hosts = useHostScope();
   const host = hosts.host(hostId);
@@ -270,13 +317,13 @@ function LocationLine({ hostId, sessionId, cwd, note, project, services }: { hos
   if (cwd)
     parts.push(
       // Long paths keep their tail (rtl ellipsis), like the sidebar's project directory.
-      <span key="cwd" data-conv-item="cwd" className="min-w-0 shrink-[10] truncate font-mono" style={{ direction: "rtl", textAlign: "left" }} data-tip={note ? `${cwd}\n${note}` : cwd}>
+      <span key="cwd" data-conv-item="cwd" className="min-w-0 shrink-[10] truncate" style={{ direction: "rtl", textAlign: "left" }} data-tip={note ? `${cwd}\n${note}` : cwd}>
         <bdi>{shortenHome(cwd)}</bdi>
       </span>,
     );
   if (git?.isRepo)
     parts.push(
-      <button key="branch" data-side-nodrag data-conv-item="branch" onClick={() => void openChanges()} data-tip={t("pane.changes")} className="press flex min-w-0 shrink-[8] items-center gap-1.5 rounded-chip px-0.5 hover:bg-hover hover:text-foreground">
+      <button key="branch" data-side-nodrag data-conv-item="branch" onClick={() => void openChanges()} data-tip={t("pane.changes")} className="press -mx-0.5 flex min-w-0 shrink-[8] items-center gap-1.5 rounded-chip px-0.5 hover:bg-hover hover:text-foreground">
         <span className="flex min-w-0 items-center gap-0.5">
           <GitBranch size={11} className="shrink-0" />
           <span className="truncate">{git.branch ?? "HEAD"}</span>
@@ -299,7 +346,9 @@ function LocationLine({ hostId, sessionId, cwd, note, project, services }: { hos
         </Fragment>
       ))}
       </div>
-      {services && <span data-conv-services="" className="ml-auto flex shrink-0 items-center">{services}</span>}
+      {/* 花费 (today / 7 days at API prices): beside the services, nothing when there is none. */}
+      <AgentSpendChip hostId={hostId} sessionId={sessionId} name={name} />
+      {services && <span data-conv-services="" className="flex shrink-0 items-center">{services}</span>}
     </div>
   );
 }
@@ -352,9 +401,9 @@ function AgentActions({ paneId, session, hostId, info, folded, compactServices, 
           data-tip={bellTip}
           aria-label={bellTip}
           aria-haspopup="menu"
-          className={`${ctrlBtn(look === "important" ? "text-warn" : "text-muted")} ${look === "on" ? HOVER_ONLY : ""}`}
+          className={`${ctrlBtn(look === "important" ? "text-warn" : "text-muted")} self-center ${look === "on" ? HOVER_ONLY : ""}`}
         >
-          <BellIcon size={14} />
+          <BellIcon size={PANE_ICON} />
         </button>
       )}
     </>
@@ -526,7 +575,7 @@ function PaneControls({ paneId, hostId, sessionId, focused, maxed, rows, session
       {howTo && <InfoMark text={howTo} className="hover-info px-0.5" />}
       {/* Design 040 step 7: 放大 and 关闭 show on hover / keyboard focus of the header (放大 stays while it is on). */}
       {maxShown && <button data-side-nodrag data-pane-max="" data-pane-full={full ? "" : undefined} data-tip={full || maxed ? maxTip : t(fill ? "fillMode.off" : "fillMode.title")} aria-label={full || maxed ? maxTip : t(fill ? "fillMode.off" : "fillMode.title")} aria-pressed={maxed || full || grown || fill} data-pane-grown={grown ? "" : undefined} {...withHandlers(hold, maxFh)} onClick={() => (maxed ? toggleExclusive({ area: "work", id: paneId }) : full ? toggleFullscreenPanel({ area: "work", id: paneId }) : setAppearance({ fillMode: !fill }))} className={`${CTRL_BTN} ${maxed || full || grown || fill ? "" : noGap ? ON_DEMAND_DIM : ON_DEMAND}`}>
-        {maxed || full || grown || fill ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+        {maxed || full || grown || fill ? <Minimize2 size={PANE_ICON} /> : <Maximize2 size={PANE_ICON} />}
       </button>}
       {/* 关闭 (owner 2026-10-21, §24.13): the pane closes, the agent keeps running in cutex; its workspace is remembered. */}
       <EffectButton effect={() => closeOf(paneId)} data-pane-collapse="" data-pane-close-keep="" data-tip={closeTip} aria-label={closeTip} extra={ON_DEMAND}>
@@ -615,7 +664,11 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
   // columns have the same ones (multi-window P3; 放回主窗口 is in ⋯).
   const controls = (rows: FoldedRow[]) => (!sessionId ? null : <PaneControls paneId={paneId} hostId={hostId} sessionId={sessionId} focused={focused} maxed={maxed} rows={rows} session={session ?? null} />);
   // Design 040 step 7: the project leads line 2 (on line 1 when the header has one line); a narrow column folds it into ⋯.
-  const project = info?.project && !folded.includes("project") ? <ProjectChip key="project" project={info.project} hostId={hostId} /> : null;
+  usePaAgentsVersion((s) => s.version);
+  const pa = sessionId ? paAgentOf(hostId, sessionId) : undefined;
+  const ownProject = !!pa && (!info?.project?.id || info.project.id === pa.coordinationProjectId);
+  const project = pa && ownProject ? <AssistantChip key="assistant" pa={pa} hostId={hostId} cwd={info?.cwd ?? ""} />
+    : info?.project && !folded.includes("project") ? <ProjectChip key="project" project={info.project} hostId={hostId} /> : null;
   const twoLines = !!session && titleTwoLines;
   // Online / offline / running are the avatar's (design 040 §3.1): green dot, grey, the ring.
   const runtime = session?.runtime;
@@ -655,20 +708,21 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
       )}
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <div data-conv-line="1" className="flex h-6 min-w-0 items-center gap-1.5">
-          <span data-conv-left="" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+          {/* One baseline for the words (name, role, 空闲 …; owner 2026-12-03); icon-only items centre on the line. */}
+          <span data-conv-left="" className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
           {session ? (
             <button
               data-side-nodrag
               data-conv-item="name"
               onClick={menu}
-              className="press flex min-w-0 shrink items-center gap-1 rounded-ctl px-0.5 hover:bg-hover"
+              className="press -ml-0.5 flex min-w-0 shrink items-baseline gap-1 rounded-ctl px-0.5 hover:bg-hover"
               data-tip={realNameTip(session) ? `${session.displayName}\n${t("info.realNameTip", { name: realAgentName(session) })}` : session.displayName}
             >
               <span className="truncate text-title">
                 <ScriptText text={session.displayName} />
               </span>
               {realNameTip(session) && !folded.includes("network") && <span className="max-w-48 shrink truncate text-meta text-subtle">{realAgentName(session)}</span>}
-              {!folded.includes("network") && <ChevronDown size={14} className="shrink-0 text-subtle" />}
+              {!folded.includes("network") && <ChevronDown size={14} className="shrink-0 self-center text-subtle" />}
             </button>
           ) : (
             <span className="min-w-0 truncate text-ui">
@@ -679,7 +733,9 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
             <Tag data-conv-item="role">{t("sidebar.director")}</Tag>
           )}
           {session && <AgentPauseTag hostId={hostId} sessionId={session.cutexSessionId} />}
+          {session && <ProjectPauseTag hostId={hostId} sessionId={session.cutexSessionId} />}
           {session && <RuntimeTag session={session} />}
+          {session && <HeaderSpeed hostId={hostId} session={session} />}
           {status}
           {retry && <span className="shrink-0 text-meta text-muted" role="status" data-testid="header-auto-retry-wait">{formatAutoRetryWait(t, retry)}</span>}
           {!twoLines && project}
@@ -690,7 +746,7 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
             {controls(rows)}
           </span>
         </div>
-        {session && twoLines && <LocationLine hostId={hostId} sessionId={session.cutexSessionId} cwd={info!.cwd} note={session.note ?? null} project={project} services={services} />}
+        {session && twoLines && <LocationLine hostId={hostId} sessionId={session.cutexSessionId} name={name} cwd={pa ? "" : info!.cwd} note={session.note ?? null} project={project} services={services} />}
       </div>
     </div>
   );
@@ -712,4 +768,9 @@ function convHeaderInfoMemo(sidebar: Parameters<typeof convHeaderInfo>[0], sessi
   const info = convHeaderInfo(sidebar, sessionId);
   lastInfo = [{ sidebar, sessionId, info }, ...lastInfo].slice(0, 8);
   return info;
+}
+
+/** ⚡ / ⚡⚡ beside the runtime tag while the agent runs at Fast / Ultrafast (owner 2026-12-02). */
+function HeaderSpeed({ hostId, session }: { hostId: string; session: import("@cutex-desktop/protocol").SessionResource }) {
+  return <span data-conv-item="speed" className="flex shrink-0 self-center"><SpeedMark speed={useAgentSpeed(hostId, session)} size={12} /></span>;
 }

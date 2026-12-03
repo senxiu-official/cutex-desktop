@@ -6,9 +6,8 @@
 // an owner-pool grant keeps 「沿用你的登录」 in the row itself (AGENTS.md: the grant UI says the tab keeps the logins).
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Hand, Info, Pause, Play } from "lucide-react";
+import { Eye, Hand, Info, Layers, Pause, Play } from "lucide-react";
 import type { BrowserAgentView } from "../../../../shared/browser";
-import { bridge } from "../../bridge";
 import { useI18n } from "../../i18n";
 import { confirmDialog } from "../../lib/contextMenu";
 import { useTrackOverlay } from "../../lib/openOverlays";
@@ -18,26 +17,21 @@ import { sidebarOf, useApp } from "../../store";
 import { Avatar } from "../../components/Avatar";
 import { btn } from "../../components/Button";
 import { browserErrorKey } from "./browserState";
-import { browserActivation } from "./activation";
+import { identityDisplayName, tabAgentLabel } from "./identityLabel";
 import { rememberGrant } from "./agentPicker";
 import { BrowserAgentPicker } from "./BrowserAgentPicker";
-import { browserCache } from "./browserCache";
-import { BrowserOwnerController, type BrowserOwnerScope } from "./browserOwnerUi";
+import type { BrowserOwnerScope } from "./browserOwnerUi";
+import { browserOwnerController as controller } from "./ownerController";
+import { useAgentHeldTabs } from "./heldTabs";
+import { showBrowserTab } from "./showTab";
 import { useBrowserControlSettings } from "./controlSettings";
-import { afterBrowserHostsDelivered, browserHostCurrent, useBrowserHostEpoch } from "./hosts";
+import { useBrowserHostEpoch } from "./hosts";
 import { useBrowserEnabled, useBrowserView } from "./tabs";
 import { GrantIdentityNote } from "./IdentityNotes";
+import { IdentityBadge } from "./IdentityBadge";
 import { useIdentity } from "./identities";
 
 interface ControlProps { hostId: string | null; tabKey: string }
-const controller = new BrowserOwnerController({
-  snapshot: scope => ({ enabled: browserActivation.get(), epoch: browserHostCurrent(scope.hostId, scope.epoch) ? scope.epoch : null,
-    view: browserCache.get(scope.hostId, scope.tabKey) }),
-  api: hostId => {
-    if (!bridge.browser) throw new Error("browser_unavailable");
-    return bridge.browser.forHost(hostId);
-  }, afterHostsDelivered: afterBrowserHostsDelivered,
-});
 
 function useControl({ hostId, tabKey }: ControlProps) {
   const { t } = useI18n();
@@ -109,6 +103,8 @@ function Row({ hostId, tabKey, link }: ControlProps & { link?: ReactNode }) {
   const live = state === "granted" || state === "operating";
   // 浏览器身份: an owner tab hands over the logins of its identity (named when it is not the default one).
   const identity = useIdentity(view?.pool !== "agent" ? view?.browserIdentityId : undefined);
+  // r308: 「小爱 · 工作邮箱」 — which identity the agent works in (owner, its own or a one-time one).
+  const label = tabAgentLabel(view, identity ? identityDisplayName(identity, t) : undefined, { own: t("browser.agentIds.own"), once: t("browser.agentIds.once"), t });
   return <div ref={ref} {...dataFlags(flags)} data-browser-maid-row="" data-browser-control={view?.control?.state ?? lease?.state ?? "none"}
     className="flex h-9 shrink-0 items-center gap-1.5 overflow-hidden border-b border-border px-2 text-meta">
     {link && <>{link}<span aria-hidden className="h-4 w-px shrink-0 bg-border" /></>}
@@ -127,11 +123,17 @@ function Row({ hostId, tabKey, link }: ControlProps & { link?: ReactNode }) {
         className={`flex min-w-0 shrink items-center gap-1.5 ${live ? "text-foreground" : "text-muted"}`}>
         {grantee ? <Avatar name={grantee.displayName} avatar={grantee.avatar} seed={grantee.cutexSessionId} size={16} /> : <Hand size={13} className="shrink-0 text-subtle" aria-hidden />}
         {state === "operating" && <span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" />}
-        <span className="min-w-0 truncate font-medium">{t(`browser.maid.${state}`, { name: lease.agentName })}</span>
+        {/* Owner 2026-12-02: a page main carries off screen says so (its card shows the live picture and 显示到前台). */}
+        <span className="min-w-0 truncate font-medium" data-browser-maid-background={live && view?.carrier === "background" ? "" : undefined}>
+          {t(live && view?.carrier === "background" ? "browser.maid.background" : `browser.maid.${state}`, { name: lease.agentName })}</span>
+        {label && <span data-browser-maid-identity="" className="flex min-w-0 shrink-[3] items-center gap-1 text-subtle" title={t("browser.label.tip", label)}>
+          <span aria-hidden>·</span>{identity && (identity.color || identity.look) && <IdentityBadge view={identity} size={14} />}<span className="min-w-0 truncate">{label.identity}</span>
+        </span>}
       </span>
       {/* Main granted it without the owner's click: say so in the row, not only behind ⓘ. */}
       {lease.auto && !flags.compact && <span data-browser-auto-grant={lease.auto} className="min-w-0 shrink-[2] truncate text-subtle"
         title={t("browser.claim.auto", { reason: t(`browser.claim.reason.${lease.auto}`) })}>{t("browser.claim.auto", { reason: t(`browser.claim.reason.${lease.auto}`) })}</span>}
+      {hostId && <HeldTabs hostId={hostId} tabKey={tabKey} sessionId={lease.sessionId} name={lease.agentName} compact={flags.compact} />}
       {state === "paused" && <button type="button" data-browser-resume className={ACTION} disabled={!canGrant} title={t("browser.owner.resume")} onClick={() => void resume()}>
         <Play size={12} aria-hidden />{!flags.tight && t("browser.owner.resume")}</button>}
       {live && <button type="button" data-browser-pause className={ACTION} title={t("browser.owner.pause")} aria-label={t("browser.owner.pause")} onClick={() => void pause()}>
@@ -141,18 +143,19 @@ function Row({ hostId, tabKey, link }: ControlProps & { link?: ReactNode }) {
     </>}
     <span className="min-w-0 flex-1" />
     {failed && <span role="alert" className="min-w-0 max-w-48 truncate text-danger" title={t(failed)}>{t(failed)}</span>}
-    {lease && state && <Details label={view?.pool !== "agent" && !flags.tight ? (identity && !identity.isDefault ? t("browser.identity.ownerLoginsOf", { name: identity.name }) : t("browser.maid.ownerLogins")) : null} hint={t(view?.pool === "agent" ? "browser.owner.loginAgent" : "browser.owner.loginOwner")}>
+    {lease && state && <Details label={view?.pool !== "agent" && !flags.tight ? (identity && !identity.isDefault ? t("browser.identity.ownerLoginsOf", { name: identityDisplayName(identity, t) }) : t("browser.maid.ownerLogins")) : null} hint={t(view?.pool === "agent" ? "browser.owner.loginAgent" : "browser.owner.loginOwner")}>
       <p className="mb-2 font-medium text-foreground">{t(`browser.owner.${state}`, { name: lease.agentName })}
         {lease.auto && <span className="ml-1.5 font-normal text-subtle">{t("browser.claim.auto", { reason: t(`browser.claim.reason.${lease.auto}`) })}</span>}</p>
       <p data-browser-login-note={view?.pool === "agent" ? "agent" : "owner"} className="leading-relaxed">{t(view?.pool === "agent" ? "browser.owner.loginAgent" : "browser.owner.loginOwner")}</p>
       {live && <p data-browser-cocontrol className="mt-2 leading-relaxed">{t("browser.ownerCapture")}</p>}
+      <p data-browser-held-hint className="mt-2 leading-relaxed">{t("browser.maid.heldHint")}</p>
       {failed && <p role="alert" className="mt-2 text-danger">{t(failed)}</p>}
     </Details>}
   </div>;
 }
 
 /** ⓘ (and, for an owner-pool grant, 「沿用你的登录」): the grant's details, opened deliberately. */
-function Details({ label, hint, children }: { label: string | null; hint: string; children: ReactNode }) {
+function Details({ label, hint, children, icon, data = "details", aria }: { label: string | null; hint: string; children: ReactNode; icon?: ReactNode; data?: string; aria?: string }) {
   const win = useOwnerWindow();
   const { t } = useI18n();
   const id = useId();
@@ -187,16 +190,50 @@ function Details({ label, hint, children }: { label: string | null; hint: string
     };
   }, [open, win]);
   return <>
-    <button ref={trigger} type="button" data-browser-control-details="" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
-      data-tip={hint} aria-label={label ? `${label} · ${t("browser.maid.details")}` : t("browser.maid.details")} onClick={() => setOpen(value => !value)}
+    <button ref={trigger} type="button" data-browser-control-details={data === "details" ? "" : data} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
+      data-tip={hint} aria-label={aria ?? (label ? `${label} · ${t("browser.maid.details")}` : t("browser.maid.details"))} onClick={() => setOpen(value => !value)}
       className={`flex h-6 min-w-0 shrink-0 items-center gap-1 rounded-ctl px-1.5 text-caption hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent ${label ? "bg-surface-2 text-muted" : "text-subtle"} ${open ? "bg-hover" : ""}`}>
-      {label && <span className="truncate" data-browser-owner-logins="">{label}</span>}<Info size={13} aria-hidden className="shrink-0" />
+      {icon}{label && <span className="truncate" data-browser-owner-logins={data === "details" ? "" : undefined}>{label}</span>}{!icon && <Info size={13} aria-hidden className="shrink-0" />}
     </button>
-    {open && createPortal(<div ref={panel} id={id} role="dialog" aria-modal="false" aria-label={t("browser.maid.details")} data-popover="" data-browser-control-panel="" style={place}
+    {open && createPortal(<div ref={panel} id={id} role="dialog" aria-modal="false" aria-label={aria ?? t("browser.maid.details")} data-popover="" data-browser-control-panel={data === "details" ? "" : data} style={place}
       className="float fixed z-[160] max-h-[calc(100vh-16px)] w-76 max-w-[calc(100vw-16px)] overflow-y-auto p-3 text-meta text-muted">
       {children}
     </div>, win.document.body)}
   </>;
+}
+
+/**
+ * 「持有 N 个标签」 (owner 2026-12-02: grants last across turns): every tab this agent holds on this host, each with 显示
+ * (brings it forward and puts the focus in the page) and 收回. Shown when the agent holds more than this tab or
+ * another of its tabs waits for the owner to show it.
+ */
+function HeldTabs({ hostId, tabKey, sessionId, name, compact }: { hostId: string; tabKey: string; sessionId: string; name: string; compact: boolean }) {
+  const { t } = useI18n();
+  const held = useAgentHeldTabs(hostId, sessionId);
+  const [failed, setFailed] = useState<ReturnType<typeof browserErrorKey> | null>(null);
+  const asking = held.some(view => view.tabKey !== tabKey && view.ownerNotices?.some(notice => notice.kind === "show"));
+  if (held.length < 2 && !asking) return null;
+  // A narrow card keeps the agent's name whole: the icon and the count only.
+  const label = compact ? String(held.length) : t("browser.maid.held", { count: held.length });
+  return <Details data="held" label={label} hint={t("browser.maid.heldTitle", { name })} aria={t("browser.maid.heldTitle", { name })}
+    icon={<Layers size={12} aria-hidden className={`shrink-0 ${asking ? "text-warn-text" : ""}`} />}>
+    <p className="mb-2 font-medium text-foreground">{t("browser.maid.heldTitle", { name })}</p>
+    <ul className="space-y-1" data-browser-held-list="">
+      {held.map(view => {
+        const asks = view.ownerNotices?.some(notice => notice.kind === "show");
+        return <li key={view.tabKey} data-browser-held-tab={view.tabKey} className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 flex-1 truncate text-foreground" title={view.url}>{view.title || view.url}</span>
+          {view.tabKey === tabKey ? <span className="shrink-0 text-subtle">{t("browser.maid.thisTab")}</span>
+            : <button type="button" data-browser-held-show="" className={`${ACTION} ${asks ? "text-accent" : ""}`} onClick={() => showBrowserTab(hostId, view.tabKey)}>
+              <Eye size={12} aria-hidden />{t(asks ? "browser.maid.asksShow" : "browser.maid.show")}</button>}
+          <button type="button" data-browser-held-revoke="" className={ACTION} title={t("browser.maid.revokeTab", { name })}
+            onClick={() => { setFailed(null); if (view.lease) void controller.revoke(hostId, view.tabKey, view.lease.leaseId).catch(reason => setFailed(browserErrorKey(reason))); }}>
+            {t("browser.maid.revoke")}</button>
+        </li>;
+      })}
+    </ul>
+    {failed && <p role="alert" className="mt-2 text-danger">{t(failed)}</p>}
+  </Details>;
 }
 
 /** The card's Maid 行; remounted per host connection, tab and guest so no state crosses pages. */

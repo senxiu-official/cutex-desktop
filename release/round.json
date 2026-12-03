@@ -1,0 +1,8 @@
+{
+  "release": "r308",
+  "targets": {
+    "cutex": "0.2.7",
+    "desktop": "0.2.11",
+    "mobile": "0.1.0"
+  }
+}

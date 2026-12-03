@@ -215,7 +215,7 @@
     {
       "code": "queue_input_already_submitted",
       "details": {},
-      "expectedKind": "changed",
+      "expectedKind": "gone",
       "locations": [
         {
           "path": "src/management/v2/server.rs",
@@ -239,7 +239,7 @@
     {
       "code": "queue_item_not_found",
       "details": {},
-      "expectedKind": "changed",
+      "expectedKind": "gone",
       "locations": [
         {
           "path": "src/management/v2/server.rs",

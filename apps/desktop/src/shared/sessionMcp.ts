@@ -5,6 +5,8 @@
 // next launch (`appliesOn`). What is actually connected now is not in these routes: the desktop shows
 // the last native `mcpServer/startupStatus/updated` it saw on the agent's stream.
 
+import { parseAttachments, type RegisteredMcpAttachment, type RegisteredMcpRefusal } from "./registeredMcp";
+
 export const SCOPED_MCP_FEATURE = "scoped-mcp";
 export const MCP_STARTUP_STATUS_METHOD = "mcpServer/startupStatus/updated";
 
@@ -35,6 +37,11 @@ export interface AgentMcpView {
   /** cutex's word for when a change applies ("next launch"). */
   appliesOn: string | null;
   servers: AgentMcpServer[];
+  /** 外部 MCP attached to this agent (cutex `registered-mcp`; empty on an older cutex). Their materialized servers
+   *  (`serverName`) also appear in `servers`; the dialog lists them in their own section instead. */
+  registered: RegisteredMcpAttachment[];
+  /** Attached services cutex will not launch (a same-named server wins). */
+  registeredRefusals: RegisteredMcpRefusal[];
 }
 
 /** `code`: cutex error (`revision_conflict`, `invalid_mcp_config`, `session_not_found`, …), `unsupported`, `unreachable`. */
@@ -76,6 +83,7 @@ export function agentMcpView(sessionId: string, scope: unknown, effective: unkno
     agentServers: s.servers && typeof s.servers === "object" ? Object.keys(s.servers as object) : [],
     appliesOn: typeof e.appliesOn === "string" ? e.appliesOn : null,
     servers,
+    ...parseAttachments(effective),
   };
 }
 

@@ -1,10 +1,11 @@
 // 新建 Profile step ⑤: name and colour (自动 = cutex / the desktop pick by provider, as for any Profile
-// without one), then the summary line with 取消 / 创建.
+// without one; the shared range and a custom colour, as Profile → 外观), then the summary line with 取消 / 创建.
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { useI18n } from "../../../i18n";
 import { inkOn, PROFILE_COLORS } from "../../../lib/profileLook";
 import { Button, SettingRow, TextInput } from "../Form";
+import { ColorChoices } from "../../ColorChoices";
 
 function Swatch({ color, selected, title, onClick, children }: { color: string; selected: boolean; title: string; onClick(): void; children?: ReactNode }) {
   return (
@@ -30,14 +31,12 @@ export function NameStep({ name, onName, color, onColor, placeholder }: { name: 
         <TextInput label={t("newProfile.name.label")} value={name} onChange={onName} placeholder={placeholder} />
       </SettingRow>
       <SettingRow agents="none" source="host" label={t("newProfile.color.label")}>
-        <div className="flex flex-wrap items-center gap-2" data-new-profile-colors="">
-          <Swatch color="var(--surface-2)" selected={color === null} title={t("newProfile.color.auto")} onClick={() => onColor(null)}>
-            <span className="text-caption font-semibold text-muted">A</span>
-          </Swatch>
-          <span className="mx-0.5 h-4 w-px bg-border" />
-          {PROFILE_COLORS.map((c) => (
-            <Swatch key={c} color={c} selected={color === c} title={c} onClick={() => onColor(c)} />
-          ))}
+        {/* The same range as Profile → 外观 (components/ColorChoices): 自动, the shared swatches, a custom colour. */}
+        <div data-new-profile-colors="">
+          <ColorChoices value={color} fallback={PROFILE_COLORS[0]} onChange={(c) => onColor(c)}
+            leading={<Swatch color="var(--surface-2)" selected={color === null} title={t("newProfile.color.auto")} onClick={() => onColor(null)}>
+              <span className="text-caption font-semibold text-muted">A</span>
+            </Swatch>} />
         </div>
       </SettingRow>
     </>

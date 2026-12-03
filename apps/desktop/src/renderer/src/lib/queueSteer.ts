@@ -1,7 +1,7 @@
 import { captureDebugError } from "./debugState";
 // Queue tray 插入 / 立即发送 on cutex with queue-steer (r223): main uses the atomic
 // `cutex/userInput/queue/steer`; its refusals arrive as `queue_steer_refused:` messages.
-import { parseQueueSteerError, type QueueSteerErrorKind } from "../../../shared/queueSteer";
+import { parseQueueSteerError, STEER_BUSY_DETAIL, type QueueSteerErrorKind } from "../../../shared/queueSteer";
 import { parseQueueMergeError, type QueueMergeErrorKind } from "../../../shared/queueMerge";
 import type { MessageKey } from "../i18n";
 
@@ -37,6 +37,7 @@ const KEYS: Record<QueueSteerErrorKind, MessageKey> = {
   sessionOffline: "queue.steer.sessionOffline",
   outcomeUnknown: "queue.steer.outcomeUnknown",
   changed: "queue.steer.changed",
+  gone: "queue.steer.gone",
 };
 
 /**
@@ -56,13 +57,17 @@ export interface SteerNoticeContext {
 export function queueSteerNotice(message: string, t: (key: MessageKey, vars?: Record<string, string | number>) => string, ctx: SteerNoticeContext = {}): string | null {
   const parsed = parseQueueSteerError(message);
   if (!parsed) return null;
+  // A 插话 asked again for ~15 s (lib/steerRetries) and still refused as busy.
+  if (parsed.kind === "hostBusy" && parsed.detail.startsWith(STEER_BUSY_DETAIL)) return t("queue.steer.busyGaveUp");
   if (ctx.images && ctx.imageSteering === "unsupported" && (parsed.kind === "runtimeNoSteer" || parsed.kind === "runtimeRefused")) return t("queue.steer.imageUnsupported");
   return t(KEYS[parsed.kind]);
 }
 
 /** The backend's words a queue-steer refusal carried (native refusal / unknown outcome), for a 详情 tooltip; "" = none. */
 export function queueSteerRaw(message: string): string {
-  return parseQueueSteerError(message)?.detail ?? "";
+  const parsed = parseQueueSteerError(message);
+  // A busy refusal's detail is main's wait hint, not the backend's words.
+  return parsed && parsed.kind !== "hostBusy" ? parsed.detail : "";
 }
 
 const MERGE_KEYS: Record<Exclude<QueueMergeErrorKind, "kept">, MessageKey> = {

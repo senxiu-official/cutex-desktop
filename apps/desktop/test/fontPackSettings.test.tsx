@@ -89,22 +89,24 @@ describe("font picker previews", () => {
   });
 });
 
-describe("中文字体包 card", () => {
-  it("lists the four families with weights, size and status, and the two buttons", async () => {
-    const host = await mount(h(section.FontPackSection));
+describe("中文字体包 row", () => {
+  it("one row in the 字体 card: status and size, 删除 once any is installed, the two links", async () => {
+    const host = await mount(h(section.FontPackRow));
     const html = host.innerHTML;
+    expect(host.querySelector("#settings-fontPack")).not.toBeNull();
     expect(html).toContain("appearance.fontPack.import");
     expect(html).toContain("appearance.fontPack.openFolder");
-    expect([...host.querySelectorAll("[data-font-pack]")].map((e) => e.getAttribute("data-font-pack"))).toEqual(["swei-spring-sugar", "swei-b2-sugar", "swei-spring", "zhuque-fangsong"]);
-    expect(html).toContain("appearance.fontPack.detail(400 / 500 / 700,");
-    expect([...host.querySelectorAll("[data-font-pack-status]")].map((e) => e.getAttribute("data-font-pack-status"))).toEqual(["imported", "missing", "missing", "missing"]);
+    expect(host.querySelector("[data-font-pack-status]")!.getAttribute("data-font-pack-status")).toBe("partial");
+    expect(html).toContain("appearance.fontPack.removeShort");
+    // No list of families any more.
+    expect(host.querySelectorAll("[data-font-pack]")).toHaveLength(0);
   });
 
   it("is absent without the bridge (owner alert window, plain browser)", () => {
     const saved = (g.cutex as { fontPack?: unknown }).fontPack;
     delete (g.cutex as { fontPack?: unknown }).fontPack;
     try {
-      expect(renderToStaticMarkup(h(section.FontPackSection))).toBe("");
+      expect(renderToStaticMarkup(h(section.FontPackRow))).toBe("");
     } finally {
       (g.cutex as { fontPack?: unknown }).fontPack = saved;
     }

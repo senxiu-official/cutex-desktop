@@ -16,15 +16,21 @@ export const MEDIA_GRACE_MS = 10 * 60_000;
 // `bgplay`: an owner tab ticked 后台播放 (bgplay.ts), held until unticked.
 type HoldReason = "lease" | "media" | "cache" | "watch" | "bgplay";
 
-/** The Body's one shell hold for three reasons: the agent lease (counted), media and the service view cache (uncapped;
- * viewCache.ts keeps its own limit). Returns held-after. */
+/** The Body's one shell hold for its reasons: the agent lease (counted), media, the service view cache, the watched
+ * WhatsApp tab and 后台播放 (uncapped; viewCache.ts keeps its own limit). Returns held-after.
+ * A reason set to the value it already has changes nothing: a Body mounting with every reason off must not release a
+ * hold it never took — the pre-hold side.openHeld takes for an agent's browser_open while its card is off screen
+ * (2026-11-29: `watch` / `bgplay` effects ran keepMounted(false) on mount, the card unmounted before its first open,
+ * and every off-screen agent open failed with target_closed at mount_wait). */
 export function createHoldReasons(keepMounted: (hold: boolean) => boolean, markUncapped: (on: boolean) => void) {
   const on: Record<HoldReason, boolean> = { lease: false, media: false, cache: false, watch: false, bgplay: false };
+  let held = false;
   return {
     set(reason: HoldReason, hold: boolean): boolean {
+      if (on[reason] === hold) return held;
       on[reason] = hold;
       markUncapped(on.media || on.cache || on.watch || on.bgplay);
-      return keepMounted(on.lease || on.media || on.cache || on.watch || on.bgplay);
+      return (held = keepMounted(on.lease || on.media || on.cache || on.watch || on.bgplay));
     },
   };
 }

@@ -2,13 +2,10 @@ import type { UpgradeTreeParty } from "./upgradeTypes";
 import { useI18n } from "../../i18n";
 // Small pieces shared by the delegation-upgrade surfaces (tree rows, members, the archive dialog).
 import { Avatar } from "../../components/Avatar";
-import { agentIndex } from "../../lib/agentLook";
-import { useApp } from "../../store";
 
-/** An agent's avatar (its stored picture when the store knows it), drawn like the 委托 list's parties. */
+/** An agent's avatar (its own, from lib/agentAvatar via Avatar's fallback), drawn like the 委托 list's parties. */
 export function AgentAvatar({ id, name, size = 16 }: { id: string; name: string; size?: number }) {
-  const avatar = useApp((s) => agentIndex(s).get(id)?.session.avatar ?? null);
-  return <Avatar name={name} avatar={avatar} seed={id} size={size} />;
+  return <Avatar name={name} seed={id} size={size} />;
 }
 
 /** An agent as [avatar] name; plain text (no link), `title` = name and host. */

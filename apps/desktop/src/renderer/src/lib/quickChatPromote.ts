@@ -9,7 +9,7 @@ import { formalNameProblem } from "../../../shared/agentRename";
 import { QUICK_CHAT_PROMOTE_FEATURE, type PromoteDone, type PromoteError, type PromoteRequest } from "../../../shared/quickChatPromote";
 import { featuresOf, hostApi, sidebarOf, useApp } from "../store";
 import { isOwnerFeatures } from "../../../shared/users";
-import { isQuickChat } from "./sidebar";
+import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
 
 /** Offered for an active quick chat on a host with the capability, to the owner only. */
 export function promoteOffered(features: ReadonlySet<string>, session: SessionResource, host: Parameters<typeof isQuickChat>[1]): boolean {

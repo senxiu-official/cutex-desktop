@@ -6,6 +6,7 @@ import { useUiPrefs } from "./prefs";
 import { useSideRegistry } from "./sideComponents";
 import { fitLaunchers, splitLaunchers } from "./sideLaunchers";
 import { launchable, type Launchable } from "./sideMenus";
+import { useShelfActions } from "./shelfActions";
 import { sharedResizeObserver } from "./resizeHub";
 
 /** Width of one launcher button incl. its gap (h-7 w-7 + gap-0.5). */
@@ -16,6 +17,7 @@ export const TITLE_MIN = 240;
 /** Launchable components, pinned (title bar) and the rest (＋ menu only), each by `launcher.order`. */
 export function useLaunchers(): { pinned: Launchable[]; others: Launchable[] } {
   useSideRegistry(); // components come and go
+  useShelfActions((s) => s.actions); // and the modules' Shelf actions
   // A launcher's params follow the selected agent (e.g. only with a workspace).
   useApp((s) => s.selectedId);
   useApp((s) => s.sidebar);

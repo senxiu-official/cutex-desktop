@@ -28,7 +28,10 @@ import { anchoredCells, clampSize, colsFor, defaultCells, deriveCells, firstFree
 import { useDeskCover } from "./deskCover";
 import { setDeskDropTarget, useDeskDropHint, withIconOnDesk, type DeskSpot } from "./deskDrop";
 import { useColorScheme, useReducedMotion, useTicker } from "./deskEnv";
-import { useHomeSource } from "./hooks";
+import { useDeskBackdrop, useHomeSource } from "./hooks";
+import { inkStyle, useBarInks, useDeskInks } from "./deskInk";
+import { effectiveInk, prefOf, readInk, withInk, withPref, type WidgetInkPref, type WidgetLook } from "./ink";
+import { WidgetInkSettings } from "./InkSettings";
 import { isOnDesk, pinId, sizeOf as pinSizeOf, withDeskIconSize, withoutDeskIcon } from "./model";
 import { openFailedText, openPin } from "./open";
 import { setHomeEditing, useHomeEdit } from "./store";
@@ -71,8 +74,6 @@ export function openWidgetSettings(id: string | null): void {
 /** The pop-over's width and the room between it and its widget. */
 const POP_W = 360;
 const POP_GAP = 12;
-/** While arranging, the widgets move down from under the arranging bar (its height and a little room). */
-const ARRANGE_TOP = 44;
 
 function useKinds(): readonly Kind[] {
   const all = useSlot("desktop.widget");
@@ -178,6 +179,9 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
   const sel = useDeskUi((s) => s.sel);
   const theme = useColorScheme();
   const reducedMotion = useReducedMotion();
+  // The text colour on the background (owner 2026-12-02, ./ink): the home document's choice; 自动 per widget.
+  const ink = useMemo(() => readInk(doc), [doc]);
+  const backdrop = useDeskBackdrop();
   const kindItems = useMemo(() => kinds.map((k) => k.item), [kinds]);
   const desk = useMemo(() => currentDesk(doc, kindItems), [doc, kindItems]);
   const [mods, setMods] = useState<Record<string, readonly WidgetInstanceRef[]>>({});
@@ -482,12 +486,26 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
     if (s.kind === "agent") return t("home.desk.from.agent", { name: inst.title });
     return t("home.desk.from.module", { name: t(inst.kind.item.titleKey) });
   };
+  // One widget's own look and colours (./ink; the clock accent of the first version is copied onto each clock first).
+  const savePref = (inst: Instance, pref: WidgetInkPref) => {
+    const kind = inst.kind.item.id;
+    const siblings = instances.filter((i) => i.kind.item.id === kind).map((i) => i.id);
+    void update((d) => withInk(d, withPref(readInk(d), inst.id, kind, siblings, pref)));
+  };
   const widgetMenu = (inst: Instance): MenuEntry[] => {
     const presets = unitSizesOf(inst.kind.item.size).presets;
+    const pref = prefOf(ink, inst.id, inst.kind.item.id);
+    const looks: (WidgetLook | undefined)[] = [undefined, "card", "bare"];
     return [
       { label: sourceLine(inst), note: true, disabled: true, onSelect: () => {} },
-      inst.kind.item.settings?.length && {
-        label: t("home.desk.settings"),
+      // 外观 (owner 2026-12-02): a card widget with or without its card, right here; the rest in its settings.
+      ((inst.kind.item.shape ?? "card") === "card" || inst.kind.item.id === TILE_WIDGET) && {
+        label: t("home.ink.look"),
+        submenu: looks.map((look) => ({ label: look ? t(look === "card" ? "home.ink.look.card" : "home.ink.look.bare") : t("home.ink.followLook", { look: t(ink.look === "card" ? "home.ink.look.card" : "home.ink.look.bare") }), checked: pref.look === look, onSelect: () => savePref(inst, { ...pref, look }) })),
+        onSelect: () => {},
+      },
+      {
+        label: t(inst.owner && inst.kind.item.settings?.length ? "home.desk.settings" : "home.ink.widgetMenu"),
         icon: <Settings2 size={14} />,
         onSelect: () => openWidgetSettings(inst.id),
       },
@@ -539,6 +557,9 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
   const hiddenNote = view && view.hidden > 0 ? { left: view.from * PITCH, top: 0, height: PITCH - 16, lineHeight: `${PITCH - 16}px` } : null;
   const height = Math.max(240, bottom) + (arranging ? 160 : 8);
   const draggedRaw = preview?.raw;
+  const inks = useDeskInks(area, backdrop, theme, ink, `${width}
+${JSON.stringify(at)}`);
+  useBarInks(area, inks.bars, theme);
   const gridW = layout ? spanPx(layout.cols) : 0;
   const popId = useDeskUi((s) => s.settings);
   const popInst = popId ? byId.get(popId) : undefined;
@@ -546,7 +567,7 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
   // Beside the widget: on its right when there is room in the grid, else on its left (never off the grid's left edge).
   const popLeft = popBox ? (popBox.x + popBox.w + POP_GAP + POP_W <= gridW ? popBox.x + popBox.w + POP_GAP : Math.max(0, popBox.x - POP_GAP - POP_W)) : 0;
   return (
-    <div ref={area} className={`desk-area relative w-full ${arranging ? "desk-arranging" : ""}`} style={{ height, marginTop: arranging ? ARRANGE_TOP : 0 }} data-desk-band={layout?.band} data-desk-how={layout?.how} data-desk-width={width} data-desk-cols={layout?.cols}>
+    <div ref={area} className={`desk-area relative w-full ${arranging ? "desk-arranging" : ""}`} style={{ height, ...inkStyle({ mode: ink.mode, color: ink.color, accent: null }) }} data-ink={inks.base} data-desk-band={layout?.band} data-desk-how={layout?.how} data-desk-width={width} data-desk-cols={layout?.cols}>
       {/* The unit grid, centred in the width; its dots show while arranging. */}
       <div ref={grid} className="desk-grid absolute top-0 bottom-0" style={{ left: Math.max(0, Math.floor((width - gridW) / 2)), width: gridW }}>
       {arranging && <div className="desk-cells" aria-hidden />}
@@ -563,19 +584,30 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
         const lifted = preview?.id === inst.id;
         const r = lifted && draggedRaw ? draggedRaw : r0;
         const shape = inst.kind.item.shape ?? "card";
-        const style: CSSProperties = { left: r.x, top: r.y, width: r.w, height: r.h, ...(shape === "path" && inst.kind.item.clipPath ? { clipPath: inst.kind.item.clipPath } : {}) };
+        // Its look and colours (./ink: the desktop's, or its own); a card may go without its card (data-look="bare").
+        // A wide / large tile (听书 …) holds a card of its own: it takes the look too.
+        const lookable = shape === "card" || inst.kind.item.id === TILE_WIDGET;
+        const eff = effectiveInk(ink, inst.id, inst.kind.item.id, lookable ? "card" : shape);
+        const bare = shape === "bare" || eff.look === "bare";
+        const wInk = inks.widgets[inst.id];
+        const style: CSSProperties = { left: r.x, top: r.y, width: r.w, height: r.h, ...(shape === "path" && inst.kind.item.clipPath ? { clipPath: inst.kind.item.clipPath } : {}), ...inkStyle(eff) };
         return (
           <div
             key={inst.id}
             data-desk-widget={inst.id}
             data-desk-kind={inst.kind.item.id}
             data-shape={shape}
+            data-look={lookable ? eff.look : undefined}
+            data-ink={wInk?.tone ?? inks.base}
+            data-ink-side={wInk?.side}
+            data-ink-plate={bare && wInk?.plate ? (wInk.side ?? wInk.tone) : undefined}
+            data-accent={eff.accent ? "" : undefined}
             data-desk-selected={arranging && sel === inst.id ? "" : undefined}
             data-desk-lifted={lifted ? "" : undefined}
             tabIndex={arranging ? 0 : -1}
             role={arranging ? "button" : undefined}
             aria-label={arranging ? t("home.desk.itemLabel", { name: t(inst.kind.item.titleKey), w: Math.round(r.w), h: Math.round(r.h), x: Math.round(r.x), y: Math.round(r.y) }) : undefined}
-            className={`desk-widget absolute ${SHAPE_CLASS[shape] ?? ""} ${reducedMotion || lifted ? "desk-still" : ""}`}
+            className={`desk-widget absolute ${shape === "card" && eff.look === "bare" ? "" : (SHAPE_CLASS[shape] ?? "")} ${reducedMotion || lifted ? "desk-still" : ""}`}
             style={style}
             onPointerDown={(e) => begin(e, inst.id, "move")}
             onFocus={() => arranging && selectWidget(inst.id)}
@@ -601,7 +633,7 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
       )}
       {arranging && sel && at[sel] && byId.get(sel) && !preview && (
         <>
-          {(byId.get(sel)!.kind.item.shape ?? "card") !== "card" && <div className="desk-boxmark" style={{ left: at[sel]!.x, top: at[sel]!.y, width: at[sel]!.w, height: at[sel]!.h }} />}
+          {((byId.get(sel)!.kind.item.shape ?? "card") !== "card" || effectiveInk(ink, sel, byId.get(sel)!.kind.item.id, "card").look === "bare") && <div className="desk-boxmark" style={{ left: at[sel]!.x, top: at[sel]!.y, width: at[sel]!.w, height: at[sel]!.h }} />}
           {byId.get(sel)!.kind.item.size.resizable !== false && (
             <span
               data-desk-resize={sel}
@@ -627,7 +659,7 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
           <span>{t(m.swap ? "home.desk.swappedHere" : "home.desk.movedHere", { name: t((byId.get(m.id)?.kind.item.titleKey ?? "home.desk.widget") as MessageKey) })}</span>
         </div>
       ))}
-      {popInst && popBox && popInst.owner && popInst.kind.item.settings?.length ? (
+      {popInst && popBox ? (
         <div className="shell-card desk-pop absolute flex max-h-[70vh] flex-col overflow-hidden" style={{ left: popLeft, top: popBox.y, width: POP_W }} data-home-widget-pop={popInst.kind.item.id} onPointerDown={(e) => e.stopPropagation()}>
           <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-4">
             <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{t("home.desk.settingsOf", { name: t(popInst.kind.item.titleKey) })}</h3>
@@ -637,7 +669,19 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4 text-ui/[inherit]">
             <p className="mb-2 text-meta/[inherit] text-subtle">{sourceLine(popInst)}</p>
-            <WidgetSettingsForm fields={popInst.kind.item.settings} settings={popInst.settings} onChange={settingsFor(popInst.id)} />
+            {/* Its look and colours (every widget), then its own settings (the owner's instances of a kind with a form). */}
+            <WidgetInkSettings
+              pref={prefOf(ink, popInst.id, popInst.kind.item.id)}
+              card={(popInst.kind.item.shape ?? "card") === "card" || popInst.kind.item.id === TILE_WIDGET}
+              bare={(popInst.kind.item.shape ?? "card") !== "card" || effectiveInk(ink, popInst.id, popInst.kind.item.id, "card").look === "bare"}
+              desk={ink}
+              onChange={(pref) => savePref(popInst, pref)}
+            />
+            {popInst.owner && popInst.kind.item.settings?.length ? (
+              <div className="mt-4 border-t border-border/60 pt-3">
+                <WidgetSettingsForm fields={popInst.kind.item.settings} settings={popInst.settings} onChange={settingsFor(popInst.id)} />
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}

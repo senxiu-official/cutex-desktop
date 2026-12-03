@@ -8,12 +8,15 @@ import { useEffect, useMemo, useRef } from "react";
 import { create } from "zustand";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import type { ProjectSummary } from "@cutex-desktop/protocol";
-import { PA_CHANGED_EVENT, type PaAssistant, type PaRequest, type PaSeat, type PaView } from "../../../../shared/personalAssistants";
+import { PA_OWNER_SETTINGS_CHANGED_EVENT } from "../../../../shared/personalAssistantsPhase1";
+import { defaultAssistantChanged } from "./defaultAssistant";
+import { PA_CHANGED_EVENT, SCHEDULES_CHANGED_EVENT, type PaAssistant, type PaRequest, type PaSeat, type PaView } from "../../../../shared/personalAssistants";
 import { useConnectedHostData } from "../../lib/hostLists";
 import type { HostLook } from "../../lib/hostScope";
-import { paErrorCode, paFeatures, PERSONAL_ASSISTANTS_FEATURE, type PaHostFeatures } from "../../lib/personalAssistants";
+import { capabilityOn, paErrorCode, paFeatures, PERSONAL_ASSISTANTS_FEATURE, type PaHostFeatures } from "../../lib/personalAssistants";
 import { bridge, cleanIpcMessage } from "../../bridge";
-import { onPaChanged, POLL_MS, refreshHost, usePa, type HostPa } from "../../lib/personalAssistantStore";
+import { onPaChanged, onPaFoldersChanged, onSchedulesChanged, POLL_MS, refreshHost, usePa, type HostPa } from "../../lib/personalAssistantStore";
+import { PA_FOLDERS_CHANGED_EVENT } from "../../../../shared/personalAssistantsPhase1";
 import { useHostScope } from "../../lib/useHostScope";
 
 export interface PaHost {
@@ -57,7 +60,8 @@ export function usePaHosts(): PaHost[] {
         supported: !!d?.features.has(PERSONAL_ASSISTANTS_FEATURE),
         features: paFeatures(d?.features),
         featureSet: d?.features,
-        projects: (sidebar?.projects?.projects ?? []).filter((p) => p.lifecycle !== "archived"),
+        // Without the assistants' own coordination projects (r299 `pa-<id>-home`): never a project to manage or pick.
+        projects: (sidebar?.projects?.projects ?? []).filter((p) => p.lifecycle !== "archived" && !(pa[look.id]?.assistants ?? []).some((a) => a.coordinationProjectId === p.project_id)),
         names,
       };
     });
@@ -100,6 +104,9 @@ export function usePaChangeEvents(): void {
     if (!unsubscribe) {
       unsubscribe = bridge.on("hostEvent", ({ hostId, envelope }) => {
         if (envelope.cutex?.method === PA_CHANGED_EVENT) onPaChanged(hostId, envelope.cutex.params);
+        else if (envelope.cutex?.method === PA_FOLDERS_CHANGED_EVENT) onPaFoldersChanged(hostId);
+        else if (envelope.cutex?.method === SCHEDULES_CHANGED_EVENT) onSchedulesChanged(hostId);
+        else if (envelope.cutex?.method === PA_OWNER_SETTINGS_CHANGED_EVENT) defaultAssistantChanged(hostId);
       });
     }
     return () => {
@@ -116,6 +123,24 @@ export function usePaChangeEvents(): void {
 export function projectSeat(host: PaHost | undefined, projectId: string): PaSeat | undefined {
   const p = host?.projects.find((x) => x.project_id === projectId);
   return p ? { sessionId: p.director_cutex_session_id ?? null, epoch: p.authority_epoch } : undefined;
+}
+
+/** r303 request results an assistant's host shows (lib/personalAssistants capabilityOn; older hosts: none). */
+export interface PaRequestCaps {
+  evidence: boolean;
+  outcomes: boolean;
+  verification: boolean;
+  stops: boolean;
+  followup: boolean;
+}
+const REQUEST_CAPS = ["requestAcceptanceEvidence", "requestReportOutcomes", "requestVerification", "requestStopReceipts", "requestFollowup"] as const;
+export function usePaRequestCaps(hostId: string, assistantId: string): PaRequestCaps {
+  // One number from the store (a fresh object per read would re-render every row).
+  const bits = usePa((s) => {
+    const v = s.byHost[hostId]?.views[assistantId];
+    return REQUEST_CAPS.reduce((n, key, i) => n | (capabilityOn(v?.capabilities, key, v?.fromList ?? false) ? 1 << i : 0), 0);
+  });
+  return useMemo(() => ({ evidence: !!(bits & 1), outcomes: !!(bits & 2), verification: !!(bits & 4), stops: !!(bits & 8), followup: !!(bits & 16) }), [bits]);
 }
 
 /** Moves when the store's ticks of these areas of this assistant move (open cards read again). */
@@ -205,6 +230,9 @@ const FORBIDDEN = new Set(["assistant_required", "director_required", "owner_req
 /** Refusals with their own plain sentence. */
 const PLAIN: Readonly<Record<string, import("../../i18n").MessageKey>> = {
   open_request_limit: "personal-assistants.error.limit",
+  request_stop_pending: "personal-assistants.results.editStopPending",
+  assistant_runtime_stop_required: "personal-assistants.error.runtimeStop",
+  assistant_name_collision: "personal-assistants.error.nameCollision",
   full_owner_native_confirmation_required: "personal-assistants.error.fullOwnerNative",
   destination_scope_required: "personal-assistants.error.destinationScope",
   body_too_large: "personal-assistants.error.bodyTooLarge",
@@ -214,6 +242,28 @@ const PLAIN: Readonly<Record<string, import("../../i18n").MessageKey>> = {
   director_changed: "personal-assistants.error.directorChanged",
   confirmation_stale: "personal-assistants.error.confirmationStale",
   provisioning_in_progress: "personal-assistants.error.provisioning",
+  invalid_timezone: "personal-assistants.error.timezone",
+  approval_rules_full: "personal-assistants.error.approvalRulesFull",
+  project_scope_folder_unknown: "personal-assistants.error.folderUnknown",
+  project_rule_role_required: "personal-assistants.error.ruleRole",
+  duplicate_rule_id: "personal-assistants.error.duplicateRule",
+  scope_too_large: "personal-assistants.error.tooManyRules",
+  project_rules_preview_required: "personal-assistants.error.previewRequired",
+  project_rules_upgrade_required: "personal-assistants.error.upgradeRequired",
+  project_rules_rollback_review_required: "personal-assistants.error.rollbackReview",
+  project_rules_rollback_snapshot_unavailable: "personal-assistants.error.rollbackSnapshot",
+  assistant_lifecycle_locked: "personal-assistants.error.lifecycleLocked",
+  // r308 cross-host requests (pa_request_prepare / pa_request_revise refusals).
+  destination_scope_unconfirmed: "personal-assistants.error.destinationScopeUnconfirmed",
+  destination_scope_stale: "personal-assistants.error.destinationScopeStale",
+  project_outside_scope: "personal-assistants.error.projectOutsideScope",
+  grant_replaced: "personal-assistants.error.grantReplaced",
+  // r308 owner decisions on remote cards (cross-host/request-decision).
+  observe_only: "personal-assistants.error.observeOnly",
+  scope_changed: "personal-assistants.error.scopeChanged",
+  outside_scope: "personal-assistants.error.projectOutsideScope",
+  owner_proof_invalid: "personal-assistants.error.ownerProof",
+  peer_offline: "personal-assistants.error.peerOffline",
 };
 /** A refusal code in plain words (a run's refusal too), or null when the app has none for it. */
 export function paCodeText(code: string | null, t: T): string | null {
@@ -223,9 +273,47 @@ export function paCodeText(code: string | null, t: T): string | null {
   if (FORBIDDEN.has(code)) return t("personal-assistants.error.forbidden");
   return null;
 }
+/**
+ * A failure in plain words where the app knows its code, else null with cutex's own text as `detail` (for an ⓘ, never
+ * the visible line: audit 2026-12-01, cross-host cards showed internal codes).
+ */
+export function paKnownError(error: unknown, t: T): { text: string | null; detail: string } {
+  return { text: paCodeText(paErrorCode(error), t), detail: cleanIpcMessage(error instanceof Error ? error.message : String(error)) };
+}
 /** A refusal in plain words where the app knows it; cutex's own text otherwise. */
 export function paErrorText(error: unknown, t: T): string {
   const plain = paCodeText(paErrorCode(error), t);
   if (plain) return plain;
   return cleanIpcMessage(error instanceof Error ? error.message : String(error));
+}
+
+/**
+ * One request as this app last read it (any host: an assistant's requests live on its own host, the Director may be
+ * elsewhere), or null when not read here (not among the newest read, another owner's, or the host is unreadable).
+ * Reads the conversation's host once when nothing of it has been read yet; changes arrive with usePaChangeEvents.
+ */
+export function usePaRequestRecord(hostId: string, assistantId: string, requestId: string): PaRequest | null {
+  // Never read before (a failed read keeps its error: no retry loop; the page or a change event reads again).
+  const unread = usePa((s) => !s.byHost[hostId]?.loadedAt && !s.byHost[hostId]?.loading && !s.byHost[hostId]?.error);
+  useEffect(() => {
+    if (unread) void refreshHost(hostId);
+  }, [unread, hostId]);
+  return usePa((s) => {
+    for (const h of Object.values(s.byHost)) {
+      const found = h.requests[assistantId]?.find((r) => r.id === requestId);
+      if (found) return found;
+    }
+    return null;
+  });
+}
+
+/** The assistant's configured name (Settings of the assistant, any host read here), or null when not read here. */
+export function usePaAssistantName(assistantId: string): string | null {
+  return usePa((s) => {
+    for (const h of Object.values(s.byHost)) {
+      const a = h.assistants.find((x) => x.id === assistantId);
+      if (a?.config.name) return a.config.name;
+    }
+    return null;
+  });
 }

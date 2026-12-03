@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { IMAGE_SOURCE_MAX_BYTES } from "./imageShrink";
 import {
   isPng,
   LAUNCH_ART_FILES,
@@ -64,11 +65,23 @@ export async function readLaunchArtFile(path: string, maxBytes = LAUNCH_ART_MAX_
   }
 }
 
+/** Re-encodes an oversized PNG under `maxBytes` (main/imageShrink.ts); null = it cannot. */
+export type ShrinkLaunchArt = (bytes: Buffer, maxBytes: number) => Buffer | null;
+
 export class LaunchArtStore {
   constructor(
     private readonly dir: string,
     private readonly maxBytes = LAUNCH_ART_MAX_BYTES,
+    private readonly shrink: ShrinkLaunchArt | null = null,
   ) {}
+
+  /** An import source: up to IMAGE_SOURCE_MAX_BYTES, shrunk under the store's cap when larger (owner 2026-12-02). */
+  private async readSource(path: string): Promise<ReadResult> {
+    const result = await readLaunchArtFile(path, this.shrink ? Math.max(this.maxBytes, IMAGE_SOURCE_MAX_BYTES) : this.maxBytes);
+    if (result.kind !== "ok" || result.bytes.length <= this.maxBytes) return result;
+    const shrunk = this.shrink?.(result.bytes, this.maxBytes);
+    return shrunk && isPng(shrunk) && shrunk.length <= this.maxBytes ? { kind: "ok", bytes: shrunk } : { kind: "refused", reason: "tooLarge" };
+  }
 
   /** The imported art: complete, valid providers only, as data URLs. */
   async state(): Promise<LaunchArtState> {
@@ -89,7 +102,7 @@ export class LaunchArtStore {
     const staged: { name: string; bytes: Buffer }[] = [];
     for (const provider of LAUNCH_ART_PROVIDERS) {
       const files = LAUNCH_ART_FILES[provider];
-      const results = await Promise.all([files.portrait, files.victory].map(async (name) => ({ name, result: await readLaunchArtFile(join(folder, name), this.maxBytes) })));
+      const results = await Promise.all([files.portrait, files.victory].map(async (name) => ({ name, result: await this.readSource(join(folder, name)) })));
       for (const { name, result } of results) if (result.kind === "refused") refused.push({ file: name, reason: result.reason });
       const ok = results.flatMap(({ name, result }) => (result.kind === "ok" ? [{ name, bytes: result.bytes }] : []));
       if (ok.length === 2) {

@@ -13,6 +13,8 @@ import { Button, Loading, NumberField, RefreshButton, SettingRow, Section, Segme
 import { useTargetFeatures, useTargetHostId, useTargetLoadQuota, useTargetQuotas } from "../../lib/targetHost";
 import { RESET_CREDITS_FEATURE } from "../../../../shared/resetCredits";
 import { ResetCreditsDetail, ResetCreditsUnsupportedRow } from "../ResetCredits";
+import { ResetCreditSchedule } from "../ResetCreditSchedule";
+import { RESET_CREDIT_SCHEDULE_FEATURE } from "../../../../shared/resetCreditSchedule";
 
 const MODES: QuotaReaderConfig["mode"][] = ["remaining_and_limit", "used_and_limit", "remaining_percent", "used_percent", "used_ratio", "balance"];
 const RESET_FORMATS: QuotaReaderConfig["reset_format"][] = ["rfc3339", "unix_seconds", "unix_millis"];
@@ -144,23 +146,27 @@ function GaugesRow({ profile, label, empty, errors = false }: { profile: string;
 }
 
 /** 额度 for official-login profiles: nothing to configure. */
-export function OfficialQuotaSection({ profile, claude, name = profile }: { profile: string; claude: boolean; name?: string }) {
+/** `gemini`: an Antigravity-kind Profile (r308): cutex reads the 5-hour / weekly windows from Google's CLI (`source:"antigravity"`). */
+export function OfficialQuotaSection({ profile, claude, gemini = false, name = profile }: { profile: string; claude: boolean; gemini?: boolean; name?: string }) {
   const { t } = useI18n();
   const loadQuota = useTargetLoadQuota();
   const native = useTargetFeatures().has(QUOTA_NATIVE_FEATURE);
   const claudeCutex = useTargetFeatures().has(QUOTA_CLAUDE_FEATURE);
   const resets = useTargetFeatures().has(RESET_CREDITS_FEATURE);
+  // Automatic use before expiry: only where cutex announces it (and says this Profile is supported).
+  const schedule = useTargetFeatures().has(RESET_CREDIT_SCHEDULE_FEATURE);
   const hostId = useTargetHostId();
-  const label = claude ? (claudeCutex ? "agent-config.quota.claudeCutex" : "agent-config.quota.claude") : "agent-config.quota.official";
-  const empty = claude ? (claudeCutex ? "agent-config.quota.officialEmpty" : "agent-config.quota.claudeEmpty") : native ? "agent-config.quota.officialEmpty" : "agent-config.quota.officialPending";
+  const label = gemini ? "antigravity.quota.label" : claude ? (claudeCutex ? "agent-config.quota.claudeCutex" : "agent-config.quota.claude") : "agent-config.quota.official";
+  const empty = gemini ? "antigravity.quota.none" : claude ? (claudeCutex ? "agent-config.quota.officialEmpty" : "agent-config.quota.claudeEmpty") : native ? "agent-config.quota.officialEmpty" : "agent-config.quota.officialPending";
   return (
-    <Section   title={t("agent-config.quota.title")} hint={claude ? undefined : t("settings.profileParity.officialQuotaHint" as MessageKey, { name })} actions={<RefreshButton label={t("composer.quota.refresh")} target={`${hostId}\u0000${profile}`} onClick={() => loadQuota(profile, true)} />}>
+    <Section   title={t("agent-config.quota.title")} hint={gemini ? t("antigravity.quota.hint", { name }) : claude ? undefined : t("settings.profileParity.officialQuotaHint" as MessageKey, { name })} actions={<RefreshButton label={t("composer.quota.refresh")} target={`${hostId}\u0000${profile}`} onClick={() => loadQuota(profile, true)} />}>
       <GaugesRow profile={profile} label={t(label)} empty={t(empty)} />
-      {resets && (
+      {resets && !gemini && (
         <SettingRow source="host" agents="now" label={t("resets.title")} hint={t("resets.hint")}>
           <ResetCreditsDetail hostId={hostId} profile={profile} afterReset={() => void loadQuota(profile, true)} />
         </SettingRow>
       )}
+      {schedule && <ResetCreditSchedule hostId={hostId} profile={profile} />}
     </Section>
   );
 }

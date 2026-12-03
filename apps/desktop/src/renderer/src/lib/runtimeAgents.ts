@@ -35,3 +35,11 @@ export function splitPinnedAgents(runtime: Pick<InstalledRuntime, "agentCount" |
     return { agents, agentCount: runtime.agentCount - archived.length, archived, archivedCount: archived.length };
   return { agents: runtime.agents, agentCount: runtime.agentCount, archived: [], archivedCount: null };
 }
+
+/** Pinned only by archived agents, by an exact count (owner 2026-12-01: these fold into one closed row, and cleanup
+ *  keeps them). A version whose split is unknown stays an ordinary row. */
+export function pinnedOnlyByArchived(runtime: Parameters<typeof splitPinnedAgents>[0], lists: Lists | null | undefined): boolean {
+  if (runtime.agentCount <= 0) return false;
+  const split = splitPinnedAgents(runtime, lists);
+  return split.archivedCount != null && split.archivedCount > 0 && split.agentCount === 0;
+}

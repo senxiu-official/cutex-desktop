@@ -74,8 +74,69 @@ export function farGaps(list: HTMLElement, rows: readonly HTMLElement[]): [numbe
   });
 }
 
+/** While scrolling, rows this many heights of the scrolling box above and below what shows are drawn. */
+export const SCROLL_MARGIN = 1;
+/** After a jump of more than a screen (a thumb drag, a programmatic jump): only what shows (in screens around it). Each
+ * frame of such a drag lands on rows never drawn; 0.25 screen more cost the 41-step drag ~44 ms p95 frames, 0 ~19–31. */
+export const JUMP_MARGIN = 0;
+
+/** Whether `el` has a layout box (a `display: none` sibling reports an all-zero rect). */
+const boxed = (el: Element) => (el.ownerDocument.defaultView ?? window).getComputedStyle(el).display !== "none";
+
+/**
+ * The far rows of `list` that overlap [top, bottom] (viewport coordinates), drawn now. Rows are in document order,
+ * so a binary search finds the first; a far row keeps its real size, so drawing it moves nothing.
+ */
+export function drawRowsIn(list: HTMLElement, top: number, bottom: number): void {
+  const rows = list.children;
+  // The first boxed child at or after `i` (null: none left), so the search never measures a zero rect.
+  const boxedFrom = (i: number): number | null => {
+    for (; i < rows.length; i++) if (boxed(rows[i]!)) return i;
+    return null;
+  };
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const at = boxedFrom(mid);
+    if (at === null || at >= hi) { hi = mid; continue; }
+    if (rows[at]!.getBoundingClientRect().bottom < top) lo = at + 1;
+    else hi = mid;
+  }
+  // All reads first (layout stays clean), then the writes.
+  const draw: HTMLElement[] = [];
+  for (let i = lo; i < rows.length; i++) {
+    const el = rows[i]!;
+    if (!boxed(el)) continue;
+    if (el.getBoundingClientRect().top > bottom) break;
+    if (isHTMLElement(el) && el.hasAttribute(FAR_ATTR)) draw.push(el);
+  }
+  for (const el of draw) near(el);
+}
+
+/**
+ * The far rows within `ahead` px plus `screens` heights of the scrolling box `root` around what shows, drawn now.
+ * Only those (perf 2026-12-01): drawing every far row of a 400-turn history on the first scroll event restyled and
+ * laid out ~4,000 rows in one frame (~170 ms) and kept the whole timeline drawn for the gesture.
+ */
+export function drawNearRows(root: HTMLElement, list: HTMLElement, ahead: number, screens = SCROLL_MARGIN): void {
+  const view = root.getBoundingClientRect();
+  const margin = view.height * screens + Math.max(0, ahead);
+  drawRowsIn(list, view.top - margin, view.bottom + margin);
+}
+
+/** How far a wheel event will scroll, in px (its default runs after the listener). */
+function wheelReach(e: WheelEvent, height: number): number {
+  const delta = Math.max(Math.abs(e.deltaY), Math.abs(e.deltaX));
+  return e.deltaMode === 2 ? delta * height : e.deltaMode === 1 ? delta * 40 : delta;
+}
+
 /** Keep rows drawn throughout a scroll gesture: compositor scrolling can enter a hidden row
- * before IntersectionObserver gets a main-thread turn, even with its two-screen buffer. Not for the scrolls of a
+ * before IntersectionObserver gets a main-thread turn, even with its two-screen buffer. Each wheel, key and scroll
+ * event draws the far rows within SCROLL_MARGIN heights (plus a wheel's reach) of what shows (drawNearRows); a scroll
+ * that jumped more than a screen since the last one draws only JUMP_MARGIN around it (each frame of a fast thumb drag
+ * lands on rows never drawn: their style, layout and paint are that frame's work). Home / End draw FAR_MARGIN screens
+ * at that end. Drawn rows stay drawn until the gesture is over. Not for the scrolls of a
  * width drag (lib/columnGlide resizing): there the history only scrolls from Conversation's observer, to stay at
  * the bottom / keep its rows up, so no far row comes into view — yet drawing them all restyled and laid out the
  * whole timeline, and kept it drawn for every step of the drag (perf/shelf-divider-drag). */
@@ -83,21 +144,32 @@ export function watchFarRowsScroll(root: HTMLElement, list: HTMLElement, recheck
   const win = root.ownerDocument.defaultView!;
   let active = false;
   let timer: number | undefined;
-  const onScroll = () => {
-    if (!active) {
-      active = true;
-      for (const el of list.querySelectorAll<HTMLElement>(`[${FAR_ATTR}]`)) near(el);
-    }
+  let lastTop = root.scrollTop;
+  const onScroll = (draw: () => void) => {
+    active = true;
+    draw();
     win.clearTimeout(timer);
     timer = win.setTimeout(() => { active = false; recheck(); }, 250);
   };
-  const onKey = (e: KeyboardEvent) => {
-    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) onScroll();
+  const toEnd = (end: "start" | "end") => () => {
+    const box = list.getBoundingClientRect();
+    const reach = root.clientHeight * FAR_MARGIN;
+    if (end === "start") drawRowsIn(list, box.top, box.top + reach);
+    else drawRowsIn(list, box.bottom - reach, box.bottom);
   };
-  root.addEventListener("wheel", onScroll, { capture: true, passive: true });
-  root.addEventListener("touchmove", onScroll, { capture: true, passive: true });
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Home" || e.key === "End") onScroll(toEnd(e.key === "Home" ? "start" : "end"));
+    else if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", " "].includes(e.key)) onScroll(() => drawNearRows(root, list, root.clientHeight));
+  };
+  const onWheel = (e: WheelEvent) => onScroll(() => drawNearRows(root, list, wheelReach(e, root.clientHeight)));
+  const onTouch = () => onScroll(() => drawNearRows(root, list, root.clientHeight));
+  root.addEventListener("wheel", onWheel, { capture: true, passive: true });
+  root.addEventListener("touchmove", onTouch, { capture: true, passive: true });
   const onScrollEvent = () => {
-    if (!resizing()) onScroll();
+    const top = root.scrollTop;
+    const moved = Math.abs(top - lastTop);
+    lastTop = top;
+    if (!resizing()) onScroll(() => drawNearRows(root, list, 0, moved > root.clientHeight ? JUMP_MARGIN : SCROLL_MARGIN));
   };
   root.addEventListener("scroll", onScrollEvent, { passive: true });
   root.addEventListener("keydown", onKey, true);
@@ -105,8 +177,8 @@ export function watchFarRowsScroll(root: HTMLElement, list: HTMLElement, recheck
     active: () => active,
     stop() {
       win.clearTimeout(timer);
-      root.removeEventListener("wheel", onScroll, true);
-      root.removeEventListener("touchmove", onScroll, true);
+      root.removeEventListener("wheel", onWheel, true);
+      root.removeEventListener("touchmove", onTouch, true);
       root.removeEventListener("scroll", onScrollEvent);
       root.removeEventListener("keydown", onKey, true);
     },

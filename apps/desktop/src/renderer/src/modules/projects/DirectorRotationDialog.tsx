@@ -3,7 +3,7 @@
 // 取消轮换 (until the successor is being created) and 不等交接，继续 (while cutex waits for the note).
 // The rotation runs in cutex; closing the dialog leaves it running (the project page shows a banner).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, Check, Circle, Copy, Hourglass, Loader2, X } from "lucide-react";
+import { TriangleAlert, Check, Circle, Copy, Hourglass, LoaderCircle, X } from "lucide-react";
 import type { ProjectSummary, SessionResource } from "@cutex-desktop/protocol";
 import type { CutexRefusal, DirectorRotation, PredecessorDisposition, ProfileItem } from "../../../../shared/ipc";
 import { DISPOSITIONS, isTerminalRotation, nextSuccessorName, rotationCancellable, rotationProgress, rotationWaiting, ROTATION_STEPS, type RotationStep, type StepStatus } from "../../../../shared/directorRotation";
@@ -22,6 +22,7 @@ import { useOwnerWindow } from "../../lib/ownerContext";
 import { EntityMention } from "../../components/EntityIcon";
 import { projectEntity } from "../../lib/entityIcon";
 import { focusHostId } from "../../lib/hostKeys";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 const POLL_MS = 1500;
 
@@ -61,9 +62,9 @@ export function RotationStateBadge({ state }: { state: DirectorRotation["state"]
 
 function StepIcon({ status }: { status: StepStatus }) {
   if (status === "done") return <Check size={14} className="text-ok" />;
-  if (status === "current") return <Loader2 size={14} className="animate-spin text-accent" />;
+  if (status === "current") return <LoaderCircle size={14} className="animate-spin text-accent" />;
   if (status === "waiting") return <Hourglass size={14} className="text-warn" />;
-  if (status === "failed") return <AlertTriangle size={14} className="text-danger" />;
+  if (status === "failed") return <TriangleAlert size={14} className="text-danger" />;
   return <Circle size={12} className="mx-px text-subtle" />;
 }
 
@@ -128,7 +129,7 @@ function Progress({ rotation, onClose }: { rotation: DirectorRotation; onClose()
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <div className="mb-4 flex items-center gap-2 text-sm">
           <span className="font-medium">{rotation.predecessor.name}</span>
-          <span className="text-subtle">→</span>
+          <Icon name="to" size="sm" className="text-subtle" />
           <span className="font-medium">{rotation.successorSpec.name}</span>
           <span className="ml-auto">
             <RotationStateBadge state={rotation.state} />
@@ -299,7 +300,7 @@ function StartForm({ project, director, onStarted, onClose }: { project: Project
       <footer className="flex items-center justify-end gap-1.5 border-t border-border px-5 py-3">
         <Button onClick={onClose}>{t("projects.rotation.close")}</Button>
         <Button primary disabled={!ready} onClick={() => void start()}>
-          {busy && <Loader2 size={12} className="mr-1 inline animate-spin" />}
+          {busy && <LoaderCircle size={12} className="mr-1 inline animate-spin" />}
           {t("projects.rotation.start")}
         </Button>
       </footer>
@@ -359,7 +360,7 @@ export function DirectorRotationDialog({ project, director, onClose }: { project
           <Progress rotation={shown} onClose={onClose} />
         ) : rotation === undefined ? (
           <div className="flex items-center justify-center py-12 text-subtle">
-            <Loader2 size={16} className="animate-spin" />
+            <LoaderCircle size={16} className="animate-spin" />
           </div>
         ) : director ? (
           <FormFields><StartForm project={project} director={director} onStarted={setShownId} onClose={onClose} /></FormFields>

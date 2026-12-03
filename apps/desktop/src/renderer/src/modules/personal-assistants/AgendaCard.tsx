@@ -11,13 +11,18 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Bell, CalendarClock, CalendarDays, FolderKanban, NotebookPen, Timer } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { Section } from "../../components/settings/Form";
+import { PA_CALENDAR_SUBSCRIPTION_FEATURE } from "../../../../shared/personalAssistants";
 import type { PaAgenda, PaAgendaCalendar, PaAgendaProject, PaAgendaSource, PaAgendaSources, PaCalendarEvent, PaReminder, PaRequest, PaSchedule, PaSeat, PaView } from "../../../../shared/personalAssistants";
 import { localTimeZone } from "../../lib/dateText";
+import { featuresOf, useApp } from "../../store";
 import { hostApi } from "../../lib/hostLists";
 import { paErrorCode } from "../../lib/personalAssistants";
 import { formatAbsolute } from "../../lib/time";
 import { CalendarImport } from "./CalendarImport";
-import { RequestStateTag } from "./RequestCard";
+import { CalendarSubscription } from "./CalendarSubscription";
+import { ProjectName } from "./PaMentions";
+import { RequestMarker } from "./RequestCard";
+import { RequestStatusTag, ResultBits } from "./RequestResults";
 import { paErrorText, projectName, sessionName, type PaHost } from "./paHooks";
 
 const PAGE = 50;
@@ -68,13 +73,15 @@ const fromPage = (a: PaAgenda): Agenda => ({
   hostZone: a.hostTimezone ?? null,
 });
 
-export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenRequest }: { hostId: string; view: PaView; host: PaHost | undefined; /** Changes when the host or this assistant's agenda sources change. */ refreshKey: unknown; readOnly: boolean; onOpenRequest(requestId: string): void }) {
+export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenRequest, inPlace = false }: { hostId: string; view: PaView; host: PaHost | undefined; /** Changes when the host or this assistant's agenda sources change. */ refreshKey: unknown; readOnly: boolean; onOpenRequest(requestId: string): void; /** À LA UNE's 完整议程: without the project status (the 项目 tab) and 待决定与跟进 (the tab's own sections). */ inPlace?: boolean }) {
   const { t } = useI18n();
   const id = view.assistant.id;
   const [agenda, setAgenda] = useState<Agenda | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const usable = !!view.assistant.sessionId && view.capabilities.agenda !== false;
+  // The ICS subscription: a host feature (cutex `pa-calendar-subscription`); hidden without it.
+  const subscriptionOn = useApp((s) => featuresOf(s, hostId).has(PA_CALENDAR_SUBSCRIPTION_FEATURE));
   // r299: the owner's day (this device's zone); older hosts don't take it.
   const zone = host?.features.readiness ? localTimeZone() : undefined;
   const first = useCallback(async () => {
@@ -171,17 +178,19 @@ export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenReq
   const requestRow = (r: PaRequest, attr: string) => (
     <li key={r.id}>
       <button type="button" className="press flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-surface-2/60" onClick={() => onOpenRequest(r.id)} {...{ [attr]: r.id }}>
-        <RequestStateTag state={r.state} />
+        <RequestStatusTag hostId={hostId} request={r} />
+        <RequestMarker hostId={hostId} request={r} />
         <span className="min-w-0 flex-1 truncate text-ui/[inherit]">{r.outcome}</span>
+        <ResultBits hostId={hostId} request={r} />
         {r.dueAt && attr === "data-pa-agenda-due" && <span className="shrink-0 font-mono text-caption/[inherit] text-subtle">{time(r.dueAt)}</span>}
-        <span className="shrink-0 text-caption/[inherit] text-subtle">{projectName(host, r.projectId)}</span>
+        <span className="shrink-0 text-caption/[inherit] text-subtle"><ProjectName host={host} hostId={hostId} projectId={r.projectId} /></span>
       </button>
     </li>
   );
   return (
     <div data-pa-agenda="">
       <Section
-        title={t("personal-assistants.today.title", { date: agenda?.date ?? "—" })}
+        title={agenda ? t("personal-assistants.today.title", { date: agenda.date }) : t("personal-assistants.today.titleNow")}
         hint={agenda ? `${zoneText} · ${t("personal-assistants.refreshed", { at: formatAbsolute(Math.floor(agenda.readAt / 1000)) })}` : zoneText}
       >
         {error && !agenda && <div className="mb-2 text-caption/[inherit] text-danger" role="alert">{t("personal-assistants.today.loadFailed", { error })}</div>}
@@ -192,7 +201,7 @@ export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenReq
         )}
         {!agenda && !error && usable && <div className="text-ui/[inherit] text-subtle" role="status">{t("personal-assistants.rail.loading")}</div>}
         {agenda && (<>
-        {agenda.projects && (
+        {!inPlace && agenda.projects && (
           <>
             {heading(<FolderKanban size={12} aria-hidden />, t("personal-assistants.today.projects"), note("projects"))}
             {agenda.projects.length === 0 && none("projects", t("personal-assistants.today.projectsNone"))}
@@ -213,9 +222,13 @@ export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenReq
             </ul>
           </>
         )}
-        {heading(null, t("personal-assistants.today.items"), note("requests"))}
-        {agenda.items.length === 0 && none("requests", t("personal-assistants.today.itemsNone"))}
-        <ul data-pa-agenda-items="">{agenda.items.map((r) => requestRow(r, "data-pa-agenda-item"))}</ul>
+        {!inPlace && (
+          <>
+            {heading(null, t("personal-assistants.today.items"), note("requests"))}
+            {agenda.items.length === 0 && none("requests", t("personal-assistants.today.itemsNone"))}
+            <ul data-pa-agenda-items="">{agenda.items.map((r) => requestRow(r, "data-pa-agenda-item"))}</ul>
+          </>
+        )}
         {agenda.due && (
           <>
             {heading(<Timer size={12} aria-hidden />, t("personal-assistants.today.due"), note("dueRequests"))}
@@ -227,6 +240,7 @@ export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenReq
           <>
             {heading(<CalendarDays size={12} aria-hidden />, t("personal-assistants.today.calendar"), note("calendar"))}
             <CalendarDay calendar={agenda.calendar} />
+            {subscriptionOn && <CalendarSubscription hostId={hostId} assistantId={id} readOnly={readOnly} refreshKey={agenda.calendar.revision} onChanged={() => void first()} />}
             <CalendarImport hostId={hostId} assistantId={id} info={agenda.calendar} readOnly={readOnly} onChanged={() => void first()} />
           </>
         )}

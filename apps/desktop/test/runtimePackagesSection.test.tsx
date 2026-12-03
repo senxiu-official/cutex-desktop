@@ -50,11 +50,19 @@ it.each(["zh-CN", "en"])("shows a selected version when all agents are current, 
 
 it.each(["native", "claude", "mixed"])("labels the actual outdated targets for %s", async kind => {
   if (kind !== "claude") fx.host.view.agents = [{ cutexSessionId: "codex", busy: false }];
-  if (kind !== "native") fx.claude = [{ cutexSessionId: "claude", busy: false, target: "claude-r34" }];
+  if (kind !== "native") fx.claude = [{ cutexSessionId: "claude", busy: false, target: "claude-r34", targetLabel: "claude-r34" }];
   await act(async () => root.render(h(RuntimePackagesSection)));
   expect(node.textContent).toContain("未归档");
   expect(node.textContent?.includes("0.160.0-r58")).toBe(kind !== "claude");
   expect(node.textContent?.includes("claude-r34")).toBe(kind !== "native");
+});
+
+// cutex r309: the Claude target reads by its display version (2.1.331-r64), current → target in the list too.
+it("names a Claude target and the agent's move by display version", async () => {
+  fx.claude = [{ cutexSessionId: "claude", name: "Sora", busy: false, online: false, current: "claude-r63", target: "claude-r64", currentLabel: "2.1.330-r63", targetLabel: "2.1.331-r64" }];
+  await act(async () => root.render(h(RuntimePackagesSection)));
+  expect(node.textContent).toContain("2.1.331-r64");
+  expect(node.textContent).not.toContain("claude-r64");
 });
 
 it.each(["zh-CN", "en"])("shows family subtotals and arms the undo in place with only the native count (%s)", async locale => {

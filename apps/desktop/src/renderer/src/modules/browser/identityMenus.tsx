@@ -13,6 +13,8 @@ import type { BrowserState } from "./browserState";
 import { identityRequest, useBrowserIdentities, useIdentityPage } from "./identities";
 import { openSide } from "../../lib/sideOpen";
 import { IdentityBadge } from "./IdentityBadge";
+import { useBrowserAccess, type BrowserIdentityWithAccess } from "../../lib/browserIdentityAccess";
+import { Bot } from "lucide-react";
 
 const ICON = 14;
 const list = (): BrowserIdentityView[] => useBrowserIdentities.getState().state?.identities ?? [];
@@ -42,10 +44,12 @@ export function openIdentityHistory(id: string, hostId?: string): void {
 export function switcherMenu(onNew: () => void): MenuEntry[] {
   const current = useBrowserIdentities.getState().state?.current;
   return [
-    ...list().map((view) => ({
+    // 智能体共用（旧） can't be the current identity (r308): it opens from ＋▾ / Settings only.
+    ...list().filter((view) => !(view as BrowserIdentityWithAccess).legacy).map((view) => ({
       label: view.name,
       icon: <IdentityBadge view={view} size={16} />,
-      hint: view.id === current ? `✓ ${tabsHint(view)}` : tabsHint(view),
+      hint: tabsHint(view),
+      checked: view.id === current,
       onSelect: () => void identityRequest((ids) => ids.setCurrent(view.id)).catch(() => {}),
     })),
     "separator",
@@ -62,20 +66,30 @@ function cleanupEntry(): MenuEntry[] {
   return n ? [{ label: translate("browser.sync.cleanup.menu", { n }), icon: <Trash2 size={ICON} />, onSelect: () => openIdentitySyncSettings() }] : [];
 }
 
-/** ＋▾: a new blank tab in any identity, without changing the switcher's current one. */
-export function newTabMenu(newTab: (params: Json) => void): MenuEntry[] {
+/** ＋▾: a new blank tab in any identity, without changing the switcher's current one; r308: then the agents' own
+ *  identities on this card's host (an owner tab in its partition, to sign in for it). */
+export function newTabMenu(newTab: (params: Json) => void, hostId?: string | null): MenuEntry[] {
   const current = useBrowserIdentities.getState().state?.current;
-  return list().map((view) => ({
-    label: view.name,
-    icon: <IdentityBadge view={view} size={16} />,
-    hint: view.id === current ? translate("browser.identity.current") : "",
-    onSelect: () => newTab({ url: "about:blank", browserIdentityId: view.id }),
-  }));
+  const agents = (useBrowserAccess.getState().agents ?? []).filter((a) => !hostId || a.hostId === hostId);
+  return [
+    ...list().map((view) => ({
+      label: view.name,
+      icon: <IdentityBadge view={view} size={16} />,
+      hint: view.id === current ? translate("browser.identity.current") : "",
+      onSelect: () => newTab({ url: "about:blank", browserIdentityId: view.id }),
+    })),
+    ...(agents.length ? ["separator" as const, ...agents.map((a): MenuEntry => ({
+      label: `${a.agentName} · ${translate("browser.agentIds.own")}`,
+      icon: <Bot size={ICON} />,
+      hint: translate("browser.agentIds.signIn"),
+      onSelect: () => newTab({ url: "about:blank", browserIdentityId: a.key }),
+    }))] : []),
+  ];
 }
 
 function bgplayItem(hostId: string, tabKey: string): MenuEntry {
   const on = isBgplay(hostId, tabKey);
-  return { label: translate("browser.bgplay.label"), icon: <Music size={ICON} />, hint: on ? "✓" : "", info: translate("browser.bgplay.tip"), onSelect: () => setBgplay(hostId, tabKey, !on) };
+  return { label: translate("browser.bgplay.label"), icon: <Music size={ICON} />, checked: on, info: translate("browser.bgplay.tip"), onSelect: () => setBgplay(hostId, tabKey, !on) };
 }
 
 /** The tab menu's 「用其他身份打开…」: the same address in another identity (an owner tab; several identities). */

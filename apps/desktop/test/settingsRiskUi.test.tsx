@@ -166,7 +166,8 @@ describe("settings risk interactions", () => {
     fixture.apis.A.set({ agentSecurity: { ...security(), links } });
     await render(CollabPage);
     expect(element.textContent).toContain("security.links.count");
-    expect(element.textContent).toContain("Project One ⇄ Project Two");
+    expect(element.textContent).toContain("Project One  Project Two");
+    expect(element.querySelector('[data-icon="linked"]')).not.toBeNull();
     expect(element.querySelectorAll("select")).toHaveLength(0);
     expect(element.textContent).not.toContain("security.links.add");
     expect(element.querySelector("[data-settings-subpage]")).not.toBeNull();

@@ -214,6 +214,8 @@ const STEPS: Record<string, string[]> = {
 const VERSIONS: Record<string, { old: string; next: string; size: number }> = {
   "dsh-runtime": { old: "0.2.1-rc.3", next: "0.2.1-rc.3", size: 9_437_184 },
   "kimi-runtime": { old: "kimi-r1", next: "kimi-r1", size: 41_943_040 },
+  // r308 ?agy: cutex's Antigravity adapter (Google's own CLI is installed separately).
+  "antigravity-runtime": { old: "antigravity-r1", next: "antigravity-r1", size: 8_388_608 },
   "job-service": { old: "0.1.1", next: "0.1.2", size: 9_437_184 },
   "claude-runtime": { old: "claude-r10", next: "claude-r11", size: 31_457_280 },
 };
@@ -366,7 +368,8 @@ function mockIndex(name: string, selected: string | null): Record<string, unknow
 
 function mockComponents(emitHost: (method: string, params: Record<string, unknown>) => void, settings?: Record<string, unknown>, windowsHost = false): Partial<DesktopApi> {
   const modes: Record<string, string> = { "job-service": COMPONENT_MODE, "claude-runtime": CLAUDE_MODE };
-  const items = [mockComponent("job-service", COMPONENT_MODE), mockComponent("claude-runtime", CLAUDE_MODE), ...(!QUERY.has("legacy") ? [mockComponent("dsh-runtime", QUERY.get("dsh") ?? "missing", windowsHost), mockComponent("kimi-runtime", QUERY.get("kimi") ?? "missing", windowsHost)] : [])];
+  const items = [mockComponent("job-service", COMPONENT_MODE), mockComponent("claude-runtime", CLAUDE_MODE), ...(!QUERY.has("legacy") ? [mockComponent("dsh-runtime", QUERY.get("dsh") ?? "missing", windowsHost), mockComponent("kimi-runtime", QUERY.get("kimi") ?? "missing", windowsHost)] : []), ...(!QUERY.has("legacy") && QUERY.has("agy") ? [mockComponent("antigravity-runtime", QUERY.get("agy") === "componentMissing" ? "missing" : "ready", windowsHost)] : [])];
+  if (QUERY.has("agy")) modes["antigravity-runtime"] = QUERY.get("agy") === "componentMissing" ? "missing" : "ready";
   modes["dsh-runtime"] = QUERY.get("dsh") ?? "missing";
   modes["kimi-runtime"] = QUERY.get("kimi") ?? "missing";
   let operation: Record<string, unknown> | null = CLAUDE_MODE === "installing" ? { id: "cop-preview", name: "claude-runtime", action: "install", state: "running", step: "download", error: null } : null;

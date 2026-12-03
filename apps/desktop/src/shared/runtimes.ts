@@ -26,6 +26,11 @@ export interface RuntimesWireEntry {
   sha256Prefix?: string | null;
   /** Full version, e.g. "0.160.0-r50"; absent for Claude and unregistered native runtimes. */
   version?: string | null;
+  /** Claude, cutex `claude-runtime-display-version` (r309): `2.1.331-r64`, shown in place of the release label; with
+   *  evidence also the Claude Code CLI and Agent SDK versions. */
+  displayVersion?: string | null;
+  cliVersion?: string | null;
+  sdkVersion?: string | null;
   /** `<release dir>/<file>` (native) or the adapter directory name (Claude); never a full path. */
   path?: string | null;
   /** The one new launches use (native: in the selected bundle; Claude: the default runtime). */
@@ -67,6 +72,9 @@ export interface InstalledRuntime {
   missing: boolean;
   /** See RuntimesWireEntry.verificationPending; only present (true) while the check runs. */
   verificationPending?: true;
+  /** Claude with `claude-runtime-display-version`: the CLI / SDK versions behind `version` (= its displayVersion). */
+  cliVersion?: string;
+  sdkVersion?: string;
   agentCount: number;
   /** Sorted by name; may be shorter than agentCount (cutex sends at most 20 names). */
   agents: PinnedAgent[];
@@ -80,6 +88,8 @@ export interface RuntimesView {
   native: InstalledRuntime[];
   claude: InstalledRuntime[];
 }
+
+const str = (v: unknown): string | null => typeof v === "string" && v.trim() ? v.trim() : null;
 
 function adaptEntry(e: unknown): InstalledRuntime | null {
   if (!e || typeof e !== "object") return null;
@@ -96,7 +106,10 @@ function adaptEntry(e: unknown): InstalledRuntime | null {
   const split = active !== null && archived !== null && active + archived === count;
   return {
     release: w.release,
-    version: typeof w.version === "string" ? w.version : null,
+    // A Claude display version (`2.1.331-r64`) is the version the row shows; the release stays its identity.
+    version: str(w.displayVersion) ?? (typeof w.version === "string" ? w.version : null),
+    ...(str(w.cliVersion) ? { cliVersion: str(w.cliVersion)! } : {}),
+    ...(str(w.sdkVersion) ? { sdkVersion: str(w.sdkVersion)! } : {}),
     sha256Prefix: typeof w.sha256Prefix === "string" && w.sha256Prefix ? w.sha256Prefix : null,
     path: typeof w.path === "string" ? w.path : null,
     selected: w.selected === true,

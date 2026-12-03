@@ -69,9 +69,9 @@ it("search still finds it at `titles`; the hint names quick chats in every shipp
   expect(entry.titleKey).toBe("agent-config.quickChats.titles");
   expect(entry.keywords).toContain("agent-config.quickChats.titles.hint");
   const zh = zhCN as Record<string, string>, english = en as Record<string, string>;
-  expect(zh["agent-config.quickChats.titles.hint"]).toContain("快速会话");
+  expect(zh["agent-config.quickChats.titles.hint"]).toContain("快速对话");
   expect(english["agent-config.quickChats.titles.hint"]).toMatch(/quick chats/i);
-  expect((zhHantCN as Record<string, string>)["agent-config.quickChats.titles.hint"]).toContain("快速會話");
+  expect((zhHantCN as Record<string, string>)["agent-config.quickChats.titles.hint"]).toContain("快速對話");
   expect((zhHantTW as Record<string, string>)["agent-config.quickChats.titles.hint"]).toBeTruthy();
   for (const catalog of [zh, english]) expect(Object.keys(catalog).some((key) => key.startsWith("agent-config.titles"))).toBe(false);
 });

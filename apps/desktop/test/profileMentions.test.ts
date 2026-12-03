@@ -1,6 +1,5 @@
 import {expect,it} from "vitest";
-import {profileMentionAt,profileMentionText,profileMentionTokens,profileCascadeQuery,finishProfileCascade} from "../src/renderer/src/lib/profileMentions";
-import {composerMentionTokens} from "../src/renderer/src/lib/composerMentionTokens";
+import { profileMentionAt, profileMentionText, profileMentionTokens, profileCascadeQuery, finishProfileCascade, composerMentionTokens } from "@cutex-desktop/cutex-client/mentions";
 import {atomicMentionSelection} from "../src/renderer/src/lib/agentMentionEditor";
 it("uses only p@/m@ at word starts, including line boundaries, never an embedded email",()=>{
  for(const s of ["p@","p@Ada","hello p@Ada","hello\nm@ast"])expect(profileMentionAt(s,s.length)).not.toBeNull();

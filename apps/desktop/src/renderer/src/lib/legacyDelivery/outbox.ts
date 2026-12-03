@@ -1,5 +1,5 @@
 // LEGACY(input-ledger-v1): frozen delivery inference for older hosts.
-// Delete only when EVERY host advertises input-ledger-v1 (including hostc).
+// Delete only when EVERY host advertises input-ledger-v1 (including secondary).
 // Optimistic sends ("outbox"). A message the user sends shows up at once where it will end up —
 // the queue panel (queued follow-up), the steers section (steered into the running turn) or the
 // end of the timeline, above the running turn's live line (a new turn; timelineTail) — marked
@@ -27,6 +27,8 @@ import type { PendingSteer } from "./pendingSteers";
 export type OutboxPlacement = "turn" | "steer" | "queue";
 
 export interface OutboxEntry {
+  /** mention-grants-v1: the grants this message carries (store.submit). */
+  mentionGrants?: import("@cutex-desktop/cutex-client/mentions").MentionGrantsSubmit;
   joinDelegation?: OwnerJoinDelegation;
   /** clientUserMessageId (the reconciliation key). */
   id: string;

@@ -16,7 +16,7 @@ vi.mock("../src/renderer/src/modules/react", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useOpenPage: () => null,
   usePageOf: () => null,
-  useSlot: (slot: string) => (slot === "pane.kind" ? paneKinds.list : []),
+  useSlot: (slot: string) => (slot === "main.page" ? paneKinds.list : []),
 }));
 
 import type { SessionResource } from "@cutex-desktop/protocol";
@@ -26,7 +26,6 @@ import { useApp } from "../src/renderer/src/store";
 import { I18nProvider } from "../src/renderer/src/i18n";
 import { services } from "../src/renderer/src/modules/app";
 import { Sidebar } from "../src/renderer/src/components/Sidebar";
-import { PROJECT_VIEW_KIND } from "../src/renderer/src/lib/sidebarProjectView";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {

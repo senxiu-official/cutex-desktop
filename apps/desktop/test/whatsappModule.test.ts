@@ -99,6 +99,26 @@ describe("renderer: module and migration", () => {
     expect(wa.contributes?.["settings.page"]?.[0]).toMatchObject({ page: "whatsapp", navParent: "notifications", source: "local" });
   });
 
+  it("while it runs it has a Shelf tile after 百度网盘 (content), only where this desktop has the watcher; it goes when the module stops", async () => {
+    const { useShelfActions, shownShelfActions } = await import("../src/renderer/src/lib/shelfActions");
+    const wa = MODULES.find((m) => m.id === "whatsapp")!;
+    const ctrl = new AbortController();
+    await wa.activate!({ signal: ctrl.signal } as never);
+    const tile = useShelfActions.getState().actions.find((a) => a.id === "whatsapp.open");
+    expect(tile).toMatchObject({ titleKey: "whatsapp.title", category: "content", order: 470 });
+    // One icon for the settings page and the Shelf entry, not the bubble 侧边对话 uses (owner 2026-12-02).
+    const { MessageCircle, PhoneCall } = await import("lucide-react");
+    expect(tile!.Icon).toBe(PhoneCall);
+    expect(wa.contributes?.["settings.page"]?.[0]?.icon).toBe(PhoneCall);
+    expect(tile!.Icon).not.toBe(MessageCircle);
+    const pan = MODULES.find((m) => m.id === "baidu-pan")!.contributes?.["side.component"]?.[0];
+    expect(tile!.order).toBeGreaterThan(pan!.launcher!.order);
+    // No browser bridge here (an older main / no browser): no tile.
+    expect(shownShelfActions(useShelfActions.getState().actions).map((a) => a.id)).not.toContain("whatsapp.open");
+    ctrl.abort();
+    expect(useShelfActions.getState().actions.find((a) => a.id === "whatsapp.open")).toBeUndefined();
+  });
+
   it("服务通知 does not mention WhatsApp (copy, keywords, sections)", () => {
     for (const dict of [snZh, snEn, snHant["zh-Hant-CN"]] as Record<string, string>[]) {
       expect(Object.keys(dict).filter((k) => k.startsWith("service-notify.whatsapp."))).toEqual([]);

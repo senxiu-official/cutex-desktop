@@ -10,6 +10,7 @@ import { notesCache, patchNoteDraft, setNoteDraft, useNoteDrafts, useHostSidebar
 import { noteErrorText } from "./errors";
 import { EntityMention } from "../../components/EntityIcon";
 import { projectEntity } from "../../lib/entityIcon";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 export function NoteEditor({ hostId, draftKey, currentNote, onSaved, onCancel, onDismiss }: { hostId: string; draftKey: string; currentNote?: Note; onSaved?(): void; onCancel?(): void; onDismiss?(): void }) {
   const { t } = useI18n();
@@ -74,7 +75,7 @@ export function NoteEditor({ hostId, draftKey, currentNote, onSaved, onCancel, o
           {draft.pins.filter((pin): pin is NoteScope & { kind: "project"; id: string } => pin.kind === "project").map((pin) => <button key={pin.id} disabled={busy}
             className="press rounded bg-accent/10 px-2 py-1 text-accent hover:bg-accent/20 disabled:opacity-50" title={t("notes.unpin")}
             onClick={() => patch({ pins: draft.pins.filter((other) => !sameScope(pin, other)) })}>
-            <EntityMention entity={{ kind: "project", id: pin.id, hostId }}>{projects?.find((project) => project.project_id === pin.id)?.presentation.display_name || pin.id}</EntityMention> ×
+            <EntityMention entity={{ kind: "project", id: pin.id, hostId }}>{projects?.find((project) => project.project_id === pin.id)?.presentation.display_name || pin.id}</EntityMention><Icon name="close" size="xs" inline className="ml-1" />
           </button>)}
         </div>
       </div>

@@ -11,6 +11,7 @@ import { approvalFacts } from "../../lib/approvals";
 import { ApprovalSource } from "../../components/ApprovalSource";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
+import { Icon } from "@cutex-desktop/ui-icons";
 
 export function BrowserOpenCard({ hostId, approval }: { hostId: string; approval: ApprovalRecord }) {
   const { t } = useI18n();
@@ -46,7 +47,7 @@ export function BrowserOpenCard({ hostId, approval }: { hostId: string; approval
           {facts.map((f) => (
             <div key={f.key} className="contents">
               <dt className="text-subtle">{fieldLabel(f.key)}</dt>
-              <dd className={`min-w-0 truncate ${f.mono ? "font-mono" : ""}`} title={f.value}>{f.value}</dd>
+              <dd className={`min-w-0 truncate ${f.mono ? "font-mono" : ""}`} title={f.value || undefined}>{f.checked ? <Icon name="checked" size="sm" inline /> : f.value}</dd>
             </div>
           ))}
         </dl>

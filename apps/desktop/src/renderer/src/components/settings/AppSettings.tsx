@@ -528,6 +528,9 @@ export function ConversationPage() {
             onChange={(v) => setUiPref("messageImages", v)}
           />
         </SettingRow>
+        <SettingRow agents="none" source="local" label={t("conversation.showMyAvatar")} info={t("conversation.showMyAvatar.hint")}>
+          <Toggle checked={ui.showMyAvatar} onChange={(v) => setUiPref("showMyAvatar", v)} />
+        </SettingRow>
         <SettingRow agents="none" source="local" label={t("conversation.turnSummary")} info={t("conversation.turnSummary.hint")}>
           <Segmented
             value={ui.turnSummary}
@@ -537,6 +540,9 @@ export function ConversationPage() {
         </SettingRow>
         <SettingRow agents="none" source="local" label={t("conversation.interactions")} hint={t("conversation.interactionsHint")}>
           <Toggle checked={ui.timelineInteractions} onChange={(v) => setUiPref("timelineInteractions", v)} />
+        </SettingRow>
+        <SettingRow agents="none" source="local" label={t("conversation.splitInteractions")} info={t("conversation.splitInteractions.hint")}>
+          <Toggle checked={ui.timelineSplitInteractions} onChange={(v) => setUiPref("timelineSplitInteractions", v)} />
         </SettingRow>
         {notesOn && (
           <SettingRow agents="none" source="local" label={t("notes.showTimeline")} hint={t("notes.showTimelineHint")}>

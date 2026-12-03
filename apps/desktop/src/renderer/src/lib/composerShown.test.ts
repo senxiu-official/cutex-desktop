@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { claudeShortName } from "./claudeModels";
+import { claudeShortName } from "@cutex-desktop/cutex-client/models";
 import { observedModelOf } from "./observedModel";
 import { observedDiffers, resetComposerShown, shownContext, shownEffort, shownModelName } from "./composerShown";
 

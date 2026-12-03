@@ -4,7 +4,8 @@
 // opens its detail on the right side; right click = the delegation menu (跳到委托卡片). With cutex admission-order the
 // rows of delegations in the admission list are rendered in the merged queue list (QueuePanel
 // `ordered`, DelegationRow); this section keeps only the pending ones that list does not have.
-import { ArrowDownLeft, Hourglass } from "lucide-react";
+import { Hourglass } from "lucide-react";
+import { EVENT_ICONS } from "../lib/eventIcons";
 import { HoverActions, Rail, RailRow } from "./QueueRail";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
@@ -27,6 +28,7 @@ import { DelegationStatusMark, DelegationTag } from "./DelegationParts";
 import { DelegationReviewActions } from "./DelegationReview";
 import { Who } from "./Parties";
 import { PeerParty } from "./PeerParty";
+import { useProjectPauseBlock } from "../lib/projectPause";
 
 export function DelegationRow({ d, sessionId, dense = false, children }: { d: AskSummary; sessionId: string; /** 24px row (turn cards). */ dense?: boolean; /** Extra parts before the status mark (e.g. the included-tells chip). */ children?: React.ReactNode }) {
   const { t } = useI18n();
@@ -44,8 +46,8 @@ export function DelegationRow({ d, sessionId, dense = false, children }: { d: As
   const step = ownStepOf(d);
   return (
     <div className={`flex ${dense ? "h-6 pr-1 pl-0.5" : "h-7 px-2"} min-w-0 flex-1 items-center gap-1.5 rounded-lg text-xs text-muted hover:bg-surface-2/60`} onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host, here: sessionId, views }))} data-testid="queue-delegation">
-      <ArrowDownLeft size={13} className="shrink-0 text-accent" />
-      <span className="inline-flex min-w-0 max-w-[30%] shrink-0">{peer?.side === "requester" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} hostId={host} /> : isOwnerRequest(d.requester) ? <span className="font-medium text-foreground">{t("delegation.you")}</span> : <Who id={requester} name={requesterName(d.requester) ?? (requester ? nameOf(requester) : null)} size={16} />}</span>
+      <EVENT_ICONS.delegation size={13} className="shrink-0 text-accent" data-event-icon="delegation" />
+      <span className="inline-flex min-w-0 max-w-[30%] shrink-0">{peer?.side === "requester" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} hostId={host} /> : isOwnerRequest(d.requester) ? <span className="font-medium text-foreground">{t("delegation.you")}</span> : <Who id={requester} name={requesterName(d.requester) ?? (requester ? nameOf(requester) : null)} size={16} strong />}</span>
       <span className="shrink-0 text-subtle">·</span>
       <DelegationTag askId={d.askId} onJump={show} />
       {/* The title opens the delegation's detail (its whole title and brief), like the #tag; the tip previews it. */}
@@ -120,6 +122,8 @@ export function AsksPausedSection({ sessionId, railed = false }: { sessionId: st
   const { t } = useI18n();
   const pause = useConvView(sessionId, (v) => v?.asksPaused ?? null);
   const hostId = useConvViewHost(sessionId);
+  // A project pause shows here as a paused queue too; its resume can't lift it (lib/projectPause: 恢复项目 above).
+  const blocked = useProjectPauseBlock(hostId, sessionId);
   if (!pause) return null;
   const keys = asksPausedKeys(pause);
   const resume = keys.resume === "queue" ? () => useApp.getState().resumePaused(sessionId, hostId) : () => useApp.getState().resumeAsks(sessionId, hostId);
@@ -135,7 +139,7 @@ export function AsksPausedSection({ sessionId, railed = false }: { sessionId: st
       <span className="min-w-0 flex-1 truncate" title={t(keys.hint)}>
         {t(keys.title)}
       </span>
-      <button onClick={() => void asksPauseAction(resume)} title={t(keys.buttonHint)} className="rounded-md bg-surface-2 px-2 py-0.5 text-xs text-foreground hover:text-accent" data-testid="asks-resume">
+      <button onClick={() => void asksPauseAction(resume)} disabled={!!blocked} title={blocked ? undefined : t(keys.buttonHint)} data-tip={blocked ?? undefined} className="rounded-md bg-surface-2 px-2 py-0.5 text-xs text-foreground hover:text-accent disabled:opacity-50 disabled:hover:text-foreground" data-testid="asks-resume">
         {t(keys.button)}
       </button>
     </div>

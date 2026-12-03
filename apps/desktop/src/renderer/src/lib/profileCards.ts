@@ -67,10 +67,10 @@ export function headerExtras(kindLabel: string, plan: string | null, family: str
   return { plan: keptPlan, family: keep(family) };
 }
 
-/** "256K" / "1M" for a context window (null = unknown). */
+/** "256k" / "1M" for a context window (null = unknown). */
 export function contextLabel(tokens: number | null | undefined): string | null {
   if (!tokens) return null;
-  return tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : `${Math.round(tokens / 1000)}K`;
+  return tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : `${Math.round(tokens / 1000)}k`;
 }
 
 export type ProfileRule = "switch" | "approval" | "subagents" | "delegationWait" | "claudeWrite" | "claudeExec";

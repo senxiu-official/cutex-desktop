@@ -142,6 +142,20 @@ describe("LaunchArtStore", () => {
     expect(() => readdirSync(store)).toThrow();
   });
 
+  it("with a shrinker, an oversized file is shrunk under the cap and imported (owner 2026-12-02)", async () => {
+    const small = tinyPng(9);
+    put(LAUNCH_ART_FILES.claude.portrait, tinyPng(1));
+    put(LAUNCH_ART_FILES.claude.victory, Buffer.concat([tinyPng(2), Buffer.alloc(200)]));
+    const asked: number[] = [];
+    const result = await new LaunchArtStore(store, 120, (bytes, max) => (asked.push(bytes.length, max), small)).importFrom(folder);
+    expect(result).toMatchObject({ imported: ["claude"], refused: [] });
+    expect(asked[1]).toBe(120);
+    expect(readFileSync(join(store, LAUNCH_ART_FILES.claude.victory))).toEqual(small);
+    // A shrinker that cannot get under the cap still refuses.
+    const again = await new LaunchArtStore(join(root, "other"), 120, () => null).importFrom(folder);
+    expect(again.refused).toEqual([{ file: LAUNCH_ART_FILES.claude.victory, reason: "tooLarge" }]);
+  });
+
   it.skipIf(process.platform === "win32")("refuses symlinked launcher files", async () => {
     put("elsewhere.png", tinyPng(3));
     put(LAUNCH_ART_FILES.deepseek.portrait, tinyPng(4));

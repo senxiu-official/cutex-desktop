@@ -33,7 +33,7 @@ describe("assistant readiness contract", () => {
   it("carries display/source zones and unknown reads; a missing/offline payload cannot become an empty agenda", async () => {
     const agenda = { date: "2027-04-04", timezone: "Australia/Sydney", displayTimezone: "Australia/Sydney", hostTimezone: "UTC",
       observedAt: "2027-04-03T13:00:00Z", items: [], reminders: [], schedules: [],
-      sources: { projects: { instanceId: "samplehostb", timezone: "UTC", status: "unknown", observedAt: null, reason: "directory_unavailable" },
+      sources: { projects: { instanceId: "remote", timezone: "UTC", status: "unknown", observedAt: null, reason: "directory_unavailable" },
         calendar: { instanceId: "eva", timezone: "UTC", status: "snapshot", observedAt: "2027-04-01T00:00:00Z", reason: "imported_snapshot" } } };
     const read = readPaAgenda(agenda);
     expect(read.sources?.projects).toMatchObject({ status: "unknown", observedAt: null });

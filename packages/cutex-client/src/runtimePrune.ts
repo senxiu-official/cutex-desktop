@@ -6,6 +6,10 @@ export interface RuntimePruneVersion {
   kind: RuntimePruneKind;
   release: string;
   version?: string;
+  /** cutex `claude-runtime-display-version` (Claude items): `2.1.331-r64`, with `cliVersion` / `sdkVersion` when known. */
+  displayVersion?: string;
+  cliVersion?: string;
+  sdkVersion?: string;
   bytes: number;
   /** cutex B1 (2026-11-15): the size was not computed (`bytes` is then 0, not a size). */
   bytesEstimated?: boolean;

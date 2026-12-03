@@ -54,6 +54,7 @@ import { setUiPref, useUiPrefs } from "../lib/prefs";
 import { flushSync } from "react-dom";
 import { composerInputMax, createShortPaneStore, measureComposerInput, measureShortPane, overlayMax, ShortPaneContext, shortPaneFold } from "../lib/shortPane";
 import { UserLayoutToggleContext, type UserLayoutToggle } from "../lib/userLayoutToggle";
+import { captureReadingRow, PrependAnchorContext, restoreReadingRow, settleReadingRow, type PrependAnchor, type ReadingAnchor } from "../lib/readingAnchor";
 import { isHTMLElement } from "../lib/ownerWindow";
 import { useOwnerWindow } from "../lib/ownerContext";
 import { useReadOnSight } from "../lib/readOnSight";
@@ -142,6 +143,9 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
   const spacer = useRef<HTMLDivElement>(null);
   const slack = useRef(0);
   const anchor = useRef<RowsAnchor | null>(null);
+  // The row being read across a prepend (lib/readingAnchor) and the stop of its settle-follow.
+  const reading = useRef<ReadingAnchor | null>(null);
+  const stopSettle = useRef<(() => void) | null>(null);
   // On the device pixel grid (lib/pixelRatio): a part-pixel room left the rows a part of a pixel off, and at 1.875 some
   // lines jumped a pixel while others stayed (owner 2026-11-26). Read at write time: the room is set from the observer.
   const setRoom = useCallback((raw: number) => {
@@ -214,6 +218,7 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
   };
   /** An upward wheel or a jump to an earlier turn lets go, including during a smooth jump. */
   const release = useCallback(() => {
+    stopSettle.current?.();
     const wasJumping = jumping.current > 0;
     jumping.current = 0;
     anchor.current = null;
@@ -295,16 +300,32 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
     // Folded / unfolded-by-hand messages go back to the settings' defaults on switching agents.
     resetFolds();
   }, [selectedId]);
-  // History pages: older turns are prepended above what the user is reading. Note the distance
-  // from the bottom while the old content is still in the DOM (render phase) and restore it after
-  // the commit, so the view does not jump.
+  // History pages and a wider render window put older turns above what the owner is reading (owner 2026-11-29): the
+  // row being read stays exactly where it is on screen (lib/readingAnchor). A host page: noted here, in the render
+  // phase, while the old rows are still the DOM; Timeline's own widening asks through PrependAnchorContext. Restored
+  // after the commit, then followed while the new rows settle, until the owner scrolls or a jump takes over.
   const firstTurn = view?.timeline.turns[0]?.id ?? null;
   const shownFirst = useRef<{ session: string | null; turn: string | null }>({ session: null, turn: null });
-  const keepFromBottom = useRef<number | null>(null);
-  if (shownFirst.current.session === selectedId && shownFirst.current.turn !== null && shownFirst.current.turn !== firstTurn && scroller.current && !stick.current) {
-    keepFromBottom.current = scroller.current.scrollHeight - scroller.current.scrollTop;
+  if (shownFirst.current.session === selectedId && shownFirst.current.turn !== null && shownFirst.current.turn !== firstTurn && scroller.current && content.current && !stick.current) {
+    reading.current ??= captureReadingRow(scroller.current, content.current);
   }
   shownFirst.current = { session: selectedId, turn: firstTurn };
+  const keepReadingRow = useCallback(() => {
+    const el = scroller.current, col = content.current, anchor = reading.current;
+    reading.current = null;
+    if (!el || !col || !anchor || stick.current || !restoreReadingRow(el, anchor)) return false;
+    stopSettle.current?.();
+    stopSettle.current = settleReadingRow(el, col, anchor, (cb) => new win.ResizeObserver(cb), () => stick.current);
+    return true;
+  }, [win]);
+  const prependAnchor = useMemo<PrependAnchor>(() => ({
+    before: () => {
+      const el = scroller.current, col = content.current;
+      if (el && col && !stick.current) reading.current = captureReadingRow(el, col);
+    },
+    after: () => { keepReadingRow(); },
+  }), [keepReadingRow]);
+  useEffect(() => () => stopSettle.current?.(), [selectedId]);
   // Rows that only grew (streamed text) are followed by the ResizeObserver below, after layout and
   // before paint; snapping here too would force a layout per streamed frame. New / removed rows, the
   // loading line, pending sends and a turn starting / ending (its header and live line; the oldest
@@ -313,11 +334,7 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
   const followed = useRef<{ session: string | null; rows: number; loading: unknown; sends: unknown; turns: string } | null>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && keepFromBottom.current !== null) {
-      el.scrollTop = el.scrollHeight - keepFromBottom.current;
-      keepFromBottom.current = null;
-      return;
-    }
+    if (reading.current && keepReadingRow()) return;
     const prev = followed.current;
     followed.current = { session: selectedId, rows: (view?.timeline.entries.size ?? 0), loading: view?.loading, sends: pendingSends, turns: turnKey };
     if (prev && prev.session === selectedId && prev.rows === (view?.timeline.entries.size ?? 0) && prev.loading === view?.loading && prev.sends === pendingSends && prev.turns === turnKey) return;
@@ -494,7 +511,7 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
           : null;
 
   return (
-    <UserLayoutToggleContext.Provider value={userToggle}>
+    <UserLayoutToggleContext.Provider value={userToggle}><PrependAnchorContext.Provider value={prependAnchor}>
     <SubAgentContext.Provider value={subAgents}>
     <ConversationDockContext.Provider value={dock}>
     <ShortPaneContext.Provider value={shortPane}>
@@ -616,7 +633,7 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
     </ShortPaneContext.Provider>
     </ConversationDockContext.Provider>
     </SubAgentContext.Provider>
-    </UserLayoutToggleContext.Provider>
+    </PrependAnchorContext.Provider></UserLayoutToggleContext.Provider>
   );
 }
 

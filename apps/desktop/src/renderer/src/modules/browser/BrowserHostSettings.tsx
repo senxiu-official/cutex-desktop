@@ -10,6 +10,7 @@ import { useUiPrefs } from "../../lib/prefs";
 import { afterBrowserHostsDelivered, browserHostCurrent, useBrowserHostEpoch } from "./hosts";
 import { useBrowserEnabled } from "./tabs";
 import { browserErrorKey } from "./browserState";
+import { noteBrowserIdentitiesV1, useBrowserIdentitiesV1 } from "../../lib/browserIdentitiesV1";
 
 /** Settings are explicitly scoped to the Settings page's host, never an agent selection. */
 function useHostSetting() {
@@ -26,7 +27,10 @@ function useHostSetting() {
       await afterBrowserHostsDelivered();
       if (token !== generation.current || !browserHostCurrent(hostId, epoch)) return;
       const result = await bridge.browser.forHost(hostId).settings(next);
-      if (token === generation.current && browserHostCurrent(hostId, epoch)) setValue(result.agentOpenApproval);
+      if (token === generation.current && browserHostCurrent(hostId, epoch)) {
+        setValue(result.agentOpenApproval);
+        noteBrowserIdentitiesV1(hostId, epoch, result.identitiesV1 === true);
+      }
     } catch (error) { if (token === generation.current) { setFailed(browserErrorKey(error)); setValue(null); } }
     finally { if (token === generation.current) setBusy(false); }
   }
@@ -45,6 +49,8 @@ export function BrowserHostSettings() {
   // cutex browser-open-full-access (r236): an {{agent}} running with full access opens pages without
   // approval even under 每次审批 (claiming an owner tab still asks).
   const fullAccessOpens = useTargetFeatures().has("browser-open-full-access");
+  // r308: with browser identities agents open pages in the identities they may use; 自开页面审批 is gone there.
+  const identitiesV1 = useBrowserIdentitiesV1(hostId);
   const [agents, setAgents] = useState<{ sessionId: string; name: string }[]>([]);
   const [clearTarget, setClearTarget] = useState("all"), [confirming, setConfirming] = useState(false);
   const sidebar = useTargetSidebar(), labels = useAgentPickerLabels(), { projectOrder } = useUiPrefs();
@@ -70,11 +76,11 @@ export function BrowserHostSettings() {
     } finally { setClearing(false); }
   }
   return <Section  title={t("browser.host.settings")}>
-    <SettingRow agents="now" source="host" label={t("browser.host.approval")} hint={t(fullAccessOpens ? "browser.host.approvalHint3" : "browser.host.approvalHint2")}>
+    {!identitiesV1 && <SettingRow agents="now" source="host" label={t("browser.host.approval")} hint={t(fullAccessOpens ? "browser.host.approvalHint3" : "browser.host.approvalHint2")}>
       <Select value={state.value ?? "off"} disabled={!state.available || state.busy || state.value === null}
         options={[{ value: "off", label: t("browser.host.off") }, { value: "ask", label: t(fullAccessOpens ? "browser.host.askFull" : "browser.host.ask") }]}
         onChange={state.save} label={t("browser.host.approval")} />
-    </SettingRow>
+    </SettingRow>}
     {canClear && <SettingRow agents="now" source="host" label={t("browser.idempotency.clear")} hint={t("browser.idempotency.clearHint")}>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <SearchableSelect value={clearTarget} disabled={!state.available || clearing} options={targetOptions} placeholder={labels.search} emptyLabel={labels.empty} hiddenNote={labels.hiddenNote}

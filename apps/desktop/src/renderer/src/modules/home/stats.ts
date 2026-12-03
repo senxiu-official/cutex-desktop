@@ -1,6 +1,7 @@
 // 桌面 / 个人页 statistics, computed in the desktop from `/v2/usage` day rows of every host this user has
 // (home-page-20261019.md §3: approximate is fine): today, this week (Monday on), current and longest
 // run of days with use, the total, and the one-year heatmap levels. Pure; test/homeStats.test.ts.
+import { formatTokenCount } from "../../lib/tokenCount";
 import type { UsageReport } from "../../../../shared/ipc";
 
 /** `YYYY-MM-DD` of a local date. */
@@ -108,11 +109,7 @@ export function heatWeeks(days: ReadonlyMap<string, number>, today: string, week
   return out;
 }
 
-/** A compact token count for the stat tiles: 1,234 / 12.3K / 4.5M / 1.2B (locale digits via Intl). */
+/** A compact token count for the stat tiles (lib/tokenCount: k / M / B in every language, never 万). */
 export function compactTokens(n: number, locale: string): string {
-  try {
-    return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
-  } catch {
-    return String(Math.round(n));
-  }
+  return formatTokenCount(n, locale);
 }

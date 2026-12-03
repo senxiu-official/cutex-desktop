@@ -7,6 +7,7 @@
 //                       Never past the window (lib/servicesPopover): the list scrolls under a fixed header; many
 //                       services in a wide window are two columns of compact rows, paged (‹ 1/2 ›, PageUp / PageDown).
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { TAG_BUTTON } from "./Button";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Server, Link2, LocateFixed, PanelRightOpen, Unlink } from "lucide-react";
 import type { ServiceView } from "../../../shared/ipc";
@@ -188,7 +189,7 @@ export function AgentServicesView({ paneId, hostId, sessionId, agentName, compac
         aria-haspopup="dialog"
         aria-expanded={open}
         // Tag-shaped (design 040 §2, the header's 「● 1 个服务」): the services (server) icon and a health dot.
-        className={`flex h-[18px] shrink-0 items-center gap-1 rounded-chip px-1.5 text-caption leading-none font-medium whitespace-nowrap hover:bg-hover hover:text-foreground ${open ? "bg-hover text-foreground" : "bg-surface-2 text-muted"}`}
+        className={`${TAG_BUTTON} ${open ? "bg-hover text-foreground" : "bg-surface-2 text-muted"}`}
       >
         <Server size={12} aria-hidden />
         <span aria-hidden data-svc-health={up ? "up" : "down"} className={`size-1.5 shrink-0 rounded-full ${up ? "bg-ok" : "bg-subtle"}`} />

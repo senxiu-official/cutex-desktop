@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { aliasFieldsOf, aliasResolutionOf, readReasoningResolution, sessionAliasFields, sessionReasoningResolution } from "../../../shared/modelResolution";
+import { aliasFieldsOf, aliasResolutionOf, readReasoningResolution, sessionAliasFields, sessionReasoningResolution } from "@cutex-desktop/cutex-client/models";
 import { effortText, effortTip, launchEffortShown, resolutionShown, unsetChoice } from "./effortDisplay";
 
 const t = ((key: string, vars?: Record<string, string | number>) => (vars ? `${key}${JSON.stringify(vars)}` : key)) as never;
 
-describe("host fields (shared/modelResolution): one reader, older hosts give null", () => {
+describe("host fields (cutex-client models/modelResolution): one reader, older hosts give null", () => {
   it("reads a resolution and the skipped unsupported levels", () => {
     expect(readReasoningResolution({ configured: null, value: "medium", source: "claudeCodeDefault", requestedModel: "opus" })).toEqual({ configured: null, value: "medium", source: "claudeCodeDefault", skipped: [] });
     // cutex a7fc3da1: `skipped: [{source, value, reason: "unsupportedByModel"}]`; malformed entries are dropped

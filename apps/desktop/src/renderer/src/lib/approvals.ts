@@ -272,7 +272,10 @@ const HIDDEN = new Set(["managedExecution"]);
 /** Shown by their own line (peers-v2 review cards), not as raw facts. */
 const OWN_LINE = new Set(["claimedCaps", "claimedCapsLabel", "differences"]);
 
-export function approvalFacts(details: ApprovalRecord["details"], kind?: ApprovalRecord["kind"]): { key: string; value: string; mono: boolean }[] {
+/** One fact row; `checked`: a yes-only fact drawn as a check (no text). */
+export interface ApprovalFact { key: string; value: string; mono: boolean; checked?: boolean }
+
+export function approvalFacts(details: ApprovalRecord["details"], kind?: ApprovalRecord["kind"]): ApprovalFact[] {
   if (!details || typeof details !== "object") return [];
   if (kind === "browser_claim" || kind === "browser_open") {
     // Browser identities/digests are authority metadata, not request facts. Never stringify the
@@ -293,10 +296,12 @@ export function approvalFacts(details: ApprovalRecord["details"], kind?: Approva
     });
   }
   if (kind === "workflow_run") return workflowFacts(details);
-  const keys = [...ORDER.filter((k) => k in details), ...Object.keys(details).filter((k) => !ORDER.includes(k) && !OWN_LINE.has(k) && !HIDDEN.has(k)).sort()];
-  const out: { key: string; value: string; mono: boolean }[] = [];
+  // A personal assistant's project role card read as words elsewhere; when it can't be, its frozen intent stays out.
+  const shown = kind === "personal_assistant_project_roles" ? Object.fromEntries(Object.entries(details).filter(([k]) => k !== "intent")) : details;
+  const keys = [...ORDER.filter((k) => k in shown), ...Object.keys(shown).filter((k) => !ORDER.includes(k) && !OWN_LINE.has(k) && !HIDDEN.has(k)).sort()];
+  const out: ApprovalFact[] = [];
   for (const key of keys) {
-    const raw = details[key];
+    const raw = shown[key];
     if (raw === null || raw === undefined || raw === "" || (Array.isArray(raw) && raw.length === 0)) continue;
     const value = Array.isArray(raw) ? raw.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(key === "command" ? " " : ", ") : typeof raw === "object" ? JSON.stringify(raw) : String(raw);
     out.push({ key, value, mono: key === "command" || key === "cwd" || key === "slug" || key === "envKeys" || key === "port" });
@@ -305,8 +310,8 @@ export function approvalFacts(details: ApprovalRecord["details"], kind?: Approva
 }
 
 /** A workflow run plan (cutex workflows): what the run may spend and on which profiles; digests stay out. */
-function workflowFacts(details: Record<string, unknown>): { key: string; value: string; mono: boolean }[] {
-  const out: { key: string; value: string; mono: boolean }[] = [];
+function workflowFacts(details: Record<string, unknown>): ApprovalFact[] {
+  const out: ApprovalFact[] = [];
   const text = (key: string, value: unknown, mono = false) => {
     if (value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) return;
     out.push({ key, value: Array.isArray(value) ? value.map(String).join(", ") : typeof value === "object" ? JSON.stringify(value) : String(value), mono });
@@ -319,7 +324,7 @@ function workflowFacts(details: Record<string, unknown>): { key: string; value: 
   text("claudeProfiles", details.claudeProfiles);
   text("models", details.models);
   if (typeof details.maxAgents === "number") out.push({ key: "workflowLimits", value: `${details.maxAgents} · ${details.maxConcurrency ?? "?"} · ${typeof details.maxTokens === "number" ? details.maxTokens.toLocaleString() : "?"}`, mono: false });
-  if (details.hardStop === true) out.push({ key: "hardStop", value: "✓", mono: false });
+  if (details.hardStop === true) out.push({ key: "hardStop", value: "", mono: false, checked: true });
   text("cwd", details.cwd, true);
   text("args", details.args, true);
   text("draftPath", details.draftPath, true);

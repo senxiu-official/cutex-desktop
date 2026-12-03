@@ -6,7 +6,7 @@
 import type { SidebarSnapshot } from "../../../shared/ipc";
 import type { SearchablePickerOption } from "../components/SearchablePicker";
 import { compareNames } from "./rosterOrder";
-import { isQuickChat } from "./sidebar";
+import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
 import { securityProjectIds } from "./securityPicker";
 
 type Snapshot = Pick<SidebarSnapshot, "active" | "retired" | "projects" | "hostRows"> | null | undefined;

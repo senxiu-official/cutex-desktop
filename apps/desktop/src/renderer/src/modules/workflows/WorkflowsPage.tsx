@@ -24,18 +24,19 @@ import { loadRun, loadRuns, useFocusHost, useRunDetailState, useRuns } from "./s
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
 import type { ReactNode } from "react";
+import { Icon, type IconName } from "@cutex-desktop/ui-icons";
 
 type Scope = "open" | "closed" | "all";
 
-const GLYPH: Record<WorkflowRunState, { glyph: string; tone: string }> = {
-  pendingApproval: { glyph: "○", tone: "text-warn" },
-  running: { glyph: "●", tone: "text-accent" },
-  stopping: { glyph: "◌", tone: "text-muted" },
-  completed: { glyph: "✓", tone: "text-ok" },
-  errored: { glyph: "✕", tone: "text-danger" },
-  stopped: { glyph: "◌", tone: "text-muted" },
-  rejected: { glyph: "✕", tone: "text-subtle" },
-  expired: { glyph: "◌", tone: "text-subtle" },
+const GLYPH: Record<WorkflowRunState, { glyph: IconName; tone: string }> = {
+  pendingApproval: { glyph: "pending", tone: "text-warn" },
+  running: { glyph: "running", tone: "text-accent" },
+  stopping: { glyph: "stopped", tone: "text-muted" },
+  completed: { glyph: "ok", tone: "text-ok" },
+  errored: { glyph: "failed", tone: "text-danger" },
+  stopped: { glyph: "stopped", tone: "text-muted" },
+  rejected: { glyph: "rejected", tone: "text-subtle" },
+  expired: { glyph: "stopped", tone: "text-subtle" },
 };
 
 const STEP_TONE: Record<WorkflowStepView["state"], string> = {
@@ -67,7 +68,7 @@ function StateWord({ run }: { run: Pick<WorkflowRunSummary, "state" | "stopReaso
   const reason = run.state === "stopped" && run.stopReason ? ` · ${t(`workflows.stopReason.${run.stopReason}` as MessageKey)}` : "";
   return (
     <span className={`flex shrink-0 items-center gap-1 text-xs ${look.tone}`}>
-      <span aria-hidden className={run.state === "running" ? "animate-pulse" : ""}>{look.glyph}</span>
+      <Icon name={look.glyph} size="xs" className={run.state === "running" ? "animate-pulse" : undefined} />
       {t(`workflows.state.${run.state}` as MessageKey)}
       {reason && <span className="text-subtle">{reason}</span>}
     </span>
@@ -184,7 +185,7 @@ function PlanCard({ hostId, run, claude }: { hostId: string; run: WorkflowRunVie
       setBusy(false);
     }
   };
-  const fact = (label: string, value: React.ReactNode, mono = false) => (
+  const fact = (label: React.ReactNode, value: React.ReactNode, mono = false) => (
     <div className="contents">
       <dt className="text-subtle">{label}</dt>
       <dd className={`min-w-0 break-words ${mono ? "font-mono text-caption/[inherit]" : ""}`}>{value}</dd>
@@ -225,7 +226,7 @@ function PlanCard({ hostId, run, claude }: { hostId: string; run: WorkflowRunVie
         {fact(t("workflows.plan.cwd"), run.cwd, true)}
         {run.args !== undefined && run.args !== null && fact(t("workflows.plan.args"), <span className="selectable whitespace-pre-wrap">{JSON.stringify(run.args)}</span>, true)}
         {run.draftPath && fact(t("workflows.plan.draft"), run.draftPath, true)}
-        {run.resumedFrom && fact("↻", t("workflows.plan.resumedFrom", { run: run.resumedFrom }))}
+        {run.resumedFrom && fact(<Icon name="retry" size="xs" inline />, t("workflows.plan.resumedFrom", { run: run.resumedFrom }))}
       </dl>
       <ScriptFold hostId={hostId} runId={run.runId} />
       <p className="mt-2 text-xs text-muted">{t("workflows.approveHint")}</p>
@@ -255,7 +256,7 @@ function StepRow({ step }: { step: WorkflowStepView }) {
       <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 py-1.5 text-left text-xs hover:bg-surface-2/40">
         <span className={`w-14 shrink-0 ${STEP_TONE[step.state]}`}>{t(`workflows.step.${step.state}` as MessageKey)}</span>
         <span className="min-w-0 flex-1 truncate" title={step.prompt}>{title}</span>
-        {step.repairs > 0 && <span className="shrink-0 text-warn" title={t("workflows.step.repaired")}>↺</span>}
+        {step.repairs > 0 && <Icon name="repaired" size="xs" label={t("workflows.step.repaired")} data-tip={t("workflows.step.repaired")} className="text-warn" />}
         {step.profile && <span className="shrink-0 text-subtle">{step.profile}</span>}
         {detail && !open && <span className="max-w-[40%] shrink truncate text-subtle" title={detail}>{detail}</span>}
         {step.tokens > 0 && <span className="shrink-0 text-subtle tabular-nums">{t("workflows.step.tokens", { n: compact(step.tokens) })}</span>}
@@ -265,7 +266,7 @@ function StepRow({ step }: { step: WorkflowStepView }) {
           <Mono text={step.prompt} max="max-h-40" />
           {detail && <p className="mt-1 text-subtle">{detail}</p>}
           {step.resultPreview && <div className="mt-1"><Mono text={step.resultPreview} max="max-h-40" /></div>}
-          {step.cachedFrom && <p className="mt-1 text-subtle">↻ {step.cachedFrom}</p>}
+          {step.cachedFrom && <p className="mt-1 text-subtle"><Icon name="history" size="xs" inline className="mr-1" />{step.cachedFrom}</p>}
         </div>
       )}
     </div>
@@ -368,14 +369,14 @@ function RunDetail({ hostId, summary }: { hostId: string; summary: WorkflowRunSu
           <div className="flex flex-col gap-1">
             {run.phaseProgress.map((p) => (
               <div key={p.title || "-"} className="flex items-center gap-2 text-xs">
-                <span className={`w-2 shrink-0 ${p.running > 0 ? "animate-pulse text-accent" : p.total > 0 && p.done + p.failed === p.total ? "text-ok" : "text-subtle"}`}>●</span>
+                <span className={`w-2 shrink-0 ${p.running > 0 ? "animate-pulse text-accent" : p.total > 0 && p.done + p.failed === p.total ? "text-ok" : "text-subtle"}`}><span aria-hidden className="block size-1.5 rounded-full bg-current" /></span>
                 <span className="min-w-0 flex-1 truncate" title={p.detail ?? undefined}>
                   {p.title || t("workflows.ungrouped")}
                   {p.detail && <span className="ml-2 text-subtle">{p.detail}</span>}
                 </span>
                 <span className="shrink-0 text-subtle tabular-nums">
                   {p.done}/{p.total}
-                  {p.failed > 0 && <span className="ml-1 text-danger">✕{p.failed}</span>}
+                  {p.failed > 0 && <span className="ml-1 text-danger"><Icon name="failed" size="xs" inline className="mr-0.5" />{p.failed}</span>}
                 </span>
               </div>
             ))}
@@ -461,13 +462,13 @@ export function WorkflowsPage({ params }: { params: PageParams }) {
     });
   if (!supported) {
     return (
-      <PageBody>
+      <PageBody width="wide">
         <p className="py-8 text-center text-sm text-subtle">{t("workflows.unsupported")}</p>
       </PageBody>
     );
   }
   return (
-    <PageBody>
+    <PageBody width="wide">
       <PageToolbar>
         <span className="mr-auto text-xs text-subtle">{t("workflows.hint")}</span>
         <Segmented<Scope>

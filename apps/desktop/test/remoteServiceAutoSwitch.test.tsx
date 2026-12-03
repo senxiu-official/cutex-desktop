@@ -65,7 +65,7 @@ const remoteLists = (active: ReturnType<typeof agent>[]) =>
 beforeEach(() => {
   m.shown = LOCAL_HOST_ID;
   m.sideOpen.mockReset().mockReturnValue({ status: "opened" });
-  m.openService.mockReset().mockResolvedValue({ slug: "board", url: "http://hosta:26180/", localUrl: "http://127.0.0.1:26180/" });
+  m.openService.mockReset().mockResolvedValue({ slug: "board", url: "http://workstation:26180/", localUrl: "http://127.0.0.1:26180/" });
   m.openExternal.mockReset().mockResolvedValue(undefined);
   // Opening an agent selects it and shows its host's Shelf (the Shelf follows the open agent's host).
   m.openAgent.mockReset().mockImplementation(async (id: string, hostId: string) => select(id, hostId));

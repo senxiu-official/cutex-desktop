@@ -1,4 +1,11 @@
+import { ForwardedImages } from "./ForwardedImages";
+import { MEMBER_SETTINGS_FEATURE, type MemberSettingsRecord } from "../../../shared/memberSettings";
+import { placeMemberSettings, useMemberSettingsRecords } from "../lib/memberSettingsLive";
+import { MemberSettingsRow } from "./MemberSettingsRow";
 import { MarkdownTurn } from "../lib/markdownTurn";
+import { splitStandalone } from "../lib/interactionTools";
+import { MentionGrantLine } from "./MentionGrantLine";
+import { MENTION_GRANTS_FEATURE } from "@cutex-desktop/cutex-client/mentions";
 import { useAgentPause } from "../lib/agentPause";
 import { useAgentPauseHint } from "./AgentPauseParts";
 import { viewKey } from "../lib/viewKey";
@@ -11,6 +18,7 @@ import { placeholderMessage } from "../lib/inputLedger/placeholder";
 import { useDelegation } from "../lib/delegationStore";
 import { CarriedInputRows } from "./CarriedInputRows";
 import { InputStatus } from "./InputStatus";
+import { HoverText } from "./HoverCard";
 import { featuresOf } from "../store";
 import { CrossHostNote } from "./CrossHostReceipt";
 import { useCrossHost } from "../lib/useCrossHost";
@@ -21,8 +29,8 @@ import { MentionText } from "./MentionText";
 import { pathTextImages } from "../lib/pathTextImages";
 import { useStreamedEntry } from "../lib/streamRender";
 import { mentionRichText } from "../lib/mentionWire";
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, SearchCheck } from "lucide-react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { TriangleAlert, SearchCheck } from "lucide-react";
 import { LOOKUP_PAGES } from "../lib/turnFetch";
 import { Checklist, ChecklistEntry, PlanCard } from "./PlanCard";
 import { messageImages, messageInputItems, type MessageImage } from "../../../shared/input";
@@ -37,7 +45,7 @@ import { ReplyActions, UserActions } from "./MessageActions";
 import { TurnSummary } from "./TurnSummary";
 import { fileChangesByTurn, type TurnChanges } from "../lib/turnSummary";
 import { useUiPrefs } from "../lib/prefs";
-import { formatAbsolute, formatAt, formatWhen, useClock, useNow } from "../lib/time";
+import { formatAbsolute, formatAt, useNow, useWhen } from "../lib/time";
 import { orderedEntries, type RawItem, type TimelineEntry, type TimelineState, type TurnView } from "../lib/timeline";
 import { segmentEntries } from "../lib/workGroups";
 import { pairSentCalls } from "../lib/sentToolPairs";
@@ -47,6 +55,10 @@ import { pendingTail, pendingUserEntry, sendRowKey, timelineRowKey, timelineTail
 import { LedgerPendingStatus, SessionDeliveryStatus, PendingStatus } from "./PendingSends";
 import type { OlderHistory } from "../lib/historyPages";
 import { OlderHistoryRow } from "./OlderHistoryRow";
+import { EarlierTurnsRow } from "./EarlierTurnsRow";
+import { usePrependAnchor } from "../lib/readingAnchor";
+import { useTurnLimit } from "../lib/allTurnsFill";
+import { PrependSnapshot } from "./PrependSnapshot";
 import { BusHydrationRow } from "./BusHydrationRow";
 import { MessageImages } from "./ImageThumbs";
 import { ItemMedia } from "./ItemMedia";
@@ -95,6 +107,10 @@ import { useActingUser } from "../lib/actingUsers";
 import { identityInitials } from "../lib/identity";
 import { useUserAvatar } from "../lib/userAvatars";
 import { Avatar } from "./Avatar";
+import { BubbleHead } from "./BubbleHead";
+import { useIdentity } from "../lib/identityView";
+import { MESSAGE_BUBBLE_WIDTH } from "../lib/bubbleStyle";
+import { useRevisionInBubble } from "../lib/askRevisionsView";
 import { shownUserName } from "../../../shared/users";
 import { useOwnerWindow } from "../lib/ownerContext";
 import { useTurnStop } from "../lib/runtimeStops";
@@ -123,7 +139,7 @@ function TurnHeaderView({ turn }: { turn: TurnView }) {
   const duration = formatDuration((turn.completedAt ?? turn.startedAt) - turn.startedAt);
   const label = running ? null : turn.status === "interrupted" ? t("conversation.stopped") : turn.status === "failed" ? t("conversation.failed", { duration }) : t("conversation.worked", { duration });
   return (
-    <div className="my-2 flex items-baseline border-b border-border pb-1 text-xs text-subtle">
+    <div className="mt-2 mb-1 flex items-baseline border-b border-border pb-0.5 text-xs text-subtle" data-turn-header="">
       <span>{label}</span>
       <TurnTime startedAt={turn.startedAt} completedAt={running ? null : turn.completedAt} />
     </div>
@@ -138,7 +154,7 @@ function TurnErrorRow({ turn, retryText, hint, automaticRetry }: { turn: TurnVie
   const { sessionId, hostId } = useTimelineContext();
   return (
     <div role="alert" className="my-2 flex items-start gap-1.5 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger">
-      <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+      <TriangleAlert size={13} className="mt-0.5 shrink-0" />
       <div className="min-w-0">
         <div className="font-medium">{t("conversation.turnFailed")}</div>
         <div className="selectable whitespace-pre-wrap break-words text-muted">{turn.error}</div>
@@ -250,9 +266,9 @@ export function TurnTail({ timeline, sessionId, thread = "agent" }: { timeline: 
       {preview && (
         <>
           <span className="shrink-0">·</span>
-          <span className="min-w-0 truncate" title={preview}>
+          <HoverText className="min-w-0 truncate" text={preview}>
             {preview}
-          </span>
+          </HoverText>
         </>
       )}
     </div>
@@ -280,7 +296,7 @@ function RetryNoticeLine({ notice, sessionId, hostId }: { notice: RetryNotice; s
   };
   return (
     <div role="status" data-testid="turn-retry-notice" title={t(notice.retryableInput ? "turn.retry.hintRetained" : "turn.retry.hint")} className="mt-1 flex h-4 min-w-0 items-center gap-1.5 text-xs text-warn">
-      <AlertTriangle size={12} className="shrink-0" />
+      <TriangleAlert size={12} className="shrink-0" />
       <span className="min-w-0 truncate">{retryNoticeText(notice, t)}</span>
       {countdown && <span className="shrink-0 tabular-nums" data-testid="turn-retry-countdown">· {t("turn.retry.next", { t: countdown })}</span>}
       {actions && <>
@@ -294,11 +310,11 @@ function RetryNoticeLine({ notice, sessionId, hostId }: { notice: RetryNotice; s
 /** Always-visible "12 分钟前" / "11:02" on the right; full timestamps on hover. */
 function TurnTime({ startedAt, completedAt }: { startedAt: number; completedAt: number | null }) {
   const { locale } = useI18n();
-  const now = useClock();
+  const when = useWhen(completedAt ?? startedAt, locale);
   const title = completedAt ? `${formatAbsolute(startedAt)} → ${formatAbsolute(completedAt)}` : formatAbsolute(startedAt);
   return (
     <span className="ml-auto shrink-0 tabular-nums" title={title}>
-      {formatWhen(completedAt ?? startedAt, now, locale)}
+      {when}
     </span>
   );
 }
@@ -326,22 +342,34 @@ function SentMessage({ entry, name, onContextMenu }: { entry: Extract<TimelineEn
 }
 
 /**
- * users: 「由 X 发送」 under a message a non-owner user sent (cutex routeAccepted `actingUser`), with the
- * name and picture that user set on their own desktop (users-self-profile) when the host has them.
+ * The line above a user bubble (owner 2026-11-30, the shared user's style): a message another user sent (cutex
+ * routeAccepted `actingUser`) always says who, with the name and picture that user set on their own desktop
+ * (users-self-profile) when the host has them; the owner's own messages only with 显示我的头像 on.
  */
-function SentBy({ sessionId, clientId }: { sessionId: string; clientId: string | undefined }) {
+function UserHead({ sessionId, clientId }: { sessionId: string; clientId: string | undefined }) {
   const { t } = useI18n();
   const { hostId } = useTimelineContext();
   const user = useActingUser(hostId, sessionId, clientId);
   const picture = useUserAvatar(hostId, user?.id, user?.avatarEtag);
-  if (!user) return null;
+  const { showMyAvatar } = useUiPrefs();
+  if (!user) return showMyAvatar ? <OwnHead /> : null;
   const name = shownUserName(user);
   return (
-    <div className="flex items-center gap-1 text-caption/[inherit] text-subtle" data-testid="sent-by" title={user.displayName && user.displayName !== user.name ? user.name : undefined}>
-      {(picture || user.avatarEtag) && <Avatar name={name} initial={identityInitials(name)} color="#868e96" picture={picture} size={16} />}
-      <span>{t("users.sentBy", { name })}</span>
+    <div className="flex max-w-full justify-end" data-testid="sent-by" title={[t("users.sentBy", { name }), user.displayName && user.displayName !== user.name ? user.name : null].filter(Boolean).join("\n")}>
+      <BubbleHead side="right" name={<span className="truncate">{name}</span>} avatar={<Avatar name={name} initial={identityInitials(name)} color="#868e96" picture={picture} size={16} />} />
     </div>
   );
+}
+
+/** The owner's own name and picture (Settings → 身份) above their bubble. */
+function OwnHead() {
+  const me = useIdentity();
+  return <BubbleHead side="right" name={<span className="truncate">{me.name}</span>} avatar={<Avatar name={me.name} initial={identityInitials(me.name)} color={me.color} picture={me.picture} size={16} />} />;
+}
+
+/** A delegation revision shown under its delegation's bubble (lib/askRevisionsView) leaves out its own 留言 row. */
+function RevisionGate({ sessionId, entryId, children }: { sessionId: string; entryId: string; children: ReactNode }) {
+  return useRevisionInBubble(sessionId, entryId) ? null : <>{children}</>;
 }
 
 /** Shallow equality of two plain objects (or both undefined). */
@@ -411,6 +439,8 @@ function Entry({ gathered, entry: initial, ledgerRecord, ledgerRecords, ledgerPe
   // A copy without clientId still matches through its ledger record.
   const sendId = entry.kind === "user" ? ledgerRecord?.inputId ?? ledgerPending?.inputId ?? entry.clientId ?? null : null;
   const sentImages = useSentImages(hostId, sessionId, sendId, !!(ledgerRecord || ledgerPending));
+  // 提及共享 (mention-grants-v1): what this message shared, under it.
+  const grantsOn = useConvFeatures().has(MENTION_GRANTS_FEATURE);
   const canRevert = useConvFeatures().has(SESSION_FEATURES.revert) && !readOnly && !lacks(agent, "historyRevert");
   // A busy Claude agent refuses it (lib/structuralGate): disabled with the reason (the menu checks on open).
   const block = useStructuralBlock(sessionId, agent, "revert");
@@ -434,27 +464,25 @@ function Entry({ gathered, entry: initial, ledgerRecord, ledgerRecords, ledgerPe
       return (
         // The action row stands in for the bottom margin (always laid out, faded in on hover).
         <div className="group mt-3 flex flex-col items-end gap-1" data-testid={pending ? (failed ? "outbox-failed" : "outbox-sending") : undefined}>
+          <UserHead sessionId={sessionId} clientId={entry.clientId} />
           {/* A pending send carries its images too (lib/outbox pendingUserEntry): the same element at the handoff. */}
           {!!images.length && <MessageImages images={images} hostId={hostId} messageId={sendId ?? entry.id} pending={!!pending} sent={sentImages} />}
           {text && (
             <div
               onContextMenu={pending || ledgerPending ? undefined : menu("user", mentionRichText(hostId, sessionId, text), extra)}
-              className={`selectable message-body max-w-[75%] rounded-2xl border bg-bubble px-4 py-2 text-[length:var(--chat-font-size,14px)] font-chat-context whitespace-pre-wrap transition-[opacity,border-color] duration-200 [font-family:var(--font-chat,var(--font-sans))] motion-reduce:transition-none ${failed ? "border-danger/60" : "border-border"} ${(pending || ledgerPending) && !failed ? "opacity-80" : ""}`}
+              className={`selectable message-body ${MESSAGE_BUBBLE_WIDTH} rounded-2xl border bg-bubble px-4 py-2 text-[length:var(--chat-font-size,14px)] font-chat-context whitespace-pre-wrap transition-[opacity,border-color] duration-200 [font-family:var(--font-chat,var(--font-sans))] motion-reduce:transition-none ${failed ? "border-danger/60" : "border-border"} ${(pending || ledgerPending) && !failed ? "opacity-80" : ""}`}
               data-send-bubble=""
             >
               <Foldable fold={fold} stickyLeft><SelectionActions as="span" turnId={entry.turnId ?? null}><MentionText text={text} hostId={hostId} sessionId={sessionId} /></SelectionActions></Foldable>
             </div>
           )}
+          {grantsOn && !pending && <MentionGrantLine hostId={hostId} messageId={sendId} text={text} />}
           {ledgerPending || (ledgerRecord && ledgerRecord.state !== "inContext") || pending || ((text || extra) && !readOnly) ? (
             <div className="relative flex h-7 w-full items-center justify-end gap-2" data-user-slot="">
-              {!pending && <SentBy sessionId={sessionId} clientId={entry.clientId} />}
               {ledgerPending ? <LedgerPendingStatus entry={ledgerPending} sessionId={sessionId} hostId={hostId} readOnly={readOnly} /> : ledgerRecord && ledgerRecord.state !== "inContext" ? <InputStatus record={ledgerRecord} sessionId={sessionId} hostId={hostId} readOnly={readOnly} timeline /> : pending ? <PendingStatus sessionId={sessionId} entry={pending} /> : <UserActions sessionId={sessionId} text={mentionRichText(hostId, sessionId, text)} extra={extra} turnId={entry.turnId ?? null} dropped={dropped} canRevert={canRevert} blocked={block ? structuralBlockText(block) : null} fold={fold} />}
             </div>
           ) : (
-            <>
-              <SentBy sessionId={sessionId} clientId={entry.clientId} />
-              <div className="h-2" />
-            </>
+            <div className="h-2" />
           )}
         </div>
       );
@@ -490,7 +518,7 @@ function Entry({ gathered, entry: initial, ledgerRecord, ledgerRecords, ledgerPe
     // renders by its view schema (lib/receivedRows); whatever no branch claims is a bus message.
     case "received":
       return <><ReceivedOutlet message={entry.message} sessionId={sessionId} readOnly={readOnly}
-        fallback={<BusMessage direction="in" name={entry.message.senderName} senderId={entry.message.senderId} sourceKind={entry.message.sourceKind} mode={entry.message.deliveryMode} text={entry.message.text} kind={entry.message.envelope?.kind ?? null} envelope={entry.message.envelope ?? null} recipientRuntime={agent.runtime} recipientFeatures={agent.map} onContextMenu={menu("received", entry.message.text)} />} />{(ledgerRecords ?? (ledgerRecord ? [ledgerRecord] : [])).map(record => <span key={record.inputId} title={record.preview ?? record.inputId}><InputStatus record={record} sessionId={sessionId} hostId={hostId} readOnly={readOnly} timeline history={!placeholder} /></span>)}</>;
+        fallback={<RevisionGate sessionId={sessionId} entryId={entry.id}><BusMessage direction="in" name={entry.message.senderName} senderId={entry.message.senderId} sourceKind={entry.message.sourceKind} mode={entry.message.deliveryMode} text={entry.message.text} kind={entry.message.envelope?.kind ?? null} envelope={entry.message.envelope ?? null} recipientRuntime={agent.runtime} recipientFeatures={agent.map} onContextMenu={menu("received", entry.message.text)} /></RevisionGate>} />{entry.message.images && <ForwardedImages images={entry.message.images} hostId={hostId} forwarderId={entry.message.senderId} forwarderName={entry.message.senderName} recipientSessionId={sessionId} />}{(ledgerRecords ?? (ledgerRecord ? [ledgerRecord] : [])).map(record => <HoverText key={record.inputId} text={record.preview} title={record.preview ? undefined : record.inputId}><InputStatus record={record} sessionId={sessionId} hostId={hostId} readOnly={readOnly} timeline history={!placeholder} /></HoverText>)}</>;
     case "sent":
       return <SentMessage entry={entry} name={nameOf(entry.to)} onContextMenu={menu("sent", entry.text)} />;
     case "tool":
@@ -511,7 +539,6 @@ function Entry({ gathered, entry: initial, ledgerRecord, ledgerRecords, ledgerPe
   }
 }
 
-
 /**
  * Turns, work groups and messages of one thread. Shared by the conversation and the read-only
  * sub-agent view (`readOnly`: no edit & resend, no reply affordances).
@@ -521,7 +548,10 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
   const { t } = useI18n();
   const convHost = useConvHost();
   const conv = useConvScope();
-  const { reasoningView, timelineTurns, timelineInteractions } = useUiPrefs();
+  const { reasoningView, timelineTurns, timelineInteractions, timelineSplitInteractions } = useUiPrefs();
+  // 智能体互动单独显示: the agent itself, so its own reminders keep folding (lib/interactionTools).
+  const selfName = nameOf(sessionId);
+  const self = useMemo(() => ({ id: sessionId, name: selfName }), [sessionId, selfName]);
   // Host, agent features and renderers once per timeline, shared by every row (TimelineViewContext).
   const view = useTimelineView(sessionId);
   const tools = view.tools;
@@ -531,11 +561,20 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
   const agentThread = thread === "agent";
   const ownerNotify = agentThread && ownerNotes && features.has(OWNER_NOTIFY_FEATURE);
   const notesById = useHostOwnerNotes(view.hostId);
+  // 主管改成员设置 (project-member-settings-v1): the changes this desktop has seen, as rows between turns.
+  const memberSettingsOn = features.has(MEMBER_SETTINGS_FEATURE);
+  const memberRecords = useMemberSettingsRecords(view.hostId, sessionId);
   const notes = useMemo(() => (ownerNotify ? recordsOf(notesById, sessionId) : []), [ownerNotify, notesById, sessionId]);
   // Long histories render only the latest turns (Settings → 通用 → 长对话); 显示更早 adds more.
   // Pages fetched by scrolling to the top are shown at once (the window grows by them).
-  const [limit, setLimit] = useState(timelineTurns);
-  useEffect(() => setLimit(timelineTurns), [sessionId, timelineTurns]);
+  // 显示更早的回合 (owner 2026-11-29): the row being read stays put while the earlier turns go above it (the scroller
+  // notes it before the wider window renders and puts it back after; lib/readingAnchor). 「全部」 draws the newest
+  // turns first and adds the earlier ones in idle batches the same way (lib/allTurnsFill).
+  const prependAnchor = usePrependAnchor();
+  const { limit, setLimit, showEarlier, anchorNext } = useTurnLimit({
+    sessionId, timelineTurns, turnCount: timeline.turns.length, added: older?.added ?? 0,
+    loading: useConvView(sessionId, (v) => v?.loading ?? false), win,
+  });
   // Select turns before flattening; only changed visible turns need entry reads.
   // The store mutates timeline in place, so callers supply their view revision.
   const shownTurns = limit > 0 ? limit + (older?.added ?? 0) : limit;
@@ -677,8 +716,8 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
   }, [entries, activeTurn]);
   const reasoningShown = reasoningView !== "hidden";
   const segments = useMemo(
-    () => segmentEntries(entries, { reasoning: reasoningShown, interactions: timelineInteractions, standalone: (item) => !!toolRendererFor(item, tools)?.item.standalone?.(item), gather: (item) => toolRendererFor(item, tools)?.item.gather?.(item) ?? null }),
-    [entries, reasoningShown, timelineInteractions, tools],
+    () => segmentEntries(entries, { reasoning: reasoningShown, interactions: timelineInteractions, standalone: splitStandalone(timelineSplitInteractions, self, (item) => !!toolRendererFor(item, tools)?.item.standalone?.(item)), gather: (item) => toolRendererFor(item, tools)?.item.gather?.(item) ?? null }),
+    [entries, reasoningShown, timelineInteractions, timelineSplitInteractions, tools, self],
   );
   const olderHistory = hiddenTurns > 0 || !!older?.cursor;
   // The conversation's first history page is still on its way (a fresh view: loading, no turn read yet).
@@ -703,6 +742,7 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
       // Before the first history page lands nothing is placed: every note would pile up at the head (no rows yet) and
       // most would vanish into hidden turns a moment later. Notes still waiting for the owner are in the status bar's
       // 需要你 row (PendingOwnerNotes) meanwhile. A session with no turns at all shows them all at the head once its (empty) page is here.
+      members: memberSettingsOn && memberRecords.length && !firstPagePending ? placeMemberSettings(memberRecords, segTurns, visibleTurns, { olderHistory }) : { head: [], after: new Map<number, MemberSettingsRecord[]>() },
       placed: notes.length && !firstPagePending ? placeOwnerNotes(segTurns.length ? notesForWindow : notes, segTurns, visibleTurns, { olderHistory }) : { head: [], after: new Map() },
       turnErrors: turnErrorPlacement(segTurns, visibleTurns),
       turnStops: turnInterruptedPlacement(segTurns, visibleTurns),
@@ -710,8 +750,9 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
       barTurns: new Set([...bars.values()].map((b) => b.turnId)),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [segments, notes, notesForWindow, visibleTurns, version, turnCount, activeTurn, olderHistory, bars, firstPagePending]);
-  const { placed, turnErrors, turnStops, lastSegOf, barTurns } = placement;
+  }, [segments, notes, notesForWindow, visibleTurns, version, turnCount, activeTurn, olderHistory, bars, firstPagePending, memberSettingsOn, memberRecords]);
+  const { placed, members, turnErrors, turnStops, lastSegOf, barTurns } = placement;
+  const settingsRows = (list: readonly MemberSettingsRecord[] | undefined) => list?.map((r) => <MemberSettingsRow key={r.eventId} record={r} all={memberRecords} hostId={view.hostId} sessionId={sessionId} />);
   const tailAttachments = (i: number) => {
     const turnId = segTurn(segments[i]!);
     return turnId && !readOnly && lastSegOf.get(turnId) === i && !barTurns.has(turnId) ? <TurnAttachments sessionId={sessionId} turnId={turnId} /> : null;
@@ -795,7 +836,7 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
   const carriedRows = (ownerId: string | undefined) => ownerId && carries.byOwner.has(ownerId)
     ? <CarriedInputRows records={carries.byOwner.get(ownerId)!} received={receivedEntries.get(ownerId)!} renderRecord={ledgerInputRow} renderReceived={(entry, records) => <>
       <MemoEntry entry={entry} nameOf={nameOf} sessionId={sessionId} readOnly={readOnly} actionable={false} bar={undefined} dropped={0} foldRole={foldRoleOf(entry)} />
-      {records.map(record => <span key={record.inputId} title={record.preview ?? record.inputId} data-carried-input-id={record.inputId}><InputStatus record={record} sessionId={sessionId} hostId={view.hostId} readOnly={readOnly} timeline history /></span>)}
+      {records.map(record => <HoverText key={record.inputId} text={record.preview} title={record.preview ? undefined : record.inputId} data-carried-input-id={record.inputId}><InputStatus record={record} sessionId={sessionId} hostId={view.hostId} readOnly={readOnly} timeline history /></HoverText>)}
     </>} /> : null;
   // Native items now own the full body/attachments. Do not keep a second unbounded history in local drafts.
   useEffect(() => {
@@ -829,20 +870,17 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
     return unique;
   };
   return (
-    <TimelineViewContext.Provider value={view}>
+    <TimelineViewContext.Provider value={view}><PrependSnapshot limit={limit} pending={anchorNext} anchor={prependAnchor}>
       {/* timeline.intro (§19.3): the session's opening, only while its start is on screen — never
           while the first page is loading / failed (it would appear, then vanish when history lands). */}
       {!readOnly && <TimelineIntro sessionId={sessionId} hiddenTurns={hiddenTurns} olderCursor={older?.cursor ?? null} loading={loading} failed={failed} />}
-      {hiddenTurns > 0 && (
-        <button onClick={() => setLimit((n) => n + timelineTurns)} className="mx-auto my-2 block rounded-full border border-border px-3 py-1 text-xs text-muted hover:bg-surface-2 hover:text-foreground">
-          {t("conversation.showEarlier", { n: hiddenTurns })}
-        </button>
-      )}
+      {hiddenTurns > 0 && <EarlierTurnsRow hidden={hiddenTurns} onShow={showEarlier} />}
       {hiddenTurns === 0 && older?.cursor && onLoadOlder && <OlderHistoryRow older={older} onLoad={onLoadOlder} />}
       {!readOnly && busIncomplete && <BusHydrationRow onContinue={() => void useApp.getState().continueBusHydration(sessionId, view.hostId)} />}
       {ownerNotify && <OwnerNotificationHistory hostId={view.hostId} agentId={sessionId} />}
       {revealedSafetyId && <OwnerNotifyCard notificationId={revealedSafetyId} sessionId={sessionId} hostId={view.hostId} />}
       {noteCards(placed.head)}
+      {settingsRows(members.head)}
       {[...segments.flatMap((seg, i) => [...(missingPlaced.before.get(i)?.map(missingRow) ?? []), (() => {
         const after = placed.after.get(i);
         if (seg.kind === "work") {
@@ -862,6 +900,7 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
               {tailAttachments(i)}
               {errorRows(i)}
               {noteCards(after)}
+              {settingsRows(members.after.get(i))}
             </Fragment>
           );
         }
@@ -889,6 +928,7 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
             {tailAttachments(i)}
             {errorRows(i)}
             {noteCards(after)}
+            {settingsRows(members.after.get(i))}
           </Fragment>
         );
       })()]),
@@ -925,7 +965,7 @@ export function TimelineBody({ timeline, entries: suppliedEntries, version, sess
         return [<TurnTail key="tail" timeline={timeline} sessionId={sessionId} thread={thread} />];
       })]}
 
-    </TimelineViewContext.Provider>
+    </PrependSnapshot></TimelineViewContext.Provider>
   );
 }
 

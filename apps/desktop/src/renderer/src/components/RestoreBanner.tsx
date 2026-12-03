@@ -165,7 +165,7 @@ export function RestoreBanner(_props: { compact?: boolean }) {
 }
 
 /** Title-bar chip while the sidebar is collapsed: 「↺ 恢复 4」, opening the same card below it. */
-export function RestoreChip() {
+export function RestoreChip({ compact = false }: { compact?: boolean }) {
   const win = useOwnerWindow();
   const { t } = useI18n();
   const state = useRestoreState();
@@ -202,7 +202,8 @@ export function RestoreChip() {
         className={`flex h-6 items-center gap-1 rounded-md px-1.5 text-xs hover:bg-surface-2 hover:text-foreground ${shown ? "bg-surface-2 text-foreground" : onlyFailures ? "text-danger" : "text-muted"}`}
       >
         <RotateCcw size={13} className="shrink-0" />
-        {t("restore.chip", { count })}
+        {/* compact (a narrow window bar): the count alone; the full message stays in the tooltip and label. */}
+        {compact ? count : t("restore.chip", { count })}
       </button>
       {shown && (
         <div role="dialog" aria-label={state.message} className="float absolute top-full left-0 z-[160] mt-1 w-72 p-2.5">

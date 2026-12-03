@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// A remote host's service never opens its cutex `url` (`http://hosta:<port>`, the daemon machine's name) in the system
-// browser (owner 2026-11-23: Hostb reached EVA over the relay, Tailscale down, every such open failed). On the host the
+// A remote host's service never opens its cutex `url` (`http://workstation:<port>`, the daemon machine's name) in the system
+// browser (owner 2026-11-23: Remote reached EVA over the relay, Tailscale down, every such open failed). On the host the
 // Shelf shows it opens in the in-app tab (view ticket over the app's own connection); otherwise a notice says what to
 // do — the window-wide toast (components/side/ShelfToast), not the composer notice, which shows only beside an open
 // conversation (cross-review 2026-11-23: on the home page / 服务 page the click looked dead). 「在系统浏览器中打开」
@@ -36,7 +36,7 @@ import type { ServiceView } from "../src/shared/ipc";
 import type { MenuEntry } from "../src/renderer/src/lib/contextMenu";
 
 const notify = vi.fn();
-const svc = { slug: "board", displayName: "看板", runtime: "managed", health: "reachable", url: "http://hosta:26180/", localUrl: "http://127.0.0.1:26180/" } as unknown as ServiceView;
+const svc = { slug: "board", displayName: "看板", runtime: "managed", health: "reachable", url: "http://workstation:26180/", localUrl: "http://127.0.0.1:26180/" } as unknown as ServiceView;
 const REMOTE = "ssh-eva";
 let host: HTMLDivElement;
 let root: Root;
@@ -51,7 +51,7 @@ const run = async (fn: () => Promise<unknown>) => {
 
 beforeEach(() => {
   sideOpen.mockReset();
-  openService.mockReset().mockResolvedValue({ slug: "board", url: "http://hosta:26180/", localUrl: "http://127.0.0.1:26180/" });
+  openService.mockReset().mockResolvedValue({ slug: "board", url: "http://workstation:26180/", localUrl: "http://127.0.0.1:26180/" });
   openExternal.mockReset().mockResolvedValue(undefined);
   notify.mockReset();
   shownHost = LOCAL_HOST_ID;

@@ -422,7 +422,7 @@ export function SettingsEffectCard({ children }: { children: ReactElement<{ chil
  * storage scope only repeats when it differs from the page. Timing defaults describe the rows;
  * the page summarizes their metadata, with row icons only when the page is mixed.
  */
-export function Section({ title, tabs, hint, children, actions, id, tag, tools, sub, collapsed }: { title?: ReactNode; /** A card whose views switch (e.g. 插件's 已安装 / 浏览 / 市场): the tab bar in the title's place. */ tabs?: ReactNode; collapsed?: boolean; hint?: ReactNode; /** None: a titled note (title + hint) with no card under it — a card holds settings, never just a sentence. */ children?: ReactNode; actions?: ReactNode; id?: string; /** A muted label after the title, e.g. 旧版 for a card that will be redone (title = tooltip). */ tag?: { label: string; title?: string }; /** The agents' MCP tools this card is about: an [MCP工具] tag naming them. */ tools?: readonly CardTool[]; /** A child card under a heading of its own (a smaller title). */ sub?: boolean }) {
+export function Section({ title, tabs, hint, info, children, actions, id, tag, tools, sub, collapsed }: { title?: ReactNode; /** A card whose views switch (e.g. 插件's 已安装 / 浏览 / 市场): the tab bar in the title's place. */ tabs?: ReactNode; collapsed?: boolean; hint?: ReactNode; /** The card's longer explanation, behind an ⓘ after the title (owner: one short line at most under a title). */ info?: ReactNode; /** None: a titled note (title + hint) with no card under it — a card holds settings, never just a sentence. */ children?: ReactNode; actions?: ReactNode; id?: string; /** A muted label after the title, e.g. 旧版 for a card that will be redone (title = tooltip). */ tag?: { label: string; title?: string }; /** The agents' MCP tools this card is about: an [MCP工具] tag naming them. */ tools?: readonly CardTool[]; /** A child card under a heading of its own (a smaller title). */ sub?: boolean }) {
   const { t } = useI18n();
   // 「只看你修改过的设置」 (owner 2026-10-18): per card, offered only while a row in it is modified.
   const [modified, setModified] = useState<ReadonlySet<string>>(() => new Set());
@@ -460,6 +460,7 @@ export function Section({ title, tabs, hint, children, actions, id, tag, tools, 
           <div className={`mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 ${compact ? "min-h-7" : "min-h-8"}`} data-settings-card-head="">
             <div className="flex max-w-full min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1" data-settings-card-title="">
               {title && <h3 className={`min-w-0 break-words ${sub ? "text-ui/[inherit] font-medium" : `font-semibold ${compact ? "text-ui/[inherit]" : "text-sm"}`}`}>{title}</h3>}
+              {title && info && <InfoTip id={id ? `${id}-info` : undefined}>{info}</InfoTip>}
               {tabs && <div className="min-w-0" data-settings-card-tabs="">{tabs}</div>}
               {inheritedDecoration?.marker}
               {(title || tabs) && (scope || timing || tools?.length) && <span className="inline-flex flex-wrap items-center gap-1.5" data-effect-card-summary="">
@@ -1044,7 +1045,7 @@ export function PlannedCard({ api, children }: { api: string; children: ReactNod
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, disabled, label, accent }: { value: T; options: { value: NoInfer<T>; label: string; /** What the choice means, as a tooltip (the row hint says what the setting is). */ title?: string; /** A small picture before the label (主管头饰's styles). */ icon?: ReactNode }[]; onChange(v: NoInfer<T>): void; disabled?: boolean; label?: string; /** The choice in the accent colour (通知 → 事件分级 only, owner 2026-10-19: a column of choices reads at a glance). */ accent?: boolean }) {
+export function Segmented<T extends string>({ value, options, onChange, disabled, label, accent, wrap }: { value: T; options: { value: NoInfer<T>; label: string; /** What the choice means, as a tooltip (the row hint says what the setting is). */ title?: string; /** A small picture before the label (主管头饰's styles). */ icon?: ReactNode }[]; onChange(v: NoInfer<T>): void; disabled?: boolean; label?: string; /** The choice in the accent colour (通知 → 事件分级 only, owner 2026-10-19: a column of choices reads at a glance). */ accent?: boolean; /** Long choices: whole choices wrap onto another row in a narrow card instead of scrolling (audit 2026-12-01: 浏览器身份 → 谁可以用 in English at 150 %). */ wrap?: boolean }) {
   const aria = useRowA11y(label);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = Math.max(
@@ -1052,7 +1053,7 @@ export function Segmented<T extends string>({ value, options, onChange, disabled
     options.findIndex((o) => o.value === value),
   );
   return (
-    <div role="radiogroup" {...aria} aria-disabled={disabled || undefined} className={`flex shrink-0 rounded-lg bg-surface-2 p-0.5 ${disabled ? "opacity-50" : ""}`}>
+    <div role="radiogroup" {...aria} aria-disabled={disabled || undefined} className={`flex rounded-lg bg-surface-2 p-0.5 ${wrap ? "w-fit max-w-full flex-wrap gap-0.5" : "shrink-0"} ${disabled ? "opacity-50" : ""}`}>
       {options.map((o, i) => {
         const on = value === o.value;
         return (
@@ -1294,10 +1295,10 @@ export function NumberField({ value, range, unit, step = 1, slider, onCommit, di
  * Colour palette picker (外观 → 浅色 / 深色配色): a wrapping row of choices, each a two-tone dot (page and
  * card colour) and its name; a radio group, arrow keys move the choice.
  */
-export function SwatchPicker<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; colors: readonly [string, string] }[]; onChange(v: T): void; label?: string }) {
+export function SwatchPicker<T extends string>({ value, options, onChange, label, onPoint }: { value: T; options: { value: T; label: string; colors: readonly [string, string] }[]; onChange(v: T): void; label?: string; /** The option under the pointer / keyboard focus (null: none), for a live preview. */ onPoint?(v: T | null): void }) {
   const aria = useRowA11y(label);
   return (
-    <div role="radiogroup" {...aria} className="flex max-w-[30rem] flex-wrap justify-end gap-1.5">
+    <div role="radiogroup" {...aria} className="flex max-w-[30rem] flex-wrap justify-end gap-1.5" onMouseLeave={onPoint && (() => onPoint(null))} onBlur={onPoint && ((e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onPoint(null); })}>
       {options.map((o, i) => {
         const on = o.value === value;
         return (
@@ -1308,6 +1309,8 @@ export function SwatchPicker<T extends string>({ value, options, onChange, label
             aria-checked={on}
             tabIndex={on ? 0 : -1}
             onClick={(e) => settingsControlChanged(e.currentTarget, onChange(o.value))}
+            onMouseEnter={onPoint && (() => onPoint(o.value))}
+            onFocus={onPoint && (() => onPoint(o.value))}
             onKeyDown={(e) => {
               const next = radioKeyTarget(e.key, i, options.length);
               if (next === null) return;

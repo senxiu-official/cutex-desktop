@@ -16,12 +16,12 @@ import type { Provider } from "./provider";
 import type { TermLocale } from "./terms";
 import { profileImageNow, useProfileImage, writeProfileImage } from "./profileImages";
 import { onProfileLooksNoted, patchProfileLook, profileLookOf, profileLooksApi, profileLooksSynced, useProfileLooksSynced, useProfileLooksVersion } from "./profileLooks";
+import { blobToDataUrl, dataUrlCapBytes, fitImage, IMAGE_SOURCE_MAX_BYTES, ImageFitError } from "./imageFit";
 
 const KEY = "cutex-desktop.introAppearance";
 /** Source files the picker accepts (contract: PNG / JPEG / WebP only). */
 const INTRO_PORTRAIT_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 /** Largest source file the picker opens (decoded whole before scaling). */
-const INTRO_PORTRAIT_SOURCE_BYTES = 2 * 1024 * 1024;
 /** The stored edge: longer sides are scaled down to this before saving. */
 const INTRO_PORTRAIT_PX = 1024;
 /** One stored portrait's encoded cap (~1 MB); the encoder steps its quality down to stay under it. */
@@ -46,10 +46,10 @@ export interface IntroDraft {
 
 type Store = Record<string, Record<string, IntroAppearance>>; // host id (hosts list) → profile id → appearance
 
-/** Why an uploaded file cannot become the opening portrait; null = the picker may open it. */
+/** Why an uploaded file cannot become the opening portrait; null = the picker may open it (a large one is shrunk). */
 export function introPortraitProblem(file: { type: string; size: number }): "type" | "tooLarge" | null {
   if (!INTRO_PORTRAIT_TYPES.has(file.type)) return "type";
-  return file.size > INTRO_PORTRAIT_SOURCE_BYTES ? "tooLarge" : null;
+  return file.size > IMAGE_SOURCE_MAX_BYTES ? "tooLarge" : null;
 }
 
 /** Well-formed and within the stored cap; a bad entry is dropped, never rendered. */
@@ -71,43 +71,15 @@ export function cleanIntroGreeting(value: string): string | null {
  *  it as "too large" instead of silently dropping the picture. */
 export const INTRO_PORTRAIT_TOO_LARGE = "intro-portrait-too-large";
 
-/** Decodes the picked file and encodes WebP (alpha survives) within the stored cap: the longest
- *  edge is scaled to ≤ INTRO_PORTRAIT_PX — via createImageBitmap's own resize options when the
- *  source is oversized (never a full-size canvas), else as-is — and the quality steps down until
- *  the encoded size fits; past the last step it rejects with INTRO_PORTRAIT_TOO_LARGE. */
+/** The picked file as WebP (alpha survives) within the stored cap, via the shared fitter (lib/imageFit.ts): longest
+ *  edge ≤ INTRO_PORTRAIT_PX, quality stepping down, then smaller if it still does not fit. Rejects with
+ *  INTRO_PORTRAIT_TOO_LARGE only for a source over IMAGE_SOURCE_MAX_BYTES. */
 export async function prepareIntroPortrait(file: Blob): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  let shrunk: ImageBitmap | null = null;
   try {
-    let source: ImageBitmap = bitmap;
-    let width = bitmap.width;
-    let height = bitmap.height;
-    const scale = Math.min(1, INTRO_PORTRAIT_PX / Math.max(width, height));
-    if (scale < 1) {
-      width = Math.max(1, Math.round(width * scale));
-      height = Math.max(1, Math.round(height * scale));
-      try {
-        shrunk = await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
-        source = shrunk;
-      } catch {
-        // No decoder resize here (old engine?): the canvas draw below scales instead.
-      }
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("canvas unavailable");
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(source, 0, 0, width, height);
-    for (const quality of [0.92, 0.8, 0.6, 0.45]) {
-      const encoded = canvas.toDataURL("image/webp", quality);
-      if (encoded.length <= INTRO_PORTRAIT_STORED_MAX) return encoded;
-    }
-    throw new Error(INTRO_PORTRAIT_TOO_LARGE);
-  } finally {
-    shrunk?.close();
-    bitmap.close();
+    const fitted = await fitImage(file, { maxEdge: INTRO_PORTRAIT_PX, maxBytes: dataUrlCapBytes(INTRO_PORTRAIT_STORED_MAX), types: ["image/webp"], keepOriginal: false });
+    return await blobToDataUrl(fitted.blob);
+  } catch (e) {
+    throw e instanceof ImageFitError && e.code === "tooLarge" ? new Error(INTRO_PORTRAIT_TOO_LARGE) : e;
   }
 }
 

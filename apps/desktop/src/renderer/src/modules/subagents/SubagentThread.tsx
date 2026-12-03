@@ -3,7 +3,7 @@
 // the parent agent can steer it. Data: cutex `thread/read` on the child thread (`subagent-threads`);
 // the sub-agent list comes from the bound agent's own timeline (the card lives outside the conversation).
 import { useEffect, useMemo, useState } from "react";
-import { Bot } from "lucide-react";
+
 import { TimelineBody } from "../../components/Timeline";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useAgentRuntimeGeneration } from "../../lib/background";
@@ -17,6 +17,7 @@ import { isClaudeTaskRef } from "../../lib/claudeTasks";
 import { sessionApi, selectedFeatures, useApp } from "../../store";
 import type { SideBodyProps } from "../slots";
 import { useBoundSubAgents, type ThreadState } from "./threadState";
+import { SubagentIcon } from "../../components/AgentIcons";
 
 const STATUS_TONE: Record<string, string> = {
   running: "text-accent",
@@ -83,7 +84,7 @@ export function SubagentThreadBody({ instance, sessionId }: SideBodyProps<Thread
       <div className="flex h-full min-h-0 flex-col">
         <div className="shrink-0 border-b border-border/60 px-3 py-2">
           <div className="flex items-center gap-1.5 text-sm">
-            <Bot size={15} className="shrink-0 text-subtle" />
+            <SubagentIcon size={15} className="shrink-0 text-subtle" />
             <span className="min-w-0 truncate font-semibold" title={subAgentTooltip(threadId, info)}>
               {subAgentName(threadId, agents, meta)}
             </span>

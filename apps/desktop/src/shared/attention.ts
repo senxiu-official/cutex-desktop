@@ -15,6 +15,8 @@ export interface AttentionNeed {
   title: string;
   at: string | null;
   itemKey: string;
+  /** `personalAssistantRequest` (cutex r305): the assistant whose request it is; `id` is the request id. */
+  assistantId?: string;
 }
 
 /** The newest finished turn of an agent (interrupted turns never are one). `through`: opaque read token of exactly that turn. */
@@ -79,7 +81,9 @@ export const isAttentionAgentId = AGENT_ID;
 function needOf(v: unknown): AttentionNeed | null {
   const n = v as Partial<AttentionNeed> | null;
   if (!n || typeof n !== "object" || typeof n.kind !== "string" || !isItemKey(n.itemKey)) return null;
-  return { kind: n.kind, id: typeof n.id === "string" ? n.id : null, title: typeof n.title === "string" ? n.title : "", at: typeof n.at === "string" ? n.at : null, itemKey: n.itemKey };
+  const out: AttentionNeed = { kind: n.kind, id: typeof n.id === "string" ? n.id : null, title: typeof n.title === "string" ? n.title : "", at: typeof n.at === "string" ? n.at : null, itemKey: n.itemKey };
+  if (typeof n.assistantId === "string" && n.assistantId) out.assistantId = n.assistantId;
+  return out;
 }
 
 const needsOf = (v: unknown): AttentionNeed[] => (Array.isArray(v) ? v.map(needOf).filter((n): n is AttentionNeed => !!n) : []);

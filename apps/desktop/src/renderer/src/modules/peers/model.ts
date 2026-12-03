@@ -7,7 +7,7 @@ import type { SessionResource } from "@cutex-desktop/protocol";
 import type { HostView } from "../../../../shared/hosts";
 import type { AskDetail, SidebarSnapshot } from "../../../../shared/ipc";
 import type { PeerError, PeerExport, PeerPatch, PeerPolicy, PeerState, PeerView } from "../../../../shared/peers";
-import { isQuickChat } from "../../lib/sidebar";
+import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
 import { singleLine } from "../../lib/peerText";
 import { compareNames } from "../../lib/rosterOrder";
 

@@ -15,16 +15,19 @@ import { officialUrls, sameUrl, shortPresetLabel, urlHost, urlRegion, validBaseU
 export const CLAUDE_ACCOUNTS_FEATURE = "claude-accounts";
 /** cutex capability: the DSH runtime component (legacy DSH-kind Profiles reading a host variable). */
 export const DSH_RUNTIME_FEATURE = "dsh-runtime";
+import { ANTIGRAVITY_PROFILES_FEATURE } from "../../../shared/antigravity";
+export { ANTIGRAVITY_PROFILES_FEATURE };
 
-export type NewProfileRuntime = "codex" | "claude" | "dsh" | "kimi";
+export type NewProfileRuntime = "codex" | "claude" | "dsh" | "kimi" | "antigravity";
 export type ProviderCardId = "openai" | "anthropic" | "deepseek" | "kimi" | "glm" | "gemini" | "more" | "custom";
 /**
  * chatgpt / claudeSubscription: a login, no address. apiKey: cute-codex on an OpenAI-compatible
  * address. anthropicKey: Anthropic's own key; anthropicCompatible: a provider's Anthropic-compatible
  * key (decision 5) — both create a Claude API account and a Claude Profile on it. customAnthropic:
  * the same on an address of the owner's. dshEnv: the key from a host variable (DSH only, B10).
+ * antigravitySubscription: the host's own Google Antigravity sign-in (`agy`); nothing is collected here.
  */
-export type NewProfileAuth = "chatgpt" | "claudeSubscription" | "kimiAccount" | "apiKey" | "anthropicKey" | "anthropicCompatible" | "customAnthropic" | "dshEnv";
+export type NewProfileAuth = "chatgpt" | "claudeSubscription" | "kimiAccount" | "apiKey" | "anthropicKey" | "anthropicCompatible" | "customAnthropic" | "dshEnv" | "antigravitySubscription";
 
 /** One kind of key within a login method (Kimi: Kimi Code / Moonshot; 更多: MiniMax / xAI / …), with its regions. */
 export interface KeyGroup {
@@ -134,7 +137,8 @@ export function providerCards(presets: readonly ProfilePreset[], features: Reado
     // Kimi Code membership keys and Moonshot open-platform keys are different keys: one option each.
     { id: "kimi", options: [...(features.has("profile-runtime-variants") && features.has("kimi-runtime-profiles") && features.has("kimi-accounts") ? [{ id: "kimiAccount", auth: "kimiAccount" as const, runtime: "kimi" as const, groups: [] }] : []), ...kimi.flatMap((g) => apiKey([g], `apiKey:${g.key}`)), ...compatible(kimi)], runtimes: [] },
     { id: "glm", options: [...apiKey(groupsOf(by("glm"))), ...compatible(groupsOf(by("glm")))], runtimes: [] },
-    { id: "gemini", options: apiKey(groupsOf(by("gemini"))), runtimes: [] },
+    // Antigravity (Gemini) signs in on the host itself: first, before Gemini API keys, when the host has it.
+    { id: "gemini", options: [...(features.has("profile-runtime-variants") && features.has(ANTIGRAVITY_PROFILES_FEATURE) ? [{ id: "antigravity", auth: "antigravitySubscription" as const, runtime: "antigravity" as const, groups: [] }] : []), ...apiKey(groupsOf(by("gemini")))], runtimes: [] },
     { id: "more", options: apiKey(groupsOf(by("more"))), runtimes: [] },
     {
       id: "custom",
@@ -235,6 +239,8 @@ export function createKindOf(auth: NewProfileAuth): ProfileCreateKind {
   switch (auth) {
     case "kimiAccount":
       return "kimi";
+    case "antigravitySubscription":
+      return "antigravity";
     case "chatgpt":
       return "chatgpt";
     case "apiKey":
@@ -375,12 +381,14 @@ export function createPlanOf(r: Resolved, form: NewProfileForm, existing: readon
   } else if (auth === "claudeSubscription" && form.claudeAccount && form.claudeAccount !== "default") {
     profile.claudeAccount = form.claudeAccount;
   }
-  if (model && auth !== "dshEnv") profile.model = model;
+  // Antigravity: `{name, kind}` only (contract); its model is the variant default, PATCHed afterwards.
+  if (model && auth !== "dshEnv" && auth !== "antigravitySubscription") profile.model = model;
   return { plan: { account, profile, color: form.color } };
 }
 
 /** The runtime line's name. */
-export const RUNTIME_LABEL: Record<NewProfileRuntime, string> = { codex: "cute-codex", claude: "Claude", dsh: "DSH", kimi: "Kimi" };
+/** Owner 2026-12-01: the Codex runtime reads 「Codex」 (the program is cute-codex; components/CodexInfoTip says so). */
+export const RUNTIME_LABEL: Record<NewProfileRuntime, string> = { codex: "Codex", claude: "Claude", dsh: "DSH", kimi: "Kimi", antigravity: "Gemini" };
 
 /** The host shown as 「经 <host>」 when the address is not the official default. */
 export function relayHost(r: Resolved, address: string | null): string | null {

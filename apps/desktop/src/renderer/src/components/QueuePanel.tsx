@@ -190,6 +190,7 @@ function LegacyQueuePanel({
   paused,
   pausedHint,
   onResumePaused,
+  resumeBlocked = null,
   onRestorePaused,
   onClearPaused,
   items,
@@ -224,6 +225,8 @@ function LegacyQueuePanel({
   /** Replaces the paused title while the user types (what Enter will do with the paused queue). */
   pausedHint?: string | null;
   onResumePaused(): void;
+  /** The project holds the member (lib/projectPause): 继续发送 is disabled with this reason. */
+  resumeBlocked?: string | null;
   onRestorePaused(): void;
   onClearPaused(): void;
   items: QueueItem[];
@@ -596,7 +599,7 @@ function LegacyQueuePanel({
         <span ref={setActionSlot} className="flex items-center empty:hidden" data-merge-slot="" />
         {!folded && ordered?.actions}
         {headerResume && (
-          <button onClick={onResumePaused} title={t(stopHold ? "paused.resumeHintStop" : "paused.resumeHint")} className="press rounded-md px-1.5 py-0.5 text-xs text-warn hover:bg-warn/10 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none" data-testid="queue-header-resume">
+          <button onClick={onResumePaused} disabled={!!resumeBlocked} data-tip={resumeBlocked ?? undefined} title={resumeBlocked ? undefined : t(stopHold ? "paused.resumeHintStop" : "paused.resumeHint")} className="press rounded-md px-1.5 py-0.5 text-xs text-warn hover:bg-warn/10 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none disabled:opacity-50" data-testid="queue-header-resume">
             {t("paused.resume")}
           </button>
         )}
@@ -675,7 +678,7 @@ function LegacyQueuePanel({
               {clearArmed ? fill(LEGACY_PAUSED.armed[lang], { n: paused.count }) : (pausedHint ?? LEGACY_PAUSED.label[lang])}
             </span>
             {!clearArmed && (<>
-            <button onClick={onResumePaused} title={t(stopHold ? "paused.resumeHintStop" : "paused.resumeHint")} className={btn({ size: "sm" })}>
+            <button onClick={onResumePaused} disabled={!!resumeBlocked} data-tip={resumeBlocked ?? undefined} title={resumeBlocked ? undefined : t(stopHold ? "paused.resumeHintStop" : "paused.resumeHint")} className={btn({ size: "sm" })}>
               {LEGACY_PAUSED.buttons[0][lang]}
             </button>
             <button onClick={onRestorePaused} title={t("paused.restoreHint")} className="press rounded-md px-1.5 py-0.5 text-xs text-muted hover:text-foreground" data-testid="paused-restore">
@@ -715,7 +718,7 @@ function LegacyQueuePanel({
           renderOutbox={(e, kind) => <OutboxRow key={e.id} entry={e} kind={kind} actions={outbox} hostId={hostId} />}
           onInterruptSendSteers={onInterruptSendSteers}
           heldIds={heldIds}
-          paused={{ controls: paused.steers.length === 0, stopHold, onResume: onResumePaused, onRestore: onRestorePaused }}
+          paused={{ controls: paused.steers.length === 0, stopHold, onResume: onResumePaused, onRestore: onRestorePaused, blocked: resumeBlocked }}
           itemRow={itemRow}
           hostId={hostId}
           runtime={runtime}

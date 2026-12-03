@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionResource } from "@cutex-desktop/protocol";
-import { buildSidebar, isQuickChat, moveProject, orderGroups, type SidebarGroup } from "../src/renderer/src/lib/sidebar";
+import { buildSidebar, moveProject, orderGroups, type SidebarGroup } from "../src/renderer/src/lib/sidebar";import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
 
 function session(id: string, over: Partial<SessionResource> & { status?: string; activeTurnId?: string | null } = {}): SessionResource {
   const { status = "online", activeTurnId = null, ...rest } = over;

@@ -10,10 +10,14 @@ import { featuresOf, useApp } from "../../store";
 import { services } from "../app";
 import { useSlot } from "../react";
 import { cachedArtifacts, loadArtifacts, type ProjectRef } from "./artifacts";
-import { agentItems, artifactItems, newShelfPageItem, pageItems, serviceItems, shelfPageItems, type ArtifactSource, type HostState, type ServiceSource } from "./items";
+import { agentItems, artifactItems, newShelfPageItem, pageItems, projectItems, serviceItems, shelfPageItems, type ArtifactSource, type HostState, type ServiceSource } from "./items";
 import type { QsItem } from "./model";
 import { loadPinyin, pinyinNow, withPinyin } from "./pinyin";
 import { readShelfPages } from "./shelfPages";
+import { paHostKeys, usePaAgentsVersion } from "../../lib/paNames";
+import { projectPageTabs } from "../../lib/projectPages";
+import { projectTabsNow } from "../../lib/projectTabsView";
+import { projectAddonPagesNow } from "../../lib/projectAddonsView";
 import { newPage } from "../../lib/sideActions";
 
 export interface PaletteData {
@@ -84,11 +88,14 @@ export function usePaletteItems(): PaletteData {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scoped.hosts, servicesFocus, byHost, t]);
   const artifactList = useMemo(() => artifactItems(artifacts, t), [artifacts, t]);
+  const paVersion = usePaAgentsVersion((s) => s.version);
   const pageList = useMemo(() => {
     const top = nav.filter((e) => (e.item.area ?? "top") === "top");
     const footer = nav.filter((e) => e.item.area === "footer");
-    return pageItems([...top, ...footer].map((e) => ({ item: e.item, disabled: e.mode !== "show" })), t);
-  }, [nav, t]);
+    return [...pageItems([...top, ...footer].map((e) => ({ item: e.item, disabled: e.mode !== "show" })), t), ...projectItems(scoped.model.groups, scoped.scope.focus, t, paHostKeys().projects, (h) => projectPageTabs(projectTabsNow(h), projectAddonPagesNow(h)))];
+    // paVersion: the hosts' PA lists (coordination projects).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav, scoped, t, paVersion]);
   const shelfList = useMemo(() => [...shelfPageItems(shelfPages, t), newShelfPageItem(t, () => void newPage(), shelfPages.length)], [shelfPages, t]);
 
   // Pinyin (pinyin.ts): loaded on the first open (a separate chunk), the titles' readings computed per list change.

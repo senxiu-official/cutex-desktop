@@ -24,6 +24,34 @@ export interface ChangelogBlock {
   kind: ChangelogBlockKind;
   text: string;
   zh?: string;
+  /** `zh` for zh-Hant-TW, generated at bundle time (scripts/generate-hant-regions.mjs rules, protected tokens kept). */
+  tw?: string;
+  /** `zh` for zh-Hant-HK / MO (and zh-Hant-CN: its words are closer than Taiwan's), only where it differs from `tw`. */
+  hk?: string;
+}
+
+/** Converters from `zh` to the Traditional variants (bundle-changelog.mjs passes the app's own Hant rules). */
+export interface ChangelogHantConverters {
+  tw(zh: string): string;
+  hk(zh: string): string;
+}
+
+/**
+ * Adds the Traditional Chinese parts to every block that has `zh` (audit 2026-12-01: TW / HK readers got the
+ * Simplified body while the controls around it were localized). Pure; the bundle's bytes depend only on its inputs.
+ */
+export function withHantChangelog(doc: ChangelogDoc, convert: ChangelogHantConverters): ChangelogDoc {
+  return {
+    ...doc,
+    releases: doc.releases.map((r) => ({
+      ...r,
+      blocks: r.blocks.map((b) => {
+        if (!b.zh) return b;
+        const tw = convert.tw(b.zh), hk = convert.hk(b.zh);
+        return { ...b, tw, ...(hk !== tw ? { hk } : {}) };
+      }),
+    })),
+  };
 }
 
 export interface ChangelogRelease {
@@ -164,12 +192,20 @@ export function readChangelogDoc(value: unknown): ChangelogDoc {
     const blocks = (r.blocks as Array<Record<string, unknown>>).filter(
       (b): b is ChangelogBlock & Record<string, unknown> => !!b && (b.kind === "text" || b.kind === "heading" || b.kind === "item") && typeof b.text === "string" && (b.zh === undefined || typeof b.zh === "string"),
     );
-    releases.push({ version: r.version, ...(typeof r.title === "string" ? { title: r.title } : {}), ...(typeof r.date === "string" ? { date: r.date } : {}), blocks: blocks.map((b) => (b.zh ? { kind: b.kind, text: b.text, zh: b.zh } : { kind: b.kind, text: b.text })) });
+    const opt = (b: Record<string, unknown>, k: "tw" | "hk") => (typeof b[k] === "string" && b[k] ? { [k]: b[k] as string } : {});
+    releases.push({ version: r.version, ...(typeof r.title === "string" ? { title: r.title } : {}), ...(typeof r.date === "string" ? { date: r.date } : {}), blocks: blocks.map((b) => (b.zh ? { kind: b.kind, text: b.text, zh: b.zh, ...opt(b, "tw"), ...opt(b, "hk") } : { kind: b.kind, text: b.text })) });
   }
   return { schema: CHANGELOG_SCHEMA, releases };
 }
 
-/** The block's text for a UI language: Chinese locales get the Chinese part when there is one. */
+/**
+ * The block's text for a UI language: Chinese locales get the Chinese part when there is one, Traditional locales its
+ * regional form: TW its own; HK, MO and zh-Hant-CN the Hong Kong form (mainland-like words: 項目, 文件夾), falling back to
+ * TW, and every Traditional form to the Simplified part when a bundle has none.
+ */
 export function changelogText(b: ChangelogBlock, locale: string): string {
-  return locale.startsWith("zh") && b.zh ? b.zh : b.text;
+  if (!locale.startsWith("zh") || !b.zh) return b.text;
+  if (locale === "zh-Hant-TW") return b.tw ?? b.zh;
+  if (locale.startsWith("zh-Hant")) return b.hk ?? b.tw ?? b.zh;
+  return b.zh;
 }

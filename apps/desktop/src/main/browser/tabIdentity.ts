@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { DEFAULT_BROWSER_IDENTITY_ID as DEFAULT_ID, isBrowserIdentityId } from "../../shared/browserIdentity";
+import { AGENT_IDENTITY_KEY, DEFAULT_BROWSER_IDENTITY_ID as DEFAULT_ID, isBrowserIdentityId, LEGACY_AGENT_IDENTITY_ID as LEGACY, ONCE_IDENTITY_KEY } from "../../shared/browserIdentity";
 import { BrowserRelayError } from "./relayTypes";
 export interface BrowserTabIdentityStorage { read(): string | undefined; write(content: string): void; reset?(content: string): void }
-/** Nonsecret provenance only. A restored agent tab can never silently enter the owner's partition. */
+/** Nonsecret provenance only. A restored agent tab can never silently enter the owner's partition. Version 4 (r308): an
+ *  agent row names its agent-class identity (legacy-agent | ag- | once- key); older rows are the old shared pool. */
+const isAgentKey = (v: unknown): v is string => v === LEGACY || typeof v === "string" && (AGENT_IDENTITY_KEY.test(v) || ONCE_IDENTITY_KEY.test(v));
 /** Agent rows dropped at once when the list is full (owner 2026-10-23). */
 const AGENT_EVICT_BATCH = 512;
 /** `open`: the tabs open now (main's registry); their rows are never dropped. */
 export function createBrowserTabIdentity(storage: BrowserTabIdentityStorage, options: { open?: () => readonly { hostId: string; tabKey: string }[] } = {}) {
-  const entries = new Set<string>(); let owners = new Map<string, string>(); let loaded = false, degraded = false, strict = false;
+  const entries = new Map<string, string>(); let owners = new Map<string, string>(); let loaded = false, degraded = false, strict = false;
   const key = (hostId: string, tabKey: string) => { if (!/^[A-Za-z0-9._:-]{1,128}$/.test(hostId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tabKey)) throw Error("invalid_browser_identity"); return JSON.stringify([hostId, tabKey]); };
   function load(): void {
     if (loaded) return;
@@ -18,16 +20,21 @@ export function createBrowserTabIdentity(storage: BrowserTabIdentityStorage, opt
       if (raw !== undefined) {
         if (Buffer.byteLength(raw) > 1024 * 1024) throw Error("invalid_browser_identity");
         const value: unknown = JSON.parse(raw);
-        const readRows = (rows: unknown, target: Set<string>) => {
+        const readRows = (rows: unknown, target: Map<string, string>, keyed = false) => {
           if (!Array.isArray(rows) || rows.length > 4096) throw Error("invalid_browser_identity");
-          for (const item of rows) { if (!Array.isArray(item) || item.length !== 2 || typeof item[0] !== "string" || typeof item[1] !== "string") throw Error("invalid_browser_identity"); target.add(key(item[0], item[1])); }
+          for (const item of rows) {
+            if (!Array.isArray(item) || item.length !== (keyed ? 3 : 2) || typeof item[0] !== "string" || typeof item[1] !== "string" || keyed && !isAgentKey(item[2])) throw Error("invalid_browser_identity");
+            const id = key(item[0], item[1]);
+            if (target.has(id)) throw Error("invalid_browser_identity");
+            target.set(id, keyed ? item[2] as string : LEGACY);
+          }
         };
         if (Array.isArray(value)) readRows(value, entries); // Healthy legacy store: absent rows were owner tabs.
         else {
           const v = value as Record<string, unknown> | null;
-          if (!v || (v.version !== 2 && v.version !== 3) || typeof v.strict !== "boolean" || v.version === 2 && !v.strict
+          if (!v || (v.version !== 2 && v.version !== 3 && v.version !== 4) || typeof v.strict !== "boolean" || v.version === 2 && !v.strict
             || Object.keys(v).some(k => !["version", "strict", "agent", "owner"].includes(k))) throw Error("invalid_browser_identity");
-          strict = v.strict; readRows(v.agent, entries);
+          strict = v.strict; readRows(v.agent, entries, v.version === 4);
           if (!Array.isArray(v.owner) || v.owner.length > 4096) throw Error("invalid_browser_identity");
           for (const item of v.owner) {
             if (!Array.isArray(item) || item.length !== (v.version === 2 ? 2 : 3)
@@ -44,14 +51,16 @@ export function createBrowserTabIdentity(storage: BrowserTabIdentityStorage, opt
     loaded = true;
   }
   const rows = (set: Iterable<string>) => [...set].map(value => JSON.parse(value) as [string, string]);
-  const encode = (agent: Set<string>, owner = owners) => {
+  const keyedRows = (map: Map<string, string>) => [...map].map(([id, value]) => [...JSON.parse(id) as [string, string], value]);
+  // The oldest format that holds the rows: an older desktop still reads a store without new identities.
+  const encode = (agent: Map<string, string>, owner = owners) => {
+    if ([...agent.values()].some(k => k !== LEGACY)) return JSON.stringify({ version: 4, strict, agent: keyedRows(agent), owner: keyedRows(owner) });
     if ([...owner.values()].some(identityId => identityId !== DEFAULT_ID)) {
-      return JSON.stringify({ version: 3, strict, agent: rows(agent),
-        owner: [...owner].map(([id, identityId]) => [...JSON.parse(id) as [string, string], identityId]) });
+      return JSON.stringify({ version: 3, strict, agent: rows(agent.keys()), owner: keyedRows(owner) });
     }
-    return JSON.stringify(strict ? { version: 2, strict: true, agent: rows(agent), owner: rows(owner.keys()) } : rows(agent));
+    return JSON.stringify(strict ? { version: 2, strict: true, agent: rows(agent.keys()), owner: rows(owner.keys()) } : rows(agent.keys()));
   };
-  function write(next: Set<string>, owner = owners): void {
+  function write(next: Map<string, string>, owner = owners): void {
     if (degraded) return;
     try { const content = encode(next, owner); if (Buffer.byteLength(content) > 1024 * 1024) throw Error("size"); storage.write(content); }
     catch { throw new BrowserRelayError("browser_identity_unavailable"); }
@@ -63,6 +72,8 @@ export function createBrowserTabIdentity(storage: BrowserTabIdentityStorage, opt
     owner(hostId: string, tabKey: string): boolean { load(); return owners.has(key(hostId, tabKey)); },
     identity(hostId: string, tabKey: string): string | undefined { load(); return owners.get(key(hostId, tabKey)); },
     agent(hostId: string, tabKey: string): boolean { load(); const id = key(hostId, tabKey); return entries.has(id) || (!owners.has(id) && (degraded || strict)); },
+    /** The agent-class identity of a proven agent row (undefined: no row, e.g. an unproven key in a strict store). */
+    agentKey(hostId: string, tabKey: string): string | undefined { load(); return entries.get(key(hostId, tabKey)); },
     registerOwner(hostId: string, tabKey: string, identityId = DEFAULT_ID): void {
       load(); const id = key(hostId, tabKey);
       const previous = owners.get(id);
@@ -80,15 +91,15 @@ export function createBrowserTabIdentity(storage: BrowserTabIdentityStorage, opt
       if (strict || [...next.values()].some(value => value !== DEFAULT_ID)) write(entries, next);
       owners = next;
     },
-    reset(known: { hostId: string; tabKey: string; pool: "owner" | "agent"; identityId?: string }[]): void {
+    reset(known: { hostId: string; tabKey: string; pool: "owner" | "agent"; identityId?: string; agentIdentity?: string }[]): void {
       load();
       if (!degraded) return; // No destructive rewrite of a healthy store.
-      const agent = new Set(entries), owner = new Map(owners);
+      const agent = new Map(entries), owner = new Map(owners);
       for (const record of known) {
         // Legacy non-UUID live tabs stay trusted in memory, never weaken the persisted key grammar.
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(record.tabKey)) continue;
         const id = key(record.hostId, record.tabKey);
-        if (record.pool === "agent") { agent.add(id); owner.delete(id); } else if (!agent.has(id)) owner.set(id, record.identityId ?? DEFAULT_ID);
+        if (record.pool === "agent") { agent.set(id, isAgentKey(record.agentIdentity) ? record.agentIdentity : LEGACY); owner.delete(id); } else if (!agent.has(id)) owner.set(id, record.identityId ?? DEFAULT_ID);
       }
       while (owner.size > 4096) owner.delete(owner.keys().next().value!);
       if (agent.size > 4096 || !storage.reset) throw new BrowserRelayError("browser_identity_unavailable");
@@ -96,27 +107,27 @@ export function createBrowserTabIdentity(storage: BrowserTabIdentityStorage, opt
       try { const content = encode(agent, owner);
         if (Buffer.byteLength(content) > 1024 * 1024) throw Error("size"); storage.reset(content); }
       catch { throw new BrowserRelayError("browser_identity_unavailable"); }
-      entries.clear(); owners = owner; for (const id of agent) entries.add(id);
+      entries.clear(); owners = owner; for (const [id, k] of agent) entries.set(id, k);
       strict = true; degraded = false;
     },
-    register(hostId: string, tabKey: string): boolean {
-      load(); const id = key(hostId, tabKey); if (owners.has(id)) throw new BrowserRelayError("permission_denied");
-      if (entries.has(id)) return false;
+    register(hostId: string, tabKey: string, agentKey: string = LEGACY): boolean {
+      load(); const id = key(hostId, tabKey); if (owners.has(id) || !isAgentKey(agentKey)) throw new BrowserRelayError("permission_denied");
+      if (entries.has(id)) { if (entries.get(id) !== agentKey) throw new BrowserRelayError("permission_denied"); return false; }
       if (entries.size >= 4096) {
         // Owner 2026-10-23: the list no longer fills up for good. The oldest rows of agent tabs not open now go, and the
         // store becomes strict: there an unknown tab key falls into the isolated agent pool and needs proof, never the
         // owner's cookies, so a dropped row fails closed exactly like the tombstone it replaces.
         const open = new Set((options.open?.() ?? []).flatMap(r => { try { return [key(r.hostId, r.tabKey)]; } catch { return []; } }));
-        const drop = [...entries].filter(row => !open.has(row)).slice(0, AGENT_EVICT_BATCH);
+        const drop = [...entries.keys()].filter(row => !open.has(row)).slice(0, AGENT_EVICT_BATCH);
         if (!drop.length) throw new BrowserRelayError("lease_limit");
-        const next = new Set(entries); for (const row of drop) next.delete(row); next.add(id);
+        const next = new Map(entries); for (const row of drop) next.delete(row); next.set(id, agentKey);
         const wasStrict = strict; strict = true;
         try { write(next); } catch (error) { strict = wasStrict; throw error; }
-        entries.clear(); for (const row of next) entries.add(row); return true;
+        entries.clear(); for (const [row, k] of next) entries.set(row, k); return true;
       }
-      const next = new Set(entries).add(id); write(next); entries.add(id); return true;
+      const next = new Map(entries).set(id, agentKey); write(next); entries.set(id, agentKey); return true;
     },
-    rollback(hostId: string, tabKey: string): void { load(); const id = key(hostId, tabKey); if (!entries.has(id)) return; const next = new Set(entries); next.delete(id); write(next); entries.delete(id); },
+    rollback(hostId: string, tabKey: string): void { load(); const id = key(hostId, tabKey); if (!entries.has(id)) return; const next = new Map(entries); next.delete(id); write(next); entries.delete(id); },
     // Provenance tombstones survive close. Reviving stale renderer state must not cross into owner cookies: agent
     // rows are dropped only when the list is full, only for tabs not open, and only in strict mode (register).
   };

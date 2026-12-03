@@ -16,6 +16,7 @@ import { usePanelFull } from "../lib/panelFull";
 import { usePageOf, useSlot } from "../modules/react";
 import type { ItemId, PageParams } from "../modules/types";
 import { PageCrumbs } from "./PageTitle";
+import { pageHeadOf } from "../lib/pageHeads";
 import { bindingLabel, keyVar } from "../lib/keybindings";
 import { isElement } from "../lib/ownerWindow";
 
@@ -26,6 +27,7 @@ export function PageHeader({ paneId, page, focused, maxed, framed }: { paneId: s
   const open = usePageOf(page);
   const nav = useSlot("nav.primary");
   const Icon = pageLookOf(page.page, nav)?.icon ?? AppWindow;
+  const Head = open?.entry ? pageHeadOf(open.entry.item.id) : null;
   const full = usePanelFull((s) => s.target?.area === "work" && s.target.id === paneId);
   // 放大 = 最大化 (rule 2: every gap of the row, greyed without one); ⋯ → 独占 (the former 放大).
   const grown = useGrow((s) => s.target?.kind === "conv" && s.target.paneId === paneId);
@@ -62,7 +64,7 @@ export function PageHeader({ paneId, page, focused, maxed, framed }: { paneId: s
         <Icon size={15} />
       </span>
       <div data-page-crumbs="" className="flex min-w-0 flex-1 items-center overflow-hidden">
-        {open?.entry ? <PageCrumbs entry={open.entry} params={page.params} /> : <span className="min-w-0 truncate text-sm">{page.page}</span>}
+        {Head ? <Head params={page.params} where="column" /> : open?.entry ? <PageCrumbs entry={open.entry} params={page.params} /> : <span className="min-w-0 truncate text-sm">{page.page}</span>}
       </div>
       <span data-pane-controls="row" className="flex h-6 shrink-0 items-center gap-0.5">
         <button data-pane-max="" title={maxTip} aria-label={maxTip} aria-pressed={maxed || full || grown} aria-disabled={noGap || undefined} onClick={pressMax} className={`${CTRL_BTN} ${noGap ? "opacity-40" : ""}`}>
