@@ -22,6 +22,8 @@ def verified_product(name):
     commit = evidence['commit']
     assert re.fullmatch('[0-9a-f]{40}', commit)
     assert re.fullmatch('[0-9a-f]{40}', evidence.get('signerCommit', commit))
+    if 'buildWorkflowCommit' in evidence:
+        assert name == 'native' and re.fullmatch('[0-9a-f]{40}', evidence['buildWorkflowCommit'])
     assert re.fullmatch(r'\d+\.\d+\.\d+(?:-r\d+)?', evidence['version'])
     assert all(isinstance(evidence[key],int) and evidence[key]>0 for key in ('buildRun','signRun'))
     return evidence
@@ -107,7 +109,7 @@ else:
         base=root/name
         sign=base/'sign'
         unsigned=base/'build' if build_artifact else sign
-        check_run(repo,info['buildRun'],build_workflow,info['commit'])
+        check_run(repo,info['buildRun'],build_workflow,info.get('buildWorkflowCommit', info['commit']))
         check_run(repo,info['signRun'],sign_workflow,info.get('signerCommit', info['commit']))
         fetch(repo,info['signRun'],f"sign-release-{info['signRun']}",sign)
         if build_artifact:
