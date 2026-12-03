@@ -82,7 +82,7 @@ describe("记忆页 (project-memory-index-v2)", () => {
   it("需要处理 lists the index's and each memory's checks; a click clears a hiding filter and opens that memory", async () => {
     expect(q("[data-memory-index-check]")!.getAttribute("data-memory-index-check")).toBe("index_lines_near_limit");
     const jumps = [...host.querySelectorAll("[data-memory-jump]")].map((b) => b.getAttribute("data-memory-jump"));
-    expect(jumps.sort()).toEqual(["broken-paste.md", "project-secondary-releases.md", "project-relay-sandbox.md", "reference-h-archive.md", "reference-windows-builder-vm.md", "scratch-notes.md"]);
+    expect(jumps.sort()).toEqual(["broken-paste.md", "project-relay-sandbox.md", "project-secondary-releases.md", "reference-h-archive.md", "reference-windows-builder-vm.md", "scratch-notes.md"]);
     expect(q('[data-memory-jump="scratch-notes.md"]')!.textContent).toContain("missing_description");
     await click(q('[data-memory-area-filter="browser"]'));
     expect(files()).not.toContain("reference-h-archive.md");

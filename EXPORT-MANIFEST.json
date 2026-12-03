@@ -5,7 +5,7 @@
   "sourceCommit": null,
   "sourceCommitNote": "withheld: kept in the private export record next to the export directory",
   "license": "Apache-2.0",
-  "fileCount": 7779,
+  "fileCount": 7780,
   "files": [
     {
       "path": ".gitattributes",
@@ -29014,7 +29014,7 @@
     },
     {
       "path": "apps/desktop/test/projectMemoryPage.test.tsx",
-      "sha256": "6436f6d2dd3c51d11e2f20ea6e10a9209f39a58b6e1e0e43040dfb48b6350823",
+      "sha256": "fcad67aaf15ecbb49b5e41441e8d7de0a9fca2612ebe04c6aedcb9ddab3ee3e0",
       "size": 8291
     },
     {
@@ -29419,8 +29419,8 @@
     },
     {
       "path": "apps/desktop/test/releaseNotes.test.ts",
-      "sha256": "b0883b297591a2e8f756f8d288d56392d44eef9bdef9a04174f9710dafddea77",
-      "size": 4064
+      "sha256": "fec707f6ff5ca5faeb62aea5f512fd8eb5737937947155ff680e412f4525bf4c",
+      "size": 4201
     },
     {
       "path": "apps/desktop/test/releases.test.ts",
@@ -31879,8 +31879,8 @@
     },
     {
       "path": "docs/design/next-up-registry.md",
-      "sha256": "63271046fda6f7850b554812e6b64f833d5cf0919cba5e82ffbd7bad846bac25",
-      "size": 31912
+      "sha256": "ab59b0e95bdd0305bc91ea40a05c309cfac175b5b7367bc9d19501de47f7c496",
+      "size": 32203
     },
     {
       "path": "docs/design/portless-services-v1.md",
@@ -33066,6 +33066,11 @@
       "path": "packages/cutex-client/tsconfig.json",
       "sha256": "e81b194f96f35e0d1e9e8069998a30740b08703e085bb7d0f92922d7b6d06193",
       "size": 124
+    },
+    {
+      "path": "packages/cutex-mobile/test/fixtures/math-parity.json",
+      "sha256": "58bca6a1e099d0bda818646c7331ee136c4c939c3f24b14d6857b211b2b8298b",
+      "size": 2773
     },
     {
       "path": "packages/module-api/api/module-api-1.29.d.ts",
