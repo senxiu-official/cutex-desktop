@@ -37,6 +37,7 @@ jobs:
           LC_ALL: zh_CN.UTF-8
         run: |
           node -e 'require("node:assert").strictEqual(navigator.language, "zh-CN")'
+          git diff --name-only > "$RUNNER_TEMP/before-test-fixture"
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import {readFileSync,writeFileSync} from 'node:fs';
@@ -47,5 +48,13 @@ jobs:
           const fixture='afterEach(() => {\n  vi.clearAllTimers();\n  vi.useRealTimers();\n});\n\nbeforeEach(() => {\n  vi.useFakeTimers();\n  localStorage.clear();';
           writeFileSync(file,original.replace(setup,fixture));
           NODE
-          test "$(git diff --name-only)" = apps/desktop/test/guideActions.test.tsx
+          git diff --name-only | tee "$RUNNER_TEMP/after-test-fixture"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          const before=readFileSync(join(process.env.RUNNER_TEMP,'before-test-fixture'),'utf8').trim().split(/\r?\n/).filter(Boolean);
+          const after=readFileSync(join(process.env.RUNNER_TEMP,'after-test-fixture'),'utf8').trim().split(/\r?\n/).filter(Boolean);
+          assert.deepEqual(after.filter(item=>!before.includes(item)),['apps/desktop/test/guideActions.test.tsx']);
+          NODE
           corepack pnpm --dir apps/desktop exec vitest run --testTimeout=12000 --maxWorkers=4
