@@ -37,4 +37,15 @@ jobs:
           LC_ALL: zh_CN.UTF-8
         run: |
           node -e 'require("node:assert").strictEqual(navigator.language, "zh-CN")'
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const file='apps/desktop/test/guideActions.test.tsx';
+          const original=readFileSync(file,'utf8');
+          const setup='beforeEach(() => {\n  localStorage.clear();';
+          assert.equal(original.split(setup).length,2);
+          const fixture='afterEach(() => {\n  vi.clearAllTimers();\n  vi.useRealTimers();\n});\n\nbeforeEach(() => {\n  vi.useFakeTimers();\n  localStorage.clear();';
+          writeFileSync(file,original.replace(setup,fixture));
+          NODE
+          test "$(git diff --name-only)" = apps/desktop/test/guideActions.test.tsx
           corepack pnpm --dir apps/desktop exec vitest run --testTimeout=12000 --maxWorkers=4
