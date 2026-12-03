@@ -1,0 +1,22 @@
+name: Verify read-only access to an existing private review attachment
+on:
+  push:
+    branches: [ci/public-desktop-0211]
+    paths: ['.github/workflows/review-draft-intake-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - name: Read the approved draft checksum attachment from this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/828743244" \
+            -H "Accept: application/octet-stream" > "$RUNNER_TEMP/review-draft-sums"
+          actual="$(shasum -a 256 "$RUNNER_TEMP/review-draft-sums" | awk '{print $1}')"
+          test "$actual" = 1d4c85e721fc12186043fc47e4e36b7d2d1b9635b90bad13b5d1b5b9cd0b6ffd
