@@ -21,7 +21,7 @@
 <p align="center">
   <a href="https://github.com/senxiu-official/cutex-desktop/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/senxiu-official/cutex-desktop"></a>
   <a href="LICENSE"><img alt="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <img alt="平台：Windows、Linux、macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey">
+  <img alt="首批：Windows、Linux" src="https://img.shields.io/badge/first%20batch-Windows%20%7C%20Linux-lightgrey">
 </p>
 
 
@@ -67,7 +67,6 @@ Cutex 桌面端是 [cutex](https://github.com/senxiu-official/cutex) 的桌面�
 |---|---|---|
 | Windows 10 / 11 x64 | `cutex-desktop-<版本>-windows-x64.zip` | cutex、智能体和桌面端 |
 | Linux x64 | `cutex-desktop-<版本>-linux-x64.tar.gz` | cutex、智能体和桌面端 |
-| macOS（Apple 芯片 / Intel） | `cutex-desktop-<版本>-macos-arm64.zip` / `-macos-x64.zip` | 只有桌面端，连接你自己的一台运行 cutex 的 Linux 或 Windows 电脑 |
 
 桌面端需要至少一台电脑上装有 cutex 和它的智能体运行时；[安装指南](docs/install/AGENT-INSTALL.md)（英文）会用签名的
 发布二进制把三者都装好。每个文件都有 minisign 签名（验证方法见指南 B.1）。应用没有用付费证书做代码签名，所以第一次
@@ -77,7 +76,7 @@ Cutex 桌面端是 [cutex](https://github.com/senxiu-official/cutex) 的桌面�
 
 1. **安装 cutex 和桌面端。** 按 [docs/install/AGENT-INSTALL.md](docs/install/AGENT-INSTALL.md) 操作（使用签名二进制，无须编译）。
    指南包含完整命令，可手动执行或交由编程助手执行。
-2. **打开应用。** 它会自己找到本机的 cutex。在 macOS 上，或者要连另一台电脑，用左上角主机菜单里的
+2. **打开应用。** 应用会检测正在运行的本机 cutex。要连接另一台电脑，用左上角主机菜单里的
    **「添加 SSH 主机…」**。
 3. **添加 Profile**：设置 → Profile（ChatGPT 或 Claude 账号登录，或者 API key）。
 4. **创建智能体**：点**「新建智能体」**（顶栏左边的「＋人像」图标），选一个文件夹和 Profile，就可以开始对话了。
@@ -97,7 +96,7 @@ Cutex 桌面端是 [cutex](https://github.com/senxiu-official/cutex) 的桌面�
 
 ## 平台支持
 
-Windows 和 Linux 支持桌面端及 cutex 主机服务。macOS 提供桌面客户端，连接运行 cutex 的 Windows 或 Linux 主机。
+桌面端与后端的首批安装包支持 Windows x64 和 Linux x64。macOS 的下载和安装说明随后提供。
 远程连接使用 SSH 或可信的私有网络。平台与组件限制见[已知问题](docs/KNOWN-ISSUES.md)。
 
 ## 参与和支持

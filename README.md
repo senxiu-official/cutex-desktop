@@ -21,7 +21,7 @@
 <p align="center">
   <a href="https://github.com/senxiu-official/cutex-desktop/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/senxiu-official/cutex-desktop"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey">
+  <img alt="First batch: Windows and Linux" src="https://img.shields.io/badge/first%20batch-Windows%20%7C%20Linux-lightgrey">
 </p>
 
 
@@ -77,7 +77,6 @@ The 0.2 series is called **Beautiful World**.
 |---|---|---|
 | Windows 10 / 11 x64 | `cutex-desktop-<version>-windows-x64.zip` | cutex, agents and the desktop |
 | Linux x64 | `cutex-desktop-<version>-linux-x64.tar.gz` | cutex, agents and the desktop |
-| macOS (Apple silicon / Intel) | `cutex-desktop-<version>-macos-arm64.zip` / `-macos-x64.zip` | the desktop only, connected to a Linux or Windows machine of yours that runs cutex |
 
 The desktop needs cutex and its agent runtime on at least one machine; the
 [install guide](docs/install/AGENT-INSTALL.md) installs all three from signed release binaries. Every
@@ -89,7 +88,7 @@ certificate, so Windows SmartScreen and macOS Gatekeeper warn on the first start
 1. **Install cutex and the desktop.** Follow [docs/install/AGENT-INSTALL.md](docs/install/AGENT-INSTALL.md)
    (signed binaries; no compiler required). The guide includes commands suitable for manual or
    agent-assisted installation.
-2. **Open the app.** It finds the local cutex by itself. On macOS, or for another machine, use
+2. **Open the app.** It detects a running local cutex. To connect to another machine, use
    **Add SSH host…** in the host menu at the top left.
 3. **Add a Profile** in Settings → Profiles (a ChatGPT or Claude login, or an API key).
 4. **Create an agent**: click **New agent** (the + person icon at the left of the title bar), pick a
@@ -112,8 +111,7 @@ Hosts are updated separately, in Settings → Host backend updates. A short tour
 
 ## Platform support
 
-Windows and Linux support both the desktop and cutex host services. macOS supports the desktop
-client connected to a Windows or Linux host. Remote connections use SSH or a trusted private
+The first batch provides Windows x64 and Linux x64 desktop and backend packages. macOS downloads and installation instructions are coming shortly. Remote connections use SSH or a trusted private
 network. Platform and component limitations are listed in [known issues](docs/KNOWN-ISSUES.md).
 
 ## Contributing and support

@@ -1,6 +1,6 @@
 # Cutex desktop — contributor and agent guide
 
-Electron + React 19 + TypeScript + Vite + Tailwind 4 + Zustand, pnpm workspace, Node 24.
+Electron + React + TypeScript + Vite + Tailwind + Zustand in a pnpm workspace.
 Read `docs/DESIGN.md` (architecture and decisions) and `docs/desktop-modules.md` (module contract)
 before larger changes.
 
@@ -40,7 +40,10 @@ before larger changes.
 - The app holds a single-instance lock; set `CUTEX_DESKTOP_MULTI_INSTANCE=1` and
   `CUTEX_DESKTOP_USER_DATA=<dir>` to run a dev build next to an installed one.
 
-## Checks
+## Build and checks
+
+Use the Node and pnpm versions in the repository manifests. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for setup and build commands.
 
 `pnpm typecheck` and `pnpm test` must pass. Never point tests or dev runs at a production cutex
 daemon; use a private debug daemon on its own port.

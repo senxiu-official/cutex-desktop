@@ -33,7 +33,8 @@ afterwards (section 12).
 |---|---|
 | Linux x64 (Ubuntu 22.04+ or similar, systemd user session) | cutex, agents and the desktop |
 | Windows 10 / 11 x64 | cutex, agents and the desktop |
-| macOS | **the desktop only.** cutex's agent runtime does not support macOS. Run cutex on a Linux or Windows machine you own and connect to it over SSH (section 7.4) |
+
+The first batch includes Windows x64 and Linux x64. macOS packages and installation instructions are coming shortly.
 
 Section B installs the binaries attached to the GitHub Releases of these repositories; sections 2
 to 7 build the same programs from them:
@@ -158,14 +159,6 @@ https://github.com/senxiu-official/cutex-desktop/issues) instead of using anothe
   git config --global core.autocrlf false
   ```
 
-### macOS (desktop only)
-
-- Xcode command line tools: `xcode-select --install` (git, codesign).
-- Node.js 24 with corepack.
-- SSH access, with a key and no password prompt, to the Linux or Windows machine that runs cutex.
-
-Skip to section 7 on a Mac.
-
 ## B. Install from release binaries
 
 This path installs the same programs as sections 2 to 7 without compiling anything: about 15
@@ -175,7 +168,6 @@ minutes and 2 GB of disk. It needs no Rust, no C/C++ toolchain and no Node.js. P
   minisign (B.1).
 - **Windows**: Python 3 (`py`, section 1) and minisign (B.1); `curl.exe` and `tar` ship with
   Windows 10 / 11.
-- **macOS** (desktop only): minisign (B.1); `curl`, `ditto` and `codesign` ship with macOS.
 
 Section 0's rules apply unchanged.
 
@@ -185,8 +177,8 @@ repository:
 | Release | Files (`<platform>` = `linux-x64` or `windows-x64`) |
 |---|---|
 | `senxiu-official/cutex` → `v<version>` | `cutex-<version>-<platform>.tar.gz` (`cutex`, `cutex-mcp`), `manifest.json` |
-| `senxiu-official/cute-codex` → `cute-codex-v<native version>` | `native-<native version>-<platform>.tar.gz` (`codex-app-server`, `codex`, `codex-code-mode-host`, the protocol schema, `cute-codex-build.json` with its `version` and `commit`) |
-| `senxiu-official/cutex-desktop` → `v<version>` | `cutex-desktop-<version>-linux-x64.tar.gz`, `-windows-x64.zip`, `-macos-arm64.zip` (Apple silicon), `-macos-x64.zip` (Intel) |
+| `senxiu-official/cute-codex` → `cute-codex-v<native version>` | `native-<native version>-<platform>.tar.gz` (`codex-app-server`, `codex`, `codex-code-mode-host`, `codex-exec-server`, the protocol schema, `cute-codex-build.json` with its `version` and `commit`) |
+| `senxiu-official/cutex-desktop` → `v<version>` | `cutex-desktop-<version>-linux-x64.tar.gz`, `-windows-x64.zip` |
 
 The same native archives are also attached to the `native-<native version>` release of
 `senxiu-official/cutex`, which is where Backend updates download them from. They are the same files
@@ -202,11 +194,11 @@ in this repository:
 RWRH9INhAb2gACJAg/h5EBjbudos2LXj6K+5hRBEGeVLDKaKzE+FICmS
 ```
 
-The commands below use the tested public set: desktop
-[0.2.7](https://github.com/senxiu-official/cutex-desktop/releases/tag/v0.2.7), cutex
-[0.2.5](https://github.com/senxiu-official/cutex/releases/tag/v0.2.5), and cute-codex Native
-[0.169.0-r65](https://github.com/senxiu-official/cute-codex/releases/tag/cute-codex-v0.169.0-r65).
-Optional host components in this set are [Claude runtime claude-r55](https://github.com/senxiu-official/cutex/releases/tag/component-claude-runtime-claude-r55)
+The commands below use this release set: desktop
+[0.2.11](https://github.com/senxiu-official/cutex-desktop/releases/tag/v0.2.11), cutex
+[0.2.7](https://github.com/senxiu-official/cutex/releases/tag/v0.2.7), and cute-codex Native
+[0.172.0-r74](https://github.com/senxiu-official/cute-codex/releases/tag/cute-codex-v0.172.0-r74).
+Optional host components in this set are [Claude runtime claude-r66](https://github.com/senxiu-official/cutex/releases/tag/component-claude-runtime-claude-r66)
 and [Job Service 0.1.3](https://github.com/senxiu-official/cutex/releases/tag/component-job-service-0.1.3).
 Install whichever components you need.
 
@@ -220,14 +212,14 @@ Read the backend release's migration notes before applying an update. In particu
 may write an Unconfirmed job state that older Job Service versions cannot read. Keep the pre-upgrade
 backup when prompted about a one-way migration. Follow the documented store-restore procedure for recovery.
 
-| | Linux / Windows | macOS (desktop only) |
-|---|---|---|
-| `VERSION` (cutex) | `0.2.5` | not used |
-| `DESKTOP_VERSION` (desktop) | `0.2.7` | `0.2.7` |
-| `NATIVE` (binary/archive version) | `0.169.0-r65` | not used |
-| `NATIVE_TAG` (cute-codex release tag) | `cute-codex-v0.169.0-r65` | not used |
+| | Linux / Windows |
+|---|---|
+| `VERSION` (cutex) | `0.2.7` |
+| `DESKTOP_VERSION` (desktop) | `0.2.11` |
+| `NATIVE` (binary/archive version) | `0.172.0-r74` |
+| `NATIVE_TAG` (cute-codex release tag) | `cute-codex-v0.172.0-r74` |
 
-The binaries, `cute-codex-build.json` and archive file names use `0.169.0-r65`.
+The binaries, `cute-codex-build.json` and archive file names use `0.172.0-r74`.
 `NATIVE_TAG` is the complete release tag; keep its `cute-codex-v` prefix in download URLs.
 
 ### B.1 Download and verify
@@ -248,10 +240,6 @@ The binaries, `cute-codex-build.json` and archive file names use `0.169.0-r65`.
   (`%LOCALAPPDATA%\Microsoft\WinGet\Links`) to the PATH of each block. Check with `minisign -v`
   after loading it; if it is still not found, ask the person to open a new terminal (or restart the
   agent) and try again.
-- **macOS**: `brew install minisign`. Without Homebrew, download `minisign-<version>-macos.zip` from
-  https://github.com/jedisct1/minisign/releases, unzip it and copy the `minisign` program from it to
-  `~/.local/bin` (the macOS settings file below puts that directory on PATH). Check with
-  `minisign -v`.
 
 A file whose signature does not verify must not be used: stop and report it.
 
@@ -263,7 +251,7 @@ Linux:
 ```sh
 mkdir -p ~/cutex-download
 cat > ~/cutex-download/cutex-install.env <<'ENV'
-VERSION=0.2.5 DESKTOP_VERSION=0.2.7 NATIVE=0.169.0-r65 NATIVE_TAG=cute-codex-v0.169.0-r65 PLATFORM=linux-x64
+VERSION=0.2.7 DESKTOP_VERSION=0.2.11 NATIVE=0.172.0-r74 NATIVE_TAG=cute-codex-v0.172.0-r74 PLATFORM=linux-x64
 PUB=RWRH9INhAb2gACJAg/h5EBjbudos2LXj6K+5hRBEGeVLDKaKzE+FICmS
 # cutex's own default install base: $CUTEX_INSTALL_BASE, else $XDG_DATA_HOME/cutex, else ~/.local/share/cutex
 CUTEX_BASE=${CUTEX_INSTALL_BASE:-${XDG_DATA_HOME:-$HOME/.local/share}/cutex}
@@ -285,7 +273,7 @@ execution policy):
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\cutex-download" | Out-Null
 @'
-$Version = '0.2.5'; $DesktopVersion = '0.2.7'; $Native = '0.169.0-r65'; $NativeTag = 'cute-codex-v0.169.0-r65'; $Platform = 'windows-x64'
+$Version = '0.2.7'; $DesktopVersion = '0.2.11'; $Native = '0.172.0-r74'; $NativeTag = 'cute-codex-v0.172.0-r74'; $Platform = 'windows-x64'
 $Pub = 'RWRH9INhAb2gACJAg/h5EBjbudos2LXj6K+5hRBEGeVLDKaKzE+FICmS'
 $Dl = "$env:USERPROFILE\cutex-download"
 # cutex's own default install base: $env:CUTEX_INSTALL_BASE, else %LOCALAPPDATA%\cutex
@@ -302,21 +290,6 @@ if (Test-Path "$env:N\cute-codex-build.json") {
 '@ | Set-Content -Encoding UTF8 "$env:USERPROFILE\cutex-download\cutex-install.env.ps1"
 Invoke-Expression (Get-Content -Raw "$env:USERPROFILE\cutex-download\cutex-install.env.ps1")
 "settings ok: cutex $Version, base $CutexBase"
-```
-
-macOS (the desktop only):
-
-```sh
-mkdir -p ~/cutex-download
-cat > ~/cutex-download/cutex-install.env <<'ENV'
-DESKTOP_VERSION=0.2.7
-PUB=RWRH9INhAb2gACJAg/h5EBjbudos2LXj6K+5hRBEGeVLDKaKzE+FICmS
-# hw.optional.arm64 is 1 on Apple silicon, also in a Rosetta terminal (where uname -m says x86_64)
-ARCH=$( [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && echo arm64 || echo x64 )
-DESKTOP_BASE=$HOME/Applications/cutex-desktop
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-ENV
-. ~/cutex-download/cutex-install.env && echo "settings ok: desktop $DESKTOP_VERSION macos-$ARCH"
 ```
 
 Check: the last line prints `settings ok: …`. If you later need another release, edit the version
@@ -366,17 +339,6 @@ if ($manifest.native.version -cne $Native) { throw 'STOP: unexpected native vers
 "all downloads verified; manifest versions match"
 ```
 
-macOS:
-
-```sh
-. ~/cutex-download/cutex-install.env
-cd ~/cutex-download
-F=cutex-desktop-$DESKTOP_VERSION-macos-$ARCH.zip
-curl -fsSLO --retry 3 https://github.com/senxiu-official/cutex-desktop/releases/download/v$DESKTOP_VERSION/$F &&
-curl -fsSLO --retry 3 https://github.com/senxiu-official/cutex-desktop/releases/download/v$DESKTOP_VERSION/$F.minisig &&
-minisign -Vm "$F" -P "$PUB" && echo "all downloads verified"
-```
-
 Check: every file prints `Signature and comment signature verified`, then `all downloads verified`.
 (Each package's own `.minisig` is what proves it; the releases' `SHA256SUMS` files are an extra
 listing for people who check hashes by hand. They share one name, so download them into a
@@ -396,7 +358,7 @@ Linux:
 cd ~/cutex-download
 mkdir -p cutex-$VERSION && tar -xzf cutex-$VERSION-$PLATFORM.tar.gz -C cutex-$VERSION
 cp manifest.json manifest.json.minisig cutex-$VERSION/
-cutex-$VERSION/cutex --version            # cutex release 0.2.5, with its build commit
+cutex-$VERSION/cutex --version            # cutex release 0.2.7, with its build commit
 cutex-$VERSION/cutex service install --channel release --no-start
 ls "$RELEASE_DIR"                          # cutex  cutex-mcp  manifest.json  manifest.json.minisig
 mkdir -p ~/.local/bin && ln -sfn "$CUTEX_BASE/current/cutex" ~/.local/bin/cutex
@@ -436,7 +398,7 @@ Check:
 - `cutex service status` (Linux): `units` shows `ActiveState: inactive` for both services. If
   either is already `active`, another cutex on this account owns these unit names: stop and ask the
   person (rule 4).
-- `cutex upgrade status` prints `installed  0.2.5`; `cutex upgrade status --json` shows
+- `cutex upgrade status` prints `installed  0.2.7`; `cutex upgrade status --json` shows
   `"managed": true`; its installed sequence must agree with the signed release metadata. (Its `serviceManager` field may say `none` while
   `cutex service status` says `systemd`; that is fine.)
 - The last line prints `"home": "fresh"` (section 5.2 explains the record).
@@ -471,7 +433,7 @@ if (Test-Path "$env:N\codex-app-server.exe") { "natives $Native already installe
 & "$env:N\codex-app-server.exe" --version
 ```
 
-Check: `codex-app-server --version` reports the 0.169.0-r65 runtime, and `cute-codex-build.json` records version `0.169.0-r65` and the native commit from the signed manifest.
+Check: `codex-app-server --version` reports the 0.172.0-r74 runtime, and `cute-codex-build.json` records version `0.172.0-r74` and the native commit from the signed manifest.
 
 Now save the Python script of section 5.3 (the block under "Write the manifest") as
 `~/cutex-download/write-manifest.py` (Windows: `%USERPROFILE%\cutex-download\write-manifest.py`).
@@ -507,7 +469,7 @@ py "$Dl\write-manifest.py"
 cutex human install-runtime "$env:RELEASE_DIR\manifests\default.json"
 ```
 
-Check: `native commit ok`; the script prints `<install base>/releases/0.2.5/manifests/default.json`;
+Check: `native commit ok`; the script prints `<install base>/releases/0.2.7/manifests/default.json`;
 `install-runtime` prints `native_home` = `~/.cutex/codex-home` and `bundle_manifest` = that same
 file. It verifies every pinned file, so an error here names the file that is wrong.
 
@@ -635,36 +597,6 @@ Start-Process "$DesktopBase\current\cutex.exe"
 The first start creates the Start-menu shortcut **Cutex**; start the app from there afterwards.
 If you downloaded the zip with a browser, Windows SmartScreen may warn on the first start (B.6).
 
-macOS (the desktop only; connect to your cutex machine as in section 7.4). The app lives in
-`~/Applications/cutex-desktop/releases/<version>.noindex/Cutex.app` (`.noindex`: Spotlight lists only
-the launcher); on its first start it creates `~/Applications/Cutex.app`, a copy it keeps on the
-current version, which is the one to start (and pin to the Dock) from then on:
-
-```sh
-. ~/cutex-download/cutex-install.env
-cd ~/cutex-download
-F=cutex-desktop-$DESKTOP_VERSION-macos-$ARCH.zip
-minisign -Vm "$F" -P "$PUB"                # downloaded in B.1; verify again before unpacking
-REL="$DESKTOP_BASE/releases/$DESKTOP_VERSION.noindex"
-mkdir -p "$DESKTOP_BASE/releases"
-ditto -x -k "$F" "$DESKTOP_BASE/releases/unpack-$DESKTOP_VERSION"
-mv "$DESKTOP_BASE/releases/unpack-$DESKTOP_VERSION/cutex-desktop-$DESKTOP_VERSION-macos-$ARCH" "$REL"
-rm -r "$DESKTOP_BASE/releases/unpack-$DESKTOP_VERSION"
-xattr -dr com.apple.quarantine "$REL/Cutex.app"
-codesign --verify --deep --strict "$REL/Cutex.app" && echo "signature ok"
-ln -sfn "$REL" "$DESKTOP_BASE/current"
-echo release > "$DESKTOP_BASE/channel"
-open "$DESKTOP_BASE/current/Cutex.app"
-```
-
-Check: `signature ok`, and about 20 seconds after the window appears `~/Applications/Cutex.app`
-exists. If `~/Applications/Cutex.app` already existed (an earlier install that copied the app there
-by hand), the app leaves it alone and it stays on its old version: quit Cutex, move that copy to the
-Trash, and start `"$DESKTOP_BASE/current/Cutex.app"` once more. If macOS still blocks the first start,
-see B.6.
-
-Then go on with **section 7.3** (first start) and **section 8** (first Profile and agent).
-
 ### B.5 Updating a binary install
 
 - **cutex** (and the runtime files it brings): Settings → Host backend updates. When a newer signed
@@ -676,16 +608,14 @@ Then go on with **section 7.3** (first start) and **section 8** (first Profile a
   use `cutex upgrade apply --confirm-one-way <target-release>` after reviewing the migration and backup.
   The `--max-wait <secs>` option ends the wait if agents stay busy.
   See the [backend upgrade guide](https://github.com/senxiu-official/cutex/blob/release/docs/backend-upgrade.md).
-- **The desktop** (Linux, Windows, macOS): when a newer release is published, an **Update** button appears
+- **The desktop** (Linux and Windows): when a newer package for your platform is published, an **Update** button appears
   next to Settings, and Settings → Updates & diagnostics shows "New version <version>". The app asks
   `api.github.com` for the latest release of `senxiu-official/cutex-desktop` (at most once an hour in
   the background; **Check now** asks at once). **Update** downloads the platform package with its
   `.minisig`, `SHA256SUMS` and `SHA256SUMS.minisig` into `<desktop base>/.update-download` (only from
   github.com and GitHub's download hosts), verifies both signatures with the release key above (or
   the spare key `D12869DA9D6F784E`, `docs/install/cutex-release-spare.pub`) and the package's
-  SHA-256 against the signed `SHA256SUMS`, unpacks it into `releases/<new version>` (macOS:
-  `<new version>.noindex`, unpacked with `ditto`, the quarantine mark removed and the app's signature
-  checked with `codesign --verify --deep --strict`, then `~/Applications/Cutex.app` refreshed), points
+  SHA-256 against the signed `SHA256SUMS`, unpacks it into `releases/<new version>`, points
   `current` at it and restarts. If anything does not verify, nothing changes and the button says
   **Retry update**. If the new version does not come up within 25 seconds, `current` is switched back
   to the previous release by itself. Older releases are tidied up as in section 9 (Old releases).
@@ -697,8 +627,7 @@ Then go on with **section 7.3** (first start) and **section 8** (first Profile a
 
   The same by hand (e.g. without network access from the app): download and verify the new package
   (B.1), unpack it next to the old one as `releases/<new version>` and point `current` at it (Linux:
-  the `ln -sfn` line of B.4; Windows: the junction lines of B.4; macOS: the lines of B.4 from `REL=`
-  to `ln -sfn`), then quit the app from the tray and start it again.
+  the `ln -sfn` line of B.4; Windows: the junction lines of B.4), then quit the app from the tray and start it again.
 
 ### B.6 Unsigned app warnings
 
@@ -724,9 +653,7 @@ Explorer or Finder).
 The current list of known issues (with workarounds and planned fixes) is
 [docs/KNOWN-ISSUES.md](https://github.com/senxiu-official/cutex-desktop/blob/release/docs/KNOWN-ISSUES.md);
 the app shows the same list under Settings → About (关于) → Known issues. Read it before reporting a
-problem. Among them: there is no phone app or push yet, the in-app browser refuses LAN / tailnet
-addresses and blocks downloads, the Job Service and NCI jobs run on Linux hosts only, and macOS runs
-the desktop only.
+problem. Phone pairing and push require the mobile app, and the Job Service and NCI jobs require a Linux host.
 
 ## 2. Get the sources
 
@@ -739,7 +666,7 @@ Linux:
 ```sh
 mkdir -p ~/src && cd ~/src
 git clone --branch release https://github.com/senxiu-official/cutex.git
-git clone --branch release https://github.com/senxiu-official/cute-codex.git
+git clone --branch cute-codex-v0.172.0-r74 https://github.com/senxiu-official/cute-codex.git
 ```
 
 Windows (PowerShell):
@@ -748,7 +675,7 @@ Windows (PowerShell):
 New-Item -ItemType Directory -Force "$env:USERPROFILE\src" | Out-Null
 Set-Location "$env:USERPROFILE\src"
 git clone --branch release https://github.com/senxiu-official/cutex.git
-git clone --branch release https://github.com/senxiu-official/cute-codex.git
+git clone --branch cute-codex-v0.172.0-r74 https://github.com/senxiu-official/cute-codex.git
 ```
 
 Check: `git -C cute-codex log -1 --oneline` and `git -C cutex log -1 --oneline` both print a commit.
@@ -796,7 +723,7 @@ cargo build --locked --release -p codex-cli -p codex-app-server --bin codex --bi
 ```
 
 Check: `target/release/codex-app-server --version` prints `codex-app-server <version>` (for example
-`0.169.0-r65`). Remember that version; section 5 uses it. Compiler `warning:` lines are expected
+`0.172.0-r74`). Remember that version; section 5 uses it. Compiler `warning:` lines are expected
 in this and the other builds; only `error:` lines (and a non-zero exit) mean the build failed.
 
 ### 3.2 Build the code-mode host
@@ -1172,7 +1099,7 @@ cutex component status claude-runtime
 ```
 
 `<install base>` is the one of section B.1 (Linux default `~/.local/share/cutex`; Windows
-`%LOCALAPPDATA%\cutex`), `<version>` the one named in the error (for example `claude-r55`).
+`%LOCALAPPDATA%\cutex`), `<version>` the one named in the error (for example `claude-r66`).
 
 Updates and removal: a backend update (section 9) also downloads the Claude runtime version that
 belongs to the new cutex release and selects it for **new** Claude agents. Existing agents keep the
@@ -1240,7 +1167,7 @@ Spotlight and the Apps picker list only this one, and a Dock icon kept from it s
 Default bases: Linux and macOS `~/Applications/cutex-desktop`, Windows
 `%LOCALAPPDATA%\Programs\cutex-desktop-app`.
 
-### 7.1 Linux and macOS
+### 7.1 Linux
 
 ```sh
 DESKTOP_BASE=~/Applications/cutex-desktop
@@ -1276,10 +1203,7 @@ updater's restart then fails.)
 
 Start it detached, in the graphical session (rule 6): Linux
 `setsid -f "$DESKTOP_BASE/current/cutex" >/dev/null 2>&1 </dev/null` (the same command starts it
-later; for an app-menu entry see the optional launcher step of B.4); macOS
-`open ~/Applications/Cutex.app` (the script prints the exact command; keep it in the Dock from the
-running icon: Options → Keep in Dock). If `~/Applications/Cutex.app` already belonged to another
-install, the script leaves it alone and prints `open "$DESKTOP_BASE/current/Cutex.app"` instead.
+later; for an app-menu entry see the optional launcher step of B.4).
 
 ### 7.2 Windows
 
@@ -1304,37 +1228,6 @@ creates the Start-menu shortcut **Cutex**; start the app from there.
 
 Closing the window hides it to the tray (menu bar on macOS); quit from the tray menu. Change this
 under Settings → General → When closing the window if you prefer.
-
-### 7.4 macOS: connect to your cutex machine
-
-On a Mac the app starts with no host. Click **Add an SSH host** (or the host switcher → Add SSH
-host…) and enter `user@machine` for the Linux or Windows computer where you did sections 2 to 6.
-The app uses your existing SSH keys and `~/.ssh/config`, tunnels the connection over SSH and pairs
-with that cutex by itself; no port needs to be opened. Only connect to machines you own.
-
-**A Windows cutex machine** needs the OpenSSH server, which Windows ships but does not turn on.
-Ask the person before these steps: they need an elevated PowerShell (Run as administrator) on the
-Windows machine.
-
-```powershell
-Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
-Start-Service sshd
-Set-Service -Name sshd -StartupType Automatic
-Get-NetFirewallRule -Name *OpenSSH-Server* | Select-Object Name, Enabled   # the installer adds an inbound rule for port 22
-```
-
-Then put the Mac's public key (`~/.ssh/id_ed25519.pub`) into the Windows account's
-`%USERPROFILE%\.ssh\authorized_keys`. For an account in the Administrators group, OpenSSH reads
-`C:\ProgramData\ssh\administrators_authorized_keys` instead; that file must be writable only by
-Administrators and SYSTEM:
-`icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"`.
-
-The app runs `cutex management client-token issue` over SSH to pair. OpenSSH runs it in `cmd.exe`
-with the account's PATH, so `%LOCALAPPDATA%\cutex\bin` (added in B.2 / 5.2) must be on the **user**
-PATH; restart the service (`Restart-Service sshd`, elevated) after changing PATH so new sessions see
-it. Check from the Mac: `ssh user@machine cutex --version` prints the cutex version. If it does not,
-the app still looks for `%LOCALAPPDATA%\cutex\bin\cutex.exe` by itself, as long as the account name
-contains no spaces; otherwise fix the PATH.
 
 ### 7.5 The same identity on another computer
 

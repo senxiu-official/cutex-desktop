@@ -1,5 +1,7 @@
 # Known issues
 
+The first 0.2.11 desktop and 0.2.7 backend batch provides Windows x64 and Linux x64 packages. macOS downloads and installation instructions are coming shortly.
+
 Applies to **Cutex Desktop 0.2.10 — Beautiful World** with **cutex 0.2.6 — Beautiful World**,
 unless an entry specifies an older host version. Update the desktop and each host separately.
 

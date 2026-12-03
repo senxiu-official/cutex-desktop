@@ -35,7 +35,7 @@ pnpm dev            # Electron dev run against the local cutex daemon
 - `node scripts/package-portable.mjs <dest>` builds a portable package.
 - `scripts/install-portable.sh` (Linux / macOS) and `scripts/install-portable.ps1` (Windows) build one
   into the self-updating install layout described in
-  [docs/install/AGENT-INSTALL.md](docs/install/AGENT-INSTALL.md) (section 7).
+  [docs/install/AGENT-INSTALL.md](docs/install/AGENT-INSTALL.md) ([build and install the desktop](docs/install/AGENT-INSTALL.md#7-install-the-desktop)).
 - The app holds a single-instance lock. To run a dev build next to an installed one, set
   `CUTEX_DESKTOP_MULTI_INSTANCE=1` and `CUTEX_DESKTOP_USER_DATA=<dir>` (a separate settings folder).
 
@@ -79,7 +79,7 @@ private home and its own ports. On Windows, `scripts/dev-daemon.ps1` does this (
 
 The public repository is a published snapshot of the development repository. Each release is one
 commit on the `release` branch, which is also the update channel of installed apps;
-`EXPORT-MANIFEST.json` in the public repository lists every file of the snapshot with its SHA-256.
+`EXPORT-MANIFEST.json` at the release commit lists the exported files and their SHA-256.
 Binaries are built by GitHub Actions from the tagged commit and signed with minisign (see the install
 guide, B.1). Accepted changes are applied in the development repository and arrive with the next
 snapshot. Release notes are in [CHANGELOG.md](CHANGELOG.md).
