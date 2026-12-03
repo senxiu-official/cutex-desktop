@@ -1,83 +1,135 @@
+# CI-only branch for the signed draft update fixture.
 name: Published desktop update e2e
 
 on:
   workflow_dispatch:
     inputs:
-      from_version:
-        description: "Published desktop version to install"
-        required: false
-        default: '0.2.1'
+      product_commit:
+        required: true
         type: string
-      to_version:
-        description: "Published version currently offered by the release channel"
-        required: false
-        default: '0.2.2'
+      build_run:
+        required: true
         type: string
-      to_commit:
-        description: "Exact public product commit embedded in the target package"
+      sign_run:
         required: true
         type: string
 
 permissions:
   contents: read
-
-concurrency:
-  group: published-desktop-update-${{ github.ref }}
-  cancel-in-progress: false
+  actions: read
 
 jobs:
   update:
-    name: signed desktop update ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: linux-x64
-            runner: ubuntu-22.04
           - platform: windows-x64
             runner: windows-2022
+            arch: X64
+          - platform: linux-x64
+            runner: ubuntu-22.04
+            arch: X64
           - platform: macos-arm64
             runner: macos-15
+            arch: ARM64
     steps:
       - run: git config --global core.autocrlf false
         shell: bash
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: senxiu-official/cutex-desktop
+          ref: ca0bfb3f742255ba55b63887ec2d27ae793a1618
+          path: old-product-source
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
           node-version: '24.21.0'
-      - name: Linux display and runtime libraries
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q xvfb libgtk-3-0 libnss3 libgbm1 libasound2
-      - name: Signature verifier self-test
-        shell: bash
-        run: node .github/ci/public-update-e2e.mjs --self-test
-      - name: Actual signed desktop update
+      - name: Check provenance and runner architecture
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          FROM_VERSION: ${{ inputs.from_version }}
-          TO_VERSION: ${{ inputs.to_version }}
-          TO_COMMIT: ${{ inputs.to_commit }}
-          PUBLIC_UPDATE_WORK: ${{ runner.temp }}/desktop-public-update
+          BUILD_RUN: ${{ inputs.build_run }}
+          SIGN_RUN: ${{ inputs.sign_run }}
+          TO_COMMIT: ${{ inputs.product_commit }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
+          set -euo pipefail
+          [[ "$RUNNER_ARCH" = "$EXPECTED_ARCH" ]]
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ && "$SIGN_RUN" =~ ^[0-9]+$ ]]
+          [[ "$TO_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          for job in "build-binaries:$BUILD_RUN" "sign-release:$SIGN_RUN"; do
+            gh api "repos/senxiu-official/cutex-desktop/actions/runs/${job#*:}" \
+              | node -e 'let v=""; process.stdin.setEncoding("utf8"); process.stdin.on("data", n => v+=n); process.stdin.on("end", () => { const r=JSON.parse(v); if (r.conclusion!=="success" || r.head_sha!==process.env.TO_COMMIT || r.path!==".github/workflows/"+process.argv[1]+".yml" || r.repository.full_name!=="senxiu-official/cutex-desktop") throw Error("unexpected build/sign run provenance"); });' "${job%%:*}"
+          done
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          repository: senxiu-official/cutex-desktop
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          name: desktop-${{ matrix.platform }}
+          path: ${{ runner.temp }}/candidate-build
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          repository: senxiu-official/cutex-desktop
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.sign_run }}
+          name: sign-release-${{ inputs.sign_run }}
+          path: ${{ runner.temp }}/candidate-sign
+      - name: Stage exactly four signed inputs
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          python - <<'PY'
+          import os, shutil
+          from pathlib import Path
+          from_name = os.environ["PLATFORM"]
+          ext = "tar.gz" if from_name == "linux-x64" else "zip"
+          name = f"cutex-desktop-0.2.11-{from_name}.{ext}"
+          root = Path(os.environ["RUNNER_TEMP"])
+          dest = root / "private-draft-assets"
+          dest.mkdir()
+          for parent, filename in [("candidate-build", name), ("candidate-sign", name + ".minisig"),
+                                   ("candidate-sign", "SHA256SUMS"), ("candidate-sign", "SHA256SUMS.minisig")]:
+              entries = [p for p in (root / parent).rglob(filename) if p.is_file() and not p.is_symlink()]
+              if len(entries) != 1:
+                  raise SystemExit(f"expected one {filename}, got {len(entries)}")
+              shutil.copyfile(entries[0], dest / filename)
+          PY
+      - name: Linux display and runtime libraries
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libgtk-3-0 libnss3 libgbm1 libasound2 openssl
+      - name: Verify and run the actual binary updater
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLIC_UPDATE_SOURCE: ${{ github.workspace }}/old-product-source
+          PRIVATE_UPDATE_DRAFT_ASSETS: ${{ runner.temp }}/private-draft-assets
+          PUBLIC_UPDATE_WORK: ${{ runner.temp }}/desktop-private-update
+          PRIVATE_UPDATE_DISPOSABLE: '1'
+          TO_COMMIT: ${{ inputs.product_commit }}
+        run: |
+          set -euo pipefail
+          node .github/ci/draft-update-e2e.mjs --check
+          node .github/ci/draft-feed.test.mjs
           if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a node .github/ci/public-update-e2e.mjs
+            xvfb-run -a node .github/ci/draft-update-e2e.mjs
           else
-            node .github/ci/public-update-e2e.mjs
+            node .github/ci/draft-update-e2e.mjs
           fi
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always()
         with:
-          name: public-desktop-update-${{ matrix.platform }}
+          name: private-draft-update-${{ matrix.platform }}
           path: |
-            ${{ runner.temp }}/desktop-public-update/logs/
-            ${{ runner.temp }}/desktop-public-update/userData/update.log
+            ${{ runner.temp }}/desktop-private-update/logs/result.json
+            ${{ runner.temp }}/desktop-private-update/userData/update.log
           if-no-files-found: ignore
           retention-days: 14
