@@ -16,7 +16,7 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: 2e454ec598c6dc255b557f90e0cb787900666935
+          ref: 70842c4315a9a2b2c1c60ecdbd8ff7ddd7aef769
           persist-credentials: false
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
@@ -32,4 +32,9 @@ jobs:
         run: corepack pnpm --dir apps/desktop typecheck
       - name: Desktop tests
         if: success() || failure()
-        run: corepack pnpm --dir apps/desktop exec vitest run --testTimeout=12000 --maxWorkers=4
+        env:
+          LANG: zh_CN.UTF-8
+          LC_ALL: zh_CN.UTF-8
+        run: |
+          node -e 'require("node:assert").strictEqual(navigator.language, "zh-CN")'
+          corepack pnpm --dir apps/desktop exec vitest run --testTimeout=12000 --maxWorkers=4
