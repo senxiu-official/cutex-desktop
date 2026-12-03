@@ -1,0 +1,70 @@
+name: Prepare signed-input Desktop archives for Windows and Linux
+on:
+  push:
+    branches: [ci/public-desktop-0211-win-linux]
+    paths: ['.github/workflows/project-win-linux-release.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  project:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RELEASE_COMMIT: 70842c4315a9a2b2c1c60ecdbd8ff7ddd7aef769
+      BUILD_RUN: '47083651515'
+      FULL_SIGN_RUN: '47084503079'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify exact canonical inputs and select Windows and Linux
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$RELEASE_COMMIT"
+          sudo apt-get update -q
+          sudo apt-get install -y -q minisign
+          verify_run() {
+            local run="$1" workflow="$2"
+            local tuple
+            tuple="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.path,.conclusion]|join(" ")')"
+            test "$tuple" = "$RELEASE_COMMIT $workflow success"
+          }
+          verify_run "$BUILD_RUN" .github/workflows/build-binaries.yml
+          verify_run "$FULL_SIGN_RUN" .github/workflows/sign-release.yml
+          root="$RUNNER_TEMP/win-linux"
+          mkdir -p "$root"/{linux,windows,checks,signatures}
+          gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n desktop-linux-x64 -D "$root/linux"
+          gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n desktop-windows-x64 -D "$root/windows"
+          gh run download "$FULL_SIGN_RUN" -R "$GITHUB_REPOSITORY" -n "sign-release-$FULL_SIGN_RUN" -D "$root/signatures"
+          sums="$root/signatures/sign/release/SHA256SUMS"
+          minisign -V -m "$sums" -p .github/ci/cutex-release.pub
+          names=(cutex-desktop-0.2.11-linux-x64.tar.gz cutex-desktop-0.2.11-windows-x64.zip)
+          paths=(linux windows)
+          for i in 0 1; do
+            name="${names[$i]}"
+            path="${paths[$i]}"
+            line="$(awk -v file="$name" '$2 == file { print }' "$sums")"
+            (cd "$root/$path"; printf '%s\n' "$line" | sha256sum --check --strict -)
+            minisign -V -m "$root/$path/$name" -x "$root/signatures/sign/release/$name.minisig" -p .github/ci/cutex-release.pub
+            printf '%s\n' "$line" >> "$root/checks/SHA256SUMS"
+          done
+          test "$(wc -l < "$root/checks/SHA256SUMS")" = 2
+          cat "$root/checks/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: desktop-linux-x64
+          path: ${{ runner.temp }}/win-linux/linux/cutex-desktop-0.2.11-linux-x64.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: desktop-windows-x64
+          path: ${{ runner.temp }}/win-linux/windows/cutex-desktop-0.2.11-windows-x64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: SHA256SUMS
+          path: ${{ runner.temp }}/win-linux/checks/SHA256SUMS
+          if-no-files-found: error
