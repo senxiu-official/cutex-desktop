@@ -1,0 +1,89 @@
+name: Desktop released-backend compatibility
+
+on:
+  push:
+    branches: [ci/public-desktop-0211]
+    paths: ['.github/ci/release-backend-compat-inputs.json']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 70842c4315a9a2b2c1c60ecdbd8ff7ddd7aef769
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '24.21.0'
+      - name: Read gate inputs
+        id: input
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync,appendFileSync} from 'node:fs';
+          const data=JSON.parse(readFileSync('.github/ci/release-backend-compat-inputs.json','utf8'));
+          assert(['seed','desktop'].includes(data.phase));
+          if (data.phase === 'desktop') {
+            assert(/^[1-9][0-9]*$/.test(data.build));
+            assert(/^[1-9][0-9]*$/.test(data.sign));
+          }
+          for(const key of ['phase','build','sign']) appendFileSync(process.env.GITHUB_OUTPUT,key+'='+(data[key]??'')+'\n');
+          NODE
+      - name: Fetch and verify released backend files in the fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.2.6 -R senxiu-official/cutex -D "$RUNNER_TEMP/backend-assets" \
+            -p cutex-0.2.6-linux-x64.tar.gz -p cutex-0.2.6-linux-x64.tar.gz.minisig \
+            -p SHA256SUMS -p SHA256SUMS.minisig
+      - name: Install signature verifier and desktop dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q minisign xvfb libgtk-3-0 libnss3 libgbm1 libasound2
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: steps.input.outputs.phase == 'desktop'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.input.outputs.build }}
+          name: desktop-linux-x64
+          path: ${{ runner.temp }}/candidate-build
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: steps.input.outputs.phase == 'desktop'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.input.outputs.sign }}
+          name: sign-release-${{ steps.input.outputs.sign }}
+          path: ${{ runner.temp }}/candidate-sign
+      - name: Verify old-backend behavior with the isolated fixture
+        env:
+          PRODUCT_ROOT: ${{ github.workspace }}/product
+          BACKEND_VERSION: '0.2.6'
+          BACKEND_COMMIT: 69efe11c56a32a3921cbbd9ed6edee300c85adf4
+          BACKEND_SIGNED_ASSETS: ${{ runner.temp }}/backend-assets
+          EXPECT_AUDIENCE: '0'
+          PUBLIC_COMPAT_DISPOSABLE: '1'
+          PUBLIC_COMPAT_SEED_ONLY: ${{ steps.input.outputs.phase == 'seed' && '1' || '0' }}
+          PUBLIC_UPDATE_WORK: ${{ runner.temp }}/desktop-compat-result
+          FROM_VERSION: '0.2.11'
+          TO_VERSION: '0.2.11'
+          TO_COMMIT: 70842c4315a9a2b2c1c60ecdbd8ff7ddd7aef769
+          CANDIDATE_BUILD_ASSETS: ${{ runner.temp }}/candidate-build
+          CANDIDATE_SIGNED_ASSETS: ${{ runner.temp }}/candidate-sign
+        run: |
+          export GITHUB_WORKSPACE="$PRODUCT_ROOT"
+          xvfb-run -a node .github/ci/release-backend-compat.mjs
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: desktop-backend-compatibility
+          path: ${{ runner.temp }}/desktop-compat-result/logs/
+          if-no-files-found: ignore
+          retention-days: 14
