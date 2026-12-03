@@ -265,11 +265,23 @@ def runtime_settings(args, work, evidence, stack):
     write_json(settings / "settings.json", {"schema": "cutex/upgrade-settings/v1",
         "source": f"http://127.0.0.1:{model.server_port}/no-updates/", "checkIntervalHours": 0})
     evidence["ports"] = {"management": management, "agentBus": bus, "cdp": cdp, "fixture": model.server_port}
-    backend, native = work / "backend", work / "native"
-    unpack_flat(args.backend, backend, ("cutex", "cutex-mcp"))
     native_programs = ("codex", "codex-app-server", "codex-code-mode-host", "codex-exec-server")
     schema_name = "codex_app_server_protocol.schemas.json"
-    unpack_flat(args.native, native, (*native_programs, schema_name, "cute-codex-build.json"))
+    if args.installer:
+        installed = work / "installed"
+        subprocess.run([sys.executable, args.installer, args.backend_version, args.native_version,
+                        installed, "--downloads", args.installer_downloads], check=True, timeout=180)
+        receipt = json.loads((installed / "install-receipt.json").read_text(encoding="utf-8"))
+        need(receipt["source"] == "existing-downloads" and
+             receipt["cutexArchive"]["sha256"] == evidence["assets"]["backend"]["sha256"] and
+             receipt["nativeArchive"]["sha256"] == evidence["assets"]["native"]["sha256"],
+             "production installer receipt differs from the separately verified release archives")
+        evidence["productionInstaller"] = receipt
+        backend, native = installed / "cutex", installed / "native"
+    else:
+        backend, native = work / "backend", work / "native"
+        unpack_flat(args.backend, backend, ("cutex", "cutex-mcp"))
+        unpack_flat(args.native, native, (*native_programs, schema_name, "cute-codex-build.json"))
     build = json.loads((native / "cute-codex-build.json").read_text(encoding="utf-8"))
     need((build["platform"], build["commit"], build["version"]) ==
          ("darwin-arm64", args.native_commit, args.native_version), "signed Native release identity differs")
@@ -454,8 +466,12 @@ def arguments():
             parser.add_argument("--" + product + "-" + field, type=lambda value: Path(value).resolve(strict=True), required=True)
         parser.add_argument("--" + product + "-version", required=True)
         parser.add_argument("--" + product + "-commit", required=True)
+    parser.add_argument("--installer", type=lambda value: Path(value).resolve(strict=True))
+    parser.add_argument("--installer-downloads", type=lambda value: Path(value).resolve(strict=True))
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if bool(args.installer) != bool(args.installer_downloads):
+        parser.error("--installer and --installer-downloads are required together")
     for product in ("backend", "native", "desktop"):
         need(re.fullmatch("[0-9a-f]{40}", getattr(args, product + "_commit")), product + " requires a full commit")
         need(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-.A-Za-z0-9]*)", getattr(args, product + "_version")),

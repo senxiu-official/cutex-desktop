@@ -23,6 +23,7 @@ jobs:
       - name: Prepare a private Python environment
         run: |
           test "$RUNNER_ARCH" = ARM64
+          command -v minisign || brew install minisign
           python3 -m venv "$RUNNER_TEMP/release-smoke-python"
           "$RUNNER_TEMP/release-smoke-python/bin/python" -m pip install cryptography==48.0.1
       - name: Fetch exact signed workflow artifacts

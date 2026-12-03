@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,7 @@ sequence = (
     ('desktop','cutex-desktop','build-binaries.yml','sign-release.yml','macos-arm64'),
 )
 
-def verified_product(name, repo):
+def verified_product(name):
     evidence = config[name]
     commit = evidence['commit']
     assert re.fullmatch('[0-9a-f]{40}', commit)
@@ -26,7 +27,6 @@ def verified_product(name, repo):
 
 def paths(name, evidence, platform):
     version = evidence['version']
-    if name == 'backend': return 'cutex-' + version + '-' + platform + '.tar.gz', 'cutex-' + platform
     if name == 'desktop':
         return f'cutex-desktop-{version}-{platform}.zip', f'desktop-{platform}'
     if name == 'native':
@@ -58,23 +58,39 @@ def locate(folder,name):
 def run():
     command = [sys.executable, str(Path(__file__).with_name('macos-smoke.py'))]
     for name, repo, _, _, platform in sequence:
-        evidence = verified_product(name, repo)
+        evidence = verified_product(name)
         package_name,_ = paths(name,evidence,platform)
         command.extend([f'--{name}',str(root/name/'input'/package_name),
                         f'--{name}-signing',str(root/name/'input'),
                         f'--{name}-key',str(ci/'cutex-release.pub'),
                         f'--{name}-version',evidence['version'],f'--{name}-commit',evidence['commit']])
-    command.extend(['--out',os.environ['REHEARSAL_OUTPUT']])
+    prior_downloads = root / 'published-download-probe'
+    prior_downloads.mkdir(mode=0o700)
+    installer = root / 'install-macos-arm64.py'
+    production = runpy.run_path(str(installer))
+    prior_base = 'https://github.com/senxiu-official/cutex/releases/download/v0.2.6'
+    prior = production['signed_file']('manifest.json', prior_base, prior_downloads, True)
+    assert json.loads(prior.read_bytes())['cutex']['release'] == '0.2.6'
+    transport = {
+        'source': 'published-backend-0.2.6',
+        'asset': prior.name,
+        'sha256': sha256(prior),
+        'quarantine': production['quarantine'](prior),
+        'signatureQuarantine': production['quarantine'](prior.with_suffix('.json.minisig')),
+    }
+    command.extend(['--installer', str(installer), '--installer-downloads', str(root/'installer-downloads'),
+                    '--out', os.environ['REHEARSAL_OUTPUT']])
     subprocess.run(command,check=True)
     report=Path(os.environ['REHEARSAL_OUTPUT'])/'REHEARSAL.json'
     result=json.loads(report.read_text())
     attributes={}
     for name, repo, _, _, platform in sequence:
-        package,_=paths(name,verified_product(name,repo),platform)
+        package,_=paths(name,verified_product(name),platform)
         archive=root/name/'input'/package
         check=subprocess.run(['xattr','-p','com.apple.quarantine',str(archive)],capture_output=True,text=True)
         attributes[name]='present' if check.returncode==0 else ('absent' if 'No such xattr' in check.stderr else 'unknown')
     result['githubActionsArchiveQuarantine']=attributes
+    result['productionCurlDownloadProbe'] = transport
     report.write_text(json.dumps(result,indent=2)+'\n')
 
 
@@ -84,7 +100,7 @@ else:
     assert not sys.argv[1:]
     root.mkdir(mode=0o700)
     for name, repo, build_workflow, sign_workflow, platform in sequence:
-        info=verified_product(name,repo)
+        info=verified_product(name)
         package,build_artifact=paths(name,info,platform)
         base=root/name
         sign=base/'sign'
@@ -99,3 +115,25 @@ else:
         for folder,filename in [(unsigned,package),(sign,package+'.minisig'),(sign,'SHA256SUMS'),(sign,'SHA256SUMS.minisig')]:
             shutil.copyfile(locate(folder,filename),target/filename)
 
+
+    backend = verified_product('backend')
+    native = verified_product('native')
+    backend_repo = f"repos/senxiu-official/cutex/contents/scripts/install-macos-arm64.py?ref={backend['commit']}"
+    with (root / 'install-macos-arm64.py').open('wb') as file:
+        subprocess.run(['gh', 'api', '-H', 'Accept: application/vnd.github.raw+json', backend_repo],
+                       stdout=file, check=True)
+    staging = root / 'installer-downloads'
+    staging.mkdir(mode=0o700)
+    signed_backend = root / 'backend' / 'sign' / 'sign'
+    for filename in ('manifest.json', 'manifest.json.minisig'):
+        shutil.copyfile(signed_backend / 'release' / filename, staging / filename)
+    for product, record, signature_folder in (
+        ('backend', backend, 'release'),
+        ('native', native, 'native'),
+    ):
+        package, _ = paths(product, record, 'darwin-arm64')
+        original = root / product / 'input' / package
+        if product == 'native':
+            assert sha256(signed_backend / signature_folder / package) == sha256(original)
+        os.link(original, staging / package)
+        shutil.copyfile(signed_backend / signature_folder / (package + '.minisig'), staging / (package + '.minisig'))
