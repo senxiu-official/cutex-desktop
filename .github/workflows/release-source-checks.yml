@@ -1,0 +1,35 @@
+name: Desktop release source checks
+
+on:
+  push:
+    branches: [ci/public-desktop-0211]
+    paths: ['.github/workflows/release-source-checks.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 2e454ec598c6dc255b557f90e0cb787900666935
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '24.21.0'
+      - name: Install pinned workspace dependencies
+        run: corepack pnpm install --frozen-lockfile
+      - name: Verify changelog and regional translations
+        run: |
+          node apps/desktop/scripts/bundle-changelog.mjs --check
+          node scripts/generate-hant-regions.mjs --check
+      - name: Desktop typecheck
+        if: success() || failure()
+        run: corepack pnpm --dir apps/desktop typecheck
+      - name: Desktop tests
+        if: success() || failure()
+        run: corepack pnpm --dir apps/desktop exec vitest run --testTimeout=12000 --maxWorkers=4
