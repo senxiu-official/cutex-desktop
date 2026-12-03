@@ -116,18 +116,17 @@ try {
     assert.equal(source.split(marker).length,2);
     const probeLines=[
       "  const expected = JSON.parse(process.env.COMPAT_FIXTURE);",
-      "  result.backend = await until('connected daemon with artifact capability', async () => {",
-      "    try {",
-      "      const cfg = await evaluate('cutex.capabilities()');",
-      "      if (cfg.cutexBuild?.commit !== expected.commit) return null;",
-      "      const audience = cfg.featureList.includes('artifact-audience');",
-      "      assert(audience === expected.audience, 'unexpected feature negotiation');",
-      "      const query = {project: expected.project, ...(audience ? {view: 'forOwner'} : {})};",
-      "      const list = await evaluate('cutex.artifactStoreList(' + JSON.stringify(query) + ')');",
-      "      if (!list?.items?.some(item => item.name === expected.name)) return null;",
-      "      return {version: cfg.cutexBuild.version, commit: cfg.cutexBuild.commit, audience, artifactRead: true};",
-      "    } catch { return null; }",
-      "  });",
+      "  const probe = async (expected) => {",
+      "    const caps = await cutex.capabilities();",
+      "    if (!caps?.featureList?.includes('artifacts') || caps.cutexBuild?.commit !== expected.commit) return null;",
+      "    const audience = caps.featureList.includes('artifact-audience');",
+      "    if (audience !== expected.audience) throw new Error('artifact audience capability differs');",
+      "    const list = await cutex.artifactStoreList({project: expected.project, ...(audience ? {view: 'forOwner'} : {})});",
+      "    if (!list?.items?.some(item => item.name === expected.name)) return null;",
+      "    return {version: caps.cutexBuild.version, commit: caps.cutexBuild.commit, audience, artifactRead: true};",
+      "  };",
+      "  result.backend = await until('connected daemon with artifact capability', () =>",
+      "    evaluate('(' + probe.toString() + ')(' + JSON.stringify(expected) + ')'));",
     ];
     const endpoint = "CUTEX_MANAGEMENT_URL: 'http://127.0.0.1:9'";
     assert.equal(source.split(endpoint).length,2);
