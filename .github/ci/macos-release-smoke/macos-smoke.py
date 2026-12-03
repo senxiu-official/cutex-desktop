@@ -278,6 +278,21 @@ def runtime_settings(args, work, evidence, stack):
              "production installer receipt differs from the separately verified release archives")
         evidence["productionInstaller"] = receipt
         backend, native = installed / "cutex", installed / "native"
+        active = (installed / "current").resolve(strict=True)
+        need(active == backend and receipt["activeRelease"] == args.backend_version,
+             "manual installer did not expose its active release to the updater")
+        upgrade_env = {**env, "CUTEX_INSTALL_BASE": str(installed)}
+        output = cli([active / "cutex", "upgrade", "check"], upgrade_env, work, timeout=90)
+        need(output == "up to date", "manual macOS install reports an update on the current Win/Linux channel")
+        state_path = installed / "upgrade" / "state.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        need(state["installed"]["release"] == args.backend_version and
+             all(state.get(field) is None for field in ("available", "staged", "run", "lastCheckError")),
+             "read-only upgrade check changed install status or reported an error")
+        evidence["manualInstallPublicUpgradeCheck"] = {
+            "result": output, "installedRelease": state["installed"]["release"],
+            "staged": None, "run": None, "available": None,
+        }
     else:
         backend, native = work / "backend", work / "native"
         unpack_flat(args.backend, backend, ("cutex", "cutex-mcp"))

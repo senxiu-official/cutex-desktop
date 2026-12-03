@@ -20,6 +20,8 @@ sequence = (
 def verified_product(name):
     evidence = config[name]
     commit = evidence['commit']
+    if name == 'backend':
+        assert re.fullmatch('[0-9a-f]{40}', evidence['installerCommit'])
     assert re.fullmatch('[0-9a-f]{40}', commit)
     assert re.fullmatch('[0-9a-f]{40}', evidence.get('signerCommit', commit))
     if 'buildWorkflowCommit' in evidence:
@@ -72,14 +74,13 @@ def run():
     installer = root / 'install-macos-arm64.py'
     production = runpy.run_path(str(installer))
     prior_base = 'https://github.com/senxiu-official/cutex/releases/download/v0.2.6'
-    prior = production['signed_file']('manifest.json', prior_base, prior_downloads, True)
-    assert json.loads(prior.read_bytes())['cutex']['release'] == '0.2.6'
+    prior = production['signed_file']('SHA256SUMS', prior_base, prior_downloads, True)
     transport = {
         'source': 'published-backend-0.2.6',
         'asset': prior.name,
         'sha256': sha256(prior),
         'quarantine': production['quarantine'](prior),
-        'signatureQuarantine': production['quarantine'](prior.with_suffix('.json.minisig')),
+        'signatureQuarantine': production['quarantine'](prior.with_name(prior.name + '.minisig')),
     }
     command.extend(['--installer', str(installer), '--installer-downloads', str(root/'installer-downloads'),
                     '--out', os.environ['REHEARSAL_OUTPUT']])
@@ -122,22 +123,22 @@ else:
 
     backend = verified_product('backend')
     native = verified_product('native')
-    backend_repo = f"repos/senxiu-official/cutex/contents/scripts/install-macos-arm64.py?ref={backend['commit']}"
+    backend_repo = f"repos/senxiu-official/cutex/contents/scripts/install-macos-arm64.py?ref={backend['installerCommit']}"
     with (root / 'install-macos-arm64.py').open('wb') as file:
         subprocess.run(['gh', 'api', '-H', 'Accept: application/vnd.github.raw+json', backend_repo],
                        stdout=file, check=True)
     staging = root / 'installer-downloads'
     staging.mkdir(mode=0o700)
     signed_backend = root / 'backend' / 'sign' / 'sign'
-    for filename in ('manifest.json', 'manifest.json.minisig'):
-        shutil.copyfile(signed_backend / 'release' / filename, staging / filename)
-    for product, record, signature_folder in (
-        ('backend', backend, 'release'),
-        ('native', native, 'native'),
+    native_package, _ = paths('native', native, 'darwin-arm64')
+    assert sha256(signed_backend / 'native' / native_package) == sha256(root / 'native' / 'input' / native_package)
+    for source, release, record in (
+        ('backend', 'cutex', backend),
+        ('native', 'native', native),
     ):
-        package, _ = paths(product, record, 'darwin-arm64')
-        original = root / product / 'input' / package
-        if product == 'native':
-            assert sha256(signed_backend / signature_folder / package) == sha256(original)
-        os.link(original, staging / package)
-        shutil.copyfile(signed_backend / signature_folder / (package + '.minisig'), staging / (package + '.minisig'))
+        destination = staging / release
+        destination.mkdir(mode=0o700)
+        package, _ = paths(source, record, 'darwin-arm64')
+        original = root / source / 'input'
+        for filename in (package, package + '.minisig', 'SHA256SUMS', 'SHA256SUMS.minisig'):
+            os.link(original / filename, destination / filename)
