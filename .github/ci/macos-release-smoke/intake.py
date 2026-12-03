@@ -21,6 +21,7 @@ def verified_product(name):
     evidence = config[name]
     commit = evidence['commit']
     assert re.fullmatch('[0-9a-f]{40}', commit)
+    assert re.fullmatch('[0-9a-f]{40}', evidence.get('signerCommit', commit))
     assert re.fullmatch(r'\d+\.\d+\.\d+(?:-r\d+)?', evidence['version'])
     assert all(isinstance(evidence[key],int) and evidence[key]>0 for key in ('buildRun','signRun'))
     return evidence
@@ -91,6 +92,7 @@ def run():
         attributes[name]='present' if check.returncode==0 else ('absent' if 'No such xattr' in check.stderr else 'unknown')
     result['githubActionsArchiveQuarantine']=attributes
     result['productionCurlDownloadProbe'] = transport
+    result['productWorkflowReceipts'] = config
     report.write_text(json.dumps(result,indent=2)+'\n')
 
 
@@ -106,7 +108,7 @@ else:
         sign=base/'sign'
         unsigned=base/'build' if build_artifact else sign
         check_run(repo,info['buildRun'],build_workflow,info['commit'])
-        check_run(repo,info['signRun'],sign_workflow,info['commit'])
+        check_run(repo,info['signRun'],sign_workflow,info.get('signerCommit', info['commit']))
         fetch(repo,info['signRun'],f"sign-release-{info['signRun']}",sign)
         if build_artifact:
             fetch(repo,info['buildRun'],build_artifact,unsigned)
