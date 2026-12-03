@@ -1,0 +1,23 @@
+name: Verify release CI artifact access
+on:
+  push:
+    branches: [ci/public-desktop-0211]
+    paths: ['.github/workflows/release-artifact-access.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  intake:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Check signed run artifact intake across the product repositories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/senxiu-official/cutex/actions/runs/45736731748/artifacts \
+            --jq '.artifacts[] | select(.name == "sign-release-45736731748" and .expired == false) | .id' \
+            | tee "$RUNNER_TEMP/backend-artifact-id"
+          test -s "$RUNNER_TEMP/backend-artifact-id"
+          gh run download 45690306174 -R senxiu-official/cute-codex -n sign-release-45690306174 -D "$RUNNER_TEMP/native-signatures"
+          test -n "$(find "$RUNNER_TEMP/native-signatures" -name SHA256SUMS.minisig -print -quit)"
