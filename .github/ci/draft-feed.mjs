@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
-import { createReadStream, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream';
@@ -99,4 +99,69 @@ export function assertServed(feed, files) {
       throw new Error('loopback did not finish serving ' + file.name);
     }
   }
+}
+
+export function quarantine(path, method) {
+  if (!existsSync(path)) return { method, attribute: 'not-observed' };
+  const read = spawnSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', path], {
+    encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' },
+  });
+  const bytes = lstatSync(path, { throwIfNoEntry: false })?.size;
+  if (read.status === 0) return { method, attribute: 'present', bytes };
+  if (bytes === undefined) return { method, attribute: 'not-observed' };
+  if (/no such xattr/i.test(read.stderr ?? '')) return { method, attribute: 'absent', bytes };
+  return { method, attribute: 'inspection-error', exit: read.status, bytes };
+}
+
+export function watchUpdateQuarantine(base, pid, file) {
+  const archive = join(base, '.update-download', file.name);
+  const staging = join(base, 'releases', '.unpack-0.2.11-' + pid);
+  const bundle = join(staging, file.name.replace(/\.zip$/, ''), 'Cutex.app');
+  const method = 'Cutex updater HTTPS download';
+  const stagingMethod = 'Cutex updater staging extraction';
+  const samples = {
+    archivePartial: { method, attribute: 'not-observed' },
+    archiveComplete: { method, attribute: 'not-observed' },
+    stagingDirectory: { method: stagingMethod, attribute: 'not-observed' },
+    stagingApp: { method: stagingMethod, attribute: 'not-observed' },
+  };
+  const sample = () => {
+    const size = lstatSync(archive, { throwIfNoEntry: false })?.size;
+    if (size !== undefined) {
+      const field = size === file.size ? 'archiveComplete' : 'archivePartial';
+      if (samples[field].attribute === 'not-observed') samples[field] = quarantine(archive, method);
+    }
+    if (samples.stagingDirectory.attribute === 'not-observed') samples.stagingDirectory = quarantine(staging, stagingMethod);
+    if (samples.stagingApp.attribute === 'not-observed' && existsSync(join(bundle, 'Contents', 'MacOS', 'Cutex'))) {
+      samples.stagingApp = quarantine(bundle, stagingMethod);
+    }
+  };
+  const timer = setInterval(sample, 125);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    sample();
+    return { ...samples, archiveRemains: existsSync(archive), stagingRemains: existsSync(staging) };
+  };
+}
+
+export async function finishMacDesktop(pids, profile, debuggingPort) {
+  const command = pid => spawnSync('/bin/ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).stdout?.trim();
+  const wait = async pending => {
+    const until = Date.now() + 4000;
+    while (pending.length && Date.now() < until) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      pending = pending.filter(command);
+    }
+    return pending;
+  };
+  let open = await wait([...new Set(pids)].filter(pid => Number.isSafeInteger(pid) && pid > 1).filter(command));
+  for (const pid of open) {
+    const argv = command(pid);
+    if (argv?.includes('--user-data-dir=' + profile) && argv.includes('--remote-debugging-port=' + debuggingPort)) {
+      try { process.kill(pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    }
+  }
+  open = await wait(open);
+  if (open.length) throw new Error('recorded macOS desktop PID did not exit: ' + open.join(','));
 }

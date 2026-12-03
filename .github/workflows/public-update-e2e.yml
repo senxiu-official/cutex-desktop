@@ -61,8 +61,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RUNNER_ARCH" = "$EXPECTED_ARCH" ]]
-          [[ "$BUILD_RUN" =~ ^[0-9]+$ && "$SIGN_RUN" =~ ^[0-9]+$ ]]
-          [[ "$TO_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BUILD_RUN" = 47083651515 && "$SIGN_RUN" = 47084503079 ]]
+          [[ "$TO_COMMIT" = 70842c4315a9a2b2c1c60ecdbd8ff7ddd7aef769 ]]
           for job in "build-binaries:$BUILD_RUN" "sign-release:$SIGN_RUN"; do
             gh api "repos/senxiu-official/cutex-desktop/actions/runs/${job#*:}" \
               | node -e 'let v=""; process.stdin.setEncoding("utf8"); process.stdin.on("data", n => v+=n); process.stdin.on("end", () => { const r=JSON.parse(v); if (r.conclusion!=="success" || r.head_sha!==process.env.TO_COMMIT || r.path!==".github/workflows/"+process.argv[1]+".yml" || r.repository.full_name!=="senxiu-official/cutex-desktop") throw Error("unexpected build/sign run provenance"); });' "${job%%:*}"
