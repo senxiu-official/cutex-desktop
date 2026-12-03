@@ -15,72 +15,6 @@
       }
     },
     {
-      "id": "winSandbox",
-      "title": {
-        "zh-CN": "Windows：cutex 0.1.1 的自动模式仍要求命令审批",
-        "zh-Hant-CN": "Windows：cutex 0.1.1 的自動模式仍要求命令審批",
-        "en": "Windows: Auto mode requires command approval on cutex 0.1.1"
-      },
-      "body": {
-        "zh-CN": "Windows 主机上的{{agent}}还没有设置 Windows 沙箱时，原生运行时没法限制命令，须逐条请求审批。cutex 0.1.2 起，权限菜单会提示沙箱未就绪，并提供一键设置（无需管理员）；cutex 0.1.1 的主机未提供该设置入口。",
-        "zh-Hant-CN": "Windows 主機上的{{agent}}還沒有設置 Windows 沙箱時，原生運行時沒法限制命令，只能每條都問你。cutex 0.1.2 起，權限菜單會提示沙箱未就緒，並提供一鍵設置（無需管理員）；cutex 0.1.1 的主機沒有這個設置入口。",
-        "en": "When {{an agent}} on a Windows host has no Windows sandbox set up, the native runtime cannot confine commands, so it requests approval for every command. From cutex 0.1.2 the permission menu says the sandbox is not ready and provides sandbox setup (no administrator rights); a cutex 0.1.1 host has no such setup."
-      },
-      "workaround": {
-        "zh-CN": "在「设置 → 主机后端更新」里将该主机更新到 cutex 0.1.2；或者暂时改用「完全访问」，或在那台主机上用 cute-codex 的 /setup-default-sandbox 设置沙箱。",
-        "zh-Hant-CN": "在「設置 → 主機後端更新」裏把那臺主機更新到 cutex 0.1.2；或者暫時改用「完全訪問」，或在那臺主機上用 cute-codex 的 /setup-default-sandbox 設置沙箱。",
-        "en": "Update that host to cutex 0.1.2 (Settings → Host backend updates); or use Full access for now, or set up the sandbox on that host with cute-codex's /setup-default-sandbox."
-      },
-      "fixedIn": "cutex 0.1.2",
-      "appliesTo": {
-        "cutex": "<0.1.2"
-      }
-    },
-    {
-      "id": "winProfileKey",
-      "title": {
-        "zh-CN": "Windows：cutex 0.1.1 的 API-key Profile 无法创建智能体",
-        "zh-Hant-CN": "Windows：cutex 0.1.1 的 API-key Profile 無法創建智能體",
-        "en": "Windows: API-key Profiles cannot create agents on cutex 0.1.1"
-      },
-      "body": {
-        "zh-CN": "在 Windows 上保存 API key Profile 的设置之后，创建智能体时报「object DACL is not service-private」。cutex 写这个凭据文件时没有给它设独立的私有权限，只继承了上级目录的权限，而启动时的检查要求独立权限。",
-        "zh-Hant-CN": "在 Windows 上保存 API key Profile 的設置之後，創建智能體時報「object DACL is not service-private」。cutex 寫這個憑據文件時沒有給它設獨立的私有權限，只繼承了上級目錄的權限，而啓動時的檢查要求獨立權限。",
-        "en": "On Windows, after an API-key Profile's settings are saved, creating an agent fails with “object DACL is not service-private”: cutex wrote the credential file with only inherited permissions, and the launch check requires its own private permissions."
-      },
-      "workaround": {
-        "zh-CN": "在「设置 → 主机后端更新」里将该主机更新到 cutex 0.1.2，文件权限会自动修复。在那之前，在 PowerShell 里对报错里的 auth.json 运行：icacls \"<报错里的路径>\" /inheritance:r /grant:r \"$env:USERNAME`:F\"（只改权限，不碰内容）。",
-        "zh-Hant-CN": "在「設置 → 主機後端更新」裏把那臺主機更新到 cutex 0.1.2，它會自動修好。在那之前，在 PowerShell 裏對報錯裏的 auth.json 運行：icacls \"<報錯裏的路徑>\" /inheritance:r /grant:r \"$env:USERNAME`:F\"（只改權限，不碰內容）。",
-        "en": "Update that host to cutex 0.1.2 (Settings → Host backend updates); it repairs the file permissions automatically. Until then, in PowerShell, run on the auth.json named in the error: icacls \"<path from the error>\" /inheritance:r /grant:r \"$env:USERNAME`:F\" (changes permissions only, not the contents)."
-      },
-      "fixedIn": "cutex 0.1.2",
-      "appliesTo": {
-        "cutex": "<0.1.2"
-      }
-    },
-    {
-      "id": "winStorePowerShell",
-      "title": {
-        "zh-CN": "Windows：cutex 0.1.3 之前的商店版 PowerShell 沙箱命令失败",
-        "zh-Hant-CN": "Windows：cutex 0.1.3 之前的商店版 PowerShell 沙箱命令失敗",
-        "en": "Windows: sandbox commands fail with Store PowerShell before cutex 0.1.3"
-      },
-      "body": {
-        "zh-CN": "在 Windows 主机上点了「设置沙箱（无需管理员）」之后，如果那台机器的 PowerShell 是 Microsoft Store 版，{{agent}}运行的每条命令都以 exit -1 失败：受限的沙箱进程不能启动商店应用。cutex 0.1.3 带来原生运行时 cute-codex 0.160.0-r52.3，它会改用已安装的 PowerShell 或 Windows PowerShell。",
-        "zh-Hant-CN": "在 Windows 主機上點了「設置沙箱（無需管理員）」之後，如果那臺機器的 PowerShell 是 Microsoft Store 版，{{agent}}運行的每條命令都以 exit -1 失敗：受限的沙箱進程不能啓動商店應用。cutex 0.1.3 帶來原生運行時 cute-codex 0.160.0-r52.3，它會改用已安裝的 PowerShell 或 Windows PowerShell。",
-        "en": "On a Windows host where PowerShell is the Microsoft Store version, after “Set up sandbox (no administrator)” every command {{an agent}} runs fails with exit -1: the restricted sandbox process cannot start a Store app. cutex 0.1.3 brings the native runtime cute-codex 0.160.0-r52.3, which uses an installed PowerShell or Windows PowerShell instead."
-      },
-      "workaround": {
-        "zh-CN": "在「设置 → 主机后端更新」里将该主机更新到 cutex 0.1.3，然后重启{{agent}}（空闲的{{agents}}会自动换到新的运行时）。在那之前，在那台主机上用 winget（winget install Microsoft.PowerShell）或 MSI 安装包安装 PowerShell，然后重启{{agent}}；或者先不设置沙箱。",
-        "zh-Hant-CN": "在「設置 → 主機後端更新」裏把那臺主機更新到 cutex 0.1.3，然後重啓{{agent}}（空閒的{{agents}}會自動換到新的運行時）。在那之前，在那臺主機上用 winget（winget install Microsoft.PowerShell）或 MSI 安裝包安裝 PowerShell，之後重啓{{agent}}；或者先不設置沙箱。",
-        "en": "Update that host to cutex 0.1.3 (Settings → Host backend updates), then restart the {{agent}} (idle {{agents}} move to the new runtime by themselves). Until then, install PowerShell on that host with winget (winget install Microsoft.PowerShell) or the MSI installer, then restart the {{agent}}; or leave the sandbox unset for now."
-      },
-      "fixedIn": "cutex 0.1.3",
-      "appliesTo": {
-        "cutex": "<0.1.3"
-      }
-    },
-    {
       "id": "jobsLinux",
       "title": {
         "zh-CN": "Job Service 与 NCI 远程作业仅支持 Linux",
@@ -101,55 +35,14 @@
     {
       "id": "macos",
       "title": {
-        "zh-CN": "macOS 仅提供桌面客户端",
-        "zh-Hant-CN": "macOS 僅提供桌面客戶端",
-        "en": "macOS provides the desktop client only"
+        "zh-CN": "macOS 安装包稍后提供",
+        "zh-Hant-CN": "macOS 安裝套件稍後提供",
+        "en": "macOS packages are coming shortly"
       },
       "body": {
-        "zh-CN": "macOS 版本仅提供桌面客户端。cutex 主机服务须运行在 Windows 或 Linux 上，通过 SSH 连接。",
-        "zh-Hant-CN": "macOS 版本僅提供桌面客戶端。cutex 主機服務須運行在 Windows 或 Linux 上，通過 SSH 連接。",
-        "en": "The macOS package provides the desktop client. Run cutex on a Windows or Linux host and connect through SSH."
-      },
-      "workaround": {
-        "zh-CN": "在一台 Linux 或 Windows 机器上运行 cutex，再把它添加为主机。",
-        "zh-Hant-CN": "在一臺 Linux 或 Windows 機器上運行 cutex，再把它添加爲主機。",
-        "en": "Run cutex on a Linux or Windows machine and add it as a host."
-      }
-    },
-    {
-      "id": "modelTransport",
-      "title": {
-        "zh-CN": "模型连接失败",
-        "zh-Hant-CN": "模型連線失敗",
-        "en": "Model transport failures"
-      },
-      "body": {
-        "zh-CN": "模型请求可能在没有 HTTP 响应时失败；本次运行时恢复修复不代表已定位或解决 DNS、TLS、代理或供应商故障。",
-        "zh-Hant-CN": "模型請求可能在沒有 HTTP 回應時失敗；本次執行階段恢復修復不代表已定位或解決 DNS、TLS、代理或供應商故障。",
-        "en": "An external model request may fail without an HTTP response. Runtime recovery fixes do not establish or resolve DNS, TLS, proxy or provider failures."
-      },
-      "workaround": {
-        "zh-CN": "检查主机连接和供应商状态后重试。",
-        "zh-Hant-CN": "檢查主機連線和供應商狀態後重試。",
-        "en": "Check host connectivity and provider status, then retry."
-      }
-    },
-    {
-      "id": "claudeStdioLocale",
-      "title": {
-        "zh-CN": "claude-r46 直接 stdio 在非 UTF-8 区域设置下的限制",
-        "zh-Hant-CN": "claude-r46 直接 stdio 在非 UTF-8 區域設定下的限制",
-        "en": "claude-r46 direct stdio on non-UTF-8 locales"
-      },
-      "body": {
-        "zh-CN": "claude-r46 的直接 stdio 使用 Python 标准输出编码，非 UTF-8 编码下的中文 JSON 可能无法读取。此问题已在 claude-r48 修复；已有智能体仍保留所选运行时，桌面更新不会替换它。cutex 管理的会话使用本地 WebSocket，不经过此输出路径。",
-        "zh-Hant-CN": "claude-r46 的直接 stdio 使用 Python 標準輸出編碼，非 UTF-8 編碼下的中文 JSON 可能無法讀取。此問題已在 claude-r48 修復；已有智慧體仍保留所選執行階段，桌面更新不會取代它。cutex 管理的會話使用本機 WebSocket，不經過此輸出路徑。",
-        "en": "Claude claude-r46 direct stdio uses Python stdout encoding, which can produce non-UTF-8 JSON. This is fixed in claude-r48. Existing agents retain their selected runtime; a desktop update does not replace it. Normal cutex-managed sessions use a loopback WebSocket and do not use this writer."
-      },
-      "workaround": {
-        "zh-CN": "直接启动 stdio 时，为该进程设置 PYTHONIOENCODING=utf-8。",
-        "zh-Hant-CN": "直接啟動 stdio 時，為該程序設定 PYTHONIOENCODING=utf-8。",
-        "en": "Set PYTHONIOENCODING=utf-8 when launching direct stdio."
+        "zh-CN": "桌面端 0.2.11 和后端 0.2.7 首批提供 Windows x64 和 Linux x64。macOS 下载和安装说明随后发布。",
+        "zh-Hant-CN": "桌面端 0.2.11 和後端 0.2.7 首批提供 Windows x64 和 Linux x64。macOS 下載和安裝說明隨後發布。",
+        "en": "The first batch of Desktop 0.2.11 and backend 0.2.7 covers Windows x64 and Linux x64. macOS downloads and installation instructions are coming shortly."
       }
     },
     {
@@ -160,14 +53,14 @@
         "en": "Linux Native sandbox requires system bubblewrap"
       },
       "body": {
-        "zh-CN": "Native 0.172.0-r70 不内置 bubblewrap，需要系统已安装可用的 bwrap、Linux 5.3 或更新版本的 pidfd_open，以及主机策略允许相应沙盒调用。AppArmor 拒绝用户命名空间时，透明 TCP 代理模式不能启动。缺少所需能力时会拒绝启动，不会自动降低沙盒限制。",
-        "zh-Hant-CN": "Native 0.172.0-r70 不內置 bubblewrap，需要系統已安裝可用的 bwrap、Linux 5.3 或更新版本的 pidfd_open，以及主機策略允許相應沙盒調用。AppArmor 拒絕使用者命名空間時，透明 TCP 代理模式不能啟動。缺少所需能力時會拒絕啟動，不會自動降低沙盒限制。",
-        "en": "Native 0.172.0-r70 requires a capable system bwrap, pidfd_open (Linux 5.3 or newer), and a host policy that permits sandbox startup. It does not bundle bubblewrap. AppArmor restrictions on user namespaces can prevent transparent TCP proxy mode. Missing requirements refuse startup without silently weakening sandboxing."
+        "zh-CN": "Native 0.172.0-r74 不内置 bubblewrap，需要系统已安装可用的 bwrap、Linux 5.3 或更新版本的 pidfd_open，以及主机策略允许相应沙盒调用。AppArmor 拒绝用户命名空间时，透明 TCP 代理模式不能启动。缺少所需能力时会拒绝启动，不会自动降低沙盒限制。",
+        "zh-Hant-CN": "Native 0.172.0-r74 不內置 bubblewrap，需要系統已安裝可用的 bwrap、Linux 5.3 或更新版本的 pidfd_open，以及主機策略允許相應沙盒調用。AppArmor 拒絕使用者命名空間時，透明 TCP 代理模式不能啟動。缺少所需能力時會拒絕啟動，不會自動降低沙盒限制。",
+        "en": "The Linux Native 0.172.0-r74 package requires system bubblewrap (bwrap), pidfd_open (Linux 5.3 or newer), and a host policy that permits sandbox startup. AppArmor rules that block user namespaces can prevent transparent TCP proxy mode from starting."
       },
       "workaround": {
         "zh-CN": "使用满足上述要求的 Linux 主机；显式代理模式的支持不代表透明 TCP 模式也兼容。",
         "zh-Hant-CN": "使用滿足上述要求的 Linux 主機；顯式代理模式的支持不代表透明 TCP 模式也相容。",
-        "en": "Use a Linux host that meets these requirements. Explicit-proxy support does not establish transparent-TCP compatibility."
+        "en": "Use a Linux host that meets these requirements."
       }
     }
   ]

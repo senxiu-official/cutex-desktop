@@ -11,7 +11,7 @@
 - **视图范围**：左上角的主机切换器决定界面显示哪些主机（提示文字「视图范围：界面显示哪些主机」（View scope: what the app shows））。在切换器里连接 / 断开某台主机不改变视图范围。
 - **设置页的来源标签**：每个设置页标题旁写着它存在哪里。「本机」（This computer）= 只存在这台电脑上，只影响这台电脑；「主机 · {host}」（Host · {host}）= 存在那台主机的 cutex 里，对连到它的所有桌面都生效。
 - **主机选择器**：主机类设置页的标题旁有主机选择器（「编辑哪台主机的设置（不改变视图范围）」（Whose settings to edit (does not change the view)））。改设置前先确认选的是哪台。新建 agent 的表单也有一个（「在哪台主机上创建（不改变视图范围）」（Where to create it (does not change the view)））。
-- **添加远程主机**：主机切换器 →「添加 SSH 主机…」（Add SSH host…），或「设置」（Settings）→「主机」（Hosts）。填 `~/.ssh/config` 里的别名或 `user@host[:port]`。桌面用用户现有的 SSH 密钥（BatchMode，不弹密码框）在远端运行一次 cutex 拿到令牌，之后经 SSH 端口转发连接，不需要开放端口。远端 cutex 端口默认 24270。只连用户自己的机器。macOS 只有桌面端，所有 agent 都在 SSH 主机上（见 [安装升级](install-upgrade.md#macos只有桌面端)）。
+- **添加远程主机**：主机切换器 →「添加 SSH 主机…」（Add SSH host…），或「设置」（Settings）→「主机」（Hosts）。填 `~/.ssh/config` 里的别名或 `user@host[:port]`。桌面用用户现有的 SSH 密钥（BatchMode，不弹密码框）在远端运行一次 cutex 拿到令牌，之后经 SSH 端口转发连接，不需要开放端口。远端 cutex 端口默认 24270。只连用户自己的机器。macOS 本版的安装发布范围见[安装升级](install-upgrade.md#macos-安装)。
 - **远程主机是 Windows**：那台机器要先开 OpenSSH 服务器（Windows 自带但默认关，需要管理员 PowerShell），并把 Mac / 另一台电脑的公钥放进 `authorized_keys`（管理员账户是 `C:\ProgramData\ssh\administrators_authorized_keys`）；配对时 cutex 在 `cmd.exe` 里运行，所以 `%LOCALAPPDATA%\cutex\bin` 要在该用户的 PATH 上，用 `ssh user@host cutex --version` 验证。找不到时桌面会自己再试 `%LOCALAPPDATA%\cutex\bin\cutex.exe`（用户名里有空格时不行）。步骤见 AGENT-INSTALL §7.4。
 - 排查某台主机连不上，见 [排错](troubleshooting.md#daemon-连不上)。
 

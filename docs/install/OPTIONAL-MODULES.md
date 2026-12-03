@@ -41,10 +41,8 @@ with the login of a cutex Claude Profile: the two would keep invalidating each o
 
 ## NCI remote jobs
 
-> **Available from cutex 0.1.1** (Linux hosts, with the Job Service component). Tested against a
-> real Gadi account on 2026-10-16: a finished job and a failed job were both tracked to their final
-> state without a password or MFA prompt.
-> 从 cutex 0.1.1 起可用（仅 Linux 主机，需要 Job Service 组件），已用真实 Gadi 账号测试通过。
+> This module requires a Linux host with the Job Service component.
+> 本模块需要安装了 Job Service 组件的 Linux 主机。
 
 Use this module to track jobs submitted to Gadi's PBS scheduler. Cutex polls `qstat` with a
 dedicated SSH key limited to that command. Optional PBS notification emails can trigger an earlier

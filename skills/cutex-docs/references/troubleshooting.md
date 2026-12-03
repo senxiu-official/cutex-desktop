@@ -79,9 +79,9 @@ Claude 的「额度用完后自动继续」（Continue after usage limit）只�
 
 | 卡片（zh-CN / en 大意） | 处理 |
 |---|---|
-| 「{component} 还没有安装。点「安装」后…」 | 点「安装」（Install）。主机必须是托管安装、cutex 0.1.1 起。 |
+| 「{component} 还没有安装。点「安装」后…」 | 点「安装」（Install）。主机必须是托管安装并提供 `components` 能力。 |
 | 「…已安装，还需要你在主机上完成这些步骤」 | 按列出的步骤在**主机**上做（装 Python 3.11+、装 Claude Code CLI、登录 Claude、选定 Codex 运行时），再点「重新检查」（Check again）。代码与步骤见 [安装升级](install-upgrade.md#可选组件claude-运行时job-service)。 |
-| 「这台主机的 cutex 还不能安装可选组件。更新 cutex 后…」 | 那台主机的 cutex 早于 0.1.1，先在「主机后端更新」里更新它。 |
+| 「这台主机的 cutex 还不能安装可选组件。更新 cutex 后…」 | 该主机尚未提供可选组件接口，先在「主机后端更新」里更新它。 |
 | 「这台主机当前的 cutex 版本没有附带 {component}」 | `notInManifest`：先更新 cutex。 |
 | 「这台主机的 cutex 是手动部署的…」 | `unmanaged_install`：不是 `cutex service install` 装的，cutex 不替它装组件；按 AGENT-INSTALL 改成托管安装，或手动设置。 |
 | 「…只能在主机上用命令从源码安装…」 | 源码安装：复制卡片上的 `cutex component install <name> --from-source …` 在主机上运行。 |
@@ -95,7 +95,7 @@ Claude 的「额度用完后自动继续」（Continue after usage limit）只�
 
 ## webhook 通知没有发出
 
-托管安装（cutex 0.1.1 起）由 Management 服务自带的通知 worker 发 webhook，不需要 `cutex notify run`。先看 `cutex service status` 的 `notificationWorker`（心跳、webhook 是否开启、投递计数）。cutex 0.1.0 的托管安装要等后端更新到 0.1.1 才有这个 worker；手动部署的主机仍要自己运行 `cutex notify run`。
+托管安装由 Management 服务自带的通知 worker 发 webhook，不需要 `cutex notify run`。先看 `cutex service status` 的 `notificationWorker`（心跳、webhook 是否开启、投递计数）。手动部署的主机仍要自己运行 `cutex notify run`。
 
 证据：cutex `docs/backend-upgrade.md`（Notifications）、`src/notify/outbound.rs`。
 

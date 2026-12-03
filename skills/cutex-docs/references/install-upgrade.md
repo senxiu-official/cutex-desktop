@@ -2,7 +2,7 @@
 
 适用：用户问怎么装 cutex / 桌面端、怎么更新、更新失败怎么办、日志在哪里。界面引文写作「中文」（English）。
 
-**唯一的安装说明**是桌面仓库的 `docs/install/AGENT-INSTALL.md`（英文，写给人或 coding agent 逐步执行）；可选模块（Claude Science、NCI 远程作业）另见 `docs/install/ANU.md`；中文简版是 `docs/QUICKSTART.md`。本页只帮你理解和定位，**安装 / 升级的具体命令以 AGENT-INSTALL 为准**，不要自己拼命令，也不要编造下载地址或安装包：两种装法都以 AGENT-INSTALL 为准——用 GitHub Releases 上签名的发布二进制（§B，下载后用 minisign 验签），或从公开仓库的 `release` 分支在自己电脑上构建。
+**唯一的安装说明**是桌面仓库的 `docs/install/AGENT-INSTALL.md`（英文，写给人或 coding agent 逐步执行）；可选模块（Claude Science、NCI 远程作业）另见 `docs/install/ANU.md`；中文简版是 `docs/QUICKSTART.md`。本页只帮你理解和定位，**安装 / 升级的具体命令以 AGENT-INSTALL 为准**，不要自己拼命令，也不要编造下载地址或安装包：两种装法都以 AGENT-INSTALL 为准——用 GitHub Releases 上签名的发布二进制（§B，下载后用 minisign 验签），或从安装指南指定的公开源码引用在自己电脑上构建。
 
 ## 平台
 
@@ -10,11 +10,11 @@
 |---|---|
 | Linux x64（systemd 用户会话） | cutex daemon、agent 运行时、桌面端 |
 | Windows 10 / 11 x64 | cutex daemon、agent 运行时、桌面端 |
-| macOS | **只有桌面端** |
+| macOS | 本版下载和安装说明随后提供 |
 
-### macOS：只有桌面端
+### macOS 安装
 
-cutex 的 agent 运行时不支持 macOS，所以 Mac 上只装桌面端，没有本机后端。cutex 装在用户自己的一台 Linux 或 Windows 机器上，Mac 通过 SSH 连过去（主机切换器 →「添加 SSH 主机…」（Add SSH host…）；AGENT-INSTALL §7.4）。因此 Mac 的主机列表里没有「本机」（This computer），新建 agent 时也只能选这些 SSH 主机；「设置」（Settings）→「主机」（Hosts）会说明这一点。用户问「Mac 上怎么启动 cutex / 为什么没有本机」时按这里回答，不要让用户在 Mac 上装 cutex 服务。
+桌面端 0.2.11 和后端 0.2.7 首批发布 Windows x64 和 Linux x64 安装包。macOS 安装请等对应版本的公开说明。已有可用桌面端的 Mac 可以继续通过「添加 SSH 主机…」连接远程后端。
 
 ## 首次安装：两种装法
 
@@ -31,12 +31,12 @@ cutex 的 agent 运行时不支持 macOS，所以 Mac 上只装桌面端，没�
 - 新装的默认值（新 agent 的权限、默认开关的模块等）见 [设置与默认值](settings-defaults.md#全新安装的默认值)。
 - Claude Code agent 需要 Claude 运行时，「作业」页需要 Job Service：它们是 cutex 的**可选组件**，见下面的[可选组件](#可选组件claude-运行时job-service)。Codex 类 agent 不需要它们。
 - NCI 远程作业在公开版本里还不能用（`docs/install/ANU.md` 顶部的说明）；手机推送 / 手机配对没有公开的手机 App。用户问到时如实说明，不要自己拼步骤。
-- 外发通知（webhook）不需要单独装服务：cutex 0.1.1 起，托管安装的 Management 服务里自带通知 worker（AGENT-INSTALL §5.2），不用再运行 `cutex notify run`。手动部署（没有 `install.json`）的主机仍然自己运行 `cutex notify run`。
+- 外发通知（webhook）不需要单独装服务：托管安装的 Management 服务里自带通知 worker（AGENT-INSTALL §5.2），不用再运行 `cutex notify run`。手动部署（没有 `install.json`）的主机仍然自己运行 `cutex notify run`。
 - 可选：把本技能装给用户自己的 coding agent，见 AGENT-INSTALL §13（每个桌面发布包里带一份：`<安装目录>/current/skills/cutex-docs`）。
 
 ## 可选组件（Claude 运行时、Job Service）
 
-可选组件由 cutex 按需安装、随后端更新一起升级、可以移除。需要 cutex 0.1.1 起（capability `components`），并且只在**托管安装**上可用（`cutex service install` 装的；手动部署的主机返回 `unmanaged_install`，界面提示按指南手动设置）。
+可选组件由 cutex 按需安装、随后端更新一起升级、可以移除。需要主机提供 `components` 能力，并且只在**托管安装**上可用（`cutex service install` 装的；手动部署的主机返回 `unmanaged_install`，界面提示按指南手动设置）。
 
 | 组件 | 给谁用 | 平台 | AGENT-INSTALL |
 |---|---|---|---|

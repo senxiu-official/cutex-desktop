@@ -1,14 +1,13 @@
 # Cutex 桌面端快速上手
 
 Cutex 桌面端是 **cutex** 的图形界面：智能体、会话、项目和模型账号都由 cutex（一个常驻后台服务）管理，
-桌面端只负责显示和操作。所以运行智能体的主机须安装 cutex；桌面端可连接本机服务或远程主机。macOS 仅运行桌面客户端。
+桌面端只负责显示和操作。所以运行智能体的主机须安装 cutex；桌面端可连接本机服务或远程主机。
 
 > 完整的安装步骤（cutex、cute-codex、后台服务和桌面端，英文）在
 > [`docs/install/AGENT-INSTALL.md`](https://github.com/senxiu-official/cutex-desktop/blob/release/docs/install/AGENT-INSTALL.md)。那份说明也写给编程助手（如 Claude Code、
 > Codex）照着执行：可由编程助手执行。本文介绍桌面端的基本操作。
 
-支持 Windows（x64）和 Linux（x64）。macOS 只有桌面端：通过 SSH 连接你自己的一台运行 cutex 的 Linux /
-Windows 电脑。
+桌面端 0.2.11 和后端 0.2.7 首批支持 Windows x64 和 Linux x64。macOS 下载和安装说明随后提供。
 
 ## 1. 安装桌面端（便携版）
 
@@ -16,7 +15,7 @@ Windows 电脑。
 
 - **签名的发布包**（推荐，约 15 分钟，不用编译）：从
   [GitHub Releases](https://github.com/senxiu-official/cutex-desktop/releases) 下载对应平台的包
-  （Linux `.tar.gz`，Windows / macOS `.zip`）和它的 `.minisig`，用 minisign 验签后解压到
+  （Linux `.tar.gz`，Windows `.zip`）和它的 `.minisig`，用 minisign 验签后解压到
   `<安装目录>/releases/<版本>`，再把 `current` 指向它。具体命令见 AGENT-INSTALL.md 的 B 节（B.1 下载验签，
   B.4 安装桌面端）。
 - **从源码构建**：从公开仓库 `https://github.com/senxiu-official/cutex-desktop` 的 `release` 分支在本机构建，
@@ -40,8 +39,7 @@ git clone --branch release https://github.com/senxiu-official/cutex-desktop.git 
 
 - **Windows**：默认 `%LOCALAPPDATA%\Programs\cutex-desktop-app`。第一次启动会建开始菜单快捷方式 “Cutex”，
   之后应用自己维护它。下载的包第一次启动时 SmartScreen 会提示，见 AGENT-INSTALL.md B.6。
-- **Linux / macOS**：默认 `~/Applications/cutex-desktop`，运行 `current/cutex`（macOS：
-  `open current/Cutex.app`）。Linux 的托盘图标需要桌面环境支持 StatusNotifier / AppIndicator（GNOME
+- **Linux**：默认 `~/Applications/cutex-desktop`，运行 `current/cutex`。托盘图标需要桌面环境支持 StatusNotifier / AppIndicator（GNOME
   需要 AppIndicator 扩展）；没有托盘时，在 设置 → 通用 → 关闭窗口时 选「退出」。
 
 ## 2. 第一次启动
@@ -120,9 +118,8 @@ cutex 本身（后台服务）的更新在 设置 → 后端更新：签名的 c
 
 Cutex desktop is the GUI for **cutex**, a background service that owns agents, sessions, projects and
 model accounts. The full install guide
-(cutex, cute-codex, services and the desktop) is [`docs/install/AGENT-INSTALL.md`](https://github.com/senxiu-official/cutex-desktop/blob/release/docs/install/AGENT-INSTALL.md);
-a person or a coding assistant can follow it. Windows x64 and Linux x64; macOS runs the desktop only,
-connected over SSH.
+(cutex, cute-codex, services and the desktop) is [`docs/install/AGENT-INSTALL.md`](https://github.com/senxiu-official/cutex-desktop/blob/release/docs/install/AGENT-INSTALL.md).
+The first batch covers Windows x64 and Linux x64. macOS downloads and installation instructions are coming shortly.
 
 1. **Install**: either download the signed package for your platform from the
    [GitHub Releases](https://github.com/senxiu-official/cutex-desktop/releases), verify it with minisign

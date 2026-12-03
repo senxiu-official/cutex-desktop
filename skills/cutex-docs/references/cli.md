@@ -12,8 +12,8 @@
 | `cutex service status` | 查看 `cutex service install` 写的安装记录和服务 / supervisor 状态（只读）。 |
 | `cutex upgrade status` | 查看已安装 / 可用的发布和当前运行（只读）。`managed: false` 表示不是托管安装，不能用 `cutex upgrade` 更新；`no_trusted_keys` 只出现在没有内置发布公钥的构建上。见 [安装升级](install-upgrade.md#升级-cutex-与-cute-codex)。 |
 | `cutex upgrade check` / `cutex upgrade apply` | 托管安装：检查签名发布 / 等所有 agent 空闲后安装并验证（失败自动回滚）。会停一次服务，属于改变状态的操作，用户要求时才执行。 |
-| `cutex service status` 的 `notificationWorker` | 托管安装（cutex 0.1.1 起）里 Management 服务自带的通知 worker：心跳、webhook 是否开启、投递计数。托管安装不需要再另起 `cutex notify run`（两者共用一把锁，同时运行也只投递一次）；手动部署的主机仍然用它。 |
-| `cutex component list` / `cutex component status [NAME]` | 可选组件（`claude-runtime`、`job-service`）的状态（只读；`status` 输出 JSON，含 `state`、`steps`）。需要 capability `components`（cutex 0.1.1 起）。见 [安装升级](install-upgrade.md#可选组件claude-运行时job-service)。 |
+| `cutex service status` 的 `notificationWorker` | 托管安装里 Management 服务自带的通知 worker：心跳、webhook 是否开启、投递计数。托管安装不需要再另起 `cutex notify run`（两者共用一把锁，同时运行也只投递一次）；手动部署的主机仍然用它。 |
+| `cutex component list` / `cutex component status [NAME]` | 可选组件（`claude-runtime`、`job-service`）的状态（只读；`status` 输出 JSON，含 `state`、`steps`）。需要 capability `components`。见 [安装升级](install-upgrade.md#可选组件claude-运行时job-service)。 |
 | `cutex --help` / `cutex human --help` | 列出当前安装支持的入口。 |
 | `cutex human session list` | 列出持久会话；可用 `--all`、`--offline`、`--project TEXT`、`--sort recent`。这里没有 `--json` 参数。 |
 | `cutex human session show AGENT_ID` | 查看指定持久会话。 |
