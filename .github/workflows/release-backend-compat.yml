@@ -46,8 +46,8 @@ jobs:
           gh release download v0.2.6 -R senxiu-official/cutex -D "$RUNNER_TEMP/backend-assets" \
             -p cutex-0.2.6-linux-x64.tar.gz -p cutex-0.2.6-linux-x64.tar.gz.minisig \
             -p SHA256SUMS -p SHA256SUMS.minisig
-      - name: Install signature verifier and desktop dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q minisign xvfb libgtk-3-0 libnss3 libgbm1 libasound2
+      - name: Install desktop dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libgtk-3-0 libnss3 libgbm1 libasound2
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         if: steps.input.outputs.phase == 'desktop'
         with:

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync, realpathSync, openSync } from 'node:fs';
@@ -26,7 +28,10 @@ assert.match(env.BACKEND_COMMIT, /^[0-9a-f]{40}$/);
 const assets = realpathSync(env.BACKEND_SIGNED_ASSETS);
 const archiveName = 'cutex-' + version + '-linux-x64.tar.gz';
 const archive = join(assets, archiveName);
-const publicKey = join(root, '.github/ci/cutex-release.pub');
+registerHooks({ resolve(specifier, context, next) {
+  return next(specifier === './blake2b' && context.parentURL?.endsWith('/src/main/minisign.ts') ? './blake2b.ts' : specifier, context);
+} });
+const { verifyPrehashed, releaseKeyring } = await import(pathToFileURL(join(root,'apps/desktop/src/main/minisign.ts')).href);
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { ...options, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] });
@@ -35,7 +40,7 @@ function run(command, args, options = {}) {
 }
 
 function verify(file) {
-  run('minisign', ['-Vq', '-p', publicKey, '-m', file]);
+  verifyPrehashed(createHash('blake2b512').update(readFileSync(file)).digest(), readFileSync(file+'.minisig','utf8'), releaseKeyring(), file.split('/').at(-1));
 }
 verify(archive);
 verify(join(assets, 'SHA256SUMS'));
