@@ -77,6 +77,9 @@ The 0.2 series is called **Beautiful World**.
 |---|---|---|
 | Windows 10 / 11 x64 | `cutex-desktop-<version>-windows-x64.zip` | cutex, agents and the desktop |
 | Linux x64 | `cutex-desktop-<version>-linux-x64.tar.gz` | cutex, agents and the desktop |
+| macOS (Apple silicon / Intel) | `cutex-desktop-<version>-macos-arm64.zip` / `-macos-x64.zip` | Desktop with a remote cutex host |
+
+Cutex Desktop is currently the only Cutex component available for macOS. Download the Apple silicon or Intel ZIP for your Mac, unzip it, and move Cutex to Applications. Open Cutex and connect to a compatible remote host that is already running cutex. The local macOS backend and Native runtime will be available after the fix.
 
 The desktop needs cutex and its agent runtime on at least one machine; the
 [install guide](docs/install/AGENT-INSTALL.md) installs all three from signed release binaries. Every
@@ -85,16 +88,16 @@ certificate, so Windows SmartScreen and macOS Gatekeeper warn on the first start
 
 ## Quick start
 
-1. **Install cutex and the desktop.** Follow [docs/install/AGENT-INSTALL.md](docs/install/AGENT-INSTALL.md)
-   (signed binaries; no compiler required). The guide includes commands suitable for manual or
-   agent-assisted installation.
+1. **Set up cutex and the desktop.** Follow [docs/install/AGENT-INSTALL.md](docs/install/AGENT-INSTALL.md)
+   (signed binaries; no compiler required). On macOS, set up cutex on a remote Windows or Linux host.
 2. **Open the app.** It detects a running local cutex. To connect to another machine, use
    **Add SSH host…** in the host menu at the top left.
 3. **Add a Profile** in Settings → Profiles (a ChatGPT or Claude login, or an API key).
 4. **Create an agent**: click **New agent** (the + person icon at the left of the title bar), pick a
    folder and a Profile, and start talking.
 
-The app updates itself: when a new release is out, an **Update** button appears next to Settings.
+When a new release is available, the **Update** button appears next to Settings. Package installs
+outside the managed releases layout open the download page.
 Hosts are updated separately, in Settings → Host backend updates. A short tour is in
 [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
@@ -111,8 +114,9 @@ Hosts are updated separately, in Settings → Host backend updates. A short tour
 
 ## Platform support
 
-The first batch provides Windows x64 and Linux x64 desktop and backend packages. macOS downloads and installation instructions are coming shortly. Remote connections use SSH or a trusted private
-network. Platform and component limitations are listed in [known issues](docs/KNOWN-ISSUES.md).
+Windows x64 and Linux x64 support the desktop and backend. macOS supports the desktop with a
+remote cutex host. Remote connections use SSH or a trusted private network.
+Platform and component limitations are listed in [known issues](docs/KNOWN-ISSUES.md).
 
 ## Contributing and support
 

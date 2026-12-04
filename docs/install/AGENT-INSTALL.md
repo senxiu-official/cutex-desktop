@@ -34,7 +34,9 @@ afterwards (section 12).
 | Linux x64 (Ubuntu 22.04+ or similar, systemd user session) | cutex, agents and the desktop |
 | Windows 10 / 11 x64 | cutex, agents and the desktop |
 
-The first batch includes Windows x64 and Linux x64. macOS packages and installation instructions are coming shortly.
+Cutex Desktop is currently the only Cutex component available for macOS. Download the Apple silicon or Intel ZIP for your Mac, unzip it, and move Cutex to Applications. Open Cutex and connect to a compatible remote host that is already running cutex. The local macOS backend and Native runtime will be available after the fix.
+
+Download the ZIP and matching `.minisig` from the [Desktop 0.2.11 release](https://github.com/senxiu-official/cutex-desktop/releases/tag/v0.2.11) and verify them with the [Cutex release public key](cutex-release.pub) before extracting (see B.1). In Desktop, use **Add SSH host…** in the host menu to connect. Use the Windows or Linux instructions below to set up cutex on the remote host.
 
 Section B installs the binaries attached to the GitHub Releases of these repositories; sections 2
 to 7 build the same programs from them:

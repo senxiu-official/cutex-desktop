@@ -7,11 +7,12 @@ Cutex 桌面端是 **cutex** 的图形界面：智能体、会话、项目和模
 > [`docs/install/AGENT-INSTALL.md`](https://github.com/senxiu-official/cutex-desktop/blob/release/docs/install/AGENT-INSTALL.md)。那份说明也写给编程助手（如 Claude Code、
 > Codex）照着执行：可由编程助手执行。本文介绍桌面端的基本操作。
 
-桌面端 0.2.11 和后端 0.2.7 首批支持 Windows x64 和 Linux x64。macOS 下载和安装说明随后提供。
+macOS 目前仅提供 Cutex Desktop。请按 Mac 的芯片选择 Apple 芯片版或 Intel 版，解压后将 Cutex 移到「应用程序」，再用它连接已运行 cutex 的兼容远端主机。macOS 本地后端和 Native 运行时将在修复后提供。
+请从 [Desktop 0.2.11 发布页](https://github.com/senxiu-official/cutex-desktop/releases/tag/v0.2.11) 下载 ZIP 和对应的 `.minisig`，解压前用 minisign 验签。
 
 ## 1. 安装桌面端（便携版）
 
-以下两种安装方式均不需要管理员权限：
+上面是 macOS 安装步骤。Windows 和 Linux 可用以下两种方式安装，均不需要管理员权限：
 
 - **签名的发布包**（推荐，约 15 分钟，不用编译）：从
   [GitHub Releases](https://github.com/senxiu-official/cutex-desktop/releases) 下载对应平台的包
@@ -119,7 +120,8 @@ cutex 本身（后台服务）的更新在 设置 → 后端更新：签名的 c
 Cutex desktop is the GUI for **cutex**, a background service that owns agents, sessions, projects and
 model accounts. The full install guide
 (cutex, cute-codex, services and the desktop) is [`docs/install/AGENT-INSTALL.md`](https://github.com/senxiu-official/cutex-desktop/blob/release/docs/install/AGENT-INSTALL.md).
-The first batch covers Windows x64 and Linux x64. macOS downloads and installation instructions are coming shortly.
+Cutex Desktop is currently the only Cutex component available for macOS. Download the Apple silicon or Intel ZIP for your Mac, unzip it, and move Cutex to Applications. Open Cutex and connect to a compatible remote host that is already running cutex. The local macOS backend and Native runtime will be available after the fix.
+Download the ZIP and its `.minisig` from the [Desktop 0.2.11 release](https://github.com/senxiu-official/cutex-desktop/releases/tag/v0.2.11) and verify them before extracting. On Windows and Linux, follow the steps below.
 
 1. **Install**: either download the signed package for your platform from the
    [GitHub Releases](https://github.com/senxiu-official/cutex-desktop/releases), verify it with minisign

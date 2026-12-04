@@ -61,12 +61,15 @@ Cutex 桌面端是 [cutex](https://github.com/senxiu-official/cutex) 的桌面�
 
 ## 下载
 
-当前公开版本：**v0.2.2 — Beautiful World**。0.2 系列统一使用 Beautiful World 名称。下载见[最新发布页](https://github.com/senxiu-official/cutex-desktop/releases/latest)。
+0.2 系列统一使用 **Beautiful World** 名称。下载见[最新发布页](https://github.com/senxiu-official/cutex-desktop/releases/latest)。
 
 | 平台 | 安装包 | 运行什么 |
 |---|---|---|
 | Windows 10 / 11 x64 | `cutex-desktop-<版本>-windows-x64.zip` | cutex、智能体和桌面端 |
 | Linux x64 | `cutex-desktop-<版本>-linux-x64.tar.gz` | cutex、智能体和桌面端 |
+| macOS（Apple 芯片 / Intel） | `cutex-desktop-<版本>-macos-arm64.zip` / `-macos-x64.zip` | 桌面端，连接远端 cutex 主机 |
+
+macOS 目前仅提供 Cutex Desktop。请按 Mac 的芯片选择 Apple 芯片版或 Intel 版，解压后将 Cutex 移到「应用程序」，再用它连接已运行 cutex 的兼容远端主机。macOS 本地后端和 Native 运行时将在修复后提供。
 
 桌面端需要至少一台电脑上装有 cutex 和它的智能体运行时；[安装指南](docs/install/AGENT-INSTALL.md)（英文）会用签名的
 发布二进制把三者都装好。每个文件都有 minisign 签名（验证方法见指南 B.1）。应用没有用付费证书做代码签名，所以第一次
@@ -74,14 +77,14 @@ Cutex 桌面端是 [cutex](https://github.com/senxiu-official/cutex) 的桌面�
 
 ## 快速开始
 
-1. **安装 cutex 和桌面端。** 按 [docs/install/AGENT-INSTALL.md](docs/install/AGENT-INSTALL.md) 操作（使用签名二进制，无须编译）。
-   指南包含完整命令，可手动执行或交由编程助手执行。
+1. **配置 cutex 和桌面端。** 按 [docs/install/AGENT-INSTALL.md](docs/install/AGENT-INSTALL.md) 操作（使用签名二进制，无须编译）。
+   Mac 用户请在远端 Windows 或 Linux 主机上配置 cutex。
 2. **打开应用。** 应用会检测正在运行的本机 cutex。要连接另一台电脑，用左上角主机菜单里的
    **「添加 SSH 主机…」**。
 3. **添加 Profile**：设置 → Profile（ChatGPT 或 Claude 账号登录，或者 API key）。
 4. **创建智能体**：点**「新建智能体」**（顶栏左边的「＋人像」图标），选一个文件夹和 Profile，就可以开始对话了。
 
-应用会自动更新：有新版本时，「设置」旁边会出现**「更新」**按钮。主机要单独更新，在「设置 → 主机后端更新」里。
+有新版本时，「设置」旁边会出现**「更新」**按钮。直接解压安装的应用会打开下载页。主机在「设置 → 主机后端更新」里单独更新。
 更详细的介绍见 [docs/QUICKSTART.md](docs/QUICKSTART.md)。
 
 ## 文档
@@ -96,7 +99,7 @@ Cutex 桌面端是 [cutex](https://github.com/senxiu-official/cutex) 的桌面�
 
 ## 平台支持
 
-桌面端与后端的首批安装包支持 Windows x64 和 Linux x64。macOS 的下载和安装说明随后提供。
+Windows x64 和 Linux x64 支持桌面端和后端。macOS 提供桌面端，可连接远端 cutex 主机。
 远程连接使用 SSH 或可信的私有网络。平台与组件限制见[已知问题](docs/KNOWN-ISSUES.md)。
 
 ## 参与和支持

@@ -10,11 +10,11 @@
 |---|---|
 | Linux x64（systemd 用户会话） | cutex daemon、agent 运行时、桌面端 |
 | Windows 10 / 11 x64 | cutex daemon、agent 运行时、桌面端 |
-| macOS | 本版下载和安装说明随后提供 |
+| macOS（Apple 芯片 / Intel） | 桌面端，连接远端 cutex 主机 |
 
 ### macOS 安装
 
-桌面端 0.2.11 和后端 0.2.7 首批发布 Windows x64 和 Linux x64 安装包。macOS 安装请等对应版本的公开说明。已有可用桌面端的 Mac 可以继续通过「添加 SSH 主机…」连接远程后端。
+macOS 目前仅提供 Cutex Desktop。请按 Mac 的芯片选择 Apple 芯片版或 Intel 版，解压后将 Cutex 移到「应用程序」，再用它连接已运行 cutex 的兼容远端主机。macOS 本地后端和 Native 运行时将在修复后提供。 下载和验签见 AGENT-INSTALL，使用「添加 SSH 主机…」连接远端主机。
 
 ## 首次安装：两种装法
 

@@ -35,14 +35,14 @@
     {
       "id": "macos",
       "title": {
-        "zh-CN": "macOS 安装包稍后提供",
-        "zh-Hant-CN": "macOS 安裝套件稍後提供",
-        "en": "macOS packages are coming shortly"
+        "zh-CN": "macOS 需要远端 cutex 主机",
+        "zh-Hant-CN": "macOS 需要遠端 cutex 主機",
+        "en": "macOS requires a remote cutex host"
       },
       "body": {
-        "zh-CN": "桌面端 0.2.11 和后端 0.2.7 首批提供 Windows x64 和 Linux x64。macOS 下载和安装说明随后发布。",
-        "zh-Hant-CN": "桌面端 0.2.11 和後端 0.2.7 首批提供 Windows x64 和 Linux x64。macOS 下載和安裝說明隨後發布。",
-        "en": "The first batch of Desktop 0.2.11 and backend 0.2.7 covers Windows x64 and Linux x64. macOS downloads and installation instructions are coming shortly."
+        "zh-CN": "macOS 目前仅提供 Cutex Desktop，用于连接运行 cutex 的兼容远端主机。macOS 本地后端和 Native 运行时将在修复后提供。",
+        "zh-Hant-CN": "macOS 目前僅提供 Cutex Desktop，可連線至執行 cutex 的相容遠端主機。macOS 本機後端和 Native 執行階段將在修正後提供。",
+        "en": "On macOS, Cutex Desktop connects to a compatible remote host running cutex. The local macOS backend and Native runtime will be available after the fix."
       }
     },
     {

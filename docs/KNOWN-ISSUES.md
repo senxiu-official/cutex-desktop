@@ -21,11 +21,11 @@ The Job Service component (needed by the Jobs page and NCI remote jobs) runs onl
 - Workaround: Run these from a Linux host.
 - Fix schedule: not scheduled.
 
-## macOS packages are coming shortly
+## macOS requires a remote cutex host
 
-The first batch of Desktop 0.2.11 and backend 0.2.7 covers Windows x64 and Linux x64. macOS downloads and installation instructions are coming shortly.
+Cutex Desktop is available on macOS for Apple silicon and Intel. The local macOS backend and Native runtime will be available after the fix.
 
-- Workaround: None available.
+- Use Cutex Desktop to connect to a compatible Windows or Linux host running cutex.
 - Fix schedule: not scheduled.
 
 ## Linux Native sandbox requires system bubblewrap
