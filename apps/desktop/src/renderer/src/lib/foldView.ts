@@ -4,7 +4,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { autoFolds, foldPresentationChanged, foldView, lineHeightPx, visualLines, type FoldManual, type FoldRole, type FoldView } from "./messageFold";
 import { useUiPrefs } from "./prefs";
-import { sharedResizeObserver } from "./resizeHub";
+import { commitBeforePaint, entryBlockSize, sharedResizeObserver } from "./resizeHub";
 import { useUserLayoutToggle } from "./userLayoutToggle";
 
 let manual: Record<string, Record<string, FoldManual>> = {};
@@ -89,12 +89,14 @@ export function useMessageFold(sessionId: string, id: string, role: FoldRole): M
   const frameRef = useCallback((el: HTMLElement | null) => void (frame.current = el), []);
 
   // Measure before paint (the overlay shows in the first frame), then on size changes. The clip
-  // itself never depends on this, so heights are final at first layout.
+  // itself never depends on this, so heights are final at first layout. With an observer the height comes from its
+  // first report (after the frame's layout, before paint; lib/resizeHub commitBeforePaint): measuring here forced a
+  // layout per message as a conversation mounted (delegation 995aa8: ~0.55 s of a 100-turn switch).
   useLayoutEffect(() => {
     if (!enabled || !node) return;
-    const measure = () => {
+    const measure = (height: number | null = null, commit = (apply: () => void) => apply()) => {
       const style = getComputedStyle(node);
-      const next = visualLines(node.getBoundingClientRect().height, lineHeightPx(style.lineHeight, style.fontSize));
+      const next = visualLines(height ?? node.getBoundingClientRect().height, lineHeightPx(style.lineHeight, style.fontSize));
       const previous = measuredLines.current;
       if (previous === next) return;
       // A pane resize moves every message by a fraction of a line. Clipping, overflow controls and
@@ -106,7 +108,7 @@ export function useMessageFold(sessionId: string, id: string, role: FoldRole): M
       if (foldPresentationChanged(auto, mine, previous, next, prefs.foldLines)) {
         cancelFoldUpdate(node);
         measuredLines.current = next;
-        setLines(next);
+        commit(() => setLines(next));
         return;
       }
       if (before.canFold !== after.canFold) {
@@ -116,9 +118,11 @@ export function useMessageFold(sessionId: string, id: string, role: FoldRole): M
         });
       }
     };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = sharedResizeObserver(measure);
+    if (typeof ResizeObserver === "undefined") {
+      measure();
+      return;
+    }
+    const ro = sharedResizeObserver((entries) => measure(entryBlockSize(entries[entries.length - 1]), commitBeforePaint));
     ro.observe(node);
     return () => {
       cancelFoldUpdate(node);

@@ -6,7 +6,9 @@
 //   remote-access). With full control only; otherwise your own user there (components/settings/MeOnHost).
 // - 跨机协作 (peers, users.peers) and 高级 (主机信息, 你的权限, listen / CORS, 诊断) are sub-pages;
 //   全部设备 too. Owner and permissions are kept apart.
+// - 新项目位置: where new projects go on the host (ProjectRootSection).
 import { HeavyReadSection } from "./HeavyReadSection";
+import { ProjectRootSection } from "./ProjectRootSection";
 import type { ReactNode } from "react";
 import { useApp } from "../../store";
 import { useSlot } from "../../modules/react";
@@ -83,6 +85,8 @@ export function AccessPage() {
             {!access.pending && <OwnDevicesSection hostId={hostId} />}
           </>
         )}
+        {/* 新项目位置 (owner 2026-12-06): owner-editable, read-only for others; hidden without project-workspace-root. */}
+        <ProjectRootSection hostId={hostId} />
       </HostCards>
       <Section>
         {access.isOwner && peers && <SubPageRow title={t("shell.access.sub.peers")} summary={t("shell.access.sub.peersSummary")} onOpen={() => openSettings("access", { sub: "peers" })} />}

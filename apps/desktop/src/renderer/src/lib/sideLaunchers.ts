@@ -66,11 +66,18 @@ export function splitLaunchers<T extends LauncherEntry>(entries: readonly T[], p
   return { pinned: sorted.filter((e) => isPinned(e.kind, e.pin, pins)), others: sorted.filter((e) => !isPinned(e.kind, e.pin, pins)) };
 }
 
-/** How many of `count` pinned launchers (`size` px each) fit in `room` px; the rest go into the ＋ menu. */
-export function fitLaunchers(room: number, count: number, size: number): number {
+/**
+ * How many of `count` pinned launchers (`size` px each) fit in `room` px; the rest go into the ＋ menu. `info`: the ⓘ
+ * beside them (`width` px) shows once launcher `from` (the first that opens several) is among them, and takes room too
+ * (owner 2026-12-05: left out, the bar showed a launcher, lost the room to the ⓘ, hid it again — every frame).
+ */
+export function fitLaunchers(room: number, count: number, size: number, info?: { from: number; width: number }): number {
   if (count <= 0 || size <= 0) return 0;
   if (!Number.isFinite(room)) return count;
-  return Math.max(0, Math.min(count, Math.floor(room / size)));
+  const needs = (n: number) => n * size + (info && info.from >= 0 && n > info.from ? info.width : 0);
+  let n = Math.max(0, Math.min(count, Math.floor(room / size)));
+  while (n > 0 && needs(n) > room) n--;
+  return n;
 }
 
 export interface LauncherClickInput {

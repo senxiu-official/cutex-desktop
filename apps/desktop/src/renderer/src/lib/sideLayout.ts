@@ -27,7 +27,7 @@ export const LEGACY_MAX_PAGES = 9;
 /** The Shelf Rail's width (page buttons; outer or inner edge of its Shelf). */
 export const RAIL_WIDTH = 40;
 /** The page icons a page can carry (lucide names the rail maps; absent = its first pane's kind icon). */
-export const PAGE_ICONS = ["layers", "headphones", "file", "globe", "prompt", "list-todo", "bot", "users", "check", "image", "chart", "star", "folder", "code", "flag", "book", "home", "bell", "grid", "sun", "inbox", "square"] as const;
+export const PAGE_ICONS = ["layers", "headphones", "file", "globe", "prompt", "list-todo", "bot", "users", "check", "image", "chart", "star", "folder", "code", "flag", "book", "home", "bell", "grid", "sun", "inbox", "square", "chat", "chatgpt"] as const;
 export type PageIcon = (typeof PAGE_ICONS)[number];
 /** The dedupe key of a singleton component (one instance per binding). */
 export const SINGLETON_KEY = "∅";
@@ -444,6 +444,9 @@ export interface SidePlaceRequest {
   page?: string; // explicit target (opts.page)
   /** The source's Shelf, without requesting a split on its page. */
   shelf?: string;
+  /** The page of the pane the open came from (a popup's opener tab, a pane's own open): a page holding a card of the
+   *  kind takes it there, before a fixed page (owner 2026-12-05: a ChatGPT popup from one ChatGPT page went to the other). */
+  source?: string;
   activePage: string | null;
   columnOpen: boolean;
   /** The work area fits another tool column at the panes' minimum width (step 4 minSize; default true): else no new column — a tab instead. */
@@ -493,9 +496,16 @@ export function place(input: SideLayout, req: SidePlaceRequest, spec: PlaceSpec,
       if (inst.kind === req.kind && !inst.pinned && sameBinding(inst.binding, req.binding) && placed(id)) return { op: "replace", instance: id };
     }
   }
+  // From a pane on a page that already holds a card of the kind (a popup beside its opener tab): that page's card, before
+  // the fixed page — the owner may keep a second page of a fixed kind (one made from ＋ into a page of their own), and a
+  // popup from it belongs next to its opener, not on the fixed page (owner 2026-12-05). Non-fixed kinds already prefer
+  // the source page below (`activePage`).
+  const source = !findPage(layout, req.page) && spec.fixedPage ? findPage(layout, req.source) : null;
+  const sourceCard = source ? freshestCard(layout, source.cards.filter((c) => cardHolds(layout, c, req.kind))) : null;
+  if (source && sourceCard) return { op: "insert", page: { id: source.id }, card: { id: sourceCard.id }, via: "rule" };
   // D1: a host-bound open of a kind with a fixed page goes there (made on first use at the top of the default Shelf).
   if (spec.fixedPage && req.binding.kind === "host" && !findPage(layout, req.page)) {
-    const fixed = layout.pages.find((p) => p.fixedHome === spec.home);
+    const fixed = layout.pages.find((p) => p.shared && p.fixedHome === spec.home);
     if (fixed) {
       const same = freshestCard(layout, fixed.cards.filter((c) => cardHolds(layout, c, req.kind)));
       if (same) return { op: "insert", page: { id: fixed.id }, card: { id: same.id }, via: "rule" };
@@ -1302,11 +1312,77 @@ export function reorderPage(input: SideLayout, pageId: string, targetId: string,
   const from = layout.pages.findIndex((p) => p.id === pageId);
   if (from < 0 || !findPage(layout, targetId)) return layout;
   const pages = [...layout.pages];
-  const [page] = pages.splice(from, 1);
+  let [page] = pages.splice(from, 1);
+  // 公共区 (owner 2026-12-05): dropped beside a page of the other zone, the page crosses the line into that zone.
+  const target = findPage(layout, targetId)!;
+  if (!!page!.shared !== !!target.shared) page = zoned(page!, !!target.shared);
   const k = pages.findIndex((p) => p.id === targetId);
   pages.splice(after ? k + 1 : k, 0, page!);
   if (pages.every((p, k2) => p === layout.pages[k2])) return layout;
-  return { ...layout, pages };
+  return zoneOrder({ ...layout, pages });
+}
+
+/** A page in the 公共区 (`shared`) or the private zone (owner 2026-12-05). */
+function zoned(page: SidePage, shared: boolean): SidePage {
+  const out = { ...page };
+  setZone(out, shared);
+  return out;
+}
+
+/**
+ * A page's zone, in place. Into the 私有区, a fixed page (我的浏览器, ChatGPT; it lives in the 公共区 only) becomes an
+ * ordinary page of this conversation, so the next open of its kind makes a new fixed page — the same for the menu, a
+ * drag beside a private page, a drop at the private zone's end or on ＋ (external review 2026-12-06, D3).
+ */
+function setZone(page: SidePage, shared: boolean): void {
+  if (shared) page.shared = true;
+  else {
+    delete page.shared;
+    delete page.fixedHome;
+  }
+}
+
+/**
+ * The rail's two zones (owner 2026-12-05, 公共区): each Shelf's private pages first, then its 公共区 pages, each zone in
+ * its own order. Stable: a page that crossed the line lands at the line (first of the 公共区 / last of the private
+ * zone). Already in order: the same object.
+ */
+export function zoneOrder(layout: SideLayout): SideLayout {
+  const own = layout.pages.filter((p) => !p.shared);
+  const shared = layout.pages.filter((p) => p.shared);
+  const pages = [...own, ...shared];
+  return pages.every((p, k) => p === layout.pages[k]) ? layout : { ...layout, pages };
+}
+
+/**
+ * A page dragged onto a Shelf's 公共区 divider (owner 2026-12-05): into that Shelf's rail, the first page of its 公共区
+ * (just below the line). Already there / no room in that Shelf: the same layout object.
+ */
+export function pageToZone(input: SideLayout, pageId: string, shelfId: string): SideLayout {
+  const layout = withShelves(input);
+  const page = findPage(layout, pageId);
+  if (!page || !findShelf(layout, shelfId)) return input;
+  const first = layout.pages.find((p) => p.shelf === shelfId && p.shared && p.id !== pageId);
+  if (page.shared && page.shelf === shelfId) return input;
+  const moved = first ? movePageTo(layout, pageId, shelfId, first.id) : movePageTo(layout, pageId, shelfId, null);
+  if (moved === input && page.shelf !== shelfId) return input;
+  return setPageShared(moved, pageId, true);
+}
+
+/** A pane / tab dragged onto a Shelf's 公共区 divider: a new page of its own, the first of that 公共区. */
+export function paneToZone(input: SideLayout, src: PaneSource, shelfId: string, now: number): SideLayout {
+  const before = new Set(input.pages.map((p) => p.id));
+  const moved = moveToNewPage(input, src, shelfId, now);
+  const made = moved.pages.find((p) => !before.has(p.id));
+  if (!made) return moved;
+  // Just below the line: before the 公共区's first page (that makes it a 公共区 page), else the 公共区 is just it.
+  const first = moved.pages.find((p) => p.shelf === shelfId && p.shared && p.id !== made.id);
+  return first ? movePageTo(moved, made.id, shelfId, first.id) : setPageShared(moved, made.id, true);
+}
+
+/** A page's zone (公共区 or private; the rail's divider, its menu): moved to the line between the two. */
+export function movePageToZone(input: SideLayout, pageId: string, shared: boolean): SideLayout {
+  return setPageShared(input, pageId, shared);
 }
 
 /**
@@ -1315,7 +1391,7 @@ export function reorderPage(input: SideLayout, pageId: string, targetId: string,
  * pages there) = the page moves with its panes and shows there, and a Shelf left without pages goes. Unchanged
  * (its own place, a full Shelf): the same layout object.
  */
-export function movePageTo(input: SideLayout, pageId: string, shelfId: string, before: string | null): SideLayout {
+export function movePageTo(input: SideLayout, pageId: string, shelfId: string, before: string | null, shared?: boolean): SideLayout {
   const layout = withShelves(input);
   const page = findPage(layout, pageId);
   const to = findShelf(layout, shelfId);
@@ -1328,6 +1404,12 @@ export function movePageTo(input: SideLayout, pageId: string, shelfId: string, b
   const k = d.pages.findIndex((p) => p.id === pageId);
   const [moved] = d.pages.splice(k, 1);
   moved!.shelf = to.id;
+  // 公共区: `shared` given = the zone the drop named (the page or the ＋ it hit: a drop on the private zone's last page's
+  // lower edge stays private though its insert neighbour is a 公共区 page; external review 2026-12-06, D2). Not given:
+  // placed before a page of the other zone, it joins that zone.
+  const beforePage = before === null ? null : d.pages.find((p) => p.id === before);
+  const zone = shared ?? (beforePage ? !!beforePage.shared : !!moved!.shared);
+  if (zone !== !!moved!.shared) setZone(moved!, zone);
   let at = before === null ? -1 : d.pages.findIndex((p) => p.id === before);
   if (at < 0) {
     let last = -1;
@@ -1335,11 +1417,13 @@ export function movePageTo(input: SideLayout, pageId: string, shelfId: string, b
     at = last < 0 ? d.pages.length : last + 1;
   }
   d.pages.splice(at, 0, moved!);
-  if (!across) return d.pages.every((p, i) => p.id === layout.pages[i]?.id) ? input : d;
-  fixShelves(d, rails);
-  d.open = true;
-  setActivePage(d, pageId);
-  return d;
+  const ordered = zoneOrder(d);
+  if (!across) return ordered.pages.every((p, i) => p.id === layout.pages[i]?.id && !!p.shared === !!layout.pages[i]?.shared && p.fixedHome === layout.pages[i]?.fixedHome) ? input : ordered;
+  const out = draft(ordered);
+  fixShelves(out, rails);
+  out.open = true;
+  setActivePage(out, pageId);
+  return out;
 }
 
 /** 拆到新卡片: the tab becomes its own card of the same kind right below, same page. No override. */
@@ -1503,7 +1587,8 @@ export function movePage(input: SideLayout, pageId: string, delta: -1 | 1): Side
   const layout = withShelves(input);
   const page = findPage(layout, pageId);
   if (!page) return input;
-  const rail = layout.pages.filter((p) => p.shelf === page.shelf);
+  // 上移 / 下移 stay in the page's zone (公共区 or private): the rail shows them apart.
+  const rail = layout.pages.filter((p) => p.shelf === page.shelf && !!p.shared === !!page.shared);
   const k = rail.indexOf(page);
   const other = rail[k + delta];
   if (!other) return input;
@@ -1933,9 +2018,32 @@ export function dormant(layout: SideLayout, instanceId: string, ctx: SideViewCon
   return !inst || !ctx.available(inst.kind);
 }
 
+/** Instance ids on 公共区 pages (memo per layout object). */
+const publicIdsMemo = new WeakMap<SideLayout, ReadonlySet<string>>();
+export function publicInstanceIds(layout: SideLayout): ReadonlySet<string> {
+  let set = publicIdsMemo.get(layout);
+  if (!set) {
+    set = new Set(layout.pages.filter((p) => p.shared).flatMap((p) => p.cards.flatMap((c) => c.tabs)));
+    publicIdsMemo.set(layout, set);
+  }
+  return set;
+}
+
+/**
+ * A binding seen from `ctx` where it is placed (owner 2026-12-05, 公共区 across hosts): on a 公共区 page a pane that
+ * holds one host's thing (a service page, a browser tab — binding `host`) or one workspace's thing (a terminal —
+ * binding `workspace`: the PTY is the workspace's in cutex, not an agent's; owner 2026-12-11) shows for every agent,
+ * whatever its host; it keeps its own host and workspace. An agent's own pane (binding `agent`: side chat, diff,
+ * projection) and one that follows the agent in view (`follow`) as bindingVisible.
+ */
+export function placedVisible(binding: SideBinding, ctx: Pick<SideViewContext, "hostId" | "sessionId" | "workspaceKey">, onPublic: boolean): boolean {
+  if (onPublic && (binding.kind === "host" || binding.kind === "workspace")) return true;
+  return bindingVisible(binding, ctx);
+}
+
 export function instanceVisible(layout: SideLayout, instanceId: string, ctx: SideViewContext): boolean {
   const inst = layout.instances[instanceId];
-  if (!inst || !ctx.available(inst.kind) || !bindingVisible(inst.binding, ctx)) return false;
+  if (!inst || !ctx.available(inst.kind) || !placedVisible(inst.binding, ctx, publicInstanceIds(layout).has(instanceId))) return false;
   const session = resolveBinding(inst.binding, ctx).sessionId;
   return !ctx.lacks?.(inst.kind, session);
 }
@@ -2038,7 +2146,7 @@ export function pageHasContentFor(layout: SideLayout, page: SidePage, ctx: Bindi
   return page.cards.some((c) =>
     c.tabs.some((id) => {
       const inst = layout.instances[id];
-      return !!inst && bindingVisible(inst.binding, ctx);
+      return !!inst && placedVisible(inst.binding, ctx, !!page.shared);
     }),
   );
 }
@@ -2207,10 +2315,10 @@ export function setPageShared(layout: SideLayout, pageId: string, shared: boolea
   const page = findPage(layout, pageId);
   if (!page || !!page.shared === shared) return layout;
   const d = draft(layout);
-  const p = findPage(d, pageId)!;
-  if (shared) p.shared = true;
-  else delete p.shared;
-  return d;
+  // A fixed page (我的浏览器, ChatGPT) lives in the 公共区 (stored only there, sanitizeLayout): moved back to the 私有区 it
+  // becomes an ordinary page of this conversation; the next open of its kind makes a new fixed page (setZone).
+  setZone(findPage(d, pageId)!, shared);
+  return zoneOrder(d);
 }
 
 function editShelf(input: SideLayout, shelfId: string, fn: (shelf: Shelf, d: SideLayout) => boolean): SideLayout {
@@ -2670,6 +2778,8 @@ export function sanitizeLayout(raw: unknown, hostId = "local", opts: { legacy?: 
       if (typeof p.emptyKind === "string" && ITEM_ID.test(p.emptyKind)) page.emptyKind = p.emptyKind as ItemId;
       if (p.shared === true) page.shared = true;
       if (p.shared === true && typeof p.fixedHome === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(p.fixedHome) && !out.pages.some((o) => o.fixedHome === p.fixedHome)) page.fixedHome = p.fixedHome;
+      // ChatGPT's fixed page was made with the robot icon until its own mark (owner 2026-12-05).
+      if (page.fixedHome === "chatgpt" && page.icon === "bot") page.icon = "chatgpt";
       if (Array.isArray(p.cards)) {
         for (const c of p.cards) {
           if (!isRecord(c) || typeof c.id !== "string" || !/^c\d+$/.test(c.id) || seen.has(c.id) || typeof c.kind !== "string" || !Array.isArray(c.tabs)) continue;

@@ -11,11 +11,17 @@ import { BrowserToolRow, BrowserTurnAttachment } from "./BrowserTimelineViews";
 import { browserShotStandalone, isBrowserTool } from "./browserTimeline";
 import { lazyPage } from "../../lib/lazyPage";
 import { MediaTrayButton } from "./MediaTrayButton";
+import { claimedSiteTab, startSitePages } from "./sitePages";
+import { ICONS } from "@cutex-desktop/ui-icons";
+import { BROWSER_SITE_PRESETS } from "../../../../shared/browserSiteLock";
+import { initSite, parseSiteParams, restoreSite, SITE_TAB } from "./siteBrowser";
+import { SiteHeadLead } from "./SiteHeadControls";
 
 // Loaded on first open (lib/lazyPage).
 const BrowserBody = lazyPage(() => import("./BrowserBody").then((m) => m.BrowserBody));
 const HistoryBody = lazyPage(() => import("./HistoryBody").then((m) => m.HistoryBody));
 const ServiceBody = lazyPage(() => import("./ServiceBody").then((m) => m.ServiceBody));
+const SiteBrowserBody = lazyPage(() => import("./SiteBrowserBody").then((m) => m.SiteBrowserBody));
 const BrowserSettings = lazyPage(() => import("./BrowserSettings").then((m) => m.BrowserSettings));
 const BrowserSitesSubPage = lazyPage(() => import("./BrowserSettings").then((m) => m.BrowserSitesSubPage));
 const BrowserIdentitySubPage = lazyPage(() => import("./IdentitySettings").then((m) => m.BrowserIdentitySubPage));
@@ -70,7 +76,8 @@ export default defineModule({
       TabRowLead: BrowserIdentitySwitcher,
       NewTabMenu: BrowserNewTabMenu,
       tabMenu: browserTabMenu,
-      onClose: (instance) => closeBrowser(instance.binding.hostId, instance.state.tabKey),
+      // A tab a site's own page holds (WhatsApp, lib/sitePages): closing a stray card of its key leaves the tab to that page.
+      onClose: (instance) => (claimedSiteTab(instance.binding.hostId, instance.state.tabKey) ? true : closeBrowser(instance.binding.hostId, instance.state.tabKey)),
       launcher: { order: 700, pin: "default", params: () => ({ url: "about:blank" }) },
     }, {
       // 浏览历史 (design browser-profiles v3 §11): one per host, a card on 「我的浏览器」 next to the tabs.
@@ -103,8 +110,35 @@ export default defineModule({
       Body: ServiceBody,
       tabRow: "always",
       onClose: instance => closeBrowser(instance.binding.hostId, instance.state.tabKey),
-      launcher: { category: "content", order: 750, params: () => ({ url: "about:blank" }) },
+      // No launcher (owner 2026-12-04): the empty Shelf's one 服务 tile is the services list; a service opens from there.
+    }, {
+      // 站点锁定浏览器 (owner 2026-12-05, ./siteBrowser): ChatGPT's own Shelf page — its own Rail icon, its own tab row, owner
+      // tabs in 「个人」 that main keeps on the site (shared/browserSiteLock); off-site addresses go to 「我的浏览器」.
+      id: SITE_TAB,
+      titleKey: "browser.chatgpt.title",
+      // The OpenAI blossom as line art (owner 2026-12-05; ui-icons OpenAiBlossom): Rail, launchers, ＋ menus, module list.
+      icon: ICONS.chatgpt,
+      instances: "multi",
+      defaultBinding: "host",
+      keepAlive: "hidden",
+      placement: { home: "chatgpt", order: 100, fixedPage: { titleKey: "browser.chatgpt.title", icon: "chatgpt" } },
+      parseParams: parseSiteParams,
+      dedupeKey: (p) => (p.ownerTab && p.tabKey ? `owner:${p.tabKey}` : crypto.randomUUID()),
+      init: initSite,
+      restore: restoreSite,
+      useTab: useBrowserTab,
+      Body: SiteBrowserBody,
+      // One header row (owner 2026-12-05): ‹ ⟳ before the tabs; no second chrome row (no address bar on a locked site).
+      HeadLead: SiteHeadLead,
+      // ＋ = a new tab of the site's home in this card; no identity switcher (always 「个人」).
+      tabRow: "always",
+      onClose: (instance) => closeBrowser(instance.binding.hostId, instance.state.tabKey),
+      launcher: { order: 705, params: () => ({ url: BROWSER_SITE_PRESETS.chatgpt.home, site: "chatgpt" }) },
     }],
   },
-  activate: startBrowser,
+  activate: (context) => {
+    // A site's own Shelf page (lib/sitePages) shows this module's tab: registered while the module runs.
+    startSitePages(context.signal);
+    return startBrowser(context);
+  },
 });

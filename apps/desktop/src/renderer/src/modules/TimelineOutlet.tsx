@@ -2,7 +2,7 @@
 import { Fragment, useContext, type ReactNode } from "react";
 import { TimelineFallbackContext as Fallback } from "./timelineFallback";
 import { receivedRendererFor } from "../lib/receivedRows";
-import { toolRendererFor } from "../lib/timelineRenderers";
+import { toolRenderersFor } from "../lib/timelineRenderers";
 import type { ExternalMessage, RawItem } from "../lib/timeline";
 import { PlainToolRow } from "../components/PlainToolRow";
 import { ItemMedia } from "../components/ItemMedia";
@@ -46,17 +46,23 @@ export function ReceivedOutlet({ message, sessionId, readOnly, fallback }: { mes
 
 export function ToolOutlet({ item, sessionId, items }: { item: RawItem; sessionId: string; items?: readonly RawItem[] }) {
   return withView(sessionId, useContext(TimelineViewContext), (view) => {
-    const entry = toolRendererFor(item, view.tools);
+    const chain = toolRenderersFor(item, view.tools);
     // A gathered row that cannot render keeps every call it stood for as a plain row.
-    const fallback = <>{(items ?? [item]).map((x) => <Fragment key={x.id}><PlainToolRow item={x} /><ItemMedia item={x} hostId={view.hostId} /></Fragment>)}</>;
-    if (!entry) return fallback;
-    const { Row } = entry.item;
-    return (
-      <Fallback.Provider value={fallback}>
-        <TimelineBoundary moduleId={entry.moduleId} resetKey={resetKey(view, entry.item.id)} fallback={fallback}>
-          <Row item={item} sessionId={sessionId} {...(items ? { items } : {})} />
-        </TimelineBoundary>
-      </Fallback.Provider>
-    );
+    const plain = <>{(items ?? [item]).map((x) => <Fragment key={x.id}><PlainToolRow item={x} /><ItemMedia item={x} hostId={view.hostId} /></Fragment>)}</>;
+    // Each renderer's fallback (what it shows when it passes, or under a crash) is the next matching renderer.
+    const from = (i: number): ReactNode => {
+      const entry = chain[i];
+      if (!entry) return plain;
+      const { Row } = entry.item;
+      const fallback = from(i + 1);
+      return (
+        <Fallback.Provider value={fallback}>
+          <TimelineBoundary moduleId={entry.moduleId} resetKey={resetKey(view, entry.item.id)} fallback={fallback}>
+            <Row item={item} sessionId={sessionId} {...(items ? { items } : {})} />
+          </TimelineBoundary>
+        </Fallback.Provider>
+      );
+    };
+    return from(0);
   });
 }

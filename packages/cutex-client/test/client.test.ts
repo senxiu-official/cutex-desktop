@@ -740,6 +740,7 @@ describe("users and grants (users)", () => {
     await client.patchUsersSettings({ ownerRequiresApproval: false });
     await client.createPairingCode("phone", { userId: "u-0123456789ab" });
     await client.createPairingCode("tablet");
+    await client.createPairingCode("watch", { includeTailnet: true });
     expect(calls.map((c) => [c.method, c.url, c.body === undefined || c.body === null ? null : JSON.parse(String(c.body))])).toEqual([
       ["GET", "http://h:1/v2/users", null],
       ["POST", "http://h:1/v2/users", { name: "Mia", color: "#ff8800", grant: { projects: ["p1", "p2"], standaloneAgents: ["s1"], send: true } }],
@@ -752,6 +753,7 @@ describe("users and grants (users)", () => {
       ["PATCH", "http://h:1/v2/users/settings", { ownerRequiresApproval: false }],
       ["POST", "http://h:1/v2/pairing-codes", { label: "phone", userId: "u-0123456789ab" }],
       ["POST", "http://h:1/v2/pairing-codes", { label: "tablet" }],
+      ["POST", "http://h:1/v2/pairing-codes", { label: "watch", includeTailnet: true }],
     ]);
     expect(await mockClient(() => [404, apiError("route_not_found")]).client.users()).toBeNull();
   });

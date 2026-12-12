@@ -2,7 +2,8 @@
 // 自动压缩 · 操作, each value with where it comes from — the first rows on the profile page, all of them on the
 // 全部 N 个模型 sub-page (ProfileModelsSubPage). Single models are edited in their dialog and saved at once.
 import { resolutionShown } from "../../lib/effortDisplay";import { rowResolution, foldClaudeModels, presentClaudeRow } from "@cutex-desktop/cutex-client/models";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { deferWithUndo } from "../../lib/undoToast";
 import { CopyPlus, Eye, EyeOff, RotateCw } from "lucide-react";
 import type { CatalogModel, CatalogModelPatch, ProfileDetail, ProfileModelsView, ContextSource } from "../../../../shared/ipc";
 import { hasLayers, pinnedSource, sourceKey } from "../../lib/contextLayers";
@@ -11,19 +12,22 @@ import { formatWindow } from "../../lib/contextPresets";
 import { localDateTime, upstreamModelsNotice } from "../../lib/profileKind";
 import { modelLabel, useModelName } from "../../lib/modelDisplay";
 import { canCreateModelVariant, claudeEffortLevels, MODEL_NAMES_FEATURE, modelListColumns, modelsSourceText, upstreamSource } from "../../lib/profileModels";
-import { AddButton, SettingRow, SettingsGroup, ArmedRemove, Button, IconButton, InfoTip, SubPageRow } from "./Form";
+import { AddButton, SettingRow, SettingsGroup, RemoveButton, Button, IconButton, InfoTip, SubPageRow } from "./Form";
 import { rowHidden, setModelVisibility, viewCanHide } from "../../lib/modelVisibility";
 import { ProfileModelDialog } from "./ProfileModelDialog";
-import { useTargetApi, useTargetFeatures } from "../../lib/targetHost";
+import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetSidebar } from "../../lib/targetHost";
+import { agentsNeedingCatalogRestart } from "../../lib/modelCatalogRestart";
+import { useApp } from "../../store";
+import { agentsByModelRow, modalitiesAllowImages } from "../../lib/modelModalities";
 import type { ClaudeCompaction, CompactionModels } from "../../../../shared/claudeCompaction";
 import { claudeCompactsAt, formatTokens } from "../../lib/contextCompaction";
 import { openSettingsShelf } from "../../lib/settingsShelf";
 import { Tag } from "../../components/Tag";
 
 /** cutex `profile-catalog-overlay`: edited entries whose (base) model left upstream — kept, not launchable, removable. */
-function UnavailableModels({ view, busy, onRemove }: { view: ProfileModelsView; busy: boolean; onRemove(id: string): void }) {
+function UnavailableModels({ view, busy, hidden, onRemove }: { view: ProfileModelsView; busy: boolean; hidden(id: string): boolean; onRemove(id: string, name: string): void }) {
   const { t } = useI18n();
-  const items = view.unavailableModels ?? [];
+  const items = (view.unavailableModels ?? []).filter((m) => !hidden(m.id));
   if (!items.length) return null;
   return (
     <div className="mt-2">
@@ -40,7 +44,7 @@ function UnavailableModels({ view, busy, onRemove }: { view: ProfileModelsView; 
                   : t("agent-config.profile.unavailable.modelMissing")}
               </span>
               <span className="ml-auto shrink-0 opacity-60 group-focus-within:opacity-100 group-hover:opacity-100">
-                <ArmedRemove title={t("agent-config.profile.removeModel", { model: name })} disabled={busy} onRemove={() => onRemove(m.id)} />
+                <RemoveButton title={t("agent-config.profile.removeModel", { model: name })} disabled={busy} onRemove={() => onRemove(m.id, name)} />
               </span>
             </div>
           );
@@ -109,9 +113,39 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
   const { t, locale } = useI18n();
   const m = (k: string, v?: Record<string, string | number>) => t(`settings.modelContext.${k}` as MessageKey, v);
   const features = useTargetFeatures();
+  const sidebar = useTargetSidebar();
+  const targetHost = useTargetHostId();
   const [editing, setEditing] = useState<{ model: CatalogModel | null; variant?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** `profile\nmodel id` of rows removed in the UI whose delete waits for the 撤销 toast to go. */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const hiddenKey = (id: string) => `${profile}\n${id}`;
+  const isHidden = (id: string) => hidden.has(hiddenKey(id));
+  // The profile shown now: a delete that lands after the sub-page moved to another Profile must not replace its view.
+  const shownProfile = useRef(profile);
+  shownProfile.current = profile;
+  /**
+   * owner 2026-12-05 (undo, not click-twice): the row goes at once; the delete is sent when the 撤销 toast goes, and
+   * 撤销 only shows it again (no inverse call: a deleted entry's own settings would be gone). A refused delete shows the
+   * row again with the error.
+   */
+  const remove = (id: string, name: string) => {
+    const key = hiddenKey(id);
+    const forProfile = profile;
+    const unhide = () => setHidden((h) => { const n = new Set(h); n.delete(key); return n; });
+    setHidden((h) => new Set(h).add(key));
+    deferWithUndo(t("undoToast.deleted", { name }), async () => {
+      try {
+        const next = await api.deleteModel(forProfile, id);
+        if (shownProfile.current === forProfile) setView(next);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        unhide();
+      }
+    }, unhide);
+  };
   const editable = view.catalogSupported;
   const variants = canCreateModelVariant(features, view);
   // profile-model-display-names: every entry (also read-only catalogs) can carry this profile's name.
@@ -125,7 +159,7 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
   // Claude (docs/design/024-model-list.md): one row per real model; an alias row stands for its newest
   // model (and that model's `[1m]` alias), shown under its name with the ids it covers.
   const folded = isClaude ? foldClaudeModels(view.models, (r) => r.id, (r) => r.displayName, view.selectedModel ?? null) : null;
-  const all = folded ? folded.map((r) => r.item) : view.models;
+  const all = (folded ? folded.map((r) => r.item) : view.models).filter((r) => !isHidden(r.id));
   const foldOf = (r: CatalogModel) => folded?.find((x) => x.item === r);
   const shownName = (r: CatalogModel) => {
     const row = foldOf(r);
@@ -167,6 +201,16 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
     view.followsUpstream && editable && t("agent-config.profile.followsUpstreamHint"),
   ].filter((n): n is string => !!n);
   const canEdit = editable || names || !!claude;
+  // Which row each of the Profile's agents runs now (owner 2026-12-11): an edit to a row no agent uses shows as such.
+  const users = agentsByModelRow(sidebar?.active ?? [], view.profile, view.models.map((r) => r.id));
+  const needRestart = agentsNeedingCatalogRestart(sidebar?.active ?? [], view.profile.id);
+  // A save changes the catalog: read the agents again so cutex's restartRequired shows here and on each agent.
+  const viewSeen = useRef(view);
+  useEffect(() => {
+    if (viewSeen.current === view) return;
+    viewSeen.current = view;
+    void useApp.getState().refreshHostSidebar(targetHost).catch(() => {});
+  }, [view, targetHost]);
   /** cutex source tags, per field (window and compaction resolve independently; P13 B adds `preserved`). */
   const sourceText = (s: ContextSource | undefined) => m(sourceKey(s));
   const layered = view.models.some(hasLayers);
@@ -235,6 +279,8 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
       </SettingRow>
       <UpstreamNotice view={view} />
       {error && <p className="py-1 text-xs text-danger">{error}</p>}
+      {/* r331: running agents still on the catalog they started with (lib/modelCatalogRestart); older cutex: none. */}
+      {needRestart.length > 0 && <p className="py-1 text-xs text-warn" data-model-restart-needed="">{t("catalogRestart.profileNote", { n: needRestart.length, names: needRestart.map((s) => s.displayName ?? s.cutexSessionId).join(locale.startsWith("zh") ? "、" : ", ") })}</p>}
       {claude?.error && <p className="py-1 text-xs text-danger">{t("agent-config.profile.claudeCompaction.error", { error: claude.error })}</p>}
       {view.models.length === 0 ? (
         <p className="py-1 text-xs text-subtle">{editable ? t("agent-config.profile.noModels") : (view.modelsUnavailableReason ?? t("agent-config.profile.noModelsNative"))}</p>
@@ -261,7 +307,8 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
                 {foldOf(r)?.alias && <span title={presentClaudeRow(foldOf(r)!, t).description}><Tag>{t("claudeModels.latestTag")}</Tag></span>}
                 {decoration.marker}
                 {/* Every Claude model takes images: the tag says nothing there. */}
-                {!isClaude && r.inputModalities.includes("image") && <Tag>{t("agent-config.profile.vision")}</Tag>}
+                {!isClaude && modalitiesAllowImages(r.inputModalities) && <Tag>{t("agent-config.profile.vision")}</Tag>}
+                {!!users.get(r.id)?.length && <span data-model-users={r.id} title={users.get(r.id)!.map((s) => s.displayName ?? s.cutexSessionId).join("\n")}><Tag>{t("catalogRestart.rowUsers", { n: users.get(r.id)!.length })}</Tag></span>}
                 {r.id === view.selectedModel && <span className="shrink-0 text-caption/[inherit] text-accent">{t("agent-config.profile.selected")}</span>}
                 {rowHidden(r) && <span data-model-hidden="" title={t("agent-config.profile.hiddenHint")}><Tag>{t("agent-config.profile.hidden")}</Tag></span>}
                 </span>
@@ -278,7 +325,7 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
                 {variants && <IconButton label={t("agent-config.profile.addVariantFor", { model: rowName(r) })} disabled={busy} onClick={() => setEditing({ model: r, variant: true })}><CopyPlus size={14} /></IconButton>}
                 {canEdit && <button disabled={busy} onClick={() => setEditing({ model: r })} className="rounded px-1.5 text-xs hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">{t("agent-config.profile.edit")}</button>}
                 {editable && r.id !== view.selectedModel && (
-                  <ArmedRemove title={t("agent-config.profile.removeModel", { model: rowName(r) })} disabled={busy} onRemove={() => void run(() => api.deleteModel(profile, r.id))} />
+                  <RemoveButton title={t("agent-config.profile.removeModel", { model: rowName(r) })} disabled={busy} onRemove={() => remove(r.id, rowName(r))} />
                 )}
               </span>
             </div>
@@ -291,7 +338,7 @@ export function ModelList({ profile, view, setView, claude, limit, filter }: { p
           )}
         </div>
       )}
-      <UnavailableModels view={view} busy={busy} onRemove={(id) => void run(() => api.deleteModel(profile, id))} />
+      <UnavailableModels view={view} busy={busy} hidden={isHidden} onRemove={remove} />
       {editing && (
         <ProfileModelDialog
           profile={profile}

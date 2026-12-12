@@ -33,7 +33,7 @@ vi.mock("../src/renderer/src/modules/projects/projectNav", () => ({ openProject:
 vi.mock("../src/renderer/src/modules/projects/rotationStore", () => ({ useProjectRotation: () => null, loadProjectRotation: vi.fn() }));
 vi.mock("../src/renderer/src/lib/projectMenus", () => ({ editProjectRemark: vi.fn() }));
 vi.mock("../src/renderer/src/lib/projectArchive", () => ({ archiveProject: vi.fn(), confirmProjectArchive: vi.fn() }));
-vi.mock("../src/renderer/src/lib/remoteMode", () => ({ pickDirectory: vi.fn(), useFolderPickBlocked: () => false }));
+vi.mock("../src/renderer/src/lib/remoteMode", () => ({ pickDirectory: vi.fn(), useFolderPickBlocked: () => false, folderPickBlockedOn: () => false }));
 vi.mock("../src/renderer/src/lib/useCreateHost", () => ({ useCreateHost: () => ({}), rememberCreateHost: vi.fn() }));
 vi.mock("../src/renderer/src/components/settings/SecuritySettings", () => ({ ExternalAgentsSection: () => null, ProjectLinksSection: () => null }));
 vi.mock("../src/renderer/src/components/Sidebar", () => ({ OfflineSection: ({ rows }: { rows: AgentRow[] }) => h("div", null, rows.map((row) => h("span", { key: row.id, "data-agent-id": row.id }, row.name))) }));
@@ -89,6 +89,12 @@ it("概览 v2: the 成员 block lists the Director once and working members only
   // Nothing for the owner to handle: no 需要你处理 block at all (owner 2026-11-26).
   expect(host.querySelector('[data-overview-block="needs"]')).toBeNull();
   expect(host.querySelector("[data-project-role]")).toBeNull();
+  // 委托 is one card (owner 2026-12-11): nothing running is one line, no 最近完成 part without closed ones, one 「全部委托」.
+  const dl = host.querySelector('[data-overview-block="delegations"]')!;
+  expect(dl.querySelector("[data-overview-none-active]")?.textContent).toBe("projects.overview.noneActive");
+  expect(dl.querySelector('[data-overview-part="done"]')).toBeNull();
+  expect([...dl.querySelectorAll("[data-overview-link]")].map((b) => b.textContent)).toEqual(["projects.allTasks"]);
+  expect(host.querySelector('[data-overview-block="active"], [data-overview-block="done"]')).toBeNull();
 });
 
 it("offers grant/revoke only for active non-Directors and calls the action on the project's host then refetches", async () => {

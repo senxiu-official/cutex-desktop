@@ -18,6 +18,8 @@ export interface OverviewData {
   /** Agents waiting for the owner (approval / question). */
   waiting: AgentRow[];
   services: ServiceView[];
+  /** The host's service list has been read (before that `services` is empty). */
+  servicesLoaded: boolean;
   /** undefined: loading; null: could not be read. */
   memory: ProjectMemoryView | null | undefined;
   /** Delegations that need the owner, newest first. */
@@ -45,5 +47,5 @@ export function useOverviewData(hostId: string, projectId: string): OverviewData
     const of = (b: string) => rows.filter((d) => delegationBucket(d, ctxOf(d)) === b).sort(byUpdate);
     return { needs: of("needsYou"), active: of("active"), closed: recentClosed(rows, projectId, now) };
   }, [byId, ctxOf, projectId, now]);
-  return { team: { online: team.online, offline: team.offline }, waiting: team.waiting, services, memory, ...delegations };
+  return { team: { online: team.online, offline: team.offline }, waiting: team.waiting, services, servicesLoaded: allServices != null, memory, ...delegations };
 }

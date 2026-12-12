@@ -4,7 +4,8 @@
 // ntf-s1 / ntf-s2 are cutex system notices (origin system: no 回复); every record can be deleted.
 import type { OwnerNotification, OwnerNotifySettings } from "@cutex-desktop/protocol";
 import type { DesktopApi, OwnerNotifyResult } from "../../../../shared/ipc";
-import { isPending, isAlerting, sanitizeOwnerNotifyPatch } from "../../../../shared/ownerNotify";
+import { asRecord, isPending, isAlerting, sanitizeOwnerNotifyPatch } from "../../../../shared/ownerNotify";
+import { OWNER_NOTIFY_AGENT_FEATURE, sanitizeOwnerNotifyAgentPatch, type OwnerNotifyAgentView } from "../../../../shared/ownerNotifyAgent";
 import type { MockCore, ModuleMock } from "../../dev/mockTypes";
 
 const s10PagesScene = typeof location !== "undefined" && new URLSearchParams(location.search).has("s10pages");
@@ -61,6 +62,8 @@ const mockOwnerNotes: OwnerNotification[] = [
     job: "job-7f3a",
     text: "构建任务排上队了，大约 10 分钟出结果。",
   }),
+  // A level a newer cutex sends that this app does not know (owner 2026-12-06): shown at info with 「其他级别（critical）」.
+  asRecord({ ...record({ notificationId: "ntf-a2x", agentId: "eva", agentName: "Eva", turnId: "turn-4", createdAt: iso(60), channels: ["desktop"], text: "夜间备份的校验和对不上，我先停了同步，等你看一眼。" }), level: "critical" })!,
   record({
     notificationId: "ntf-a3",
     agentId: "eva",
@@ -114,6 +117,11 @@ const mockOwnerNotes: OwnerNotification[] = [
       "怀疑是构建机上的 node-gyp 版本不对。要我去改构建机的环境，还是先把这个原生模块钉回旧版本？",
     ].join("\n"),
   }),
+  // `?toolsplit`: the note of the owner_notify call in the middle of Eva's turn-ts2 (owner 2026-12-04 「owner_notify 位置不对？」):
+  // its card sits right after the call, not at the end of the turn. The mock call's result has no notificationId (matched by text).
+  ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("toolsplit")
+    ? [record({ notificationId: "ntf-ts", agentId: "eva", agentName: "Eva", turnId: "turn-ts2", createdAt: iso(660), level: "attention", state: "acknowledged", acknowledgedAt: iso(600), text: "r302 套件已构建，等 Alden 的 smoke test" })]
+    : []),
   record({ notificationId: "ntf-m1", agentId: "mika", agentName: "Mika", createdAt: iso(400), level: "attention", channels: ["desktop", "phone"], text: "Composer 的队列面板接好了，你有空看一眼交互？" }),
   record({ notificationId: "ntf-m0", agentId: "mika", agentName: "Mika", createdAt: iso(5000), state: "answered", needsReply: true, closedAt: iso(4000), acknowledgedAt: iso(4500), reply: { text: "用 shadcn 的那个。", repliedAt: iso(4000), clientUserMessageId: "owner-notify-reply-ntf-m0" }, text: "按钮用 shadcn 的还是 ZCode 的样式？" }),
 ];
@@ -137,11 +145,29 @@ const mockOwnerSettings: OwnerNotifySettings = {
   toolAudienceOptions: ["ownerFacing", "everyone", "directors", "none"],
 };
 
+// ?notifyAllow (cutex owner-notify-agent-allowlist): Kai and Eva have the tool by audience (owner-created / Director);
+// Mika is granted individually and forced; scratch keeps its old mute. ?notifyAllow=none: the global audience is 不开放.
+const NOTIFY_ALLOW = typeof location !== "undefined" ? new URLSearchParams(location.search).get("notifyAllow") : null;
+const BY_AUDIENCE = new Set(["kai", "eva", "director", "director-r2"]);
+if (NOTIFY_ALLOW !== null) {
+  mockOwnerSettings.allowedAgents = ["mika"];
+  mockOwnerSettings.agentOverrides = { scratch: "mute", mika: "force" };
+  mockOwnerSettings.agentSettingsRevision = 7;
+  if (NOTIFY_ALLOW === "none") mockOwnerSettings.toolAudience = "none";
+}
+function mockAgentView(id: string): OwnerNotifyAgentView {
+  const allowed = (mockOwnerSettings.allowedAgents ?? []).includes(id);
+  const audience = mockOwnerSettings.toolAudience;
+  const includedByAudience = audience === "everyone" || (audience !== "none" && BY_AUDIENCE.has(id));
+  return { cutexSessionId: id, revision: mockOwnerSettings.agentSettingsRevision ?? 0, active: id !== "gone", allowed, deliveryOverride: mockOwnerSettings.agentOverrides[id] ?? null, toolAudience: audience,
+    includedByAudience, toolAllowed: audience !== "none" && (allowed || includedByAudience), toolListRequiresRestart: true };
+}
+
 const ownerNotesOf = (agentId: string) => structuredClone(mockOwnerNotes.filter((r) => r.agentId === agentId));
 
 type Emit = (agentId: string, method: string, params: Record<string, unknown>) => void;
 
-function mockOwnerNotifyApi(emit: Emit, settingsView: () => unknown, pages: MockCore["ownerNotificationPages"]): Pick<DesktopApi, "ownerNotifications" | "ownerNotificationsPage" | "ownerNotifyAction" | "patchOwnerNotify"> {
+function mockOwnerNotifyApi(emit: Emit, settingsView: () => unknown, pages: MockCore["ownerNotificationPages"]): Pick<DesktopApi, "ownerNotifications" | "ownerNotificationsPage" | "ownerNotifyAction" | "patchOwnerNotify" | "ownerNotifyAgent" | "patchOwnerNotifyAgent"> {
   if (typeof location !== "undefined" && new URLSearchParams(location.search).has("ownerdemo")) {
     setTimeout(() => {
       const r = record({ notificationId: `ntf-live-${Date.now()}`, agentId: "mika", agentName: "Mika", level: "urgent", channels: ["desktop", "phone", "bigAlert"], needsReply: true, createdAt: new Date().toISOString(), text: "测试服务器磁盘只剩 2%，要我清理旧的构建产物吗？" });
@@ -183,6 +209,26 @@ function mockOwnerNotifyApi(emit: Emit, settingsView: () => unknown, pages: Mock
       console.info(`[mock] cutex/ownerNotify/${action}`, notificationId, text ?? "");
       return { ok: true, notification: structuredClone(r) };
     },
+    async ownerNotifyAgent(id) {
+      await new Promise((r) => setTimeout(r, 150));
+      return mockAgentView(id);
+    },
+    async patchOwnerNotifyAgent(id, raw) {
+      const patch = sanitizeOwnerNotifyAgentPatch(raw);
+      await new Promise((r) => setTimeout(r, 250));
+      if (patch.expectedRevision !== (mockOwnerSettings.agentSettingsRevision ?? 0)) throw new Error(`stale_revision: owner notification settings changed (current ${mockOwnerSettings.agentSettingsRevision})`);
+      const list = new Set(mockOwnerSettings.allowedAgents ?? []);
+      if (patch.allowed === true) list.add(id);
+      if (patch.allowed === false) list.delete(id);
+      mockOwnerSettings.allowedAgents = [...list];
+      if (patch.deliveryOverride !== undefined) {
+        const { [id]: _drop, ...rest } = mockOwnerSettings.agentOverrides;
+        mockOwnerSettings.agentOverrides = patch.deliveryOverride ? { ...rest, [id]: patch.deliveryOverride } : rest;
+      }
+      mockOwnerSettings.agentSettingsRevision = (mockOwnerSettings.agentSettingsRevision ?? 0) + 1;
+      console.info("[mock] PATCH /v2/settings/owner-notify/agents", id, patch);
+      return mockAgentView(id);
+    },
     async patchOwnerNotify(patch) {
       const p = sanitizeOwnerNotifyPatch(patch);
       if (p.delivery) Object.assign(mockOwnerSettings.delivery, p.delivery);
@@ -190,9 +236,11 @@ function mockOwnerNotifyApi(emit: Emit, settingsView: () => unknown, pages: Mock
       if (p.toolAudience) mockOwnerSettings.toolAudience = p.toolAudience;
       if (p.rateLimit) Object.assign(mockOwnerSettings.rateLimit, p.rateLimit);
       if (p.agentOverrides) {
-        const next: Record<string, "mute" | "force"> = {};
-        for (const [k, v] of Object.entries(p.agentOverrides)) if (v) next[k] = v;
+        // owner-notify-agent-allowlist hosts merge by key; older ones replace the map.
+        const next: Record<string, "mute" | "force"> = NOTIFY_ALLOW !== null ? { ...mockOwnerSettings.agentOverrides } : {};
+        for (const [k, v] of Object.entries(p.agentOverrides)) { if (v) next[k] = v; else delete next[k]; }
         mockOwnerSettings.agentOverrides = next;
+        if (NOTIFY_ALLOW !== null) mockOwnerSettings.agentSettingsRevision = (mockOwnerSettings.agentSettingsRevision ?? 0) + 1;
       }
       console.info("[mock] PATCH /v2/settings ownerNotify", p);
       return settingsView() as never;
@@ -207,4 +255,5 @@ export const mock: ModuleMock = {
   },
   cutexState: (sessionId, core) => (core.legacy ? {} : { ownerNotifications: s10PagesScene ? core.ownerNotificationPages.page(mockOwnerNotes, { agentId: sessionId }).notifications : ownerNotesOf(sessionId) }),
   settings: () => ({ ownerNotify: structuredClone(mockOwnerSettings) }),
+  ...(NOTIFY_ALLOW !== null ? { features: { new: [OWNER_NOTIFY_AGENT_FEATURE] } } : {}),
 };

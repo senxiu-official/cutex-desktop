@@ -56,6 +56,8 @@ export interface AgentInfo {
   badge?: SessionBadge | null;
   /** cutex agent-memory-injection (a runtime default, saved with `cutex/session/defaults/update`); undefined = not shown. */
   memoryInjection?: boolean;
+  /** cutex runtime-auto-online-on-boot (shared/autoOnline); undefined = not shown. */
+  autoOnlineOnBoot?: boolean;
 }
 
 /** `cutex/session/metadata/update` params for what changed (empty = nothing to send). */

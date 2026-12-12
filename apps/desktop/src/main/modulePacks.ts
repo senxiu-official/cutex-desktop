@@ -27,6 +27,7 @@ import {
   comparePackVersions,
   DEFAULT_MODULES_REPO,
   isPackModuleId,
+  isRetiredModuleId,
   LIMITS,
   MODULE_PACK_SCHEME,
   MODULE_PACK_TEST_PUBLIC_KEY,
@@ -340,6 +341,17 @@ export class ModulePackService {
     for (const id of names) {
       if (!isPackModuleId(id)) continue;
       const idDir = join(root, id);
+      // A module removed from the app (RETIRED_MODULE_IDS): its installed pack and seed marker go, quietly.
+      if (isRetiredModuleId(id)) {
+        rmSync(idDir, { recursive: true, force: true });
+        rmSync(join(root, `.${id}-seeded`), { force: true });
+        if (this.state.active[id]) {
+          delete this.state.active[id];
+          this.writeState();
+        }
+        this.opts.log?.(`module pack ${id} removed: the module is no longer part of the app`);
+        continue;
+      }
       if (!isPlainDir(idDir)) continue;
       const good: Verified[] = [];
       const bad: { id: string; version: string; error: string }[] = [];
@@ -494,7 +506,7 @@ export class ModulePackService {
             serial: c.index.serial,
             generatedAt: c.index.generatedAt,
             checkedAt: c.checkedAt,
-            packs: c.index.packs.map((p) => ({ id: p.id, version: p.version, moduleApi: p.moduleApi, compat: packCompat(p.moduleApi, api), size: p.archive.size, ...(p.title ? { title: p.title } : {}), ...(p.description ? { description: p.description } : {}) })),
+            packs: c.index.packs.filter((p) => !isRetiredModuleId(p.id)).map((p) => ({ id: p.id, version: p.version, moduleApi: p.moduleApi, compat: packCompat(p.moduleApi, api), size: p.archive.size, ...(p.title ? { title: p.title } : {}), ...(p.description ? { description: p.description } : {}) })),
           }
         : null,
       checking: !!this.checking,
@@ -621,7 +633,7 @@ export class ModulePackService {
       else if (this.checking) await this.checking;
       const checked = this.checked;
       if (!checked) throw new PackError("no_index", this.checkError?.error ?? "the module index is not available");
-      const candidates = checked.index.packs.filter((p) => p.id === id);
+      const candidates = isRetiredModuleId(id) ? [] : checked.index.packs.filter((p) => p.id === id);
       if (!candidates.length) throw new PackError("not_in_index", `${id} is not in the module index`);
       const pack = req.version
         ? candidates.find((p) => p.version === req.version)

@@ -3,22 +3,29 @@ import type { Json } from "../types";
 import { SERVICE_COMPONENT } from "../../lib/sideKinds";
 import { MAX_BROWSER_THUMBNAIL_URL_LENGTH } from "../../../../shared/browser";
 import { isBrowserIdentityId } from "../../../../shared/browserIdentity";
+import type { BrowserSiteLock } from "../../../../shared/browserSiteLock";
 
 export const BROWSER_TAB = "browser.tab";
 export const SERVICE_TAB = SERVICE_COMPONENT;
 export const browserKindForUrl = (url: string) => url.startsWith("cutex:service/") ? SERVICE_TAB : BROWSER_TAB;
-export const isBrowserKind = (kind: string) => kind === BROWSER_TAB || kind === SERVICE_TAB;
+/** 站点锁定浏览器's tabs (./siteBrowser): browser tabs on a site's own page. */
+export const SITE_TAB = "browser.site";
+export const isBrowserKind = (kind: string) => kind === BROWSER_TAB || kind === SERVICE_TAB || kind === SITE_TAB;
 export const MAX_BROWSER_URL = 2000;
 export const MAX_BROWSER_INPUT = 8000;
 export type BrowserParams = { url: string; pendingOpen?: string; tabKey?: string; agentOpened?: true; ownerTab?: true; linked?: string; browserIdentityId?: string;
+  recoverGuestId?: string;
   /** r308: an agent's open in an owner identity (main's intent `pool: "owner"`): a visible owner-pool page, never the
    *  background carrier, mounted with `pendingOpen` only. */
-  ownerPool?: true };
+  ownerPool?: true;
+  /** 站点锁定浏览器 (./siteBrowser): a tab of that site's own browser page. */
+  site?: BrowserSiteLock };
 /** front: an agent tab the owner brought into the card's webview (otherwise agent tabs run in main's
  * background carrier). Only meaningful with agentOpened; never selects a cookie pool. */
 /** linked: a service tab opened from its agent's conversation header (lib/serviceLink): that agent's session id —
  * a label for the pane (the agent's avatar, 断开), never a permission or a cookie pool. */
 export type BrowserState = { url: string; title: string; tabKey: string; pendingOpen?: string; agentOpened?: true; newOwner?: true; front?: true; linked?: string;
+  recoverGuestId?: string;
   /** 浏览器身份 a new owner tab asks main for (＋▾, 用其他身份打开…); absent = the switcher's current one. A request only:
    *  the tab's real identity is main's (its view). Dropped once main has reserved the tab; never restored. */
   newIdentity?: string;
@@ -29,7 +36,9 @@ export type BrowserState = { url: string; title: string; tabKey: string; pending
   ownerPool?: true;
   /** Owner 2026-12-02: an owner-identity tab main carries in its background carrier for the agent that holds it (main's
    *  view says carrier "background"). Mounts as background until 「显示到前台」; dropped once the page is in front again. */
-  carried?: true };
+  carried?: true;
+  /** 站点锁定浏览器 (./siteBrowser): main mounts it in the default identity, locked to that site. */
+  site?: BrowserSiteLock };
 
 /** r308: an agent-identity key the owner may open a tab in (its own `ag-<32 hex>`, or the old shared pool). */
 export const isOwnerAgentIdentity = (v: unknown): v is string => typeof v === "string" && (v === "legacy-agent" || /^ag-[a-f0-9]{32}$/.test(v));
@@ -178,6 +187,10 @@ export function parseBrowserParams(raw: Json): BrowserParams | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const url = safeBrowserUrl(raw.url);
   if (!url) return null;
+  if (raw.recoverGuestId !== undefined) {
+    if (!isBrowserTabKey(raw.tabKey) || typeof raw.recoverGuestId !== "string" || !/^browser-[a-f0-9]{32}$/.test(raw.recoverGuestId)) return null;
+    return { url, tabKey: raw.tabKey, recoverGuestId: raw.recoverGuestId };
+  }
   if (raw.pendingOpen !== undefined) {
     if (typeof raw.pendingOpen !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/.test(raw.pendingOpen) || !isBrowserTabKey(raw.tabKey)) return null;
     // This is a correlation hint only. Main must find the same live, trusted relay open intent;
@@ -202,6 +215,7 @@ export function parseBrowserParams(raw: Json): BrowserParams | null {
 }
 
 export function initBrowser(params: BrowserParams, previous: BrowserState | null): BrowserState {
+  if (params.recoverGuestId && isBrowserTabKey(params.tabKey)) return { url: params.url, title: "", tabKey: params.tabKey, recoverGuestId: params.recoverGuestId };
   if (params.pendingOpen && isBrowserTabKey(params.tabKey)) return params.ownerPool
     ? { url: params.url, title: "", tabKey: params.tabKey, pendingOpen: params.pendingOpen, ownerPool: true }
     : { url: params.url, title: "", tabKey: params.tabKey, pendingOpen: params.pendingOpen, agentOpened: true };
@@ -216,7 +230,7 @@ export function restoreBrowser(raw: Json, version: number): BrowserState | null 
   if (version !== 1 || !raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   // v1.10 discard can be deferred while its scope is unloaded. A restart must not resurrect
   // a page whose relay command never reached confirmation, regardless of marker shape/value.
-  if (Object.hasOwn(raw, "pendingOpen")) return null;
+  if (Object.hasOwn(raw, "pendingOpen") || Object.hasOwn(raw, "recoverGuestId")) return null;
   // Never restore newOwner: only a newly initialized card may ask main to allocate a
   // different, fresh UUID. This is a workflow hint, not authority over the supplied key.
   const params = parseBrowserParams(raw);

@@ -128,3 +128,16 @@ export interface MockProfileRef {
   name: string;
   cliKind: "codex" | "claude" | "dsh" | "kimi" | "antigravity";
 }
+
+/**
+ * The agenda mock's half of a routing approval that carries an agenda (modules/agenda/mock.ts installs it; the
+ * delegations mock calls it): `prepare` throws the host's code before the approval is decided (agenda_not_found,
+ * agenda_ambiguous, agenda_disabled, revision_conflict, invalid_arguments); `commit` files the delegation and returns the
+ * reply's `agendaSelection` ({agendaId, askRef, bindingRevision} or {code}).
+ */
+export interface MockAgendaApproval {
+  prepare(projectId: string, askId: string, agenda: string, expectedBindingRevision: number | undefined): { commit(): unknown };
+}
+declare global {
+  interface Window { __cutexMockAgendaApproval?: MockAgendaApproval }
+}

@@ -32,7 +32,7 @@ function parseKey(raw: string): { key: string; modifiers: Set<string>; label: st
     if (Object.hasOwn(MODIFIERS, name)) modifiers.add(MODIFIERS[name]!);
     else unknown.push(token.trim() || "?");
   }
-  const lower = main.toLowerCase();
+  const lower = main.trim().toLowerCase();
   const key = lower === "enter" || lower === "return" || main === "\r" || main === "\n" ? "Enter"
     : main === " " || lower === "space" || lower === "spacebar" ? "Space" : main;
   const ordered = [...MODIFIER_ORDER.filter(name => modifiers.has(name)), ...unknown];

@@ -5,6 +5,9 @@
 // not. Failures show only as the header's 「· N 失败」; a running group shows only its live step on the header line;
 // a new step never opens or closes it, and the owner's own toggle stays as they left it.
 import { memo, useEffect, useRef, useState } from "react";
+import { chatWorkLine } from "../lib/paChat";
+import { useStepNames } from "../lib/stepNames";
+import { usePaChat } from "../lib/paChatContext";
 import { Brain, Check, ChevronDown, ChevronRight, LoaderCircle, ShieldAlert, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { useUiPrefs } from "../lib/prefs";
@@ -12,6 +15,8 @@ import { reasoningLastLine, reasoningText, type ReasoningEntry } from "../lib/re
 import { useNow } from "../lib/time";
 import { autoReviewOf, type RawItem } from "../lib/timeline";
 import { AutoReviewLine } from "./AutoReview";
+import { AgyApprovedLine } from "./GeminiAuthority";
+import { approvedByAgy } from "../lib/geminiAuthority";
 import { isFailed, toolDetail, workGroupOutcome, type StepEntry, type WorkSummary } from "../lib/workGroups";
 import { safetyNoteOfItem } from "../lib/ownerNotify";
 import { useHostOwnerNotes } from "../lib/ownerNotifyStore";
@@ -85,11 +90,14 @@ function StepRow({ step, sessionId }: { step: StepEntry; sessionId: string }) {
 
 export function ToolRow({ item, sessionId, items }: { item: RawItem; sessionId: string; /** A gathered row's items (timeline.tool `gather`). */ items?: readonly RawItem[] }) {
   const review = autoReviewOf(item);
-  if (!review) return <ToolOutlet item={item} sessionId={sessionId} items={items} />;
+  // Gemini 「agy 原生」: a tool agy allowed by itself carries approvedBy "agy" (owner 2026-12-10).
+  const agy = approvedByAgy(item);
+  if (!review && !agy) return <ToolOutlet item={item} sessionId={sessionId} items={items} />;
   return (
     <>
       <ToolOutlet item={item} sessionId={sessionId} items={items} />
-      <AutoReviewLine review={review} />
+      {review && <AutoReviewLine review={review} />}
+      {agy && <AgyApprovedLine />}
     </>
   );
 }
@@ -103,6 +111,36 @@ function summaryText(s: WorkSummary, t: (k: MessageKey, v?: Record<string, strin
   ].filter(Boolean);
   // Reasoning folds with the tools but is only named when there is nothing else to name.
   return (parts.length ? parts : [s.reasoning && t("work.reasoning", { n: s.reasoning })].filter(Boolean)).join(" · ");
+}
+
+/**
+ * A personal assistant's chat (lib/paChat, owner 2026-12-05): the work between two bubbles as one faint line —
+ * 「查了日程、查了天气 · 3 步 ›」, 「正在订座…」 while a step runs — that opens to the usual step rows. Even one step is
+ * a line (a tool call never sits in a bubble's place).
+ */
+function ChatWorkLine({ steps, sessionId, live, failed, failedCount }: { steps: StepEntry[]; sessionId: string; live: boolean; failed: boolean; failedCount: number }) {
+  const { t } = useI18n();
+  const names = useStepNames();
+  const userToggle = useUserLayoutToggle();
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-pa-work="" className="my-1.5 min-w-0 max-w-full">
+      <button onClick={() => userToggle(() => setOpen(!open))} aria-expanded={open} aria-label={`${chatWorkLine(steps, t, live, names)} · ${t(open ? "paChat.collapse" : "paChat.expand")}`}
+        className="flex min-w-0 max-w-full items-center gap-1 text-xs text-subtle hover:text-muted">
+        {live ? <LoaderCircle size={12} className="shrink-0 animate-spin text-accent" /> : failed ? <X size={12} className="shrink-0 text-danger" /> : null}
+        <span data-pa-work-text="" className="truncate">{chatWorkLine(steps, t, live, names)}</span>
+        {failedCount > 0 && !live && <span className="shrink-0 text-danger/80">· {t("work.failed", { n: failedCount })}</span>}
+        {open ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
+      </button>
+      {open && (
+        <div className="mt-0.5 ml-1 min-w-0 border-l border-border pl-2.5">
+          {steps.map((e) => (
+            <StepRow sessionId={sessionId} key={e.id} step={e} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** How long a running turn's work group keeps its working look after a step ends (the next one usually follows). */
@@ -123,6 +161,8 @@ function WorkGroupView({ steps, open: openGroup, summary, sessionId }: { steps: 
   const last = steps[steps.length - 1]!;
   const outcome = workGroupOutcome(steps);
   const live = useHeldBusy(openGroup && outcome.status === "running", openGroup, STEP_GAP_HOLD_MS);
+  const chat = usePaChat();
+  if (chat) return <ChatWorkLine steps={steps} sessionId={sessionId} live={live} failed={outcome.status === "failed"} failedCount={summary.failed} />;
   // A single step gains nothing from folding.
   if (steps.length === 1) return <StepRow sessionId={sessionId} step={steps[0]!} />;
   const open = expanded === true;

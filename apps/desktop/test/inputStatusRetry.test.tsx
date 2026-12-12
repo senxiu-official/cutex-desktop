@@ -79,11 +79,16 @@ it("retryRefusal reads the redelivery the call answered with", () => {
   expect(retryRefusal({ redelivery: { ok: true } })).toBeNull();
   expect(retryRefusal(record("mock"))).toBeNull();
   expect(retryRefusal(undefined)).toBeNull();
-  expect(retryRefusal({ redelivery: { ok: false, error: { code: "user_input_in_progress", details: {} } } })).toEqual({ code: "user_input_in_progress", nothingSent: true, offline: false, onlyDismiss: false });
-  expect(retryRefusal({ redelivery: { ok: false, error: { code: "retry_payload_unavailable", details: { nothingSent: true } } } })).toEqual({ code: "retry_payload_unavailable", nothingSent: true, offline: false, onlyDismiss: false });
-  expect(retryRefusal({ redelivery: { ok: false, error: { code: "bus_redrive_failed", details: {} } } })).toEqual({ code: "bus_redrive_failed", nothingSent: false, offline: false, onlyDismiss: false });
-  expect(retryRefusal({ redelivery: { ok: false, error: { code: "user_input_in_progress", details: { retryCannotHelp: true } } } })).toEqual({ code: "user_input_in_progress", nothingSent: true, offline: false, onlyDismiss: true });
-  expect(retryRefusal({ redelivery: { ok: false, error: { code: "app_server_unavailable", details: {} } } })).toEqual({ code: "app_server_unavailable", nothingSent: true, offline: true, onlyDismiss: false });
+  expect(retryRefusal({ redelivery: { ok: false, error: { code: "user_input_in_progress", details: {} } } })).toEqual({ code: "user_input_in_progress", nothingSent: true, offline: false, onlyDismiss: false, notRetryable: false });
+  expect(retryRefusal({ redelivery: { ok: false, error: { code: "retry_payload_unavailable", details: { nothingSent: true } } } })).toEqual({ code: "retry_payload_unavailable", nothingSent: true, offline: false, onlyDismiss: false, notRetryable: false });
+  expect(retryRefusal({ redelivery: { ok: false, error: { code: "bus_redrive_failed", details: {} } } })).toEqual({ code: "bus_redrive_failed", nothingSent: false, offline: false, onlyDismiss: false, notRetryable: false });
+  expect(retryRefusal({ redelivery: { ok: false, error: { code: "user_input_in_progress", details: { retryCannotHelp: true } } } })).toEqual({ code: "user_input_in_progress", nothingSent: true, offline: false, onlyDismiss: true, notRetryable: false });
+  expect(retryRefusal({ redelivery: { ok: false, error: { code: "app_server_unavailable", details: {} } } })).toEqual({ code: "app_server_unavailable", nothingSent: true, offline: true, onlyDismiss: false, notRetryable: false });
+  // Owner 2026-12-10: a merged message behind an image fails every resend; cutex says so (retryable: false).
+  expect(retryRefusal({ redelivery: { ok: false, error: { code: "attachment_message_conflict", retryable: false, details: {} } } })?.notRetryable).toBe(true);
+  expect(retryRefusal({ redelivery: { ok: false, error: { code: "attachment_message_conflict", details: {} } } })?.notRetryable).toBe(true);
+  expect(retryRefusal({ redelivery: { ok: false, error: { code: "event_persistence_unavailable", retryable: false, details: {} } } })?.notRetryable).toBe(true);
+  expect(retryRefusal({ redelivery: { ok: false, error: { code: "event_persistence_unavailable", retryable: true, details: {} } } })?.notRetryable).toBe(false);
 });
 
 it("a refused resend shows the owner an error that says nothing was sent", async () => {

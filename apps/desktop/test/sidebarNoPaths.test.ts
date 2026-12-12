@@ -13,8 +13,8 @@ describe("sidebar project paths", () => {
   });
 
   it("the directory stays in tooltips", () => {
-    expect(src("Sidebar.tsx")).toMatch(/data-tip=\{\[t\(open \? "fold\.collapse" : "fold\.unfold"\), root\]/);
+    expect(src("Sidebar.tsx")).toMatch(/data-tip=\{\[t\(open \? "fold\.collapse" : "fold\.unfold"\), root[,\]]/); // then the project ID (owner 2026-12-06)
     // A one-row project: remark, directory and the action in its tooltip.
-    expect(src("Sidebar.tsx")).toMatch(/data-tip=\{\[remark && t\("remark\.withText", \{ text: remark \}\), root, t\("fold\.unfold"\)\]/);
+    expect(src("Sidebar.tsx")).toMatch(/data-tip=\{\[remark && t\("remark\.withText", \{ text: remark \}\), root, (group\.kind === "project" \? t\("projects\.idLine", \{ id: group\.id \}\) : null, )?t\("fold\.unfold"\)\]/);
   });
 });

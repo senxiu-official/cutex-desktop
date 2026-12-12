@@ -4,7 +4,9 @@
 // Per desktop host id, and tied to who the connection is (the cutex host id and the user of its capabilities):
 // shown only once this connection's capabilities name the same, dropped on a mismatch, a changed access or a
 // removed host, and always replaced by the host's own list once read. Archived agents are not kept (they are
-// read on demand). Never shared between hosts: each entry is read only for its own host id.
+// read on demand). Never shared between hosts: each entry is read only for its own host id. No message text is
+// kept (owner 2026-12-09, load speed #3): an agent's last reply and tool line (its activity projection) keep their
+// times only, so a kept row orders right and shows its line once its host's list is read.
 import type { SidebarSnapshot } from "../../../shared/ipc";
 import { withoutClaudeDiagnostics } from "../../../shared/claudeDiagnostics";
 
@@ -14,6 +16,20 @@ const STORE = "sidebars";
 const SAVE_EVERY_MS = 10_000;
 
 interface Entry { hostId: string; identity: string; savedAt: number; snapshot: SidebarSnapshot }
+
+type Row = SidebarSnapshot["active"][number];
+/** A row without message text: the activity projection's `displayText`s go, their times stay. */
+function withoutText(row: Row): Row {
+  const activity = row.activity as Record<string, unknown> | null;
+  if (!activity) return row;
+  const kept: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(activity)) {
+    kept[key] = value && typeof value === "object" && !Array.isArray(value) && "displayText" in value
+      ? Object.fromEntries(Object.entries(value).filter(([k]) => k !== "displayText"))
+      : value;
+  }
+  return { ...row, activity: kept as Row["activity"] };
+}
 
 let factory: IDBFactory | null | undefined;
 let opened: Promise<IDBDatabase | null> | undefined;
@@ -72,7 +88,9 @@ export async function cachedSidebar(hostId: string, capabilities: { hostId?: str
   const entry = await run<Entry | undefined>("readonly", (store) => store.get(hostId));
   if (!entry) return null;
   if (entry.identity !== identity || entry.hostId !== hostId) { await dropCachedSidebar(hostId, false); return null; }
-  return { ...withoutClaudeDiagnostics({ ...entry.snapshot, retired: [] }), partial: true, cached: true, archivedPending: { count: entry.snapshot.archivedPending?.count ?? null } };
+  const kept = withoutClaudeDiagnostics({ ...entry.snapshot, retired: [] });
+  // An entry written before message text was left out (r325 and older) shows none either.
+  return { ...kept, active: kept.active.map(withoutText), partial: true, cached: true, archivedPending: { count: entry.snapshot.archivedPending?.count ?? null } };
 }
 
 /** Keeps `hostId`'s whole list (a peek or a kept list is never kept), at most every 10 s. */
@@ -90,7 +108,7 @@ export function saveSidebar(hostId: string, snapshot: SidebarSnapshot): void {
     save.at = Date.now();
     // Claude diagnostics (r295) describe a live connection: never kept across a restart.
     const { retired: _retired, partial: _partial, ...kept } = withoutClaudeDiagnostics(next);
-    void run("readwrite", (store) => { store.put({ hostId, identity, savedAt: save.at, snapshot: { ...kept, retired: [] } } satisfies Entry); });
+    void run("readwrite", (store) => { store.put({ hostId, identity, savedAt: save.at, snapshot: { ...kept, active: kept.active.map(withoutText), retired: [] } } satisfies Entry); });
   };
   const wait = save.at + SAVE_EVERY_MS - Date.now();
   if (wait <= 0) write();

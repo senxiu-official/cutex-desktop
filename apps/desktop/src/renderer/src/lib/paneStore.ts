@@ -176,6 +176,20 @@ function settleRestore(s: AppNow): void {
   });
 }
 
+/**
+ * The restored agent's bootstrap starts as soon as its host is connected and its features are known (load speed
+ * #4): its open (settleRestore) waits for the host's agent list; its read need not.
+ */
+function prefetchRestore(s: AppNow): void {
+  const restore = usePanes.getState().restore;
+  if (!restore || s.selectedId) return;
+  // Not inside a host notification's delivery (preload refuses daemon calls then; see settleRestore).
+  queueMicrotask(() => {
+    const now = useApp.getState();
+    if (!now.selectedId && usePanes.getState().restore === restore) now.prefetchAgent(restore.sessionId, restore.hostId);
+  });
+}
+
 /** The windows whose layout follows the store (startPaneSync). */
 const started = new Set<WindowKey>();
 /** A pane focus is moving `view` itself (selectPane): the view change is not a page open / close. */
@@ -221,6 +235,7 @@ export function startPaneSync(key: WindowKey = MAIN_WINDOW): () => void {
         // At start the selection is empty while the restored agent waits for its host's list.
         if (s.selectedId || !usePanes.getState().restore) setLayout(followSelection(usePanes.getState().layout, s, Date.now()));
       }
+      if (active && (entered || s.featuresKnown !== prev.featuresKnown || s.daemon !== prev.daemon || s.byHost !== prev.byHost)) prefetchRestore(s);
       if (entered || s.sidebar !== prev.sidebar || s.byHost !== prev.byHost) {
         if (active) settleRestore(s);
         // Agents deleted meanwhile (their host's list no longer has them) leave their pane.

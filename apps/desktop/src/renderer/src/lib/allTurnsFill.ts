@@ -6,11 +6,16 @@
 // nothing moves under the owner. Whatever needs the whole history finishes the fill at once first: a jump to a turn
 // (Timeline's focus request widens the window) or a selection in the timeline (select all, a drag; then copy has every
 // turn). Reaching 「显示更早的回合」 at the top while filling adds the next batch at once.
+// Every setting opens this way (load speed #1, 2026-12-09): a 30-turn window took one ~450 ms task to draw on every
+// switch and at start. The newest FIRST_TURNS turns are drawn at once; the rest of the setting's window (or every turn
+// under 「全部」) follows in the same idle batches.
 import { startTransition, useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { flushSync } from "react-dom";
 
-/** Turns drawn at once when 「全部」 opens a conversation. */
-export const ALL_FIRST_TURNS = 30;
+/** Turns drawn at once when a conversation opens (the rest of its window follows in batches). */
+export const FIRST_TURNS = 8;
+/** 「全部」 opens the same way. */
+export const ALL_FIRST_TURNS = FIRST_TURNS;
 /** Turns each background batch adds. */
 export const FILL_BATCH = 12;
 /** Batches wait this long after the owner's last scroll, key or press (ms). */
@@ -21,11 +26,11 @@ export interface TurnLimit {
   limit: number;
   /** A window for a jump (not anchored: the jump scrolls by itself). */
   setLimit: (limit: number) => void;
-  /** 「全部」 still adding earlier turns. */
+  /** Still adding earlier turns (up to the setting's window, or every turn under 「全部」). */
   filling: boolean;
   /** 「显示更早的回合」 (the row reached, or its button): one more window of turns, or the next batch while filling. */
   showEarlier: () => void;
-  /** Every turn now, e.g. before a selection is copied. */
+  /** The whole window now (every turn under 「全部」), e.g. before a selection is copied. */
   finishFill: () => void;
   /** The next window change keeps the row being read in place (components/PrependSnapshot). */
   anchorNext: MutableRefObject<boolean>;
@@ -42,14 +47,20 @@ interface Options {
   loading: boolean;
   /** The owner window (multi-window): its idle callbacks and its document's selection. */
   win: Window;
+  /** Turns to open with instead of FIRST_TURNS (the screen it was left on, lib/lastScreen); read when it opens. */
+  openWith?: () => number | null;
 }
 
-/** The render window of a timeline, growing to every turn in the background under 「全部」. */
-export function useTurnLimit({ sessionId, timelineTurns, turnCount, added, loading, win }: Options): TurnLimit {
+/** The render window of a timeline: the newest turns first, growing in the background to the setting's window (every
+ *  turn under 「全部」). */
+export function useTurnLimit({ sessionId, timelineTurns, turnCount, added, loading, win, openWith }: Options): TurnLimit {
   const all = timelineTurns <= 0;
-  const initial = all ? ALL_FIRST_TURNS : timelineTurns;
+  const usual = all ? FIRST_TURNS : Math.min(timelineTurns, FIRST_TURNS);
+  const initial = () => openWith?.() ?? usual;
   const [limit, setLimitState] = useState(initial);
   const anchorNext = useRef(false);
+  const shown = useRef(limit);
+  shown.current = limit;
   const lastInput = useRef(Number.NEGATIVE_INFINITY);
   // Another agent in this timeline, or the setting changed: the window starts again in this very render. Reset in an
   // effect, the first render kept the last agent's window — all of a filled history at once if this one was loaded.
@@ -57,23 +68,25 @@ export function useTurnLimit({ sessionId, timelineTurns, turnCount, added, loadi
   const key = `${sessionId}|${timelineTurns}`;
   if (shownFor !== key) {
     setShownFor(key);
-    setLimitState(initial);
+    setLimitState(initial());
     anchorNext.current = false;
   }
-  const filling = all && limit > 0;
+  // Under a number: filling until the window holds the setting's turns (or every loaded one); a jump or a
+  // 「显示更早」 past it ends the fill too.
+  const filling = all ? limit > 0 : limit < timelineTurns;
   const setLimit = useCallback((n: number) => {
     anchorNext.current = false;
     setLimitState(n);
   }, []);
   const finishFill = useCallback(() => {
     anchorNext.current = true;
-    flushSync(() => setLimitState(0));
-  }, []);
+    flushSync(() => setLimitState((n) => (all ? 0 : Math.max(n, timelineTurns))));
+  }, [all, timelineTurns]);
   useEffect(() => {
     // No turn yet (the first page is on its way, or nothing was said): nothing to add.
     if (!filling || loading || turnCount === 0) return;
     if (limit + added >= turnCount) {
-      setLimitState(0);
+      setLimitState(all ? 0 : timelineTurns);
       return;
     }
     // A batch's commit and the frame after it take ~45 ms each (the new rows' style and layout; paint offsets of the
@@ -88,7 +101,7 @@ export function useTurnLimit({ sessionId, timelineTurns, turnCount, added, loadi
         return;
       }
       anchorNext.current = true;
-      startTransition(() => setLimitState((n) => (n > 0 ? n + FILL_BATCH : n)));
+      startTransition(() => setLimitState((n) => grow(n, all, timelineTurns)));
     };
     const schedule = () => {
       timer = undefined;
@@ -100,7 +113,7 @@ export function useTurnLimit({ sessionId, timelineTurns, turnCount, added, loadi
       if (idle !== undefined) win.cancelIdleCallback(idle);
       if (timer !== undefined) win.clearTimeout(timer);
     };
-  }, [filling, loading, limit, added, turnCount, win]);
+  }, [filling, loading, limit, added, turnCount, win, all, timelineTurns]);
   // The owner's input while filling (capture: any scroller, the composer; a drag of a scrollbar thumb). Not scroll
   // events: the timeline scrolls by itself too (staying at the bottom as a batch lands).
   useEffect(() => {
@@ -135,8 +148,20 @@ export function useTurnLimit({ sessionId, timelineTurns, turnCount, added, loadi
     anchorNext.current = true;
     // 「全部」 still filling: the next batch now (EarlierTurnsRow asks again while it stays in view). Not every turn
     // at once: reaching the top during the fill would stop the page for the whole history (~1.5 s at 400 turns).
-    if (all) setLimitState((n) => (n > 0 ? n + FILL_BATCH : n));
+    // While filling, as a transition: a short opening screen (lib/lastScreen) has the row in view before it settles
+    // at the bottom, and its synchronous batches held the first frame back until the whole window was drawn.
+    if (all) startTransition(() => setLimitState((n) => (n > 0 ? n + FILL_BATCH : n)));
+    else if (shown.current < timelineTurns) startTransition(() => setLimitState((n) => (n < timelineTurns ? grow(n, all, timelineTurns) : n)));
     else setLimitState((n) => n + timelineTurns);
   }, [all, timelineTurns]);
   return { limit, setLimit, filling, showEarlier, finishFill, anchorNext };
+}
+
+/** The next batch: FILL_BATCH more turns (at least up to FIRST_TURNS + FILL_BATCH), up to the setting's window (no cap under 「全部」, where 0 means every turn). */
+function grow(n: number, all: boolean, timelineTurns: number): number {
+  // A short opening (the screen it was left on, lib/lastScreen) catches up with the usual first step in one batch:
+  // the same number of idle batches as opening with FIRST_TURNS.
+  const next = Math.max(n + FILL_BATCH, FIRST_TURNS + FILL_BATCH);
+  if (all) return n > 0 ? next : n;
+  return Math.min(timelineTurns, next);
 }

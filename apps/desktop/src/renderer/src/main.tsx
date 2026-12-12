@@ -29,6 +29,8 @@ import { installAnimationPhase } from "./lib/animationPhase";
 import { installLoopPause } from "./lib/loopPause";
 import { installPerfMode } from "./lib/perfMode";
 import { startAppModules } from "./modules/app";
+import { provideDelegationContext } from "./lib/delegationContext";
+import { DelegationContextSlot } from "./components/DelegationContextSlot";
 import { MODULES } from "./modules/registry";
 import { startDevModules } from "./modules/devModules";
 import { startModulePacks } from "./modules/packs";
@@ -70,6 +72,8 @@ followMemberSettings();
 void startLocaleReady.then(() => {
   // Built-in modules (docs/desktop-modules.md): gated on the active host, before the first render.
   const moduleHost = startAppModules(MODULES);
+  // The delegation card's module lines (delegation.context, §34): the card itself does not import the module host.
+  provideDelegationContext(DelegationContextSlot);
   // Signed first-party module packs (§23): a verified newer pack replaces its bundled copy once loaded.
   startModulePacks(moduleHost, moduleHost.modules, BUNDLED_PACK_VERSIONS, bridge.modulePacks);
   // Developer mode (§30.5): modules loaded from a folder, replaced as they are rebuilt.

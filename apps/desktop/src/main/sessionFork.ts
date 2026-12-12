@@ -1,6 +1,21 @@
 import type { CutexClient } from "@cutex-desktop/cutex-client";
 import type { SessionForkPreview, SessionForkPreviewRequest, SessionForkRequest, SessionForkResult } from "../shared/sessionFork";
 import { readForkWarnings } from "../shared/sessionFork";
+import { managedWorktreeField } from "@cutex-desktop/cutex-client/worktrees";
+
+/** A renderer-held operation ID (UUID-like): kept across retries; anything else is refused rather than replaced. */
+export function requestIdOf(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(value)) throw new Error("invalid request id");
+  return value;
+}
+/** The worktree field as sent (a full committed object ID only). */
+export function worktreeOf(value: unknown): { baseSha: string } | undefined {
+  if (value === undefined) return undefined;
+  const field = managedWorktreeField((value as { baseSha?: unknown } | null)?.baseSha);
+  if (!field) throw new Error("worktree_invalid_base: the base must be a full committed object ID");
+  return field;
+}
 export function forkPreview(client: Pick<CutexClient, "request">, sessionId: string, input: SessionForkPreviewRequest = {}): Promise<SessionForkPreview> {
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/.test(sessionId)) throw new Error("invalid fork source");
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(k => !["afterTurnId", "profile"].includes(k))) throw new Error("invalid fork preview request");
@@ -18,6 +33,8 @@ export function forkPreview(client: Pick<CutexClient, "request">, sessionId: str
 export function forkRequestParams(request: SessionForkRequest): Record<string, unknown> {
   const params: Record<string, unknown> = { afterTurnId: request.afterTurnId ?? null };
   if (request.name?.trim()) params.name = request.name.trim();
+  const worktree = worktreeOf(request.worktree);
+  if (worktree) params.worktree = worktree;
   if (request.profile !== undefined) {
     if (typeof request.profile !== "string" || !request.profile.trim() || request.profile !== request.profile.trim() || request.profile.length > 200 || /[\p{Cc}]/u.test(request.profile)) throw new Error("invalid fork profile");
     params.profile = request.profile;

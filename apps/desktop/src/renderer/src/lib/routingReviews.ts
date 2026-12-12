@@ -87,7 +87,8 @@ export function endRoutingWrite(host: string, project: string): void {
 }
 
 /** The current full record authorizes the write; references and compact rows never provide CAS. */
-export async function decideRoutingReviewOn(host: string, shown: UpgradeApprovalRead, decision: ApprovalDecision): Promise<void> {
+/** `agenda`: a routing field's choice, sent inside 批准 (project-agendas-v1); resolves with the host's result (`rawResult`). */
+export async function decideRoutingReviewOn(host: string, shown: UpgradeApprovalRead, decision: ApprovalDecision, agenda?: { agenda: string; expectedBindingRevision?: number }): Promise<unknown> {
   const entity = `approval:${shown.id}`, scope = routingActionScope(host, shown.projectId, entity);
   if (!beginRoutingWrite(host, shown.projectId, entity)) throw Error("routing_not_authorized");
   const current = captureHostAction(host), access = authority(host);
@@ -97,13 +98,15 @@ export async function decideRoutingReviewOn(host: string, shown: UpgradeApproval
     if (!current() || access !== authority(host) || !permitted(host)) throw Error("context_changed");
     if (latest.state !== "pending" || !latest.allowedActions[decision] || latest.revision !== shown.revision || latest.requestDigest !== shown.requestDigest ||
         latest.delegationRef.hostId !== shown.delegationRef.hostId || latest.delegationRef.id !== shown.delegationRef.id) throw Error("approval_changed");
-    action = { kind: "decision", actionId: crypto.randomUUID(), approvalId: latest.id, decision, expectedDigest: latest.requestDigest, expectedRevision: latest.revision, decisionNote: null };
+    action = { kind: "decision", actionId: crypto.randomUUID(), approvalId: latest.id, decision, expectedDigest: latest.requestDigest, expectedRevision: latest.revision, decisionNote: null,
+      ...(agenda && decision === "approve" ? { agenda: agenda.agenda, ...(agenda.expectedBindingRevision !== undefined ? { expectedBindingRevision: agenda.expectedBindingRevision } : {}) } : {}) };
     unresolved.set(scope, action);
     const result = await hostApi(host).delegationUpgradeAction(latest.projectId, action);
     if (!current() || access !== authority(host)) throw Error("context_changed");
     if (isConfirmedUpgradeResult(result, action)) unresolved.delete(scope, action.actionId);
     else if (isKnownNoneUpgradeResult(result, action)) { unresolved.delete(scope, action.actionId); throw Error("action_not_applied"); }
     else throw Error("outcome_unknown");
+    return result;
   } catch (error) {
     if (action && isUpgradePreconditionFailure(error)) unresolved.delete(scope, action.actionId);
     throw error;

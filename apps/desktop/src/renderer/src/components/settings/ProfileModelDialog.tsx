@@ -1,3 +1,4 @@
+import { modalitiesAllowImages } from "../../lib/modelModalities";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -246,7 +247,7 @@ export function ProfileModelDialog({ model, profile, view, variant = false, cata
         </SettingRow>
         <SettingRow source="host" agents="next" label={t("agent-config.profile.vision")}>
           <Toggle
-            checked={(draft.inputModalities ?? []).includes("image")}
+            checked={modalitiesAllowImages(draft.inputModalities)}
             onChange={(v) => setDraft({ ...draft, inputModalities: v ? ["text", "image"] : ["text"] })}
           />
         </SettingRow>

@@ -1,0 +1,131 @@
+// 时间线条目全览: cutex's own tools that had no row of their own (owner 2026-12-09: 「用了 pa_project_activity_read」,
+// 「调用工具 agent_resume」). One light row per call (lib/cutexToolRows → TaskToolRow verb "cutex"): the words with the
+// agent through Who, the project by its display name, a service / workflow by name; a result word only when the call
+// failed; the raw arguments and result on expand. In a personal assistant's chat the same words join the line between
+// bubbles. An unknown future tool keeps the generic row with its raw name.
+import { agent, cutex, type GalleryCase } from "../types";
+
+const refusal = (status: string, code: string, detail: string) => ({ ok: false, status, code, detail });
+const ref = (projectId: string) => ({ instanceId: "inst-local", projectId });
+const RENDERER = "conversation.agentTools → AgentToolRow → TaskToolRow（lib/cutexToolRows）";
+
+export const CUTEX_TOOL_CASES: GalleryCase[] = [
+  {
+    id: "cutex-tools-members",
+    group: "cutex",
+    kind: "主管管理工具 agent_pause / agent_resume / member_settings / member_replace / agent_restore / agent_name_history / profile_list",
+    state: "完成",
+    renderer: RENDERER,
+    note: "动词 + 对象（Who 显示名）；展开看原始参数和结果。",
+    items: [
+      cutex("ct-m-1", "agent_pause", { target: "Mika" }, { ok: true, target: "mika", name: "Mika", agentPause: { paused: true }, changed: true }),
+      cutex("ct-m-2", "agent_resume", { target: "Mika" }, { ok: true, target: "mika", name: "Mika", agentPause: null, changed: true }),
+      cutex("ct-m-3", "member_settings", { target: "Kai", scope: "桌面端 UI 与文案" }, { ok: true, state: "applied", actionId: "act-ms-1", targetSessionId: "kai", effectiveWhen: "now" }),
+      cutex("ct-m-4", "member_settings", { target: "Kai", model: "gpt-5.5", reasoning: "high" }, { ok: true, state: "pending", actionId: "act-ms-2", targetSessionId: "kai", effectiveWhen: "nextTurn" }),
+      cutex("ct-m-5", "member_replace", { predecessor_cutex_session_id: "Alden", policy: "close_after_ready", successor: { name: "Alden-2" } }, { schema: "cutex.member-action.v1", action_id: "act-mr-1", outcome: { status: "complete" } }),
+      cutex("ct-m-6", "agent_restore", { cutex_session_id: "Kai" }, { ok: true, action_id: "act-ar-1", status: "completed", outcomeUnknown: false }),
+      cutex("ct-m-7", "agent_name_history", { target: "Mika" }, { ok: true, cutexSessionId: "mika", currentName: "Mika", events: [], next: null }),
+      cutex("ct-m-8", "profile_list", {}, { observedAt: "2026-12-09T01:00:00Z", data: [{ id: "p-sol", name: "Sol" }, { id: "p-astra", name: "Astra" }], nextCursor: null }),
+    ],
+  },
+  {
+    id: "cutex-tools-refused",
+    group: "cutex",
+    kind: "主管管理工具 agent_pause",
+    state: "被拒绝（ok:false）",
+    renderer: RENDERER,
+    note: "失败时才有结果词：行尾是「code: detail」。",
+    items: [
+      cutex("ct-r-1", "agent_pause", { target: "Kai" }, refusal("no_write", "not_in_project", "Kai is not a member of your project")),
+    ],
+  },
+  {
+    id: "cutex-tools-delegations",
+    group: "cutex",
+    kind: "委托工具 delegation_notices_read / delegation_deliver / delegation_routing / director_* 审核",
+    state: "完成",
+    renderer: RENDERER,
+    items: [
+      cutex("ct-d-1", "delegation_notices_read", { all: true }, { ok: true, marked: 3, delivery_ids: ["dv-1", "dv-2", "dv-3"] }),
+      cutex("ct-d-2", "delegation_deliver", { delegation: "delegation-5fa1c2d8", text: "测试补好了，16/16 通过。" }, { ok: true, ask_id: "delegation-5fa1c2d8", state: "answered" }),
+      cutex("ct-d-3", "delegation_routing", { operation: "read", project_id: "desktop" }, { ok: true, policy: { member_mode: "approvalRequired" } }),
+      cutex("ct-d-4", "delegation_routing", { operation: "update_policy", project_id: "desktop", member_mode: "open" }, { ok: true, policy: { member_mode: "open" } }),
+      cutex("ct-d-5", "director_start_read", { review_id: "rv-start-1" }, { reviewId: "rv-start-1", content: "……", offset: 0, nextCursor: null }),
+      cutex("ct-d-6", "director_start_review", { review_id: "rv-start-1", decision: "accept", expected_revision: 1, expected_epoch: 1 }, { ok: true }),
+      cutex("ct-d-7", "director_handover_review", { review_id: "rv-ho-1", decision: "discard", expected_revision: 2, expected_epoch: 1 }, { ok: true }),
+      cutex("ct-d-8", "director_request_stop_ack", { requestId: "dr-photos", stopOutcome: "stopped", detail: "已停下" }, { id: "dr-photos", state: "cancelled" }),
+      cutex("ct-d-9", "director_contact_receipt", { requestId: "pc-12" }, { receipt: { state: "replied" }, reply: "好的" }),
+    ],
+  },
+  {
+    id: "cutex-tools-work",
+    group: "cutex",
+    kind: "成果、授权、工作流、闹钟 artifact_list / mention_grant_* / workflow_* / alarm_* / schedule_list / owner_pins",
+    state: "完成",
+    renderer: RENDERER,
+    items: [
+      cutex("ct-w-1", "artifact_list", { scope: "project", q: "发布说明" }, { ok: true, items: [] }),
+      cutex("ct-w-2", "mention_grant_list", {}, { items: [], next_cursor: null }),
+      cutex("ct-w-3", "mention_grant_reshare", { parent_id: "gr-1", target: { host_id: "mock", session_id: "kai" }, project_id: "desktop" }, { grant_id: "gr-2", parent_id: "gr-1", state: "active" }),
+      cutex("ct-w-4", "workflow_start", { name: "多主机回归", script: "…" }, { ok: true, run_id: "wr-7", state: "awaitingApproval" }),
+      cutex("ct-w-5", "workflow_read", { run_id: "wr-7" }, { ok: true, run_id: "wr-7", name: "多主机回归", state: "running" }),
+      cutex("ct-w-6", "workflow_list", { state: "open" }, { ok: true, runs: [] }),
+      cutex("ct-w-7", "workflow_stop", { run_id: "wr-7" }, { ok: true, run_id: "wr-7", state: "stopping" }),
+      cutex("ct-w-8", "alarm_list", {}, []),
+      cutex("ct-w-9", "alarm_cancel", { alarm_id: "al-3" }, { alarm_id: "al-3", message: "检查 r325 套件", state: "cancelled" }),
+      cutex("ct-w-10", "schedule_list", {}, { data: [], nextCursor: null }),
+      cutex("ct-w-11", "owner_pins", { state: "open" }, { ok: true, pins: [] }),
+    ],
+  },
+  {
+    id: "cutex-tools-services",
+    group: "cutex",
+    kind: "服务与其他 service_* / web_search / registered_mcp / browser_identities",
+    state: "完成",
+    renderer: RENDERER,
+    items: [
+      cutex("ct-s-1", "service_register", { slug: "gallery", display_name: "时间线全览", port: 5248 }, { ok: true, created: true, service: { slug: "gallery", displayName: "时间线全览" } }),
+      cutex("ct-s-2", "service_restart", { slug: "gallery", reason: "改了端口" }, { ok: true, slug: "gallery", restartRequested: true, service: { slug: "gallery", displayName: "时间线全览" } }),
+      cutex("ct-s-2b", "service_update", { slug: "gallery", display_name: "时间线全览", lifetime: "persistent" }, { ok: true, service: { slug: "gallery", displayName: "时间线全览" } }),
+      cutex("ct-s-2c", "service_stop", { slug: "gallery" }, { ok: true, slug: "gallery", stopped: true }),
+      cutex("ct-s-2d", "service_unregister", { slug: "old-preview" }, { ok: true, slug: "old-preview", removed: true }),
+      cutex("ct-s-3", "service_touch", { slug: "gallery" }, { ok: true, slug: "gallery" }),
+      cutex("ct-s-4", "service_list", { mine: true }, { ok: true, services: [] }),
+      cutex("ct-s-5", "web_search", { query: "Electron offscreen capturePage" }, { ok: true, answer: "…" }),
+      cutex("ct-s-6", "registered_mcp", { operation: "set", targetSessionId: "Kai", serviceId: "anu-outlook", enabled: true, expectedRevision: 2 }, { ok: true, action_id: "act-rm-1" }),
+      cutex("ct-s-7", "browser_identities", {}, { kind: "identities.list", identities: [] }),
+    ],
+  },
+  {
+    id: "cutex-tools-pa",
+    group: "cutex",
+    kind: "个人助理工具 pa_project_activity_read / pa_director_runtime / pa_standalone_* / pa_profile_* / pa_reset_credit_*",
+    state: "完成（一个项目读不到）",
+    renderer: RENDERER,
+    note: "个人助理的对话里，这些步骤在气泡之间那一行用同样的说法（「查看了 cutex-E 的动态」，不是「用了 pa_project_activity_read」）。",
+    items: [
+      agent("ct-p-a0", "我先看看两个项目的动态。"),
+      cutex("ct-p-1", "pa_project_activity_read", { items: [{ projectRef: ref("desktop") }] }, { version: 1, items: [{ projectRef: ref("desktop"), state: "active" }] }),
+      cutex("ct-p-2", "pa_project_activity_read", { items: [{ projectRef: ref("desktop") }, { projectRef: ref("waveline") }] }, { version: 1, items: [{ projectRef: ref("desktop"), state: "quiet" }, { projectRef: ref("waveline"), error: "outsideScope" }] }),
+      cutex("ct-p-3", "pa_director_runtime", { projectRef: ref("waveline"), change: "online", actionId: "pa-dr-1" }, { outcome: { status: "complete" } }),
+      cutex("ct-p-4", "pa_standalone_search", { filter: { query: "relay" } }, { agents: [], nextCursor: null, scope: "local" }),
+      cutex("ct-p-4b", "pa_standalone_preview", { targets: [{ instanceId: "inst-local", sessionId: "kai" }], operation: "archive" }, { instanceId: "inst-local", operation: "archive", items: [] }),
+      cutex("ct-p-5", "pa_standalone_archive", { target: { instanceId: "inst-local", sessionId: "kai" }, operation: "archive", actionId: "pa-sa-1" }, { actionId: "pa-sa-1", complete: true }),
+      cutex("ct-p-6", "pa_standalone_batch", { targets: [{ target: { instanceId: "inst-local", sessionId: "a1" } }, { target: { instanceId: "inst-local", sessionId: "a2" } }], operation: "archive", actionId: "pa-sb-1" }, { ok: false, status: "approval_required", code: "approval_required", approval_id: "apr-sb-1", detail: "Waiting for the owner." }),
+      cutex("ct-p-7", "pa_profile_quota", { profileId: "p-sol" }, { profileId: "p-sol", profileName: "Sol", windows: [] }),
+      cutex("ct-p-7b", "pa_profile_suggest", { profileId: "p-sol" }, { currentProfileId: "p-sol", suggestion: { profileId: "p-astra", profileName: "Astra" } }),
+      cutex("ct-p-7c", "pa_reset_credit_list", { profileId: "p-sol" }, { profileId: "p-sol", profileName: "Sol", credits: [] }),
+      cutex("ct-p-8", "pa_reset_credit_request", { profileId: "p-sol", creditId: "cr-1", actionId: "pa-rc-1" }, { actionId: "pa-rc-1", approvalId: "apr-rc-1", state: "ownerExecution" }),
+      agent("ct-p-a1", "桌面项目这会儿很安静；waveline 不在我的授权范围里。"),
+    ],
+  },
+  {
+    id: "cutex-tools-unknown",
+    group: "cutex",
+    kind: "未来的 cutex 工具（未收录）",
+    state: "完成",
+    renderer: "PlainToolRow（调用工具 + 原始工具名）",
+    note: "表里没有的工具保持通用行，显示原始工具名。",
+    items: [cutex("ct-u-1", "fleet_rebalance", { pool: "sol" }, { ok: true })],
+  },
+];

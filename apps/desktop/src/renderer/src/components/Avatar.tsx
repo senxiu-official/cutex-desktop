@@ -46,12 +46,15 @@ import { headwearBox, headwearFor, headwearSources, useSeasonalHeadwear, type He
  *
  * `status` (docs/design/040 §3.1, lib/avatarStatus): what the agent is doing, drawn here the same at every
  * site — the running ring, the corner badge (需要你 / ? / ! / unread; a dot under 24 px), the presence dot
- * (online green, unknown hollow) and grey when offline. The badge and dot cut into the avatar with a
+ * (online green, unknown hollow) and, offline / unknown, a faded face. The badge and dot cut into the avatar with a
  * 2 px edge in `--avatar-cut` (default the card background; a site on another surface sets it).
- * The frame (owner 2026-11-01): every round face — picture, emoji, letter — is clipped to its circle with a 1 px outline in
- * the agent's provider colour (lib/avatarThemes providerTint, `--prov-*`; a neutral hairline when the agent is unknown),
- * idle and busy alike: the running ring sits outside it, so a status change never moves, resizes or re-crops the face.
- * The letter tile keeps its shape and gets the same outline (stronger: it is the tile's only colour). 头像底色 (UiPrefs.avatarTint) only decides what is behind a
+ * The frame (owner 2026-11-01; 2026-12-10 option 甲): every round face — picture, emoji, letter — is clipped to its circle
+ * with an outline in the agent's provider colour (lib/avatarThemes providerTint, `--prov-*`; a neutral hairline when the
+ * agent is unknown): 1.5 px from 24 px up, 1 px below, in every state. The model colour is never greyed: status is told by
+ * brightness, shape and motion instead — offline fades the face (letters / picture / emoji) to 30 % on a hollow
+ * background, unknown (连接中) to 45 % with the hollow dot, and the running ring sits 2 px further out (1 px under 24 px)
+ * so it reads as a second ring even when the accent and the model colour are alike. A status change never moves, resizes
+ * or re-crops the face. The letter tile keeps its shape and gets the same outline. 头像底色 (UiPrefs.avatarTint) only decides what is behind a
  * picture: nothing (无) or a 16 % backdrop of the provider colour (按模型) — the outline is the same, never doubled.
  * `cutout` (the desktop's agent tiles, owner 2026-10-24: 「不要框，png 没背景」): a picture is drawn whole in the
  * box the caller sizes (size only picks the picture resolution) — not clipped to a circle, no edge, no tint, no
@@ -110,10 +113,17 @@ export function Avatar({ name, color, avatar, avatarMode: draftMode, picture, si
   const base = avatarColor(avatar) ?? color ?? look?.color ?? hashColor(name);
   // A cut-out avatar without a picture: the round face at half the box (a 96 px circle would outweigh the portraits).
   if (cutout && !shown) size = Math.round(size / 2);
-  // The frame's outline (see above): the provider colour, softer under 24 px so a 16–20 px row avatar stays a hairline.
+  // The frame's outline (see above): the provider colour, 1.5 px (1 px under 24 px), the same in every state.
   const tint = look ? (look.tint ?? look.family) : (hinted?.tint ?? null);
   const prov = `var(--prov-${tint ?? "other"})`;
-  const edge = tint ? `color-mix(in oklab, ${prov} ${size < 24 ? 55 : 70}%, transparent)` : "color-mix(in oklab, var(--fg) 12%, transparent)";
+  const small = size < 24;
+  const edge = tint ? `inset 0 0 0 ${small ? 1 : 1.5}px ${prov}` : "inset 0 0 0 1px color-mix(in oklab, var(--fg) 12%, transparent)";
+  // Offline / unknown (option 甲): the face fades, the frame stays; offline drops the face's background (hollow).
+  const presence = status?.presence ?? null;
+  const fade = presence === "offline" ? FADE_OFFLINE : presence === "unknown" ? FADE_UNKNOWN : null;
+  const hollow = presence === "offline";
+  // The running ring's extra distance from the frame (2 px; 1 px under 24 px).
+  const ringGap = small ? 1 : 2;
   const defaultAvatar = !dot && seed && style.kind === "emoji" ? pickStyleAvatar(style, index, look?.family ?? null, seed, worn) : null;
   const glyph = dot || shown ? null : avatar?.kind === "emoji" ? avatar.value : planned?.kind === "emoji" ? planned.value : seed && style.kind !== "letter" ? (defaultAvatar?.value ?? themedEmoji(seed, look?.themes).glyph) : null;
   // An agent with no face to show: its letter tile (see above); people (no seed, no `agent`) keep the round letter on their colour.
@@ -132,37 +142,39 @@ export function Avatar({ name, color, avatar, avatarMode: draftMode, picture, si
     const d = letterTileSize(size);
     const radius = letterTileRadius(d);
     const label = letterTileText(initial, d);
-    const frame = tint ? `color-mix(in oklab, ${prov} 85%, transparent)` : edge;
     face = (
       <div className="flex shrink-0 items-center justify-center" style={{ width: size, height: size }} data-avatar={dot ? "dot" : "letter"} aria-hidden>
         <span
           data-minor-tile=""
           className="relative flex items-center justify-center font-semibold leading-none whitespace-nowrap"
           data-avatar-frame={tint}
-          style={{ width: d, height: d, borderRadius: radius, fontSize: label.fontSize, letterSpacing: label.letterSpacing, background: "var(--surface)", color: "color-mix(in oklab, var(--fg) 84%, var(--surface))", boxShadow: `inset 0 0 0 1px ${frame}` }}
+          data-avatar-fade={fade ?? undefined}
+          style={{ width: d, height: d, borderRadius: radius, fontSize: label.fontSize, letterSpacing: label.letterSpacing, background: hollow ? "transparent" : "var(--surface)", color: fade ? `color-mix(in oklab, var(--fg) ${Math.round(84 * fade)}%, transparent)` : "color-mix(in oklab, var(--fg) 84%, var(--surface))", boxShadow: edge }}
         >
           {label.text}
-          {status?.running && <span className="agent-ring-tile" style={{ borderRadius: radius + 2, animationPlayState: status.runningPaused ? "paused" : undefined }} data-running-paused={status.runningPaused ? "" : undefined} aria-hidden />}
+          {status?.running && <span className="agent-ring-tile" style={{ inset: -(2 + ringGap), borderRadius: radius + 2 + ringGap, animationPlayState: status.runningPaused ? "paused" : undefined }} data-running-paused={status.runningPaused ? "" : undefined} aria-hidden />}
         </span>
       </div>
     );
   } else {
     // 头像底色 = 按模型 puts a picture on its provider colour; otherwise the picture is as it is (no Profile colour behind it).
     const tinted = !!shown && avatarTint === "provider" && !!look;
+    const content = shown ? <img src={shown} alt="" draggable={false} width={size} height={size} className={`h-full w-full ${packPicture ? "object-contain" : "object-cover"}`} onError={() => setBroken(pictureUrl)} /> : glyph ? <EmojiGlyph glyph={glyph} size={Math.round(size * 0.64)} /> : initial;
     face = (
       <div
         className="relative flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-semibold text-white"
-        style={{ width: size, height: size, fontSize: size * 0.45, background: shown ? (tinted ? `color-mix(in oklab, ${prov} 16%, var(--bg))` : "transparent") : glyph ? emojiTint(base) : base }}
+        style={{ width: size, height: size, fontSize: size * 0.45, background: hollow || (shown && !tinted) ? "transparent" : shown ? `color-mix(in oklab, ${prov} 16%, var(--bg))` : glyph ? emojiTint(base) : base, color: hollow && !shown && !glyph ? base : undefined }}
         data-avatar={shown ? "picture" : glyph ? "emoji" : "letter"}
         data-avatar-frame={tint}
         data-avatar-tint={tinted ? tint : undefined}
+        data-avatar-fade={fade ?? undefined}
         aria-hidden
       >
         {/* The box is reserved before the picture loads (`width`/`height` on top of the fixed px face div), so a
             loading portrait, its letter / emoji stand-in and a swap between them never move the row around it. */}
-        {shown ? <img src={shown} alt="" draggable={false} width={size} height={size} className={`h-full w-full ${packPicture ? "object-contain" : "object-cover"}`} onError={() => setBroken(pictureUrl)} /> : glyph ? <EmojiGlyph glyph={glyph} size={Math.round(size * 0.64)} /> : initial}
+        {fade ? <span data-avatar-content="" className="flex h-full w-full items-center justify-center" style={{ opacity: fade }}>{content}</span> : content}
         {/* The frame's outline, over the picture so a pale one doesn't melt into the card. */}
-        <span data-avatar-edge="" className="pointer-events-none absolute inset-0 rounded-full" style={{ boxShadow: `inset 0 0 0 1px ${edge}` }} />
+        <span data-avatar-edge="" className="pointer-events-none absolute inset-0 rounded-full" style={{ boxShadow: edge }} />
       </div>
     );
   }
@@ -175,10 +187,14 @@ export function Avatar({ name, color, avatar, avatarMode: draftMode, picture, si
   const projectMark = directed ? { text: projectMarkText(directedIcon, directed.mark), color: directed.color, icon: directedIcon?.kind === "icon" ? directedIcon : null } : null;
   const mark = marked ? avatarMark(projectMark, look?.badge ? { text: look.badge.text, color: badgeColor(look.badge.tint) } : null) : null;
   const hat = dot || cutout || !look ? null : headwearFor(directorHeadwear, look, size, { operators: operatorHeadwear, seasonal: festival });
-  if (hat) face = <HeadwearFrame size={size} style={hat}>{face}</HeadwearFrame>;
+  if (hat) face = <HeadwearFrame size={size} style={hat} fade={fade}>{face}</HeadwearFrame>;
   if (!status || (!status.running && !status.badge && !status.presence)) return mark?.text ? <AvatarMarkFrame size={size} mark={mark}>{face}</AvatarMarkFrame> : face;
-  return <AvatarStatusFrame size={size} status={status} minorDot={tile} mark={mark?.text ? mark : null}>{face}</AvatarStatusFrame>;
+  return <AvatarStatusFrame size={size} status={status} minorDot={tile} ringGap={ringGap} mark={mark?.text ? mark : null}>{face}</AvatarStatusFrame>;
 }
+
+/** How far an offline / unknown (连接中) face fades (option 甲, owner 2026-12-10); its frame keeps the model colour. */
+const FADE_OFFLINE = 0.3;
+const FADE_UNKNOWN = 0.45;
 
 const BADGE_TONE: Record<AvatarBadgeTone, { background: string; color: string }> = {
   attention: { background: "var(--attention)", color: "var(--on-attention)" },
@@ -189,13 +205,13 @@ const BADGE_TONE: Record<AvatarBadgeTone, { background: string; color: string }>
 type DirectorMark = AvatarMark;
 
 /** The face with the Director's headwear over it (lib/directorHeadwear: the owner's fit, relative to the diameter). */
-function HeadwearFrame({ size, style, children }: { size: number; style: HeadwearPicture; children: ReactNode }) {
+function HeadwearFrame({ size, style, fade, children }: { size: number; style: HeadwearPicture; fade?: number | null; children: ReactNode }) {
   const box = headwearBox(style, size);
   const { src, srcSet } = headwearSources(style);
   return (
     <span className="relative inline-flex shrink-0" data-avatar-headwear={style}>
       {children}
-      <img src={src} srcSet={srcSet} sizes={`${Math.ceil(box.width)}px`} alt="" aria-hidden draggable={false} data-headwear={style} className="pointer-events-none absolute max-w-none select-none" style={box} />
+      <img src={src} srcSet={srcSet} sizes={`${Math.ceil(box.width)}px`} alt="" aria-hidden draggable={false} data-headwear={style} className="pointer-events-none absolute max-w-none select-none" style={fade ? { ...box, opacity: fade } : box} />
     </span>
   );
 }
@@ -210,8 +226,8 @@ function AvatarMarkFrame({ size, mark, children }: { size: number; mark?: Direct
   );
 }
 
-/** The status layer round an avatar (Avatar `status`): ring, corner badge, presence dot, offline grey. */
-function AvatarStatusFrame({ size, status, minorDot, mark, children }: { size: number; status: AvatarStatus; minorDot: boolean; mark?: DirectorMark | null; children: ReactNode }) {
+/** The status layer round an avatar (Avatar `status`): ring, corner badge, presence dot (the face itself fades offline). */
+function AvatarStatusFrame({ size, status, minorDot, ringGap, mark, children }: { size: number; status: AvatarStatus; minorDot: boolean; ringGap: number; mark?: DirectorMark | null; children: ReactNode }) {
   const { t } = useI18n();
   const { presence, badge } = status;
   const box = badgeBox(size);
@@ -219,16 +235,16 @@ function AvatarStatusFrame({ size, status, minorDot, mark, children }: { size: n
   const dotSize = Math.min(10, Math.max(6, Math.round(size * 0.26)));
   return (
     <span
-      className={`relative inline-flex shrink-0 ${presence === "offline" ? "opacity-50 grayscale" : presence === "unknown" ? "opacity-60" : ""}`}
+      className="relative inline-flex shrink-0"
       data-avatar-status=""
       data-avatar-running={status.running ? "" : undefined}
       data-avatar-presence={presence ?? undefined}
-      // Not confirmed yet: dimmed, with a hollow grey dot — 「连接中」, not offline.
+      // Not confirmed yet: a faded face with a hollow grey dot — 「连接中」, not offline.
       data-status-unknown={presence === "unknown" ? "" : undefined}
       title={presence === "unknown" ? t("status.unknown") : undefined}
     >
       {children}
-      {status.running && !minorDot && <span className="agent-ring" style={{ animationPlayState: status.runningPaused ? "paused" : undefined }} data-running-paused={status.runningPaused ? "" : undefined} aria-hidden />}
+      {status.running && !minorDot && <span className="agent-ring" style={{ inset: -(3 + ringGap), animationPlayState: status.runningPaused ? "paused" : undefined }} data-running-paused={status.runningPaused ? "" : undefined} aria-hidden />}
       {badge && (
         <span
           data-avatar-badge={badge.tone}

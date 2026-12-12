@@ -10,12 +10,23 @@ import type { NotifyDelivery, NotifyMethodAvailability, NotifyMethodItem } from 
 
 /** Electron `Notification.isSupported()` from the shell state (true until it is known). */
 let mainSupported = true;
+/**
+ * Whether this run may alert outside its window (main/osAlerts.ts; false in an agent's side instance). The mock
+ * preview never does: a QA harness can load it in a bare Electron window, where web notifications are granted and
+ * land in the owner's notification centre as 「Electron」, and the chime plays on the owner's speakers.
+ */
+const isMockBridge = typeof window !== "undefined" && window.__cutexMockBridge === true;
+let osAlerts = !isMockBridge;
+
 
 /** Read what main can do (module activation). */
 export async function loadMethodSupport(): Promise<void> {
   try {
     const state = await bridge.shell?.state();
-    if (state) mainSupported = state.notificationsSupported !== false;
+    if (state) {
+      mainSupported = state.notificationsSupported !== false;
+      osAlerts = !isMockBridge && state.osAlerts !== false;
+    }
   } catch {
     // keep the last value
   }
@@ -59,12 +70,14 @@ export const desktopMethod: NotifyMethodItem = {
   order: 100,
   method: "desktop",
   titleKey: "notifications.method.desktop",
-  available: () => (bridge.shell?.notify ? (mainSupported ? "ok" : "unsupported") : webPermission()),
+  available: () => (!osAlerts ? "unsupported" : bridge.shell?.notify ? (mainSupported ? "ok" : "unsupported") : webPermission()),
   requestPermission: async () => {
-    if (!bridge.shell?.notify && typeof Notification !== "undefined") await Notification.requestPermission();
+    if (osAlerts && !bridge.shell?.notify && typeof Notification !== "undefined") await Notification.requestPermission();
   },
   deliver: (n) => {
-    if (bridge.shell?.notify) void bridge.shell.notify({ key: n.key, title: n.title, body: n.body });
+    if (!osAlerts) return;
+    // 紧急: on Windows 11 an important notification, which Do Not Disturb lets through when the owner allows it (main/notifications.ts).
+    if (bridge.shell?.notify) void bridge.shell.notify({ key: n.key, title: n.title, body: n.body, ...(n.level === "urgent" ? { urgent: true } : {}) });
     else if (webPermission() === "ok") webNotify(n);
   },
 };
@@ -74,8 +87,10 @@ export const soundMethod: NotifyMethodItem = {
   order: 200,
   method: "sound",
   titleKey: "notifications.method.sound",
-  available: () => (chimeSupported() ? "ok" : "unsupported"),
-  deliver: (n) => playChime(n.level === "urgent"),
+  available: () => (osAlerts && chimeSupported() ? "ok" : "unsupported"),
+  deliver: (n) => {
+    if (osAlerts) playChime(n.level === "urgent");
+  },
 };
 
 export const bigAlertMethod: NotifyMethodItem = {
@@ -83,6 +98,8 @@ export const bigAlertMethod: NotifyMethodItem = {
   order: 300,
   method: "bigAlert",
   titleKey: "notifications.method.bigAlert",
-  available: () => (bridge.shell?.eventAlert ? "ok" : "unsupported"),
-  deliver: (n) => void bridge.shell?.eventAlert?.({ key: n.key, agentId: n.agentId, agentName: n.agentName ?? "Cutex", title: n.eventTitle || n.title, text: n.body, sound: n.sound }),
+  available: () => (osAlerts && bridge.shell?.eventAlert ? "ok" : "unsupported"),
+  deliver: (n) => {
+    if (osAlerts) void bridge.shell?.eventAlert?.({ key: n.key, agentId: n.agentId, agentName: n.agentName ?? "Cutex", title: n.eventTitle || n.title, text: n.body, sound: n.sound });
+  },
 };

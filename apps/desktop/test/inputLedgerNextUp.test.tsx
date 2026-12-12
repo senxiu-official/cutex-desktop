@@ -38,6 +38,7 @@ import { useAgentMessages } from "../src/renderer/src/lib/agentMessageStore";
 import { installTips, TIP_DELAY } from "../src/renderer/src/lib/tips";
 import { createShortPaneStore, ShortPaneContext } from "../src/renderer/src/lib/shortPane";
 import { ROW_TIP_MAX } from "../src/renderer/src/lib/queueRowTime";
+import { SETTLE_MS } from "../src/renderer/src/lib/steadyTray";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
 let el: HTMLDivElement;
@@ -439,7 +440,8 @@ describe("shared ledger statuses", () => {
   it("displays and reports unknown reason codes", () => {
     act(()=>root.render(h(InputStatus,{record:record("u",{state:"waiting",reason:"futureReason"}),sessionId:"cutex.s1"})));
     // State unknown: plain words as the main text, the raw code only in the details and the diagnostic log.
-    expect(el.textContent).toContain("nextUp.state.unknown"); expect(el.textContent).not.toContain("futureReason");
+    // The code is on the row too (owner 2026-12-06: unknown codes stay visible), next to the generic words.
+    expect(el.textContent).toContain("unknownCode.with");
     expect(calls.log).toHaveBeenCalledOnce(); expect(String(calls.log.mock.calls[0]![0].message)).toContain("futureReason");
     expect([...el.querySelectorAll("button")].map(b => b.dataset.effect)).toEqual(["refresh", "viewDetails", "clearNotice"]);
   });
@@ -491,5 +493,81 @@ describe("ledger reorder addressing", () => {
     expect(ledgerOrderRef(record("missing"), queue, admission)).toBeUndefined();
     const rows = ledgerQueue(session([record("a", { surface: "nextUp", state: "waiting", reason: "explicitQueue" })]), T0);
     expect(rows.nextUp.map(r => r.inputId)).toEqual(["a"]);
+  });
+});
+
+describe("host-busy hold as a 接下来 row (owner 2026-12-09: the tray shook the conversation)", () => {
+  const turn = { turnId: "t1", kind: "owner" as const, askId: null, startedAt: iso(T0), inputIds: [] };
+  const held = (rev: number) => delivery("held", rev, { reason: "hostBusy", heldCount: 1, heldUntil: new Date(Date.now() + 54_000).toISOString(), turn });
+  const running = (rev: number) => delivery("turn", rev, { turn });
+  const tray = () => el.querySelector<HTMLElement>('[data-testid="queue-tray"]');
+
+  it("is one counted row with the outcome and a tabular countdown, not a free-text line", () => {
+    seed([], held(2));
+    panel();
+    act(() => void vi.advanceTimersByTime(SETTLE_MS + 20));
+    const row = el.querySelector<HTMLElement>('[data-testid="next-up-host-busy"]')!;
+    expect(row).toBeTruthy();
+    expect(row.className).toContain("h-6");
+    expect(row.textContent).toContain("inputLedger.delivery.held.hostBusy");
+    expect(row.querySelector('[data-testid="delivery-countdown"]')!.className).toContain("tabular-nums");
+    expect(row.querySelector('[data-testid="delivery-countdown"]')!.textContent).toBe("inputLedger.delivery.held.deadline(53)");
+    expect(row.dataset.tip).toBe("inputLedger.delivery.held.deadlineHint");
+    expect(el.querySelector('[data-testid="queue-count"]')?.textContent).toBe("1");
+    expect(el.querySelector('[data-testid="delivery-status"]')).toBeNull();
+  });
+
+  it("a hold flipping on and off never shows: the tray never comes and goes (owner 2026-12-10)", () => {
+    for (let rev = 2; rev < 12; rev += 2) {
+      seed([], held(rev));
+      panel();
+      expect(tray(), "a hold shorter than SETTLE_MS shows nothing").toBeNull();
+      act(() => void vi.advanceTimersByTime(800));
+      seed([], running(rev + 1));
+      panel();
+      expect(tray()).toBeNull();
+      act(() => void vi.advanceTimersByTime(800));
+    }
+  });
+
+  it("a hold that stays shows after SETTLE_MS, and the tray goes the moment the hold ends", () => {
+    seed([], held(2));
+    panel();
+    act(() => void vi.advanceTimersByTime(SETTLE_MS - 100));
+    expect(tray()).toBeNull();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(el.querySelector('[data-testid="next-up-host-busy"]')).toBeTruthy();
+    seed([], running(3));
+    panel();
+    expect(tray()).toBeNull();
+  });
+});
+
+describe("待读留言 read in quickly never moves the conversation (owner 2026-12-10)", () => {
+  const tray = () => el.querySelector<HTMLElement>('[data-testid="queue-tray"]');
+  const note = (id: string, createdAt: number) => record(id, { kind: "agentMessage", state: "accepted", surface: "pendingNotes", createdAt: iso(createdAt) });
+  it("a fresh note shows only after SETTLE_MS; read in before that, the tray never appears", () => {
+    seed([note("n1", Date.now())]);
+    panel();
+    expect(tray()).toBeNull();
+    act(() => void vi.advanceTimersByTime(800));
+    seed([{ ...note("n1", Date.now() - 800), state: "inContext", surface: "timeline" }]);
+    panel();
+    act(() => void vi.advanceTimersByTime(SETTLE_MS));
+    expect(tray()).toBeNull();
+  });
+  it("a note that waits shows after SETTLE_MS and goes the moment it is read in", () => {
+    seed([note("n2", Date.now())]);
+    panel();
+    act(() => void vi.advanceTimersByTime(SETTLE_MS + 20));
+    expect(el.querySelector('[data-testid="pending-messages"]')).toBeTruthy();
+    seed([{ ...note("n2", Date.now()), state: "inContext", surface: "timeline" }]);
+    panel();
+    expect(tray()).toBeNull();
+  });
+  it("a note that already waited (opening the conversation) shows at once", () => {
+    seed([note("n3", Date.now() - 60_000)]);
+    panel();
+    expect(el.querySelector('[data-testid="pending-messages"]')).toBeTruthy();
   });
 });

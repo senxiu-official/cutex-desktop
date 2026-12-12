@@ -138,7 +138,7 @@ const CONFIRM: Record<ConfirmKind, { title: MessageKey; text: MessageKey }> = {
 
 /** 退出所有登录 / 删除这个身份, and one host's 退出登录 / a removed host's 清除 (`host`: which; its name is in the title and
  *  the sentence): the sentence says what goes; the red button repeats the action. */
-export function IdentityConfirmDialog({ identity, kind, passwords, host, onClose, onDone }: { identity: BrowserIdentityView; kind: ConfirmKind; passwords: number; host?: { id: string; name: string }; onClose(): void; onDone(): void }) {
+export function IdentityConfirmDialog({ identity, kind, passwords, host, onClose, onDone }: { identity: BrowserIdentityView; kind: ConfirmKind; passwords: number | null; host?: { id: string; name: string }; onClose(): void; onDone(): void }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   useEffect(() => setError(null), [kind]);
@@ -153,7 +153,9 @@ export function IdentityConfirmDialog({ identity, kind, passwords, host, onClose
     } catch (e) { setError(errorCode(e)); } finally { setBusy(false); }
   }
   const title = t(CONFIRM[kind].title);
-  const text = t(CONFIRM[kind].text, { name: identityDisplayName(identity, t), n: identity.openTabs, passwords, host: host?.name ?? "" });
+  // An unknown password count (still loading, or unreadable) is said as unknown — every saved password still goes.
+  const textKey = kind === "remove" && passwords === null ? "browser.identity.page.removeConfirmUnknown" : CONFIRM[kind].text;
+  const text = t(textKey, { name: identityDisplayName(identity, t), n: identity.openTabs, passwords: passwords ?? "", host: host?.name ?? "" });
   return (
     <Modal title={host ? `${title} · ${identityDisplayName(identity, t)} · ${host.name}` : `${title} · ${identityDisplayName(identity, t)}`} label={title} busy={busy} onClose={onClose}
       footer={<>

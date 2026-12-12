@@ -14,8 +14,8 @@ import { translate, type MessageKey } from "../i18n";
 import { sidebarOf, useApp } from "../store";
 import { cardName } from "./sideActions";
 import { sideRegistry, sideViewNow, specFrom } from "./sideComponents";
-import { applyToolDrop, applyWorkDrop, resolveDrop, zoneAt, type SideDrag, type SideDropTarget, type SideHit } from "./sideDrop";
-import { DEFAULT_ORDER, findCard, findPage, findShelf, mergePageInto, movePageTo, openLauncherPage, SHELF_PANE_GAP, shelfOfPage, shownCards, switchPage, visibleTabs, type SideLayout } from "./sideLayout";
+import { applyPageMove, applyToolDrop, applyWorkDrop, resolveDrop, zoneAt, type SideDrag, type SideDropTarget, type SideHit } from "./sideDrop";
+import { DEFAULT_ORDER, findCard, findPage, findShelf, mergePageInto, openLauncherPage, pageToZone, SHELF_PANE_GAP, shelfOfPage, shownCards, switchPage, visibleTabs, type SideLayout } from "./sideLayout";
 import { orderForecast, pageForecast, sameBox } from "./dropForecast";
 import { arrangementKey } from "./dropUndo";
 import { endMorph, inMorphed, morphHit, morphTo, reducedMotion, restRect } from "./dropMorph";
@@ -209,9 +209,14 @@ export function probe(x: number, y: number, external: ExternalDragSpec | null): 
   }
   const add = el?.closest<HTMLElement>("[data-shelf-add]");
   if (add?.dataset.shelfAdd) return { at: "newPage", shelfId: add.dataset.shelfAdd };
+  // 公共区 (owner 2026-12-05): the rail's divider — while dragging a 「公共区」 drop box.
+  const zoneBox = el?.closest<HTMLElement>("[data-shelf-zone]");
+  if (zoneBox?.dataset.shelfZone) return { at: "zone", shelfId: zoneBox.dataset.shelfZone };
   // Owner 2026-10-23: the empty space at the bottom of a Shelf Rail, below its last capsule, is the ＋ too (same drop, same label).
   const rail = el?.closest<HTMLElement>("[data-shelf-rail]");
-  if (rail?.dataset.shelfRail && railEmptyBelow(y, [...rail.querySelectorAll("[data-shelf-page]")].map((b) => b.getBoundingClientRect().bottom), !!el?.closest("button"))) return { at: "newPage", shelfId: rail.dataset.shelfRail };
+  if (rail?.dataset.shelfRail && railEmptyBelow(y, [...rail.querySelectorAll("[data-shelf-page]")].map((b) => b.getBoundingClientRect().bottom), !!el?.closest("button")))
+    // Below the last page: the zone the rail ends with (its 公共区 when it has one, else the ＋).
+    return rail.querySelector("[data-shelf-page-public]") ? { at: "zone", shelfId: rail.dataset.shelfRail } : { at: "newPage", shelfId: rail.dataset.shelfRail };
   const work = workArea();
   if (work) {
     const b = rectOf(work);
@@ -377,6 +382,10 @@ function feedbackFor(target: SideDropTarget | null, drag: SideDrag, hit: SideHit
       const el = view().document.querySelector(`[data-shelf-page="${CSS.escape(target.pageId)}"]`);
       const page = findPage(layout, target.pageId);
       return floatBeside(zone(el ? around(el) : null, "shelf.dnd.toPage", { name: page ? pageLabel(page) : "" }, "accent", 11), el);
+    }
+    case "zone": {
+      const el = view().document.querySelector(`[data-shelf-zone="${CSS.escape(target.shelfId)}"]`);
+      return floatBeside(zone(el ? around(el) : null, "shelf.zone.drop", {}, "accent", 11), el);
     }
     case "newPage": {
       const el = view().document.querySelector(`[data-shelf-add="${CSS.escape(target.shelfId)}"]`);
@@ -610,7 +619,8 @@ function onUp(e: PointerEvent): void {
   const name = ghost?.title ?? "";
   if (r.drag.type === "page") {
     if (peer) movePageToPeer(peer, target);
-    else if (target.kind === "movePage") updateLayout((l) => movePageTo(l, target.pageId, target.shelfId, target.before));
+    else if (target.kind === "movePage") updateLayout((l) => applyPageMove(l, target));
+    else if (target.kind === "zone" && target.pageId) updateLayout((l) => pageToZone(l, target.pageId!, target.shelfId));
     else if (target.kind === "mergePage") updateLayout((l) => mergePageInto(l, target.pageId, target.into));
     offerDropUndo(before, translate(target.kind === "mergePage" ? "shelf.toast.dropMerged" : "shelf.toast.dropMoved", { name }));
     return;

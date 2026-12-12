@@ -14,6 +14,7 @@ import { useHostScope } from "./useHostScope";
 import { useOwnerNotify } from "./ownerNotifyStore";
 import { mergeHostSidebars, scopedSignals, type HostAttentionPart, type HostSidebarPart, type ScopedSidebarModel } from "./scopedSidebar";
 import { liveStatuses, needsInputIds, pendingByAgent } from "./sidebar";
+import { directorProjects } from "./approvalTier";
 import { turnMarksOn, useTurnMarks } from "./turnUnread";
 
 // Last snapshot seen per host this run (never persisted): a host that disconnects keeps its rows, greyed.
@@ -123,6 +124,7 @@ export function useScopedAttention(model: ScopedSidebarModel, scope: HostScope):
   const approvals = useApp((s) => s.approvals);
   const hostWaiting = useApp((s) => s.hostWaiting);
   const byHost = useApp((s) => s.byHost);
+  const sidebar = useApp((s) => s.sidebar);
   const features = useApp((s) => s.features);
   const delegations = useDelegations((s) => s.byKey);
   const ownerNotify = useApp((s) => s.features.has(OWNER_NOTIFY_FEATURE));
@@ -146,10 +148,11 @@ export function useScopedAttention(model: ScopedSidebarModel, scope: HostScope):
         delegations: featuresOf({ hosts: hostsState, sidebar: null, byHost, features }, look.id).has(ASKS_FEATURE) ? Object.values(hostDelegations(delegations, look.id)) : null,
         ownerNotes: focus ? (ownerNotify ? Object.values(notes) : null) : Object.values(otherNotes[look.id] ?? {}),
         marks: focus ? marks : turnMarksOn(look.id),
+        directorProjects: directorProjects(sidebarOf({ hosts: hostsState, sidebar, byHost, features }, look.id)),
       };
     });
     return scopedSignals(rows, parts, scope.focus);
-  }, [rows, scope, hostsState, sessions, hostWaiting, approvals, byHost, features, delegations, ownerNotify, notes, otherNotes, marks]);
+  }, [rows, scope, hostsState, sessions, hostWaiting, approvals, byHost, sidebar, features, delegations, ownerNotify, notes, otherNotes, marks]);
   // One object per change: rows read it from AttentionContext (a new value would re-render every row).
   return useMemo(() => ({ rows, signals: result.signals, needs: result.needs, marks }), [rows, result, marks]);
 }

@@ -337,11 +337,17 @@ function ProfilesBody() {
   const kimiPreselect = page?.kind === "new" && newPreset === undefined ? focus?.kimiAccount : undefined;
   // 引导 → 添加第一个 Profile: openSettings("profiles", { create: true, createKind }) opens the form on that kind.
   const kindPreselect = page?.kind === "new" && newPreset === undefined && !kimiPreselect ? focus?.createKind : undefined;
+  // 开始使用 → API key → a provider: openSettings("profiles", { create: true, createPreset }) opens the form on that preset.
+  const presetPreselect = page?.kind === "new" && newPreset === undefined && !kimiPreselect ? focus?.createPreset : undefined;
+  const formPreset = newPreset ?? presetPreselect;
+  // 开始使用 → 继续 / 另建一个: the short form (`simple`; owner 2026-12-09).
+  const simpleForm = page?.kind === "new" && settingsParams?.simple === "1";
   if (page?.kind === "new" && variantsOn(features))
     return (
       <NewProfileVariantsForm
-        key={newPreset ?? (kimiPreselect ? `kimi:${kimiPreselect}` : kindPreselect ? `kind:${kindPreselect}` : "default")}
-        initialPreset={newPreset}
+        key={`${simpleForm ? "simple:" : ""}${formPreset ?? (kimiPreselect ? `kimi:${kimiPreselect}` : kindPreselect ? `kind:${kindPreselect}` : "default")}`}
+        simple={simpleForm}
+        initialPreset={formPreset}
         initialKimiAccount={kimiPreselect}
         initialKind={kindPreselect}
         existing={names}
@@ -357,8 +363,8 @@ function ProfilesBody() {
   if (page?.kind === "new")
     return (
       <NewProfileForm
-        key={newPreset ?? (kindPreselect ? `kind:${kindPreselect}` : "default")}
-        initialPreset={newPreset}
+        key={formPreset ?? (kindPreselect ? `kind:${kindPreselect}` : "default")}
+        initialPreset={formPreset}
         initialKind={kindPreselect}
         existing={names}
         haveKinds={profiles ? new Set(profiles.map(profileKind)) : null}

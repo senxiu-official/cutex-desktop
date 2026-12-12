@@ -10,6 +10,7 @@ import type { InstalledRuntime } from "../../../shared/runtimes";
 import { useI18n } from "../i18n";
 import { InfoTip, Section } from "./settings/Form";
 import { Tag } from "./Tag";
+import { AgentLink } from "./AgentLink";
 import { claudeVersionDetails, nativeVersionText, runtimeRowLabel, runtimeTwins, twinSuffix } from "../lib/runtimeVersion";
 import { pinnedOnlyByArchived, splitPinnedAgents } from "../lib/runtimeAgents";
 import { useArchivedAgents } from "../lib/useArchivedAgents";
@@ -42,8 +43,12 @@ export function RuntimeGroup({ hostId: suppliedHost, kind, title, titleInfo, lis
   const planArchived = new Set((pruneEnabled ? plan?.versions ?? [] : []).filter(v => v.kind === kind && v.blockedReasons.includes("pinned_archived_only")).map(v => v.release));
   const archivedOnly = list.filter(r => !r.selected && !r.missing && r.agentCount > 0 && (pinnedOnlyByArchived(r, data?.sidebar) || planArchived.has(r.release)));
   const visible = list.filter(r => (r.selected || r.missing || r.agentCount > 0) && !archivedOnly.includes(r));
+  // Owner 2026-12-09: old versions active agents still use are one group of their own (open: something to upgrade),
+  // after the current version; a version whose files are gone stays a row of its own with its 文件已删除.
+  const inUse = visible.filter(r => !r.selected && !r.missing);
+  const top = visible.filter(r => !inUse.includes(r));
   const twins = runtimeTwins(list, kind === "native", t("runtimes.unknownVersion"));
-  const row = (r: InstalledRuntime, lists?: SidebarSnapshot | null) => <RuntimeRow key={`${r.release}:${r.sha256Prefix ?? ""}`} runtime={r} native={kind === "native"} lists={lists} twin={twins.has(r)} />;
+  const row = (r: InstalledRuntime, lists?: SidebarSnapshot | null) => <RuntimeRow key={`${r.release}:${r.sha256Prefix ?? ""}`} hostId={hostId} runtime={r} native={kind === "native"} lists={lists} twin={twins.has(r)} />;
   return <Section title={titleInfo ? <span className="inline-flex items-center">{title}{titleInfo}</span> : title}>
     <div data-runtime-group={title} className="min-w-0 space-y-3 py-1">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -51,7 +56,8 @@ export function RuntimeGroup({ hostId: suppliedHost, kind, title, titleInfo, lis
         {status}
       </div>
       {dependencies && <div className="space-y-1 text-xs leading-relaxed text-subtle">{dependencies}</div>}
-      {visible.length > 0 && <ul className="divide-y divide-border/60">{visible.map(r => row(r, data?.sidebar))}</ul>}
+      {top.length > 0 && <ul className="divide-y divide-border/60">{top.map(r => row(r, data?.sidebar))}</ul>}
+      {inUse.length > 0 && <details open className="border-t border-border/60 pt-2" data-in-use-runtimes=""><summary className="cursor-pointer text-xs text-muted hover:text-foreground">{t("runtimes.oldInUse", { n: inUse.length })}<span onClick={e => e.preventDefault()}><InfoTip id={`runtime-old-in-use-${kind}`}>{t(kind === "native" || kind === "claude" ? "runtimes.oldInUseInfo" : "runtimes.oldInUseInfoOther")}</InfoTip></span></summary><ul className="mt-2 divide-y divide-border/60">{inUse.map(r => row(r, data?.sidebar))}</ul></details>}
       {archivedOnly.length > 0 && <details className="border-t border-border/60 pt-2" data-archived-only-runtimes=""><summary className="cursor-pointer text-xs text-muted hover:text-foreground">{t("runtimes.archivedOnly", { n: archivedOnly.length })}<span onClick={e => e.preventDefault()}><InfoTip id={`runtime-archived-only-${kind}`}>{t("runtimes.archivedOnlyInfo")}</InfoTip></span></summary><ul className="mt-2 divide-y divide-border/60">{archivedOnly.map(r => row(r, data?.sidebar))}</ul></details>}
       {unused.length > 0 && <details className="border-t border-border/60 pt-2" data-unused-runtimes=""><summary className="cursor-pointer text-xs text-muted hover:text-foreground">{t(pruneEnabled ? "runtimes.unreferenced" : "runtimes.unused", { n: unused.length })}</summary><ul className="mt-2 divide-y divide-border/60">{unused.map(r => row(r))}</ul></details>}
       {kind !== "acp" && kind !== "antigravity" && <RuntimeCleanup key={`${hostId}:${kind}`} hostId={hostId} kind={kind} archivedOnly={new Set(archivedOnly.map(r => r.release))} />}
@@ -60,9 +66,9 @@ export function RuntimeGroup({ hostId: suppliedHost, kind, title, titleInfo, lis
   </Section>;
 }
 
-function AgentNames({ agents, more }: { agents: readonly PinnedAgent[]; more: number }) {
+function AgentNames({ agents, more, hostId }: { agents: readonly PinnedAgent[]; more: number; hostId?: string }) {
   const { t, locale } = useI18n();
-  return <>{agents.map((a, i) => <span key={a.id} title={a.id}>{i > 0 ? locale.startsWith("zh") ? "、" : ", " : ""}{a.name}</span>)}{more > 0 && <span> · {t("runtimes.moreAgents", { n: more })}</span>}</>;
+  return <>{agents.map((a, i) => <span key={a.id}>{i > 0 ? locale.startsWith("zh") ? "、" : ", " : ""}<AgentLink id={a.id} name={a.name} hostId={hostId} quietUnknown /></span>)}{more > 0 && <span> · {t("runtimes.moreAgents", { n: more })}</span>}</>;
 }
 
 /** 「未登记的构建（r177 目录）· 」: the folder is the only name such a build has (the release label is its folder). */
@@ -71,7 +77,7 @@ function unregisteredLabel(r: InstalledRuntime, t: ReturnType<typeof useI18n>["t
   return label.endsWith("）") ? `${label}· ` : `${label} · `;
 }
 
-function RuntimeRow({ runtime: r, native, lists, twin }: { runtime: InstalledRuntime; native: boolean; lists?: SidebarSnapshot | null; twin?: boolean }) {
+function RuntimeRow({ hostId, runtime: r, native, lists, twin }: { hostId?: string; runtime: InstalledRuntime; native: boolean; lists?: SidebarSnapshot | null; twin?: boolean }) {
   const { t } = useI18n();
   const suffix = twin ? twinSuffix(r, runtimeRowLabel(r, native, t("runtimes.unknownVersion"))) : null;
   const details = native ? null : claudeVersionDetails(r, t);
@@ -101,8 +107,8 @@ function RuntimeRow({ runtime: r, native, lists, twin }: { runtime: InstalledRun
       <span className="ml-auto shrink-0 text-muted" data-tip={archived ? t("runtimes.archivedHint") : undefined}>{headline}</span>
     </button>
     {open && expandable && <div className="pl-[1.375rem] text-xs leading-relaxed break-words text-muted select-text">
-      {(shown.length > 0 || pinned.agentCount > 0) && <p><AgentNames agents={shown} more={Math.max(0, pinned.agentCount - shown.length)} /></p>}
-      {archived > 0 && <details data-archived-agents=""><summary className="cursor-pointer text-subtle hover:text-foreground">{t("runtimes.archivedAgents", { n: archived })}</summary><p><AgentNames agents={shownArchived} more={Math.max(0, archived - shownArchived.length)} /></p></details>}
+      {(shown.length > 0 || pinned.agentCount > 0) && <p><AgentNames agents={shown} hostId={hostId} more={Math.max(0, pinned.agentCount - shown.length)} /></p>}
+      {archived > 0 && <details data-archived-agents=""><summary className="cursor-pointer text-subtle hover:text-foreground">{t("runtimes.archivedAgents", { n: archived })}</summary><p><AgentNames agents={shownArchived} hostId={hostId} more={Math.max(0, archived - shownArchived.length)} /></p></details>}
     </div>}
   </li>;
 }

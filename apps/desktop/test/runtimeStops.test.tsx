@@ -29,7 +29,8 @@ describe("who asked for a runtime stop", () => {
     expect(runtimeStopOf(event("cutex/runtime/closing", {}), ON)?.at).toBe(SEC);
   });
   it("says nothing for other reasons, other events and hosts without the capability", () => {
-    expect(runtimeStopOf(event("cutex/runtime/offlineRequested", { reason: "desktop runtime package run" }), ON)).toBeNull();
+    // A reason without words of its own keeps its code (owner 2026-12-06): 回合已中断（desktop runtime package run）.
+    expect(runtimeStopOf(event("cutex/runtime/offlineRequested", { reason: "desktop runtime package run" }), ON)?.by).toEqual({ kind: "reason", code: "desktop runtime package run" });
     expect(runtimeStopOf(event("cutex/runtime/onlineRequested", {}), ON)).toBeNull();
     expect(runtimeStopOf(event("cutex/runtime/closing", { reason: "cutex_cli", requestedBy: { kind: "agent", runtimeAgentId: "a" } }), OFF)).toBeNull();
     expect(runtimeStopOf(event("cutex/runtime/offlineRequested", {}), OFF)).toBeNull();

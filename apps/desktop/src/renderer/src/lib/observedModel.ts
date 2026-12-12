@@ -2,9 +2,10 @@
 // `claude/model/status` (read on open) and the `claude/model/observed` notification carry the same
 // status. Only an observation made for the current selection counts: after a model switch the old
 // evidence says nothing about the new one. Pure (no React) so it is unit-tested.
+import type { ModelStatusPair } from "./pendingSettings";
 
 /** The fields of a Claude model status the desktop reads. */
-export interface ClaudeModelStatus {
+export interface ClaudeModelStatus extends ModelStatusPair {
   requestedModel?: unknown;
   observedForRequestedModel?: unknown;
   lastObservedModel?: unknown;

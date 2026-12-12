@@ -437,7 +437,7 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
       </div>
       {host.kind === "ssh" && <RouteList host={host} disabled={busy !== null || editing} onMove={(targets) => void moveRoute(targets)} />}
       <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 pl-6 text-xs text-muted">
-        <span className="flex basis-full items-start gap-2">
+        <span className="flex min-w-0 basis-full items-start gap-2">
           <span className="shrink-0 pt-0.5">{t("host.color")}</span>
           <HostColorPicker hostId={host.id} value={look.color} />
         </span>

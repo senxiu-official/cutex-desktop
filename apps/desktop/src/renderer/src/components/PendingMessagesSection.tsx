@@ -30,8 +30,9 @@ import { useApp } from "../store";
 import { convNotify, convSidebarOf, useConvScope, useConvViewHost } from "../lib/conversationScope";
 import { rowsOf } from "../lib/viewHost";
 import { MESSAGES_WAKE_METHOD } from "../../../shared/ipc";
-import { senderLabel } from "../lib/systemSenders";
-import { SenderAvatar } from "./SystemAvatar";
+import { senderLabel, systemSender } from "../lib/systemSenders";
+import { SenderAvatar, SystemAvatar } from "./SystemAvatar";
+import { inboundKind } from "../lib/inboundRows";
 import { KindTag } from "./AgentMessageParts";
 import { pendingWakeLabel, wakeHintOf, type PendingWakeLabel } from "../lib/wakeBusyWait";
 import { useWakeBusyWait } from "../lib/wakeBusyWaitView";
@@ -67,6 +68,10 @@ function MessageRow({ message, busy, label, cancel, ranSince, hostId }: { messag
   const ch = useCrossHost(message, hostId);
   const peerHost = usePeerHost(ch?.peer.instanceId, ch?.peer.label ?? peer?.host ?? "");
   const name = peer ? peer.label : senderLabel(t, message.from, message.sourceKind, agentName);
+  // The same layout as 历史 (lib/inboundRows): kind icon (留言 / 消息 / a system kind), avatar (cutex: the app logo), name.
+  const system = peer ? null : systemSender(message.from, message.sourceKind);
+  const rowKind = inboundKind(system, message.kind);
+  const KindGlyph = EVENT_ICONS[rowKind.icon];
   const failed = message.state === "failed";
   // 取消发送: cutex still holds it (pending / stale_held); one already in the inbox has no button (cutex refuses it).
   const target = !failed ? matchCancelable(cancel.list, { fromId: message.from, from: message.senderName, text: message.body }) : null;
@@ -80,11 +85,10 @@ function MessageRow({ message, busy, label, cancel, ranSince, hostId }: { messag
   const exact = [time.exact, ...delivery].filter(Boolean).join("\n") || null;
   return (
     <div className="min-w-0">
-      <div className={`flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 text-xs ${failed ? "bg-danger/5" : ""}`} data-testid="pending-message" data-state={message.state}>
-        <EVENT_ICONS.message size={13} className="shrink-0 text-accent" aria-label={t("agentMsg.kind.note")} data-event-icon="message" />
-        <span className="shrink-0 text-muted">{t("conversation.from")}</span>
-        <SenderAvatar id={message.from} sourceKind={peer ? null : message.sourceKind} name={name} size={16} />
-        <span className="min-w-0 max-w-[16em] shrink-0 truncate whitespace-nowrap font-semibold" data-tip={name} data-tip-overflow="">{name}</span>
+      <div className={`flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 text-xs ${failed ? "bg-danger/5" : ""}`} data-testid="pending-message" data-state={message.state}>
+        <span role="img" aria-label={t(rowKind.label)} title={t(rowKind.label)} className="flex w-3.5 shrink-0 justify-center text-accent"><KindGlyph size={14} aria-hidden data-event-icon={rowKind.icon} /></span>
+        {system ? <SystemAvatar kind="cutex" size={16} /> : <SenderAvatar id={message.from} sourceKind={peer ? null : message.sourceKind} name={name} size={16} />}
+        <span className={`min-w-0 max-w-[16em] shrink-0 truncate whitespace-nowrap ${rowKind.quiet ? "font-medium text-muted" : "font-semibold"}`} data-tip={name} data-tip-overflow="" aria-label={t("inbound.from", { name })}>{name}</span>
         {peer && (
           <Tag title={peerHost?.ambiguous ? `${t("agentMsg.remoteHint", { host: peerHost.name })}\n${t("crossHost.instance", { id: peerHost.instanceId })}` : t("agentMsg.remoteHint", { host: peerHost?.name ?? peer.host })} data-testid="pending-message-remote" data-cross-host-peer={peerHost?.instanceId}>
             {t("agentMsg.remote")}

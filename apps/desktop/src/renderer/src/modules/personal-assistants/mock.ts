@@ -84,6 +84,11 @@ const BUBBLES = QUERY.has("bubbles");
 // `?pacreate` (r307): 生活助理 asks to create projects — its conversation reports the actions (approval needed, blocked,
 // built); the approval cards themselves are the approvals mock's (GET /v2/approvals).
 const PACREATE = QUERY.has("pacreate");
+// `?badgerow` (dev/mockBridge: projects labelled WvLn, team2, team, ROVE, 笔记): the life assistant manages them too, so the
+// Shelf's project list shows badges of every length (owner 2026-12-09, one badge width).
+const BADGE_ROW_PROJECTS = QUERY.has("badgerow") ? ["wvln", "ctxh", "team", "rove", "bnotes"] : [];
+/** `?pachat` (owner 2026-12-05): Kai's conversation as a chat — text runs in bubbles, tools as a line, a table between. */
+const PACHAT = QUERY.has("pachat");
 // r318 `?paroles`: the assistant may change project roles (capability + the 项目角色 setting).
 const PAROLES = QUERY.has("paroles");
 /** `?paOwnerSettings`: r302 owner settings (默认助理 kept in cutex), uninitialised at first. */
@@ -239,7 +244,7 @@ function localState(core: MockCore): HostState {
   const LIFE_SESSION = core?.projectRecords().active.some((r) => r.cutexSessionId === "kai") ? "kai" : "pa-life-session";
   const life: PaAssistant = {
     id: "pa-5c1f0e7a9b2d4c8e8f61a3b0d2c4e6f8", revision: 4,
-    config: { name: "生活助理", profile: "claude", homeInstanceId: instance, projectIds: ["desktop", "waveline"], projectRefs: [{ instanceId: instance, projectId: "desktop" }, { instanceId: instance, projectId: "waveline" }] },
+    config: { name: "生活助理", profile: "claude", homeInstanceId: instance, projectIds: ["desktop", "waveline", ...BADGE_ROW_PROJECTS], projectRefs: [{ instanceId: instance, projectId: "desktop" }, { instanceId: instance, projectId: "waveline" }, ...BADGE_ROW_PROJECTS.map((projectId) => ({ instanceId: instance, projectId }))] },
     grants: { tier: "coordinator", operations: [], fullOwner: false },
     coordinationProjectId: "pa-life", sessionId: LIFE_SESSION, enabled: true,
     ...(PACREATE ? { projectCreation: { autoConfirm: false, allowedWorkspaceRoots: [{ path: "D:\\Projects", identity: "dir-1a" }, { path: "D:\\Research", identity: "dir-2b" }] } } : {}),
@@ -279,6 +284,9 @@ function localState(core: MockCore): HostState {
     req("dr-1b2c3d4e5f6a41829304b5c6d7e8f9a0", life, "waveline", "awaitingOwner", "检查 Waveline 的推送提醒在 iPad 上是否重复", "只读排查，先报告再改", 40, { director: { sessionId: "wave-old", epoch: 1 }, revision: 2 }),
     req("dr-0a1b2c3d4e5f40718293a4b5c6d7e8f9", life, "desktop", "awaitingOwner", "给个人助理页面补上中文和英文的截图，放进 previews 目录", "不改动正在运行的应用；只用模拟预览", 12, { sourceRef: "对话 · 10:42 你说「截图放 previews」", dueAt: todayAt(17, 0) }),
   ];
+  if (PACREATE) s.requests.push(
+    req("dr-kivo0a1b2c3d4e5f60718293a4b5c6d7e", life, "kivo-mirror", "accepted", "在 HOST-A 本地镜像 https://kivo.wiki/data/character 的角色图鉴，解决网页和图片加载慢。首轮把角色列表、详情和图片都存到本机，支持搜索和增量刷新。验收时屏蔽外网，实测能搜到角色、打开详情并看到图片。", "", 2, { revision: 2, director: { sessionId: "lead", epoch: 1 } }),
+  );
   // `?pareq` (owner 2026-11-29, requests confirmed in the assistant's conversation): a long request waiting and one the
   // project's 代你确认 rule sent at once (the drafts are the Kai conversation's pa_request_prepare calls, dev/mockBridge).
   if (QUERY.has("pareq") || BUBBLES) s.requests.push(
@@ -852,19 +860,24 @@ function mockPaApi(state: HostState, core: MockCore | null): Partial<DesktopApi>
       await delay();
       return view(find(id));
     },
-    async paCreate({ actionId, config, permissionMode, approvalRules }) {
+    async paCreate({ actionId, config, permissionMode, approvalRules, projectCreation }) {
       await delay();
       if (RULES_FULL_ONCE && !RULES_FULL_ONCE.has(actionId)) {
         RULES_FULL_ONCE.add(actionId);
         throw new Refusal("approval_rules_full", "The host's auto-approval rule store is full.");
       }
-      const reply = once(actionId, [config, permissionMode ?? null, approvalRules ?? null], () => {
+      const reply = once(actionId, [config, permissionMode ?? null, approvalRules ?? null, projectCreation ?? null], () => {
         // r303: rules are written before binding (source paCreationDefault); the preview only logs what they would be.
         const kinds = Object.entries({ ...DEFAULT_RULES, ...approvalRules }).filter(([, on]) => on).map(([k]) => k);
         if (config.homeInstanceId !== state.instance) throw new Refusal("home_instance_mismatch");
         const id = `pa-${Math.random().toString(16).slice(2).padEnd(32, "0").slice(0, 32)}`;
         const session = `${id}-session`;
         const a: PaAssistant = { id, revision: 2, config: structuredClone(config as PaConfig), grants: { tier: "coordinator", operations: [], fullOwner: false }, coordinationProjectId: `pa-${id.slice(3, 9)}`, sessionId: session, enabled: true };
+        // project-workspace-root: the policy chosen in the form, anchored like a projectCreation change.
+        if (projectCreation) {
+          if ([...projectCreation.allowedWorkspaceRoots, projectCreation.defaultProjectRoot ?? ""].some((p) => /missing/i.test(p))) throw new Refusal("invalid_workspace_root", "workspace root does not exist");
+          apply(a, { kind: "projectCreation", policy: projectCreation });
+        }
         state.assistants.push(a);
         state.profiles[session] = config.profile;
         if (config.profile === "codex") state.native.add(session);
@@ -1195,7 +1208,9 @@ function mockPaApi(state: HostState, core: MockCore | null): Partial<DesktopApi>
 }
 
 function apply(a: PaAssistant, change: PaChange): void {
-  if (change.kind === "settings") Object.assign(a.config, { name: change.name, projectIds: [...change.projectIds] });
+  // chat-bubbles-v1 (module chat-bubbles): the assistant's bubble.
+  if (change.kind === "chatBubble") a.config.chatBubble = change.chatBubble;
+  else if (change.kind === "settings") Object.assign(a.config, { name: change.name, projectIds: [...change.projectIds] });
   else if (change.kind === "scopedSettings") Object.assign(a.config, { name: change.name, projectIds: change.projectRefs.map((r) => r.projectId).sort(), projectRefs: structuredClone(change.projectRefs) });
   else if (change.kind === "grants") a.grants = structuredClone(change.grants);
   else if (change.kind === "enabled") a.enabled = change.enabled;
@@ -1210,6 +1225,7 @@ function apply(a: PaAssistant, change: PaChange): void {
   }
 }
 function pick(a: PaAssistant, change: PaChange): unknown {
+  if (change.kind === "chatBubble") return { chatBubble: a.config.chatBubble ?? null };
   if (change.kind === "settings" || change.kind === "scopedSettings") return { name: a.config.name, projectIds: a.config.projectIds };
   if (change.kind === "grants") return a.grants;
   if (change.kind === "runtime") return change.policy;
@@ -1479,6 +1495,12 @@ const agentNote = (id: string, from: string, name: string, body: string, kind: "
   output: JSON.stringify({ source: { kind: "agent", id: from }, type: "message", text: `Message Type: MESSAGE\nSender: ${name} (${from})\nPayload:\n${body}` }),
   externalInputView: { schema: "cutex.agent-message.v1", data: { senderId: from, senderName: name, deliveryMode: kind === "note" ? "passive" : "after_turn", deliveryKind: kind, senderRuntime: "codex", body, occurredAtEpochSeconds: Math.round(Date.now() / 1000) - 60 } },
 });
+/** A Director's director_request_respond call (cutex returns the request after the answer). */
+function directorRespond(id: string, requestId: string, revision: number, response: string, state: string, outcome: string, detail: string) {
+  const result = { id: requestId, state, revision: revision + 1, outcome };
+  return { type: "mcpToolCall", id, server: "cutex", tool: "director_request_respond", status: "completed", durationMs: 90,
+    arguments: { actionId: `act-${id}`, requestId, expectedRevision: revision, response, detail }, result: { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result } };
+}
 function requestNoticeThread() {
   const at = Math.round(Date.now() / 1000);
   const turn = (n: number, ago: number, items: unknown[]) => ({ id: `pa-bubbles-${n}`, status: "completed", startedAt: at - ago, completedAt: at - ago + 40, items });
@@ -1508,6 +1530,10 @@ function requestNoticeThread() {
     turn(4, 1200, [
       // An r305 host: no separate sections (the body is split on its labels); sent by the project's 代你确认 rule.
       requestNotice("pab-n3", { requestId: "dr-rule0a1b2c3d4e5f60718293a4b5c6d7", revision: 1, confirmedBy: "rule", ago: 20, legacy: true, sourceRef: "对话 · 你说「每天晚上汇总一次」", outcome: "汇总今天合并的桌面分支，晚上 8 点前给主管", evidenceToReturn: "分支名和合并提交" }),
+      // The Director answers with director_request_respond (owner 2026-12-05): the request's status line, not a tool call.
+      { type: "commandExecution", id: "pab-c1", command: "git log --oneline --merges --since=today", status: "completed", exitCode: 0, durationMs: 300, aggregatedOutput: "ok" },
+      directorRespond("pab-r1", "dr-rule0a1b2c3d4e5f60718293a4b5c6d7", 1, "accept", "accepted", "汇总今天合并的桌面分支", "收到，晚上 8 点前把合并列表和负责人发回。"),
+      { type: "commandExecution", id: "pab-c2", command: "git branch --merged main", status: "completed", exitCode: 0, durationMs: 300, aggregatedOutput: "ok" },
       { type: "agentMessage", id: "pab-a4", text: "好，晚上 8 点前汇总。" },
     ]),
     turn(5, 300, [
@@ -1519,14 +1545,14 @@ function requestNoticeThread() {
 
 // The other side: Kai's own conversation, the Director's answers to its requests as cutex projects them (r306
 // `cutex.personal-assistant-request-update.v1`) — one status line each, the 留言 rows unchanged.
-type SceneUpdate = { requestId: string; revision: number; title: string; state: string; update: Record<string, unknown>; directorAuthored?: boolean; detail?: string };
+type SceneUpdate = { requestId: string; revision: number; title: string; state: string; update: Record<string, unknown>; directorAuthored?: boolean; detail?: string; senderId?: string; senderName?: string };
 function requestUpdate(id: string, u: SceneUpdate) {
   const text = [`Message Type: PERSONAL_ASSISTANT_REQUEST_UPDATE`, `Request: ${u.requestId} revision ${u.revision}`, `State: ${u.state}`, `Payload:`, u.detail ?? ""].join("\n");
   return {
     type: "functionCallOutput", id, name: "external_event", namespace: "external",
-    output: JSON.stringify({ source: { kind: "service", id: "Cutex Alarm" }, type: "alarm", text }),
+    output: JSON.stringify({ source: u.directorAuthored !== false ? { kind: "agent", id: u.senderId ?? "eva" } : { kind: "service", id: "cutex-pa-requests" }, type: "personal_assistant_request_update", text }),
     externalInputView: { schema: "cutex.personal-assistant-request-update.v1", data: {
-      senderId: "eva", senderName: "Eva", requestId: u.requestId, requestRevision: u.revision, revision: u.revision, title: u.title, projectId: "desktop", projectName: "cutex-desktop",
+      senderId: u.senderId ?? "eva", senderName: u.senderName ?? "Eva", requestId: u.requestId, requestRevision: u.revision, revision: u.revision, title: u.title, projectId: "desktop", projectName: "cutex-desktop",
       state: u.state, update: u.update, reportOutcome: null, resultStatus: null, currentDirector: "eva", directorAuthored: u.directorAuthored !== false, detail: u.detail ?? "", detailTruncated: false,
     } },
   };
@@ -1551,6 +1577,52 @@ function requestUpdateThread() {
       requestUpdate("pau-6", { requestId: "dr-rule0a1b2c3d4e5f60718293a4b5c6d7", revision: 1, title: "汇总今天合并的桌面分支", state: "queued", update: { kind: "directorChanged", previousDirector: "lead" }, directorAuthored: false, detail: "desktop 的主管换成了 Eva，这条请求跟着转过去。" }),
       { type: "agentMessage", id: "pau-a2", text: "权限页那条完成了，托盘菜单那条已停。清单那条 Eva 在问 EVA 的激活怎么写，等你回答。" },
     ]),
+  ] } };
+}
+
+// ── `?pachat` (owner 2026-12-05): Kai as a personal assistant chatting about a weekend outing — tool calls (calendar,
+// maps, weather, a web search), reasoning, a week-plan table inside a reply, a project card, two texts in a row (one
+// bubble), and the last turn still running (a booking). lib/paChat draws it as a chat. ──
+function paTool(id: string, server: string, tool: string, args: Record<string, unknown>, result: Record<string, unknown> | null, status = "completed") {
+  return { type: "mcpToolCall", id, server, tool, status, durationMs: status === "completed" ? 900 : null, arguments: args, result: result ? { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result } : null };
+}
+function paChatThread() {
+  const at = Math.round(Date.now() / 1000);
+  const turn = (n: number, ago: number, items: unknown[], status = "completed") => ({ id: `pa-chat-${n}`, status, startedAt: at - ago, completedAt: status === "completed" ? at - ago + 25 : null, items });
+  return { thread: { id: "thread-kai", turns: [
+    turn(1, 1800, [
+      { type: "userMessage", id: "pch-u1", content: [{ type: "text", text: "周六想带爸妈去看个展，顺便吃午饭，你帮我看看安排？" }] },
+      paTool("pch-t1", "calendar", "list_events", { day: "2026-12-06" }, { items: [{ title: "上午 9:30 健身" }] }),
+      paTool("pch-t2", "maps", "search_places", { query: "美术馆 展览", near: "Southbank" }, { items: [{ name: "NGV International" }, { name: "Ian Potter Centre" }] }),
+      paTool("pch-t3", "weather", "forecast", { day: "周六" }, { summary: "多云 21°，午后有阵雨" }),
+      { type: "agentMessage", id: "pch-a1", text: "周六上午你 9:30 有健身，结束后 11 点出发正好。\n\n离你近的有两个展，都在 Southbank，步行能到：\n\n- **NGV International**：法国印象派特展，需要预约，周六还有 11:30 和 13:00 两个场次\n- **Ian Potter Centre**：澳洲当代摄影，免费，不用预约\n\n要不要我先帮你看看附近适合长辈的餐厅？" },
+    ]),
+    turn(2, 1500, [
+      { type: "userMessage", id: "pch-u2", content: [{ type: "text", text: "好，找个清淡点的，别太吵。顺便把周末排一下" }] },
+      { type: "reasoning", id: "pch-r1", summary: ["爸妈口味清淡，要安静的粤菜馆，离 NGV 近。"], content: [] },
+      paTool("pch-t4", "maps", "search_places", { query: "粤菜 安静", near: "NGV" }, { items: [{ name: "Lucky Chan" }, { name: "Flower Drum" }, { name: "Spice Temple" }] }),
+      paTool("pch-t5", "web", "web_search", { q: "Flower Drum 周六 排队" }, { items: [{}, {}, {}, {}] }),
+      { type: "agentMessage", id: "pch-a2", text: "找到三家，我最推荐 Flower Drum：粤菜，口味清淡，包间多所以不吵。下面是这周末的安排：\n\n| 时间 | 安排 | 地点 | 备注 |\n|---|---|---|---|\n| 周六 9:30 | 健身 | 家附近 | 11 点前结束 |\n| 周六 12:00 | 午饭 | Flower Drum | 订 4 位，包间 |\n| 周六 14:00 | 看展 | NGV International | 印象派特展，需预约 13:00 或之后场次 |\n| 周日 10:00 | 买菜 | Queen Victoria Market | 爸妈想去 |\n\n周六中午通常要排 20 分钟左右，订位就不用等。人均大约 90 澳元。\n\nLucky Chan 便宜一半，但大堂比较吵；Spice Temple 是川菜，可能偏辣。" },
+      projectAction("pch-t6", "pa_project_manage", { actionId: "pa-chat-weekend", operation: { kind: "createProject" } }, { actionId: "pa-chat-weekend", state: "completed", assistantId: "pa-5c1f", projectRef: { instanceId: "inst-local", projectId: "weekend-trip" },
+        result: { directorSessionId: "lead", directorRuntime: { status: "ready" }, firstTaskDelivery: "queued", firstTaskRequestId: "dr-weekend-1" } }),
+    ]),
+    turn(3, 30, [
+      { type: "userMessage", id: "pch-u3", content: [{ type: "text", text: "就 Flower Drum，帮我订 12 点 4 个人" }] },
+      paTool("pch-t7", "maps", "route", { from: "家", to: "Flower Drum" }, { summary: "打车 18 分钟" }),
+      { type: "agentMessage", id: "pch-a3", text: "好，从家打车过去 18 分钟，11:40 出门就够。" },
+      { type: "agentMessage", id: "pch-a4", text: "我现在去订 12 点 4 位，订好告诉你。" },
+      paTool("pch-t8", "dining", "reserve_table", { place: "Flower Drum", time: "12:00", people: 4 }, { confirmation: "FD-1206-12" }),
+      { type: "agentMessage", id: "pch-a5", text: "订好了：周六 12:00，4 位，包间，确认号 FD-1206-12。" },
+    ]),
+    // The owner's 2026-12-05 screenshot (「PA 的格式好像没全部包含住」): a request read, then a pa_request_prepare whose
+    // result draws no card (here an answer the card does not know) — it is a plain step and folds into the line.
+    turn(4, 10, [
+      { type: "userMessage", id: "pch-u4", content: [{ type: "text", text: "顺便让主管把这次的照片整理成相册" }] },
+      paTool("pch-t9", "cutex", "pa_request_read", { requestId: "dr-album-0" }, { id: "dr-album-0", state: "completed" }),
+      paTool("pch-t10", "cutex", "pa_request_prepare", { projectId: "photos", outcome: "整理周末相册" }, { accepted: true }),
+      { type: "agentMessage", id: "pch-a6", text: "已经请主管整理相册了，好了告诉你。" },
+      paTool("pch-t11", "cutex", "pa_memory_search", { query: "相册 偏好" }, { items: [] }, "inProgress"),
+    ], "inProgress"),
   ] } };
 }
 
@@ -1579,6 +1651,23 @@ function projectCreationThread() {
       { type: "userMessage", id: "pac-u3", content: [{ type: "text", text: "帮我开个「家庭账本」项目，主管用 Claude，先把去年的账单整理一下。" }] },
       projectAction("pac-t3", "pa_project_manage", { actionId: "pa-create-ledger", operation: { kind: "createProject" } }, { actionId: "pa-create-ledger", state: "approvalRequired", assistantId: "pa-5c1f", approvalId: "apr-pac-ledger", projectRef: ref("family-ledger") }),
       { type: "agentMessage", id: "pac-a3", text: "已经提交了，等你在下面的卡片上批准。文件夹、主管的 Profile 和第一项任务都可以直接改。" },
+    ]),
+    // Owner 2026-12-05 「主管请求在会话里的显示」: the request went out inside 「N 次工具调用」 and the Director's answer
+    // looked like an ordinary message from it.
+    turn(4, 120, [
+      { type: "userMessage", id: "pac-u4", content: [{ type: "text", text: "在 HOST-A 上给 kivo 的角色图鉴做个本地镜像，网页和图片太慢了。" }] },
+      { type: "agentMessage", id: "pac-a4", text: "我先看一下角色图鉴的页面结构，再在 HOST-A 建项目，把本地浏览和图片加载速度作为验收重点。" },
+      { type: "mcpToolCall", id: "pac-w1", server: "cutex", tool: "pa_project_list", status: "completed", durationMs: 90, arguments: {}, result: { content: [{ type: "text", text: "{\"items\":[]}" }], structuredContent: null } },
+      { type: "commandExecution", id: "pac-c1", command: "curl -sI https://kivo.wiki/data/character", status: "completed", exitCode: 0, durationMs: 800, aggregatedOutput: "HTTP/2 200" },
+      { type: "commandExecution", id: "pac-c2", command: "curl -s https://kivo.wiki/data/character | head -c 2000", status: "completed", exitCode: 0, durationMs: 1200, aggregatedOutput: "<html>…" },
+      projectAction("pac-t4", "pa_project_manage", { actionId: "pa-create-kivo", operation: { kind: "createProject", setup: { workspace: { kind: "new", directoryName: "kivo-mirror" }, firstTask: "在 HOST-A 本地镜像 https://kivo.wiki/data/character 的角色图鉴，解决网页和图片加载慢。首轮把角色列表、详情和图片都存到本机，支持搜索和增量刷新。验收时屏蔽外网，实测能搜到角色、打开详情并看到图片。" } } },
+        { actionId: "pa-create-kivo", state: "approvalRequired", assistantId: "pa-5c1f", approvalId: "apr-pac-kivo", projectRef: ref("kivo-mirror") }),
+      projectAction("pac-t5", "pa_project_action_status", { actionId: "pa-create-kivo" }, { actionId: "pa-create-kivo", state: "completed", assistantId: "pa-5c1f", projectRef: ref("kivo-mirror"),
+        result: { directorSessionId: "lead", directorRuntime: { status: "ready" }, firstTaskDelivery: "queued", firstTaskRequestId: "dr-kivo0a1b2c3d4e5f60718293a4b5c6d7e" } }),
+      { type: "commandExecution", id: "pac-c3", command: "ls D:/Projects/kivo-mirror", status: "failed", exitCode: 1, durationMs: 40, aggregatedOutput: "No such file" },
+      { type: "agentMessage", id: "pac-a5", text: "已在 HOST-A 创建 **Kivo 角色图鉴镜像**项目，主管已上线，镜像任务已入队。" },
+      requestUpdate("pac-up1", { requestId: "dr-kivo0a1b2c3d4e5f60718293a4b5c6d7e", revision: 2, title: "在 HOST-A 本地镜像 https://kivo.wiki/data/character 的角色图鉴，解决网页和图片加载慢。", state: "accepted", update: { kind: "response", response: "accept" }, senderId: "lead", senderName: "Lead", detail: "接下了：先抓角色列表和详情，图片按需缓存；本地浏览入口和离线加载测试结果做完交回。" }),
+      { type: "agentMessage", id: "pac-a6", text: "Lead 已接下 HOST-A 的角色图鉴镜像任务。本地浏览入口和离线加载测试结果尚未交回。" },
     ]),
   ] } };
 }
@@ -1740,7 +1829,7 @@ export const mock: ModuleMock = {
     const state = remoteState(hostId);
     return { ...mockPaApi(state, null), ...commApi(state) };
   },
-  thread: (sessionId) => (XH && sessionId === "kai" ? crossHostThread() : PACREATE && sessionId === "kai" ? projectCreationThread() : !BUBBLES ? null : sessionId === "eva" ? requestNoticeThread() : sessionId === "kai" ? requestUpdateThread() : null),
+  thread: (sessionId) => (PACHAT && sessionId === "kai" ? paChatThread() : XH && sessionId === "kai" ? crossHostThread() : PACREATE && sessionId === "kai" ? projectCreationThread() : !BUBBLES ? null : sessionId === "eva" ? requestNoticeThread() : sessionId === "kai" ? requestUpdateThread() : null),
   start: (core) => {
     if (!BUBBLES) return;
     const announce = () => core.emitCutex("eva", "cutex/userInput/routeAccepted", { clientUserMessageId: "pab-mina-1", actingUser: { id: "u-mina", name: "Mina" } });

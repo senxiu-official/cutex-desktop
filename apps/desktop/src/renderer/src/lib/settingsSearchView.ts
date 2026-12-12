@@ -56,7 +56,8 @@ export function settingsTermSearchTexts(overrides: TermOverrides, locale: TermLo
  * 「需要升级 cutex」 or a page this connection cannot use is a greyed result with the reason.
  */
 export function settingsSearchDocs({ pages, sections, text, t, hostTarget, appTarget, hostLabel, capabilitiesOf, termKeywords = [], moduleEntries = [] }: SettingsIndexInput): SettingsSearchDoc[] {
-  const upgrade = (missing: readonly string[]) => t("modules.needsUpgrade", { feature: missing.join(", ") });
+  // The reason, then the capability names (as the card shows them beside the sentence).
+  const upgrade = (missing: readonly string[]) => `${t("modules.needsUpgrade")} (${missing.join(", ")})`;
   const docs: SettingsSearchDoc[] = [];
   // Nav order: group, then slot order inside the group (= SettingsNav).
   const ordered = settingsNavGroups(pages, true).flatMap((g) => g.entries);

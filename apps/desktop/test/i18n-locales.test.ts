@@ -65,7 +65,9 @@ describe("i18n locale catalogs", () => {
   });
 
   it("zh-Hant-CN tracks zh-CN completely (regenerate it when zh-CN grows)", () => {
-    expect(Object.keys(zhHantCN).sort()).toEqual(Object.keys(zhCN).sort());
+    // Generated like zh-Hant-TW: the merged zh-CN plus pack-only modules' strings (test/hantRegionCatalogs.test.ts).
+    for (const key of Object.keys(zhCN)) expect(Object.hasOwn(zhHantCN, key), key).toBe(true);
+    expect(Object.keys(zhHantCN).sort()).toEqual(Object.keys(zhHantTW).sort());
     expect(zhHantCN["appearance.uiFont"]).toBe("界面 · 西文字體");
     expect(zhHantCN["appearance.monoFont"]).toBe("代碼 · 西文字體");
   });

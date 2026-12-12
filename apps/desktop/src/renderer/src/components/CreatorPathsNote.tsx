@@ -3,7 +3,7 @@
 // session-path-reapproval, offers 重新批准文件夹 — medium risk, so the armed in-place confirm (ArmedButton), no
 // dialog — which approves the current folders and starts the agent again. Older hosts get the CLI command.
 import { useState } from "react";
-import { reapproveFailure, reapprovePathsCommand, type ReapproveErrorCode } from "../../../shared/creatorPaths";
+import { reapproveFailure, reapproveFailureRaw, reapprovePathsCommand, type ReapproveErrorCode } from "../../../shared/creatorPaths";
 import { useI18n, type MessageKey } from "../i18n";
 import { useApp } from "../store";
 import { ArmedButton } from "./ArmedButton";
@@ -12,7 +12,7 @@ export function CreatorPathsNote({ sessionId, hostId, canReapprove }: { sessionI
   const { t } = useI18n();
   const reapprove = useApp((s) => s.reapprovePathsAndStart);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<ReapproveErrorCode | null>(null);
+  const [failed, setFailed] = useState<{ code: ReapproveErrorCode; raw: string | null } | null>(null);
   const command = reapprovePathsCommand(sessionId);
   return (
     <div data-creator-paths={canReapprove ? "reapprove" : "cli"} role="alert" className="side-col px-6 pb-1 text-xs">
@@ -32,7 +32,7 @@ export function CreatorPathsNote({ sessionId, hostId, canReapprove }: { sessionI
                 setBusy(true);
                 setFailed(null);
                 void reapprove(sessionId, hostId)
-                  .catch((error: unknown) => setFailed(reapproveFailure(error) ?? "failed"))
+                  .catch((error: unknown) => setFailed({ code: reapproveFailure(error) ?? "failed", raw: reapproveFailureRaw(error) }))
                   .finally(() => setBusy(false));
               }}
             >
@@ -46,7 +46,11 @@ export function CreatorPathsNote({ sessionId, hostId, canReapprove }: { sessionI
           {t("creatorPaths.cliHint")} <code className="rounded bg-surface-2 px-1 font-mono select-all">{command}</code>
         </p>
       )}
-      {failed && <p className="mt-0.5 text-danger">{t(`creatorPaths.error.${failed}` as MessageKey)}</p>}
+      {failed && (
+        <p className="mt-0.5 text-danger">
+          {failed.code === "failed" && failed.raw ? t("creatorPaths.error.failedCode", { code: failed.raw }) : t(`creatorPaths.error.${failed.code}` as MessageKey)}
+        </p>
+      )}
     </div>
   );
 }

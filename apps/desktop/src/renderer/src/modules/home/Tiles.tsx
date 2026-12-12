@@ -3,6 +3,7 @@
 // and it serves one), artifacts, agents and links. A click opens the pane (open.ts). 「＋ 固定」 / 添加图标 open a picker
 // over services / agents / artifacts.
 import type { ReactNode } from "react";
+import { withCode } from "../../lib/unknownCode";
 import { FileBox, Server, LayoutDashboard, Link2 } from "lucide-react";
 import { parsePagePinKey, type HomePin, type HomeTileSize } from "../../../../shared/home";
 import { pagePinKey, pagePinKindsNow, usePagePinKind, type PagePinKind, type PagePinView } from "../../lib/pagePins";
@@ -64,7 +65,7 @@ function ServiceTile({ pin, size, explain }: { pin: HomePin; size: HomeTileSize;
   const health = !connected ? "offline" : view ? view.health : listed ? "missing" : "unknown";
   const off = health !== "reachable" && health !== "starting" && health !== "unknown";
   const worker = view?.runtime === "worker";
-  const status = health === "offline" ? t("home.tile.offline") : health === "missing" ? t("home.tile.missing") : worker && health === "unreachable" ? t("services.worker.health.restarting") : HEALTH_KEY[health] ? t(HEALTH_KEY[health]!) : "";
+  const status = health === "offline" ? t("home.tile.offline") : health === "missing" ? t("home.tile.missing") : worker && health === "unreachable" ? t("services.worker.health.restarting") : HEALTH_KEY[health] ? t(HEALTH_KEY[health]!) : health === "unknown" ? "" : withCode(t, t("home.tile.otherHealth"), health);
   const dot = <span className={`inline-block size-[7px] shrink-0 rounded-full ${HEALTH_DOT[health] ?? "bg-subtle"}`} data-home-health={health} />;
   const icon = (px: number) => (
     <Icon bg={gradientOf(pin.key)} size={px}>

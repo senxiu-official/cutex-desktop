@@ -1,5 +1,7 @@
 // Dedicated summaries share the core row's status, failure, context menu and layout toggles.
-import { BookOpen, CircleStop, FileText, Search, ServerCog, ScanLine, Users, Wrench } from "lucide-react";
+import { FileText, ServerCog, ScanLine, Users } from "lucide-react";
+import { TOOL_ICONS } from "@cutex-desktop/ui-icons";
+import { withCode } from "../../lib/unknownCode";
 import type { RawItem } from "../../lib/timeline";
 import { standardToolRow, type PendingNoticeKind, type PendingNotices, type StandardToolModel } from "../../lib/standardToolRows";
 import { toolOutput } from "../../lib/workGroups";
@@ -14,9 +16,32 @@ import { openDelegationDetail } from "../../lib/delegationOpen";
 import { useResolvedAskId, useResolvedSessionId } from "../../lib/delegationsView";
 import { sidebarOf, useApp } from "../../store";
 import { SelectionActions } from "../../components/SelectionActions";
+import { DelegationRowRef } from "../../components/DelegationRowRef";
+import { AgentLink } from "../../components/AgentLink";
+import type { MessageKey } from "../../i18n";
+import { ToolPhrase } from "../../components/ToolPhrase";
+import { Who } from "../../components/Parties";
+import type { AgentHint } from "../../lib/agentHint";
+
+type ListedAgent = StandardToolModel["agents"][number];
+/**
+ * The agent an agent_list `name` query found (owner 2026-12-11): the one it returned, else the one whose id or name is the
+ * query (`name@host` compares by its name). The query is what the agent typed (an old name, a short id), not who it is.
+ */
+function queriedAgent(agents: readonly ListedAgent[], query: string): ListedAgent | null {
+  if (agents.length === 1) return agents[0]!;
+  const bare = query.replace(/@[^@]*$/, "");
+  const hits = agents.filter(a => a.id === query || a.name === query || a.name === bare);
+  return hits.length === 1 ? hits[0]! : null;
+}
+/** Who for a listed agent: its id resolves to the agent's current name, avatar and runtime; the name and hint (project,
+ *  Profile, model) are the letter tile for one this app does not hold (another project's, another host's). */
+function agentTarget(agent: ListedAgent): { id: string; name: string; hint: AgentHint } {
+  return { id: agent.id, name: agent.name, hint: { projectId: agent.project ?? null, profile: agent.profile ?? null, model: agent.model ?? null, cliKind: agent.runtime ?? null } };
+}
 
 const statusKeys = { busy: "status.running", idle: "status.idle", offline: "status.offline", error: "status.error" } as const;
-const icons = { read: BookOpen, search: Search, tools: Wrench, agents: Users, memberRuntime: ServerCog, taskStop: CircleStop, artifactRead: FileText, actionStatus: ScanLine };
+const icons = { read: TOOL_ICONS.read, search: TOOL_ICONS.search, tools: TOOL_ICONS.tools, agents: Users, memberRuntime: ServerCog, taskStop: TOOL_ICONS.taskStop, artifactRead: FileText, actionStatus: ScanLine };
 const NOTICE_KINDS: readonly PendingNoticeKind[] = ["answer", "question", "state"];
 /** Agent tool text carries the short delegation id; the store's full id opens the detail. */
 function PendingNoticeRow({ notice }: { notice: PendingNotices["entries"][number] }) {
@@ -31,17 +56,20 @@ function PendingNoticeRow({ notice }: { notice: PendingNotices["entries"][number
 function Details({ item, model }: { item: RawItem; model: StandardToolModel }) {
   const { t } = useI18n();
   const output = toolOutput(item) ?? JSON.stringify(toolResult(item) ?? item.result ?? item, null, 2);
+  // action_status: the sentence and the delegation link say what the call was; its action id stays in the raw receipt below.
+  const fields = model.kind === "actionStatus" ? model.fields.filter(f => f.name !== "action_id" && !(model.action && f.name === "tool")) : model.fields;
   return <div className="max-h-72 overflow-auto rounded-md bg-surface p-2 text-caption/[inherit] text-muted">
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono">
-      {model.fields.map(f => <div key={f.name} className="contents"><dt className="text-subtle">{f.name}</dt><dd className="whitespace-pre-wrap break-all">{f.value}</dd></div>)}
-    </dl>
+    {model.kind === "actionStatus" && model.action?.delegationId && <p className="mb-2 flex min-w-0 items-center gap-1.5 font-sans"><span className="shrink-0 text-subtle">{t("conversation.tools.actionStatus.openDelegation")}</span><DelegationRowRef delegation={{ id: model.action.delegationId, title: model.action.title, target: model.action.target, label: true }} /></p>}
+    {fields.length > 0 && <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono">
+      {fields.map(f => <div key={f.name} className="contents"><dt className="text-subtle">{f.name}</dt><dd className="whitespace-pre-wrap break-all">{f.value}</dd></div>)}
+    </dl>}
     {model.resultFields && <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono">
       {model.resultFields.map(f => <div key={f.name} className="contents"><dt className="text-subtle">{f.name}</dt><dd className="whitespace-pre-wrap break-all">{f.value}</dd></div>)}
     </dl>}
     {model.kind === "actionStatus" && <p className="mt-2">{t("conversation.tools.actionStatus.hint")}</p>}
     {model.body !== undefined && model.body !== null && <SelectionActions as="pre" className="selectable mt-2 font-mono whitespace-pre-wrap break-words">{model.body}</SelectionActions>}
     {model.agents.length > 0 && <ul className="my-2 space-y-1" aria-label={t("conversation.tools.agents")}>
-      {model.agents.map((agent, i) => <li key={`${agent.id}:${i}`} className="flex min-w-0 gap-2"><span className="min-w-0 break-all">{agent.name}</span><code className="min-w-0 break-all text-subtle">{agent.id}</code>{agent.status && <span className="ml-auto shrink-0 text-subtle">{agent.status in statusKeys ? t(statusKeys[agent.status as keyof typeof statusKeys]) : agent.status}</span>}</li>)}
+      {model.agents.map((agent, i) => <li key={`${agent.id}:${i}`} className="flex min-w-0 items-center gap-2"><span className="inline-flex min-w-0 font-sans text-foreground"><Who {...agentTarget(agent)} quiet /></span><code className="min-w-0 break-all text-subtle">{agent.id}</code>{agent.status && <span className="ml-auto shrink-0 text-subtle">{agent.status in statusKeys ? t(statusKeys[agent.status as keyof typeof statusKeys]) : agent.status}</span>}</li>)}
     </ul>}
     {model.pendingNotices && model.pendingNotices.entries.length > 0 && <ul className="my-2 space-y-1" aria-label={t("conversation.tools.pendingNotices", { n: model.pendingNotices.total })}>
       {model.pendingNotices.entries.map(notice => <PendingNoticeRow key={notice.id} notice={notice} />)}
@@ -73,9 +101,25 @@ export function StandardToolRow({ item }: { item: RawItem; sessionId: string }) 
   // Only waiting notices are a conclusion worth a word; total 0 (checked, none) adds nothing, a missing field says nothing.
   const notices = model.pendingNotices && model.pendingNotices.total > 0 ? model.pendingNotices : null;
   const noticeText = notices ? [t("conversation.tools.pendingNotices", { n: notices.total }), ...NOTICE_KINDS.filter(k => notices.counts[k] > 0).map(k => `${t(`conversation.tools.pendingNotices.${k}`)} ${notices.counts[k]}`)].join(" · ") : null;
-  const detail = model.kind === "agents" && (model.agentCount !== null || notices) ? [model.agentCount !== null ? t("conversation.tools.agentCount", { n: model.agentCount }) : null, model.summary, noticeText].filter(Boolean).join(" · ") : model.kind === "memberRuntime" && memberName ? memberName : model.summary;
-  const key = model.kind === "memberRuntime" && model.operation ? `conversation.tools.memberRuntime.${model.operation}` as const : `conversation.tools.${model.kind}` as const;
-  const state = decided ? t(`conversation.tools.actionStatus.approval.${live}`) : model.state ? t(`conversation.tools.actionStatus.${model.state}`) : null;
-  const summary = [detail, state].filter(Boolean).join(" · ");
-  return <><PlainToolRow item={item} presentation={{ kind: model.kind, key, detail: summary, outcome: decided ? null : model.outcome, icon: icons[model.kind], details: <Details item={item} model={model} /> }} /><ItemMedia item={item} hostId={hostId} /></>;
+  // agent_list (owner 2026-12-09): 「查看了{{agent}}列表 · 26 个在线、31 个离线」; narrowed: 「查看了 peer-relay」 /
+  // 「查看了 cutex-E 的{{agent}}列表」. ToolSearch: 「载入工具 agent_resume」 / 「搜索工具 “maps route”」.
+  const query = model.kind === "agents" ? model.agentQuery : undefined;
+  const presence = model.presence ? t("conversation.tools.agentPresence", { online: model.presence.online, offline: model.presence.offline }) : model.agentCount !== null ? t("conversation.tools.agentCount", { n: model.agentCount }) : null;
+  const detail = model.kind === "agents" ? [query?.name ? null : presence, model.summary, noticeText].filter(Boolean).join(" · ")
+    : model.kind === "tools" ? (model.loaded ? model.loaded.join(", ") : model.summary ? `“${model.summary}”` : "")
+    : model.kind === "memberRuntime" && memberName ? memberName : model.summary;
+  const found = query?.name ? queriedAgent(model.agents, query.name) : null;
+  const labelNode = query?.name ? <ToolPhrase template={t("conversation.tools.agentsNamed")} targets={{ who: found ? agentTarget(found) : { id: null, name: query.name } }} fit />
+    : query?.project ? <ToolPhrase template={t("conversation.tools.agentsProject")} targets={{ project: query.project }} fit /> : undefined;
+  // action_status names the call it checks (「确认委托是否已发出 · 标题 → Mika · 已发出」), never its action id (owner 2026-12-05).
+  const act = model.kind === "actionStatus" ? model.action ?? null : null;
+  const actTool = act?.tool === "agent_delegate" ? "delegate" : act?.tool === "agent_create" ? "create" : null;
+  const key: MessageKey = actTool ? `conversation.tools.actionStatus.${actTool}` : model.kind === "memberRuntime" && model.operation ? `conversation.tools.memberRuntime.${model.operation}` : model.kind === "tools" && model.loaded ? "conversation.tools.toolsLoaded" : query && !query.directory ? "conversation.tools.agentsNotices" : `conversation.tools.${model.kind}`;
+  const stateKey = !model.state ? null : act?.createdDelegationFailed && model.state === "failed" ? "conversation.tools.actionStatus.create.delegationFailed" as const : actTool && (model.state === "completed" || model.state === "failed") ? `conversation.tools.actionStatus.${actTool}.${model.state}` as const : `conversation.tools.actionStatus.${model.state}` as const;
+  const state = decided ? t(`conversation.tools.actionStatus.approval.${live}`) : stateKey ? t(stateKey) : model.stateCode !== undefined ? withCode(t, t("conversation.tools.actionStatus.other"), model.stateCode) : null;
+  const what = act ? (actTool === "create" ? act.name : [act.title, act.target && `→ ${act.target}`].filter(Boolean).join(" ")) || null : null;
+  const summary = [act ? what : detail, state].filter(Boolean).join(" · ");
+  // member_runtime: the member's name opens it (owner 2026-12-07; the row itself still expands).
+  const detailNode = model.kind === "memberRuntime" && memberId && memberName ? <><AgentLink id={memberId} name={memberName} hostId={hostId}>{memberName}</AgentLink>{state ? ` · ${state}` : ""}</> : undefined;
+  return <><PlainToolRow item={item} presentation={{ kind: model.kind, key, labelNode, detail: summary, detailNode, outcome: decided ? null : model.outcome, icon: icons[model.kind], details: <Details item={item} model={model} /> }} /><ItemMedia item={item} hostId={hostId} /></>;
 }

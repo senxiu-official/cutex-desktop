@@ -26,17 +26,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "effortLabel.inUse": "uses {effort}",
   "effortLabel.whenUnset": "{effort} when unset",
 };
-
-// zh-Hant-CN: OpenCC s2t of zhCN (mainland terms kept).
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "effortLabel.unreported": "推理強度：未上報",
-  "effortLabel.unsupported": "推理強度：不支持",
-  "effortLabel.unreportedShort": "未上報",
-  "effortLabel.unsupportedShort": "不支持",
-  "effortLabel.skippedProfile": "Profile 的「{effort}」此模型不支持",
-  "effortLabel.skippedModel": "「{effort}」此模型不支持",
-  "effortLabel.unset": "不指定（{effort}）",
-  "effortLabel.unsetBare": "不指定",
-  "effortLabel.inUse": "使用 {effort}",
-  "effortLabel.whenUnset": "不指定時 {effort}",
-};

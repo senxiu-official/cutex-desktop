@@ -79,7 +79,7 @@ describe("在线的桌面 store", () => {
     await Promise.resolve();
     expect((await rowsOf("h3"))[0]!.state).toBe("closeRequested");
     hostEvent("h3", env("cutex/client/stateChanged", { instanceId: "host-a", state: "closing" }));
-    expect((await pending).ok).toBe(true);
+    expect(await pending).toMatchObject({ ok: true, value: { outcome: "started" } });
     expect(await rowsOf("h3")).toEqual([]);
     fake.closeResult = { ok: false, error: { code: "client_not_found", message: "gone" } };
     fake.rows.h3 = { ok: true, value: [] };
@@ -143,14 +143,15 @@ describe("在线的桌面 store", () => {
     await vi.advanceTimersByTimeAsync(0);
     fake.rows.poll = { ok: true, value: [row("target", { state: "closing" })] };
     await vi.advanceTimersByTimeAsync(1_000);
-    expect((await pending).ok).toBe(true);
+    expect(await pending).toMatchObject({ ok: true, value: { outcome: "started" } });
     fake.rows.gone = { ok: true, value: [row("target")] };
     await loadOnlineClients("gone");
     const gone = closeOnlineClient("gone", "target");
     await vi.advanceTimersByTimeAsync(0);
     fake.rows.gone = { ok: true, value: [] };
     await vi.advanceTimersByTimeAsync(1_000);
-    expect((await gone).ok).toBe(true);
+    // Leaving the list is not proof of an exit: it is reported as such (bugs: remoteClose.closed).
+    expect(await gone).toMatchObject({ ok: true, value: { outcome: "gone" } });
   });
 
   it("hides a relaunch leftover of the same install; another install on the same device stays", async () => {
@@ -181,7 +182,7 @@ describe("在线的桌面 store", () => {
     expect((await rowsOf("lcexit")).map((r) => r.instanceId)).toEqual(["target"]);
     const pending = closeOnlineClient("lcexit", "target");
     hostEvent("lcexit", env("cutex/client/stateChanged", { instanceId: "target", state: "exited" }));
-    expect(await pending).toMatchObject({ ok: true });
+    expect(await pending).toMatchObject({ ok: true, value: { outcome: "exited" } });
     expect(await rowsOf("lcexit")).toEqual([]);
   });
 

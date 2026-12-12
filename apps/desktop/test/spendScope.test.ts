@@ -51,10 +51,11 @@ describe("the amount shown", () => {
 
 describe("where 花费 shows", () => {
   const src = (p: string) => readFileSync(join(__dirname, "../src/renderer/src", p), "utf8");
-  it("the project overview has a 花费 block beside 成员 that opens 用量 for the project", () => {
+  it("the project overview has a 统计 block (was 花费, owner 2026-12-07) beside 成员 that opens 用量 for the project", () => {
     const o = src("modules/projects/pages/Overview.tsx");
     expect(o).toContain("{members}{spend}{servicesMemory}");
-    expect(o).toMatch(/openUsageFor\(\{ kind: "project", hostId, id: projectId/);
+    expect(o).toContain("<StatsSection hostId={hostId} projectId={projectId} projectName={name} />");
+    expect(src("modules/projects/pages/OverviewStats.tsx")).toMatch(/openUsageFor\(\{ kind: "project", hostId, id: projectId/);
   });
   it("the conversation header's second line has the agent's chip, opening 用量 for the agent", () => {
     expect(src("components/ConversationHeader.tsx")).toContain("<AgentSpendChip hostId={hostId} sessionId={sessionId} name={name} />");

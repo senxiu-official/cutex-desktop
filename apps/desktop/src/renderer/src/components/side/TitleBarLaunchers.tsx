@@ -81,8 +81,9 @@ export function TitleBarLaunchers() {
   const layout = useSide((s) => s.layout);
   const tabInfo = useSide((s) => s.tabInfo);
   const { pinned } = useLaunchers();
-  const strip = useRef<HTMLSpanElement>(null);
-  const fit = useLauncherFit(strip, pinned.length);
+  // The launchers with their ⓘ (it shows once one that opens several is among them): the fit counts both.
+  const group = useRef<HTMLSpanElement>(null);
+  const fit = useLauncherFit(group, pinned.length, pinned.findIndex((item) => item.multi));
   const shown = pinned.slice(0, fit);
   const hidden = pinned.length - shown.length;
 
@@ -101,8 +102,8 @@ export function TitleBarLaunchers() {
   const multiInfo = shown.filter((item) => item.multi).map((item) => t("side.launcherTipMulti", { name: item.label, key: newInstanceKey() })).join("\n");
   return (
     <>
-      <span className="flex shrink-0 items-center">
-      <span ref={strip} data-side-launchers className="flex shrink-0 items-center gap-0.5">
+      <span ref={group} data-side-launcher-group className="flex shrink-0 items-center">
+      <span data-side-launchers className="flex shrink-0 items-center gap-0.5">
         {shown.map((item) => (
           <Launcher key={item.kind} item={item} inView={inView.has(item.kind)} />
         ))}

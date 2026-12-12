@@ -3,7 +3,8 @@
 // What the desktop and the phone read, all pure:
 // - the owner's message: the submit receipt / queued / submitted events carry `attachmentRefs` (ref, mime, size,
 //   inputIndex); the native `userMessage` in history carries a text part `附件引用：<ref>` right after each image
-//   (cutex project_owner_input), which is not message text: `ownerContentRefs` pairs each image with its ref and drops it;
+//   (cutex project_owner_input), or — where the runtime adapter joins the text parts — a line `附件引用：<ref>` in the
+//   message text; neither is message text: `ownerContentRefs` pairs each image with its ref and drops it;
 // - a recipient's history: the external event body carries `images` (Native r73) or `attachments` (Claude adapter),
 //   each `{attachmentRef, mime, size, origin}`; delegations also list `ownerImageRefs` in their view; a model that
 //   cannot see images gets a line `附件：<ref>（此模型无法看图）` appended to the task text;
@@ -35,13 +36,28 @@ export function readAttachmentRefs(v: unknown): OwnerAttachmentRef[] {
 
 const IMAGE_PARTS = new Set(["image", "localImage", "imageNotLoaded", "cutexBlob"]);
 const OWNER_REF_TEXT = /^附件引用：(cutex:attachment\/[0-9A-Za-z-]{1,64})$/;
+/**
+ * cutex's path-text image (management/v2/user_input/image_steering.rs claude_path_text): a Claude agent steered mid-turn
+ * gets each image as this one line, not an image part (the desktop shows it as the image, lib/pathTextImages).
+ */
+const PATH_IMAGE_LINE = "[Image supplied as a file path on this agent's host; use your image-reading tool to inspect it. Path is a JSON string: ";
+const hasPathImage = (content: readonly { type: string; text?: unknown }[]) =>
+  content.some((part) => part.type === "text" && typeof part.text === "string" && part.text.split("\n").some((line) => line.startsWith(PATH_IMAGE_LINE) && line.endsWith("]")));
 
 /**
  * A native userMessage's content with the ref text parts paired to their images: `refs[i]` is the ref of the i-th
- * image part (null: none), and `content` drops the paired text parts. A text part that does not follow an image is
- * the owner's own text and stays.
+ * image part (null: none), and `content` drops the ref text. Two history shapes (owner 2026-12-04: the lines showed in
+ * the owner's bubble):
+ * - Native Codex keeps the input parts: `[text?, image, "附件引用：A", image, "附件引用：B"]`, a ref part right after its image;
+ * - the Claude, Kimi / Gemini and DSH adapters join all text parts with "\n" and put the images after:
+ *   `[text "你的话\n附件引用：A\n附件引用：B", image, image]` — whole 附件引用 lines inside a text, paired by order.
+ * - a Claude steer (owner 2026-12-05: 「附件引用」 showed under a mid-turn image): each image is cutex's path-text line in the
+ *   text, `[Image supplied as a file path …]` then `附件引用：A` — whole lines, no image parts (`refs` stays empty).
+ * Lines are stripped only in a message with images — image parts or path-text image lines — (or `known` refs: the
+ * structured field's, then only those refs), so the owner's own literal text in a message without images stays. A text
+ * part left empty goes.
  */
-export function ownerContentRefs<T extends { type: string; text?: unknown }>(content: readonly T[]): { content: T[]; refs: (string | null)[] } {
+export function ownerContentRefs<T extends { type: string; text?: unknown }>(content: readonly T[], known?: ReadonlySet<string>): { content: T[]; refs: (string | null)[] } {
   const out: T[] = [];
   const refs: (string | null)[] = [];
   for (let i = 0; i < content.length; i++) {
@@ -53,7 +69,28 @@ export function ownerContentRefs<T extends { type: string; text?: unknown }>(con
     refs.push(m ? m[1]! : null);
     if (m) i++;
   }
-  return { content: out, refs };
+  if (!refs.length && !known?.size && !hasPathImage(out)) return { content: out, refs };
+  // Joined shape: whole ref lines anywhere in a text part, in input order.
+  const lines: string[] = [];
+  const kept = out.flatMap((part): T[] => {
+    if (part.type !== "text" || typeof part.text !== "string" || !part.text.includes("附件引用：")) return [part];
+    let hit = false;
+    const rest = part.text.split("\n").filter((line) => {
+      const m = OWNER_REF_TEXT.exec(line.trim());
+      if (!m || (known?.size && !known.has(m[1]!))) return true;
+      lines.push(m[1]!);
+      hit = true;
+      return false;
+    });
+    if (!hit) return [part];
+    const text = rest.join("\n").replace(/^(?:[ \t]*\n)+/, "").replace(/(?:\n[ \t]*)+$/, "");
+    return text.trim() ? [{ ...part, text }] : [];
+  });
+  if (!lines.length) return { content: out, refs };
+  // The unpaired images take the lines in order (a line already paired by adjacency is not counted twice).
+  const taken = new Set(refs.filter((r): r is string => !!r));
+  const queue = lines.filter((r) => !taken.has(r));
+  return { content: kept, refs: refs.map((r) => r ?? queue.shift() ?? null) };
 }
 
 /** Where a forwarded image came from: an owner message (in the forwarding Director's session, on `hostId`). */
@@ -133,8 +170,8 @@ export const ATTACHMENT_FORWARD_DENIED = "attachmentForwardDenied";
  * content without the 附件引用 text parts), else those text parts. `content` drops the paired text parts either way.
  */
 export function ownerMessageRefs<T extends { type: string; text?: unknown }>(content: readonly T[], structured: unknown): { content: T[]; refs: (string | null)[] } {
-  const parsed = ownerContentRefs(content);
   const list = readAttachmentRefs(structured);
+  const parsed = ownerContentRefs(content, list.length ? new Set(list.map((r) => r.ref)) : undefined);
   if (!list.length) return parsed;
   const ordinal = new Map<number, number>();
   parsed.content.forEach((part, index) => { if (IMAGE_PARTS.has(part.type)) ordinal.set(index, ordinal.size); });

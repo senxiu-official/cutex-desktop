@@ -8,6 +8,7 @@ import { closeDialog } from "../lib/contextMenu";
 import { captureHostAction, onHostReset } from "../lib/hostSwitch";
 import { isImeComposing } from "../lib/ime";
 import { useUiPrefs } from "../lib/prefs";
+import { messageWithCode } from "../lib/unknownCode";
 import { securityProjectIds } from "../lib/securityPicker";
 import { chatRunning, newPromoteRequest, promoteNameProblem, sendPromote, sessionOn, stopChat, takenNamesOn, type PromoteOutcome } from "../lib/quickChatPromote";
 import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
@@ -109,7 +110,10 @@ export function QuickChatPromoteDialog({ sessionId, hostId, resolve }: { session
     ? t("promote.error.incomplete")
     : outcome.error.code === "stop"
       ? t("promote.error.stopFailed", { message: outcome.error.message })
-      : t(promoteErrorKey(outcome.error.code) as MessageKey, { message: outcome.error.message }));
+      : promoteErrorKey(outcome.error.code) === "promote.error.other"
+        // A code without words of its own stays beside the host's message (bugs §16).
+        ? t("promote.error.other", { message: messageWithCode(t, outcome.error.message, outcome.error.code) })
+        : t(promoteErrorKey(outcome.error.code) as MessageKey, { message: outcome.error.message }));
   const nameHint = problem === "taken" ? t("promote.name.taken") : problem === "tooLong" ? t("promote.name.tooLong", { max: FORMAL_NAME_MAX }) : problem === "control" ? t("promote.name.control") : null;
   const blocked = !!busy || !session || !stillChat || (!pending && !!problem);
   return (

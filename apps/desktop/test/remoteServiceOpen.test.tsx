@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // A remote host's service never opens its cutex `url` (`http://workstation:<port>`, the daemon machine's name) in the system
-// browser (owner 2026-11-23: Remote reached EVA over the relay, Tailscale down, every such open failed). On the host the
-// Shelf shows it opens in the in-app tab (view ticket over the app's own connection); otherwise a notice says what to
-// do — the window-wide toast (components/side/ShelfToast), not the composer notice, which shows only beside an open
+// browser (owner 2026-11-23: Remote reached EVA over the relay, Tailscale down, every such open failed). It opens in the
+// in-app tab (view ticket over the app's own connection) — in the 公共区 while the Shelf shows another host (owner
+// 2026-12-05); when it cannot open a notice says why — the window-wide toast (components/side/ShelfToast), not the composer notice, which shows only beside an open
 // conversation (cross-review 2026-11-23: on the home page / 服务 page the click looked dead). 「在系统浏览器中打开」
 // is disabled for it. This machine's services keep their loopback URL. lib/services.ts.
 import { act, createElement as h } from "react";
@@ -83,29 +83,27 @@ describe("a remote host's service", () => {
     expect(toastOnScreen()).toBeNull();
   });
 
-  it("on a host the Shelf does not show: the toast on screen (no conversation open), never its host URL", async () => {
-    expect(toastOnScreen()).toBeNull();
+  it("on a host the Shelf does not show: the in-app tab bound to it, in the 公共区, without the focus (owner 2026-12-05); never its host URL, no toast", async () => {
+    sideOpen.mockReturnValue({ status: "opened" });
     await run(() => open(svc, REMOTE));
-    expect(sideOpen).not.toHaveBeenCalled();
+    expect(sideOpen).toHaveBeenCalledWith("browser.service", { url: "cutex:service/board/" }, expect.objectContaining({ binding: { kind: "host", hostId: REMOTE }, focus: false }));
     expect(openService).not.toHaveBeenCalled();
     expect(openExternal).not.toHaveBeenCalled();
-    const text = toastOnScreen();
-    expect(text).toContain("EVA");
-    expect(text).toContain("看板");
-    // Not the composer notice (drawn only beside an open conversation).
+    expect(toastOnScreen()).toBeNull();
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it("shown but the browser module is off: a different toast on screen, nothing in the system browser", async () => {
-    await run(() => open(svc, REMOTE));
-    const otherHost = toastOnScreen();
-    shownHost = REMOTE;
+  it("the browser module is off (its host shown or not): the toast on screen, nothing in the system browser", async () => {
     sideOpen.mockReturnValue({ status: "unavailable", reason: "module-off" });
     await run(() => open(svc, REMOTE));
-    const text = toastOnScreen();
-    expect(text).toContain("看板");
-    expect(text).not.toBe(otherHost);
+    const otherHost = toastOnScreen();
+    expect(otherHost).toContain("看板");
+    expect(otherHost).toContain("EVA");
+    shownHost = REMOTE;
+    await run(() => open(svc, REMOTE));
+    expect(toastOnScreen()).toContain("看板");
     expect(openExternal).not.toHaveBeenCalled();
+    // Not the composer notice (drawn only beside an open conversation).
     expect(notify).not.toHaveBeenCalled();
   });
 

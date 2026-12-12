@@ -125,7 +125,7 @@ describe("options", () => {
     const english = tOf(en);
     const options = claudeAccountOptions(LIST, "ca-gone1");
     expect(options.map((o) => claudeAccountOptionText(o, zh))).toEqual([
-      "共享账户（默认） · 已登录",
+      "共享账号（默认） · 已登录",
       "New · 未检查",
       "Personal · 检查失败",
       "Work · 需要登录",

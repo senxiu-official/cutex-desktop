@@ -12,7 +12,8 @@ import { fontLabel } from "../../lib/fontPreview";
 import { formatSize } from "../../lib/docPreview";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { bridge } from "../../bridge";
-import { ArmedRemove, Button, Notice, SettingRow, SettingsGroup, TextLink } from "./Form";
+import { deferWithUndo } from "../../lib/undoToast";
+import { Button, Notice, RemoveButton, SettingRow, SettingsGroup, TextLink } from "./Form";
 
 type Line = { text: string; tone: "info" | "warn" };
 
@@ -23,6 +24,8 @@ export function FontPackRow() {
   const picks = usePackFontPickCount();
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
+  /** 删除 clicked: the row reads as not installed until the 撤销 toast goes (then the files go) or 撤销 brings it back. */
+  const [removing, setRemoving] = useState(false);
   if (!bridge.fontPack) return null;
   const download = pack?.download;
   const running = !!download && download.phase !== "failed";
@@ -30,8 +33,8 @@ export function FontPackRow() {
     const f = pack?.families.find((x) => x.id === e.id);
     return f && f.installed === f.total;
   }).length;
-  const anyInstalled = !!pack?.families.some((f) => f.installed > 0);
-  const status = installed === PACK_FONTS.length ? "imported" : anyInstalled ? "partial" : "missing";
+  const anyInstalled = !removing && !!pack?.families.some((f) => f.installed > 0);
+  const status = removing ? "missing" : installed === PACK_FONTS.length ? "imported" : anyInstalled ? "partial" : "missing";
   const run = async (action: () => Promise<Line[]>) => {
     setBusy(true);
     try {
@@ -87,19 +90,33 @@ export function FontPackRow() {
       >
         <span className="flex items-center gap-1.5">
           {status !== "imported" && (
-            <SettingsGroup agents="none" source="local"><Button primary disabled={busy || running} onClick={() => void run(async () => (setLines([]), await downloadFontPack(), []))}>
+            <SettingsGroup agents="none" source="local"><Button primary disabled={busy || running || removing} onClick={() => void run(async () => (setLines([]), await downloadFontPack(), []))}>
               {resumable ? t("appearance.fontPack.resume") : t("appearance.fontPack.download")}
             </Button></SettingsGroup>
           )}
           {anyInstalled && (
-            <ArmedRemove
+            // owner 2026-12-05: 删除 hides the pack at once and deletes the files when the 撤销 toast goes (no inverse
+            // call: deleted files need the download again). It deletes the families installed at the click.
+            <RemoveButton
               title={t("appearance.fontPack.removeAll")}
               label={t("appearance.fontPack.removeShort")}
               disabled={busy || running}
-              onRemove={() => void run(async () => {
-                for (const f of pack?.families ?? []) if (f.installed > 0) await removeFontPack(f.id);
-                return [];
-              })}
+              onRemove={() => {
+                const ids = (pack?.families ?? []).filter((f) => f.installed > 0).map((f) => f.id);
+                setRemoving(true);
+                deferWithUndo(
+                  t("undoToast.deleted", { name: t("appearance.fontPack") }),
+                  () => run(async () => {
+                    try {
+                      for (const id of ids) await removeFontPack(id);
+                    } finally {
+                      setRemoving(false);
+                    }
+                    return [];
+                  }),
+                  () => setRemoving(false),
+                );
+              }}
             />
           )}
         </span>

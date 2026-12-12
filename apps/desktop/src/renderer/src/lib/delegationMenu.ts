@@ -10,9 +10,11 @@ import { OWNER_DISPOSITION_FEATURES, OWNER_DISPOSITION_UNSUPPORTED } from "../..
 import { featuresOf } from "../store";
 import { focusDelegation, focusTurn } from "./focusRequest";
 import { copyText } from "./menus";
-import { isShortId } from "./shortIds";
+import { delegationDisplayId, isShortId } from "./shortIds";
 import { p2AccessNow } from "./p2Access";
 import { useApp } from "../store";
+import { openInZoneEntry } from "./publicZone";
+import { openDelegationDetail } from "./delegationOpen";
 import { isOwnerFeatures } from "../../../shared/users";
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -73,6 +75,8 @@ export function delegationMenu(d: AskSummary, t: T, nameOf: (id: string) => stri
   const turnId = opts.views ? (d.attempt?.turnId ?? null) : null;
   const error = d.attempt?.lastError ?? null;
   return [
+    // 公共区 (owner 2026-12-05): the delegation's detail pane, in the 公共区.
+    !isShortId(d.askId) && openInZoneEntry(() => openDelegationDetail(host, d.askId)),
     requester && { label: t("delegation.openRequester", { name: nameOf(requester) }), onSelect: () => void select(requester) },
     !!d.target && { label: t("delegation.openTarget", { name: d.targetName ?? nameOf(d.target) }), onSelect: () => void select(d.target) },
     requester && opts.here !== requester && { label: t("delegation.jumpCard"), onSelect: () => focusDelegation(requester, d.askId, host) },
@@ -89,7 +93,7 @@ export function delegationMenu(d: AskSummary, t: T, nameOf: (id: string) => stri
       ? { label: t("followUp.end"), info: t("followUp.confirm"), armed: t("followUp.confirmButton"), onSelect: () => runEndFollowUp(host, d, t) }
       : { label: t("followUp.end"), disabled: true, title: t("followUp.oldHost"), onSelect: () => {} }),
     "separator",
-    { label: t("delegation.copyId"), onSelect: () => copyText(d.askId) },
+    { label: t("delegation.copyId"), onSelect: () => copyText(delegationDisplayId(d.askId)) },
     error && { label: t("delegation.copyError"), onSelect: () => copyText(error) },
   ];
 }

@@ -72,7 +72,8 @@ export function MyDevicesSection() {
   return (
     <Section id="my-devices" title={t("shell.me.devices.label")} hint={t("shell.me.devices.hint")}>
       {read === null && <Loading rows={2} />}
-      {read !== null && rows.length === 0 && <EmptyState>{t("shell.me.devices.none")}</EmptyState>}
+      {/* "No devices" only when every host was read; otherwise the unread hosts are listed below. */}
+      {read !== null && rows.length === 0 && notRead.length === 0 && <EmptyState>{t("shell.me.devices.none")}</EmptyState>}
       {outcome && (
         <div className="-mx-4 border-b border-border px-4 py-2.5 text-xs" role="status" data-testid="my-devices-outcome">
           <div className="mb-0.5 font-medium">{t("shell.me.devices.outcome", { name: outcome.name })}</div>

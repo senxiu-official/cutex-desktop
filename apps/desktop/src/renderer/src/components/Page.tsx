@@ -113,6 +113,9 @@ export function PageBody({ children, scrollKey, nested = false, aside, width = "
       copy.style.transform = `translateY(${-box.scrollTop}px)`;
       cover.replaceChildren(copy);
       cover.hidden = false;
+      // The new page builds up hidden under the copy. The copy has no base of its own (owner 2026-12-04: with 亚克力 an
+      // opaque --bg veil showed solid black, then the card's see-through material): the column's card shows through.
+      box.style.visibility = "hidden";
       const started = performance.now();
       let calm = 0;
       const check = () => {
@@ -122,6 +125,8 @@ export function PageBody({ children, scrollKey, nested = false, aside, width = "
         const el = anchor && win.document.getElementById(anchor.id);
         const now = scroller.current;
         if (el && now) now.scrollTop += el.getBoundingClientRect().top - anchor.top;
+        box.style.visibility = "";
+        if (now) now.style.visibility = "";
         cover.hidden = true;
         cover.replaceChildren();
       };
@@ -159,7 +164,7 @@ export function PageBody({ children, scrollKey, nested = false, aside, width = "
       </div>
     </div>
       {/* The held still copy (holdPageBody): over the column, not interactive, gone once the new page is ready. */}
-      <div ref={veil} hidden aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden bg-background" />
+      <div ref={veil} hidden aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" data-page-hold="" />
     </div>
   );
 }

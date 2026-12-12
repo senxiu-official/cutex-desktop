@@ -6,6 +6,8 @@ export type CopySource = {
   path: string
   scope?: { kind: 'session' | 'project'; id: string }
   artifact?: { id: string; version: number }
+  /** A plain attachment of a session (shared file transfer 1C), saved through a download lease. */
+  file?: { sessionId: string; fileId: string }
 }
 export type TransferMeta = {
   path: string

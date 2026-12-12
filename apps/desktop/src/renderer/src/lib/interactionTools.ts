@@ -57,8 +57,10 @@ export function isInteractionTool(item: RawItem, self?: InteractionSelf | null):
 
 /**
  * The work-group `standalone` test of a timeline (lib/workGroups segmentEntries): with the switch on, interactions
- * too; `base` is what already stands alone (modules' cards), unchanged either way.
+ * too; `base` is what already stands alone (modules' cards), unchanged either way. `drawn` (a personal assistant's
+ * chat, lib/paChat; fix 2026-12-05): an interaction stands alone only while a card draws it — a running or refused
+ * pa_request_prepare is an ordinary tool row there, and folds into the line between bubbles with the other steps.
  */
-export function splitStandalone(on: boolean, self: InteractionSelf | null, base: (item: RawItem) => boolean): (item: RawItem) => boolean {
-  return on ? (item) => isInteractionTool(item, self) || base(item) : base;
+export function splitStandalone(on: boolean, self: InteractionSelf | null, base: (item: RawItem) => boolean, drawn?: (item: RawItem) => boolean): (item: RawItem) => boolean {
+  return on ? (item) => base(item) || (isInteractionTool(item, self) && (!drawn || drawn(item))) : base;
 }

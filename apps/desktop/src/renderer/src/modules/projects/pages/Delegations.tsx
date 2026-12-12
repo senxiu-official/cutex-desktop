@@ -11,9 +11,12 @@ import { FAMILIES, Icon } from "@cutex-desktop/ui-icons";
 import type { AskSummary } from "../../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../../i18n";
 import { Avatar } from "../../../components/Avatar";
-import { DelegationStatusMark, DelegationTag } from "../../../components/DelegationParts";
+import { DelegationTag } from "../../../components/DelegationParts";
+import { DelegationContextLines } from "../../../components/DelegationContext";
+import { DelegationStatusMarkFor } from "../../../components/DelegationStatusMarkFor";
 import { contextMenu } from "../../../lib/contextMenu";
 import { delegationMenu } from "../../../lib/delegationMenu";
+import { openDelegationDetail } from "../../../lib/delegationOpen";
 import { ASKS_FEATURE, delegationBucket, delegationStatus, formatSpan, requesterName, rowSeconds } from "../../../lib/delegations";
 import { hasDelegationViews, loadClosedDelegations, useHostDelegations } from "../../../lib/delegationStore";
 import { useDelegationContext } from "../../../lib/delegationsView";
@@ -28,6 +31,7 @@ import { useSizeFlags, widthAtLeast, widthBelow } from "../../../lib/sizeFlags";
 import { Tag } from "../../../components/Tag";
 import { ModuleTabBody } from "./ModuleTabBody";
 import type { ProjectPageProps } from "./types";
+import { delegationDisplayId } from "../../../lib/shortIds";
 
 /** The page's own width (owner 2026-12-03, not the 720 px column any more): the detail beside the list once both fit. */
 const PAGE_FLAGS = { split: widthAtLeast(50) };
@@ -46,7 +50,7 @@ const FILTER_KEY: Record<DelegationFilter, MessageKey> = {
 export function DelegationsPage({ hostId, projectId, focus, open }: ProjectPageProps) {
   const { t } = useI18n();
   const enabled = useApp((s) => featuresOf(s, hostId).has(ASKS_FEATURE));
-  const moduleTabs = useProjectTabs(hostId);
+  const moduleTabs = useProjectTabs(hostId, projectId);
   const parts = PARTS.flatMap((p) => {
     const slot = moduleTabs.find((x) => x.tab === p.tab && x.entry);
     return slot?.entry ? [{ ...p, slot, entry: slot.entry }] : [];
@@ -115,7 +119,7 @@ function Page({ hostId, projectId, extra }: { hostId: string; projectId: string;
 
   const detail = shown && (
     <aside className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface ${wide ? "max-h-[70vh] self-start" : ""}`} data-delegations-page-detail="">
-      <DelegationDetail hostId={hostId} askId={shown} />
+      <DelegationDetail hostId={hostId} askId={shown} onOpenDelegation={(id) => (byId[id]?.projectId === projectId ? setPicked(id) : openDelegationDetail(hostId, id))} />
       <div className="shrink-0 border-t border-border px-3 py-2 empty:hidden"><NodeActions key={shown} work={work} hostId={hostId} askId={shown} /></div>
     </aside>
   );
@@ -141,8 +145,8 @@ function Page({ hostId, projectId, extra }: { hostId: string; projectId: string;
           {rows.length === 0 ? (
             <p className="flex items-center gap-2 px-2 py-6 text-sm text-subtle"><FAMILIES.delegation.all size={16} aria-hidden />{t(scoped.length ? "projects.delegations.noMatch" : "delegations.none")}</p>
           ) : rows.map(({ d, depth, hasChildren, open }) => (
-            <Row key={d.askId} d={d} depth={depth} hasChildren={hasChildren} open={open} picked={d.askId === shown} tight={fit.tight} roomy={fit.roomy}
-              status={<DelegationStatusMark status={delegationStatus(d, ctxOf(d))} name={d.targetName ?? nameOf(d.target)} error={d.attempt?.lastError ?? d.remote?.lastError ?? null} className="max-w-full text-xs" />}
+            <Row key={d.askId} hostId={hostId} d={d} depth={depth} hasChildren={hasChildren} open={open} picked={d.askId === shown} tight={fit.tight} roomy={fit.roomy}
+              status={<DelegationStatusMarkFor status={delegationStatus(d, ctxOf(d))} name={d.targetName ?? nameOf(d.target)} error={d.attempt?.lastError ?? d.remote?.lastError ?? null} ask={{ hostId, askId: d.askId }} className="max-w-full text-xs" />}
               target={party(d.target)} bucket={bucketOf(d)} signals={signalsOf.get(d.askId)}
               onPick={() => setPicked(d.askId)} onToggle={() => toggle(d.askId)}
               onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host: hostId, views }))} />
@@ -154,8 +158,8 @@ function Page({ hostId, projectId, extra }: { hostId: string; projectId: string;
   );
 }
 
-function Row({ d, depth, hasChildren, open, picked, tight, roomy, status, target, bucket, signals, onPick, onToggle, onContextMenu }: {
-  d: AskSummary; depth: number; hasChildren: boolean; open: boolean; picked: boolean; tight: boolean; roomy: boolean; status: React.ReactNode;
+function Row({ hostId, d, depth, hasChildren, open, picked, tight, roomy, status, target, bucket, signals, onPick, onToggle, onContextMenu }: {
+  hostId: string; d: AskSummary; depth: number; hasChildren: boolean; open: boolean; picked: boolean; tight: boolean; roomy: boolean; status: React.ReactNode;
   target: { displayName: string; avatar?: import("@cutex-desktop/protocol").SessionAvatar | null } | undefined;
   bucket: ReturnType<typeof delegationBucket>; signals?: DelegationSignals; onPick(): void; onToggle(): void; onContextMenu(e: React.MouseEvent): void;
 }) {
@@ -174,9 +178,10 @@ function Row({ d, depth, hasChildren, open, picked, tight, roomy, status, target
       ) : <span className="w-3.5 shrink-0" />}
       {/* The status gives way before the title (a long 「等 … 结束当前回合」 truncates); the title always keeps 4rem. */}
       <span className={`flex min-w-0 shrink overflow-hidden ${tight ? "max-w-[35%]" : "max-w-[45%]"}`} data-delegation-row-status="">{status}</span>
-      <span className="min-w-16 flex-1 truncate" title={[d.title, recovered, quiet].filter(Boolean).join(" · ")} data-delegation-row-title="">{d.title || d.askId}</span>
+      <span className="min-w-16 flex-1 truncate" title={[d.title, recovered, quiet].filter(Boolean).join(" · ")} data-delegation-row-title="">{d.title || delegationDisplayId(d.askId)}</span>
       {!tight && recovered && <Tag tone="attention">{recovered}</Tag>}
       {!tight && quiet && <Tag tone="attention">{quiet}</Tag>}
+      {!tight && <DelegationContextLines hostId={hostId} askId={d.askId} projectId={d.projectId ?? null} place="row" />}
       {roomy && <DelegationTag askId={d.askId} />}
       <span className="flex shrink-0 items-center gap-1.5 text-xs text-subtle">
         <span title={name}><Avatar name={name} avatar={target?.avatar} seed={d.target} size={16} /></span>

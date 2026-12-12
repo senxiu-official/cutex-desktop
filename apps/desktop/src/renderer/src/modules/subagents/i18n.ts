@@ -35,14 +35,17 @@ export const zhCN = {
   "subagents.outcome.failed": "失败",
   "subagents.outcome.stopped": "已停止",
   "subagents.unconfirmed": "结果未确认",
-  "subagents.unconfirmedHint": "{{agent}}已断开：没法再知道这个{{subagent}}是否还在运行，或怎样结束的。可以结束跟进。",
+  "subagents.unconfirmedHint": "{{agent}}已断开连接，无法确认{{subagent}}的状态或结束结果。可停止跟踪。",
+  "subagents.stopTracking": "停止跟踪",
+  "subagents.stopTrackingTip": "仅在此设备上移除这一行，不会停止{{subagent}}。之后收到的状态不会使其重新出现。",
+  "subagents.stoppedTracking": "已停止跟踪",
   "subagents.stopOutcome.accepted": "已请求停止",
   "subagents.stopOutcome.refused": "停止被拒绝（{reason}）",
   "subagents.stopOutcome.unknown": "停止结果未确认",
   "subagents.stopOutcome.noReason": "未说明原因",
-  "subagents.stopOutcome.acceptedHint": "停止请求已被接收；还没确认这个{{subagent}}已经停止。",
-  "subagents.stopOutcome.refusedHint": "停止请求没有被接受，这个{{subagent}}仍在运行。",
-  "subagents.stopOutcome.unknownHint": "停止请求已发送，但读不到结果：这个{{subagent}}可能仍在运行。可以再停止一次。",
+  "subagents.stopOutcome.acceptedHint": "停止请求已受理，尚未确认{{subagent}}已停止。",
+  "subagents.stopOutcome.refusedHint": "停止请求被拒绝，{{subagent}}的运行状态以当前状态为准。",
+  "subagents.stopOutcome.unknownHint": "停止请求的结果尚未确认。请先核对{{subagent}}的状态。",
 } as const;
 
 // Adds these keys to MessageKey (modules/i18nCatalog.ts collects the dictionary itself).

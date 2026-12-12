@@ -5,19 +5,26 @@
 // (hidden) when its binding is not visible and when the view scope switches to another host (a
 // snapshot of the instance is kept here for that), and unmounts only when the component releases it,
 // the tab is closed, its module stops, its host is removed or reconnects with a new epoch, or the
-// app exits. Holds are per window, in memory only, at most `sideKeepMounted` (★4, 1–8) at a time.
+// app exits. Holds are per window, in memory only; `sideKeepMounted` (★4, 1–8) is what the window trims back to.
 // v1.10: `services.side.open(kind, params, { hold: true })` creates (or reuses) an instance and takes
 // its first hold in the same call, so a background card nobody sees is mounted (hidden) from its first
 // render; the caller gets a `SideHoldLocator` that can only drop that pre-hold (releaseHold).
 // Uncapped holds (app-internal, not in the module contract): an instance the app marks with markUncappedHold is held
 // past `sideKeepMounted` and does not take one of its places (owner 2026-11-10: a browser tab playing sound stays
 // alive in the background, 「完全不用限制」). Its keepMounted calls are the same; the mark is read on each one.
+// The limit trims, it never refuses (owner 2026-12-10, 「又在莫名其妙的限制我」, delegation-a3bd5c): a hold past
+// `sideKeepMounted` is taken, then the window lets go of the least recently used hold its holder marked trimmable
+// (registerHoldTrim: an agent's idle browser lease, its own first) until it is back at the limit. A hold in use, a
+// 常用 page and every hold without a trim mark stay; with nothing to trim the window is past its limit for a while.
+// The holder sees its hold withdrawn (the held true → false edge) and ends what it held (the lease, with a notice).
 import { create } from "zustand";
 import { hostEpoch } from "../../../shared/hosts";
 import { useApp } from "../store";
 import { getUiPrefs } from "./prefs";
 import type { SideHoldLocator } from "../modules/slots";
 import type { SideInstance } from "./sideLayout";
+import { keepPlan, type EvictReason, type KeepClass, type KeepPolicy } from "./keepAlivePolicy";
+import { favouriteKeys } from "./keepFavourites";
 
 export type { SideHoldLocator };
 
@@ -64,8 +71,11 @@ export type HoldRequest = { scope: string; id: string; inst: SideInstance; keepA
 /** Holds that take one of the window's `sideKeepMounted` places. */
 const cappedCount = (holds: SideHolds): number => Object.values(holds).filter((h) => !h.uncapped).length;
 
-/** Applies keepMounted(hold) and returns the new holds and whether the instance is held afterwards. `ticket`: a new hold taken by open({ hold }). */
-export function applyHold(holds: SideHolds, req: HoldRequest, hold: boolean, limit: number, ticket?: HoldTicket): { holds: SideHolds; held: boolean } {
+/**
+ * Applies keepMounted(hold) and returns the new holds and whether the instance is held afterwards. `ticket`: a new hold
+ * taken by open({ hold }). Past the limit the hold is taken all the same (trimPlan brings the window back).
+ */
+export function applyHold(holds: SideHolds, req: HoldRequest, hold: boolean, ticket?: HoldTicket): { holds: SideHolds; held: boolean } {
   const key = holdKey(req.scope, req.id);
   if (!hold) {
     if (!holds[key]) return { holds, held: false };
@@ -82,8 +92,8 @@ export function applyHold(holds: SideHolds, req: HoldRequest, hold: boolean, lim
     else delete next.uncapped;
     return { holds: { ...holds, [key]: next }, held: true };
   }
-  // Only components that already live hidden off screen; never more than the window's limit (uncapped: no limit).
-  if (req.keepAlive !== "hidden" || (!req.uncapped && cappedCount(holds) >= limit)) return { holds, held: false };
+  // Only components that already live hidden off screen (the limit is trimPlan's, after the hold is taken).
+  if (req.keepAlive !== "hidden") return { holds, held: false };
   const h: SideHold = { scope: req.scope, id: req.id, inst: req.inst, epoch: req.epoch, dirty: false, ...(ticket ? { ticket } : {}), ...(req.uncapped ? { uncapped: true as const } : {}) };
   return { holds: { ...holds, [key]: h }, held: true };
 }
@@ -115,18 +125,44 @@ export function holdScopeCheck(input: HoldScopeInput): "ok" | "scope-invalid" | 
   return "ok";
 }
 
-/** v1.10: why open({ hold: true }) cannot take a hold, checked before anything changes. */
+/** v1.10: why open({ hold: true }) cannot take a hold, checked before anything changes ("hold-limit" is no longer given). */
 export type HoldAdmission = "ok" | "not-holdable" | "hold-limit";
 
 /**
- * Whether open({ hold: true }) may hold instance `id` of `scope` (null = a new instance): only keepAlive
- * "hidden" components, and within the window's limit unless that instance is already held — the same
- * rule and the same count as keepMounted(true), no separate quota.
+ * Whether open({ hold: true }) may hold an instance: only keepAlive "hidden" components — the same rule as
+ * keepMounted(true). The window's limit is no refusal (trimPlan, owner 2026-12-10).
  */
-export function admitHold(holds: SideHolds, scope: string, id: string | null, keepAlive: "unmount" | "hidden" | undefined, limit: number): HoldAdmission {
-  if (keepAlive !== "hidden") return "not-holdable";
-  if (id !== null && holds[holdKey(scope, id)]) return "ok";
-  return cappedCount(holds) >= limit ? "hold-limit" : "ok";
+export function admitHold(keepAlive: "unmount" | "hidden" | undefined): HoldAdmission {
+  return keepAlive !== "hidden" ? "not-holdable" : "ok";
+}
+
+/** What a holder says about its hold when the window is past its limit (registerHoldTrim; no mark = never trimmed). */
+export interface HoldTrimInfo {
+  /** Whose hold it is ("<hostId>\u0000<sessionId>" of an agent): the opener's own idle ones go first. */
+  owner: string;
+  /** In use: on screen, being operated, or used in the owner's running turn. Never trimmed. */
+  inUse: boolean;
+  /** When it was last used (ms): the oldest goes first. */
+  lastUsed: number;
+}
+
+/**
+ * Which holds to let go so the window is back at `limit` after hold `keep` was taken: capped holds whose holder
+ * marked them trimmable, not in use, not 常用 (`favourites`: instance ids), never `keep` itself — `prefer`'s (the
+ * opener's) own first, then the others, oldest use first. Fewer (or none) when there is not enough to trim.
+ */
+export function trimPlan(holds: SideHolds, limit: number, keep: string, infoOf: (h: SideHold) => HoldTrimInfo | null, prefer: string | null, favourites: ReadonlySet<string>): string[] {
+  const over = cappedCount(holds) - limit;
+  if (over <= 0) return [];
+  const candidates: { key: string; info: HoldTrimInfo }[] = [];
+  for (const [key, h] of Object.entries(holds)) {
+    if (key === keep || h.uncapped || favourites.has(h.id)) continue;
+    const info = infoOf(h);
+    if (info && !info.inUse) candidates.push({ key, info });
+  }
+  const mine = (c: { info: HoldTrimInfo }) => (prefer !== null && c.info.owner === prefer ? 0 : 1);
+  candidates.sort((a, b) => mine(a) - mine(b) || a.info.lastUsed - b.info.lastUsed || (a.key < b.key ? -1 : 1));
+  return candidates.slice(0, over).map((c) => c.key);
 }
 
 /**
@@ -197,16 +233,30 @@ export interface MountPlanInput {
   /** Kept through a maximise / full-screen mode. */
   modeKept: readonly string[];
   keepHidden: number;
+  /**
+   * 后台页面保留 (owner 2026-12-06, lib/keepAlivePolicy): which hidden ones stay — per class the most recently seen within
+   * its minutes, 常用 ones past that, nothing extra under pressure, only 常用 ones while away — instead of the plain
+   * `keepHidden` count. Pages the browser's view cache manages are not `keepable` here (it decides for them).
+   */
+  keep?: { classOf(id: string): KeepClass; lastSeen(id: string): number; now: number; policy: KeepPolicy; pressure: boolean; away: boolean; favourites: readonly string[] };
 }
 
-/** Which instances of the loaded scope are mounted, sorted by id, and the next LRU order. */
-export function mountPlan(input: MountPlanInput): { mounted: string[]; kept: string[] } {
+/** Which instances of the loaded scope are mounted, sorted by id, the next LRU order, and why hidden ones went (`keep` only). */
+export function mountPlan(input: MountPlanInput): { mounted: string[]; kept: string[]; evicted: ReadonlyMap<string, EvictReason> } {
   const onScreen = new Set(input.onScreen);
   const lru = (id: string) => input.keepable(id) && !input.held.has(id);
   const recent = [...input.onScreen.filter(lru), ...input.kept.filter((id) => !onScreen.has(id))].filter((id, k, all) => lru(id) && all.indexOf(id) === k);
-  const hidden = recent.filter((id) => !onScreen.has(id)).slice(0, input.keepHidden);
+  const candidates = recent.filter((id) => !onScreen.has(id));
+  let hidden: string[];
+  let evicted: ReadonlyMap<string, EvictReason> = new Map();
+  if (input.keep) {
+    const k = input.keep;
+    const d = keepPlan(candidates.map((id) => ({ key: id, cls: k.classOf(id), visible: false, lastSeen: k.lastSeen(id) })), k.now, k.policy, { pressure: k.pressure, away: k.away, favourites: k.favourites });
+    hidden = candidates.filter((id) => d.kept.has(id));
+    evicted = d.evicted;
+  } else hidden = candidates.slice(0, input.keepHidden);
   const mounted = [...new Set([...input.onScreen, ...hidden, ...input.modeKept, ...input.held])].sort();
-  return { mounted, kept: [...input.onScreen.filter(lru), ...hidden] };
+  return { mounted, kept: [...input.onScreen.filter(lru), ...hidden], evicted };
 }
 
 // ── Store ───────────────────────────────────────────────────────────────────────────────────────
@@ -220,9 +270,29 @@ export const keepMountedLimit = (): number => clampSetting(getUiPrefs().sideKeep
 export function setSideHold(scope: string | null, id: string, inst: SideInstance, keepAlive: "unmount" | "hidden" | undefined, hold: boolean): boolean {
   if (!scope) return false;
   const holds = useSideKeep.getState().holds;
-  const r = applyHold(holds, { scope, id, inst, keepAlive, epoch: hostEpoch(useApp.getState().hosts, inst.binding.hostId), uncapped: uncappedIds.has(id) }, hold, keepMountedLimit());
-  if (r.holds !== holds) useSideKeep.setState({ holds: r.holds });
+  const r = applyHold(holds, { scope, id, inst, keepAlive, epoch: hostEpoch(useApp.getState().hosts, inst.binding.hostId), uncapped: uncappedIds.has(id) }, hold);
+  if (r.holds !== holds) useSideKeep.setState({ holds: hold ? trimmed(r.holds, holdKey(scope, id), inst) : r.holds });
   return r.held;
+}
+
+/** Holders' trim marks, by instance id (registerHoldTrim). */
+const trimMarks = new Map<string, () => HoldTrimInfo | null>();
+
+/** App-internal: instance `id`'s hold may be let go past the limit while `info()` says so (null: not now). Returns the unregister. */
+export function registerHoldTrim(id: string, info: () => HoldTrimInfo | null): () => void {
+  trimMarks.set(id, info);
+  return () => { if (trimMarks.get(id) === info) trimMarks.delete(id); };
+}
+
+const agentOwner = (inst: SideInstance): string | null => (inst.binding.kind === "agent" ? `${inst.binding.hostId}\u0000${inst.binding.sessionId}` : null);
+
+/** `holds` after the new hold `keep` (of `inst`), less what trimPlan lets go. */
+function trimmed(holds: SideHolds, keep: string, inst: SideInstance): SideHolds {
+  const drop = trimPlan(holds, keepMountedLimit(), keep, (h) => { try { return trimMarks.get(h.id)?.() ?? null; } catch { return null; } }, agentOwner(inst), new Set(favouriteKeys()));
+  if (!drop.length) return holds;
+  const next = { ...holds };
+  for (const key of drop) delete next[key];
+  return next;
 }
 
 /** Instance ids whose holds are uncapped (see the header); read by setSideHold, so mark before keepMounted. */
@@ -235,17 +305,16 @@ export function markUncappedHold(id: string, on: boolean): void {
 }
 
 /**
- * v1.10 open({ hold }): takes the pre-hold of an instance just placed (admitted before the layout
- * changed, so this cannot hit the limit). An instance already held (the Body's own hold, or another
+ * v1.10 open({ hold }): takes the pre-hold of an instance just placed (past the limit too: trimmed() lets an idle one go). An instance already held (the Body's own hold, or another
  * open's) stays as it is: the locator then has an empty token and drops nothing.
  */
 export function takeTicketHold(scope: string, id: string, inst: SideInstance, created: boolean): SideHoldLocator | null {
   const holds = useSideKeep.getState().holds;
   const token = newToken();
-  const r = applyHold(holds, { scope, id, inst, keepAlive: "hidden", epoch: hostEpoch(useApp.getState().hosts, inst.binding.hostId) }, true, keepMountedLimit(), { token, created });
+  const r = applyHold(holds, { scope, id, inst, keepAlive: "hidden", epoch: hostEpoch(useApp.getState().hosts, inst.binding.hostId) }, true, { token, created });
   if (!r.held) return null;
   if (r.holds === holds) return { scope, instanceId: id, token: "" };
-  useSideKeep.setState({ holds: r.holds });
+  useSideKeep.setState({ holds: trimmed(r.holds, holdKey(scope, id), inst) });
   return { scope, instanceId: id, token };
 }
 
@@ -285,5 +354,6 @@ export function clearHeldDirty(scope: string, ids: readonly string[]): void {
 
 /** Tests only. */
 export function resetSideHolds(): void {
+  trimMarks.clear();
   useSideKeep.setState({ holds: {} });
 }

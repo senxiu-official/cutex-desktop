@@ -78,6 +78,25 @@ export interface SessionRuntime {
    * Empty arrays = observed, nothing to say; null / absent = unavailable (older host or runtime, offline).
    */
   claudeDiagnostics?: SessionClaudeDiagnostics | null;
+  /**
+   * cutex r331 (native model catalog status): the model the connected Native reported for this thread and runtime
+   * generation; null = not observed. Absent on older cutex.
+   */
+  effectiveModel?: string | null;
+  /**
+   * cutex r331: the Profile catalog the runtime started with against the one configured now (SHA-256 of the files).
+   * `restartRequired`: true = the catalog changed since start; null = unknown (config or file unreadable). Absent
+   * on older cutex.
+   */
+  modelCatalog?: SessionModelCatalog | null;
+}
+
+export interface SessionModelCatalog {
+  /** The Profile the runtime launched with. */
+  profileId: string;
+  launchedSha256: string | null;
+  currentSha256: string | null;
+  restartRequired: boolean | null;
 }
 
 export interface SessionClaudeDiagnostics {
@@ -228,6 +247,8 @@ export interface SessionResource {
   profile: string | null;
   configuredProfile: string | null;
   launchedProfile: string | null;
+  /** cutex r331 `runtime-auto-online-on-boot`: cutex starts this runtime when the host boots (effective value). */
+  autoOnlineOnBoot?: boolean;
   effectiveNextLaunch: { profile: string | null; source: string; model?: string };
   groups: string[];
   registrationClass: unknown;
@@ -769,6 +790,10 @@ export interface OwnerNotifySettings {
   toolAudience: OwnerNotifyToolAudience;
   rateLimit: { perHour: number; urgentPerHour: number };
   agentOverrides: Record<string, OwnerNotifyAgentOverride>;
+  /** cutex owner-notify-agent-allowlist: agents the owner granted owner_notify individually (read-only here; per-agent route). */
+  allowedAgents?: string[];
+  /** cutex owner-notify-agent-allowlist: the revision per-agent writes are fenced by. */
+  agentSettingsRevision?: number;
   /** A device token exists (the phone channel is meaningful). */
   phonePaired: boolean;
   /** Channel names cutex knows (newer cutex; read-only). */
@@ -777,7 +802,8 @@ export interface OwnerNotifySettings {
   toolAudienceOptions?: OwnerNotifyToolAudience[];
 }
 
-/** `PATCH /v2/settings {ownerNotify}`: every field optional; `agentOverrides` replaces the map (null value deletes a key). */
+/** `PATCH /v2/settings {ownerNotify}`: every field optional; `agentOverrides` replaces the map on older hosts and merges by key on
+ *  owner-notify-agent-allowlist hosts (null deletes a key either way). */
 export interface OwnerNotifySettingsPatch {
   delivery?: Partial<Record<OwnerNotifyLevel, OwnerNotifyChannel[]>>;
   bigAlertSound?: boolean;
@@ -948,6 +974,8 @@ export interface UserInputSubmitParams {
   interruptSend?: InputInterruptSendManyParams;
   /** mention-grants-v1: grants bound to this message (desktop shared/mentionGrants checks the items). Absent = legacy. */
   mentionGrants?: { version: 1; items: unknown[] };
+  /** shared-file-transfer-v1 (session-file-attachments-v1): committed plain attachments this message carries, in order. */
+  fileAttachments?: { fileId: string }[];
 }
 
 /** One page of native turns: pages go newest first, turns within a page oldest first. */
@@ -993,7 +1021,11 @@ export interface UserInputSubmitResult {
   joinRefusal?: OwnerJoinRefusal;
   disposition: "started" | "steered" | "queued" | "deduplicated" | "held";
   clientUserMessageId?: string;
-  heldBy?: "hostBusy";
+  /** hostBusy (heldUntil = give-up time); maintenance (host maintenance-mode-v1: no heldUntil, sent once the
+   *  maintenance ends); others kept as sent. */
+  heldBy?: "hostBusy" | "maintenance" | (string & {});
+  /** heldBy maintenance: the operation holding it. */
+  operationId?: string;
   heldSince?: string;
   heldUntil?: string;
   appServerAccepted?: boolean;
@@ -1184,6 +1216,10 @@ export const INPUT_DISMISS = "cutex/input/dismiss";
 export const INPUT_DISPOSE = "cutex/input/dispose";
 export const INPUT_HOLD = "cutex/input/hold";
 export const INPUT_INTERRUPT_SEND = "cutex/input/interruptSend";
+/** input-skip-wait-v1 (proposed 2026-12-10, owner-only): end the busy wait of one waiting wake now, so the recipient
+ *  reads it at its next tool call (as if `agentBus.wakeBusyWaitSecs` had run out). Not served until cutex advertises it. */
+export const INPUT_SKIP_WAIT = "cutex/input/skipWait";
+export const INPUT_SKIP_WAIT_FEATURE = "input-skip-wait-v1";
 /** Schema only (C4): not served until cutex advertises `input-ledger-v1`. */
 export const INPUT_LEASE_RELEASE = "cutex/input/lease/release";
 export const INPUT_STATE_CHANGED = "cutex/input/stateChanged";
@@ -1407,6 +1443,20 @@ export interface InputHoldParams {
 export interface InputHoldResult {
   ledgerEpoch: string;
   stateRevision: number;
+  record: InputRecord;
+}
+
+/** `cutex/input/skipWait` params: CAS on the record the owner sees. Replaying the same call is a no-op. */
+export interface InputSkipWaitParams {
+  inputId: string;
+  expectedRev: number;
+}
+
+/** `nextStep`: the wait ended now; `alreadyNextStep`: it had already ended (a replay, or the countdown ran out). */
+export interface InputSkipWaitResult {
+  ledgerEpoch: string;
+  stateRevision: number;
+  outcome: "nextStep" | "alreadyNextStep" | (string & {});
   record: InputRecord;
 }
 

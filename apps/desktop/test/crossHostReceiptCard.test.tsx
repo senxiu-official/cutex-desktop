@@ -133,9 +133,9 @@ describe("cross-host receipt on a delegation", () => {
       h(PeerParty, { text: "helper@workstation-lab", label: "workstation-lab", instanceId: LAB, hostId: "local" }),
       h(PeerParty, { text: "proj-worker @ workstation-lab", label: "workstation-lab" }),
     )));
-    expect([...container.querySelectorAll("[data-testid=peer-party]")].map((e) => e.textContent)).toEqual(["proj-worker @ Remote", "helper@Remote", "proj-worker @ workstation-lab"]);
+    expect([...container.querySelectorAll("[data-testid=peer-party]")].map((e) => e.textContent)).toEqual(["proj-worker@Remote", "helper@Remote", "proj-worker@workstation-lab"]);
     fx.features = new Set();
     await act(async () => root.render(h(I18nProvider, null, h(PeerParty, { text: "proj-worker @ workstation-lab", label: "workstation-lab", instanceId: LAB, hostId: "local" }))));
-    expect($("[data-testid=peer-party]")?.textContent).toBe("proj-worker @ workstation-lab");
+    expect($("[data-testid=peer-party]")?.textContent).toBe("proj-worker@workstation-lab");
   });
 });

@@ -473,6 +473,9 @@ export class DeskPetService {
       this.closeWindow();
       return;
     }
+    // No character yet: the art is still loading (or a newer load superseded this one). A display or focus change in
+    // that gap must not size a window from nothing; the load that sets the character applies when it finishes.
+    if (!this.current) return;
     if (!this.win || this.win.isDestroyed()) {
       this.createWindow();
       return;

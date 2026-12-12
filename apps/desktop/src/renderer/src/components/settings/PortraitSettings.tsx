@@ -5,7 +5,7 @@
 // Batch (lib/avatarStyleAssign planStyleChanges, each agent's effective style = its Profile's, else the app's): agents with
 // no avatar, a pack picture or an emoji — hand-picked emoji included, cutex keeps no provenance — while uploaded pictures,
 // Director portraits, other icons and colours stay. 「都换成当前风格」 stores the style's pick (字母: clears), 「重新分配」
-// a fresh pick within the same style. Both name the hosts and count, ask in place (medium risk) and keep one undo.
+// a fresh pick within the same style. Both name the hosts and count, apply at once and keep one undo.
 // After a pack was replaced with fewer / renamed pictures, a notice counts the agents shown with a stand-in and
 // 「修复缺图」 writes the stand-ins. 完整头像主题 (./PortraitLibrary): download the bundled pack's full themes (owner 2026-11-27). 打开头像包文件夹 / 重新扫描: the owner's packs in userData. The card keeps its
 // `portraits` anchor (search, links).
@@ -21,7 +21,6 @@ import { agentsForPortraits, applyPortraitChanges, undoPortraitChanges, usePortr
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { AvatarStylePicker } from "./AvatarStylePicker";
 import { PortraitLibrarySection } from "./PortraitLibrary";
-import { SettingsRiskConfirmation } from "./SettingsRiskConfirmation";
 import { Button, Notice, Section, SettingsGroup } from "./Form";
 
 type BulkKind = "replace" | "reassign";
@@ -48,8 +47,6 @@ export function PortraitPackSection() {
   const mismatched = useMemo(() => familyMismatched(index, agents).length, [index, agents]);
   const [busy, setBusy] = useState(false);
   const [line, setLine] = useState<{ text: string; tone: "info" | "warn" } | null>(null);
-  // In-place confirmation belongs to the exact targets and before/after avatars.
-  const [pending, setPending] = useState<{ kind: BulkKind; nonce: string; changes: StyleAvatarChange[] } | null>(null);
   const run = async (action: () => Promise<{ written: number; failed: number }>, done: (n: number) => string) => {
     setBusy(true);
     try {
@@ -59,18 +56,12 @@ export function PortraitPackSection() {
       setBusy(false);
     }
   };
-  const ask = (kind: BulkKind) => {
-    const nonce = freshNonce();
-    const changes = planFor(kind, index, nonce);
+  // Applies at once (owner 2026-12-05: no confirmation for what can be put back); the card's own 撤销 button
+  // (undoPortraitChanges) reverts it.
+  const apply = (kind: BulkKind) => {
+    const changes = planFor(kind, index, freshNonce());
     setLine(null);
-    setPending(changes.length ? { kind, nonce, changes } : null);
-  };
-  const confirm = () => {
-    if (!pending) return;
-    const { kind, nonce } = pending;
-    const changes = planFor(kind, index, nonce);
-    if (JSON.stringify(changes) !== JSON.stringify(pending.changes)) { setPending(null); return; }
-    setPending(null);
+    if (!changes.length) return;
     void run(() => applyPortraitChanges(kind, changes), (n) => t(kind === "replace" ? "appearance.portraits.replaced" : "appearance.portraits.reassigned", { n }));
   };
   const canOpen = canOpenPortraitPackFolder();
@@ -107,26 +98,14 @@ export function PortraitPackSection() {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <SettingsGroup agents="none" source="host" allHosts><Button disabled={busy || !planned.length} onClick={() => ask("replace")}>{t("avatarStyle.bulk.replaceAll")}</Button></SettingsGroup>
-          <SettingsGroup agents="none" source="host" allHosts><Button disabled={busy || !rerollable.length} onClick={() => ask("reassign")}>{t("avatarStyle.bulk.reassign")}</Button></SettingsGroup>
+          <SettingsGroup agents="none" source="host" allHosts><Button disabled={busy || !planned.length} onClick={() => apply("replace")}>{t("avatarStyle.bulk.replaceAll")}</Button></SettingsGroup>
+          <SettingsGroup agents="none" source="host" allHosts><Button disabled={busy || !rerollable.length} onClick={() => apply("reassign")}>{t("avatarStyle.bulk.reassign")}</Button></SettingsGroup>
           {undo && (
             <SettingsGroup agents="none" source="host" allHosts><Button disabled={busy} onClick={() => void run(undoPortraitChanges, (n) => t("appearance.portraits.undone", { n }))}>
               {t(undo.kind === "replace" ? "appearance.portraits.undoReplace" : "appearance.portraits.undoReassign", { n: undo.changes.length })}
             </Button></SettingsGroup>
           )}
         </div>
-        {pending && (
-          <div data-style-bulk-confirm={pending.kind}>
-            <SettingsGroup agents="none" source="host" allHosts><SettingsRiskConfirmation
-              message={t(pending.kind === "replace" ? "avatarStyle.bulk.confirmReplace" : "avatarStyle.bulk.confirmReassign", { hosts: hostsOf(pending.changes) || "—", n: pending.changes.length })}
-              valid={() => JSON.stringify(planFor(pending.kind, index, pending.nonce)) === JSON.stringify(pending.changes)}
-              busy={busy}
-              confirmLabel={t("avatarStyle.bulk.confirm")}
-              onConfirm={confirm}
-              onCancel={() => setPending(null)}
-            /></SettingsGroup>
-          </div>
-        )}
         <p className="text-caption/[inherit] text-subtle">{t("avatarStyle.bulk.replaceHint")} {t("avatarStyle.bulk.reassignHint")}</p>
         {line && <Notice tone={line.tone}>{line.text}</Notice>}
         {skipped > 0 && <Notice tone="info">{t("appearance.portraits.skipped", { n: skipped })}</Notice>}

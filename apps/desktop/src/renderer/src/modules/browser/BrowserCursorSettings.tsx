@@ -4,7 +4,7 @@ import { ResetButton, SettingRow } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
 import { bridge } from "../../bridge";
 import { settingsControlChanged } from "../../lib/settingsDrafts";
-import { browserErrorKey } from "./browserState";
+import { browserErrorText } from "../../lib/browserErrorText";
 
 export function BrowserCursorSettings() {
   const { t } = useI18n();
@@ -25,7 +25,7 @@ export function BrowserCursorSettings() {
           const view = await bridge.browser.cursorColor(next); saved.current = view.color;
           if (live.current && pending.current === undefined) { setColor(view.color); setError(null); }
         } catch {
-          if (live.current && pending.current === undefined) { setColor(saved.current); setError(t("browser.actionFailed", { reason: t(browserErrorKey("internal_error")) })); }
+          if (live.current && pending.current === undefined) { setColor(saved.current); setError(t("browser.actionFailed", { reason: browserErrorText(t, "internal_error") })); }
         }
       }
     } finally { saving.current = false; if (live.current) setBusy(false); }

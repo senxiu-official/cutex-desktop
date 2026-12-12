@@ -18,6 +18,8 @@ import { ProjectRef, Who } from "../../components/Parties";
 import { CONTINUATION_APPROVAL_FEATURE } from "./continuationApprovalFeature";
 import { DELEGATION_CAPABILITIES } from "@cutex-desktop/protocol";
 import { STALL_WAKES } from "../../lib/continuationWait";
+import { delegationDisplayId } from "../../lib/shortIds";
+import { askIdOf } from "../../lib/alarmText";
 
 interface Row { host: string; projectId: string | null; project: string | null; approval: ContinuationApprovalRead; ask: AskDetail | null }
 const OUTCOME: Record<ResumeOutcome, MessageKey> = {
@@ -56,7 +58,7 @@ export function ContinuationInbox({ hosts, onCount }: { hosts: readonly HostData
             if (approval.projectId !== source.id) continue;
             const ask = await api.ask(approval.delegationId).catch(() => null);
             if (!live || !current.get(source.host)!()) return;
-            rows.push({ host: source.host, projectId: source.id, project: source.name, approval, ask: ask?.askId === approval.delegationId ? ask : null });
+            rows.push({ host: source.host, projectId: source.id, project: source.name, approval, ask: ask && askIdOf(ask.askId) === askIdOf(approval.delegationId) ? ask : null });
           }
         } catch { error = true; }
       }
@@ -100,7 +102,7 @@ function ContinuationApprovalCard({ row, reread }: { row: Row; reread(): void })
   const blocked = busy || !!tracked;
   const trimmed = reason.trim();
   return <div className="mb-2 rounded-xl border border-border bg-surface px-4 py-3 text-xs" data-continuation-approval={approval.id}>
-    <div className="mb-1 text-sm font-medium">{ask?.title ?? approval.delegationId}</div>
+    <div className="mb-1 text-sm font-medium">{ask?.title ?? delegationDisplayId(approval.delegationId)}</div>
     <p className="mb-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-subtle">
       <span className="text-warn-text" data-continuation-reason={approval.reason}>{paused
         ? `${t("delegation.status.continuationPaused")} · ${approval.reason === "stall" ? t("delegation.cont.pausedStall", { n: STALL_WAKES }) : t("delegation.cont.pausedQuota")}`

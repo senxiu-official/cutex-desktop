@@ -10,6 +10,8 @@ import { btn, btnFace, btnShape } from "../../components/Button";
 import { ArmedButton } from "../../components/ArmedButton";
 import { useConvHost } from "../../lib/conversationScope";
 import { hostApi } from "../../lib/hostLists";
+import { createHiddenIds } from "../../lib/hiddenIds";
+import { deferWithUndo } from "../../lib/undoToast";
 import { cancellable, paErrorCode, STALE_CODES } from "../../lib/personalAssistants";
 import { cancelRequest, confirmRequest, refreshRequests, usePa } from "../../lib/personalAssistantStore";
 import type { RawItem } from "../../lib/timeline";
@@ -21,14 +23,20 @@ import { paCodeText, paErrorText, projectName, sessionName, usePaHosts } from ".
 import { askAssistant } from "./shelfData";
 import { crossHostRefusalOfTool, inlineView, remoteDeliveryOfTool, requestOfTool, reviseText, type RemoteDelivery } from "./requestTool";
 import { InfoTip } from "../../components/settings/Form";
-import { remoteCardOf, remoteDeliveryKey, REMOTE_DELIVERY_POLL_MS, remoteDeliveryDone } from "./remoteDelivery";
+import { nextRemoteDeliveryPoll, remoteCardOf, remoteDeliveryKey, remoteDeliveryDone } from "./remoteDelivery";
 import { remoteHostLabel, usePeerLabels } from "./remoteHosts";
 import { remoteOwnerKind, remoteProjectName } from "./remoteOwner";
 import { RemoteOwnerCard } from "./RemoteOwnerCards";
 import { PA_CROSS_HOST_SCOPE_FEATURE } from "./phase1Contract";
+import { AgentLink } from "../../components/AgentLink";
+import { tNodes } from "../../lib/textNodes";
 
 /** Lines of the request shown before 显示更多. */
 const FOLD_LINES = 4;
+
+/** Unsent requests whose 取消 waits for the 撤销 toast (module-level: a conversation row can unmount and come back). */
+const hiddenDrafts = createHiddenIds();
+const hiddenKey = (hostId: string, requestId: string) => `${hostId}\n${requestId}`;
 
 export function RequestToolRow({ item }: { item: RawItem; sessionId: string }) {
   const hostId = useConvHost();
@@ -56,8 +64,9 @@ function CrossHostRefusal({ code }: { code: string }) {
 
 /**
  * r308: a request for a project on another host, saved on the assistant's host first. Its progress is the owner
- * overview's remote card with the same action id (delivery, then the destination's receipt), read every few seconds
- * until it settles; an offline host keeps its last state and check time.
+ * overview's remote card with the same action id (delivery, then the destination's receipt), read until it settles;
+ * an offline host keeps its last state and check time. The wait doubles while nothing changes (15 s up to 5 min); after
+ * six reads in a row without the card the row stops and says 查不到这次投递, with 重试 (timeline gallery 2026-12-05).
  */
 function RemoteDeliveryInline({ hostId, delivery }: { hostId: string; delivery: RemoteDelivery }) {
   const { t, locale } = useI18n();
@@ -65,19 +74,40 @@ function RemoteDeliveryInline({ hostId, delivery }: { hostId: string; delivery: 
   const host = hosts.find((h) => h.hostId === hostId);
   const [card, setCard] = useState<PaRemoteCard | null>(null);
   const [gone, setGone] = useState(false);
+  const [lost, setLost] = useState(false);
+  // The last read failed (not "the card left the lists"): with a card shown, its state may be out of date.
+  const [failed, setFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
   const peers = usePeerLabels(hostId, !!host?.online && !!host.featureSet?.has(PA_CROSS_HOST_SCOPE_FEATURE));
   useEffect(() => {
     let stop = false, timer: ReturnType<typeof setTimeout> | undefined;
+    let quiet = 0, misses = 0, last: string | null = null;
+    setLost(false);
+    setFailed(false);
     const read = async () => {
+      let changed = false;
       try {
         const found = await remoteCardOf(hostId, host?.featureSet, delivery.actionId);
         if (stop) return;
-        if (found) (setCard(found), setGone(false));
-        else setGone(true);
+        setFailed(false);
+        if (found) {
+          setCard(found);
+          setGone(false);
+          misses = 0;
+          const seen = [found.state, found.online, found.checkedAtMs].join(" ");
+          changed = seen !== last;
+          last = seen;
+        } else (setGone(true), misses++);
         if (found && remoteDeliveryDone(found)) return;
-      } catch { /* Read again later. */ }
-      if (!stop) timer = setTimeout(() => void read(), REMOTE_DELIVERY_POLL_MS);
+      } catch {
+        misses++; /* Read again later. */
+        if (!stop) setFailed(true);
+      }
+      if (stop) return;
+      quiet = changed ? 0 : quiet + 1;
+      const wait = nextRemoteDeliveryPoll(quiet, misses);
+      if (wait === null) setLost(true);
+      else timer = setTimeout(() => void read(), wait);
     };
     void read();
     return () => { stop = true; clearTimeout(timer); };
@@ -87,9 +117,14 @@ function RemoteDeliveryInline({ hostId, delivery }: { hostId: string; delivery: 
   const project = ref ? remoteProjectName(ref, hosts, new Map()) : "?";
   // Waiting for the owner (admitted and awaiting them, or 24 h without delivery): decide here as in À LA UNE.
   const decide = card && remoteOwnerKind(card) && card.assistantId ? card : null;
-  const key = remoteDeliveryKey(card, delivery, gone);
+  // A card seen once and then gone has settled (it left the lists): it keeps its last state, no 查不到.
+  const missing = lost && !card;
+  // External review D4: the reads stopped on failures while a card is shown — say it may be out of date, offer 重试.
+  const stale = lost && !!card && failed;
+  const key = remoteDeliveryKey(card, delivery, gone, missing);
   const state = key === "saved" ? t(delivery.kind === "revise" ? "personal-assistants.inline.delivery.revisionSaved" : "personal-assistants.inline.delivery.saved")
     : key === "notFound" ? t("personal-assistants.inline.delivery.notFound")
+      : key === "lost" ? t("personal-assistants.inline.delivery.lost")
       : key.startsWith("state.") ? t(`personal-assistants.${key}` as "personal-assistants.state.queued")
         : key.startsWith("delivery.") ? t(`personal-assistants.inline.${key}` as "personal-assistants.inline.delivery.reconciling")
           : key;
@@ -97,13 +132,15 @@ function RemoteDeliveryInline({ hostId, delivery }: { hostId: string; delivery: 
     ? t("personal-assistants.inline.delivery.offline", { time: new Date(card.checkedAtMs).toLocaleString(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) }) : null;
   const done = card ? remoteDeliveryDone(card) : false;
   return (
-    <div className="my-1.5" data-pa-inline-delivery={delivery.actionId} data-pa-inline-delivery-state={card?.state ?? (gone ? "notFound" : "saved")}>
+    <div className="my-1.5" data-pa-inline-delivery={delivery.actionId} data-pa-inline-delivery-state={card?.state ?? (missing ? "lost" : gone ? "notFound" : "saved")}>
       <div className="flex min-w-0 items-center gap-1.5 text-meta/[inherit] text-muted">
         {done ? <CircleCheck size={13} className="shrink-0 text-ok" aria-hidden /> : <Clock size={13} className="shrink-0" aria-hidden />}
         <span className="min-w-0 truncate">{t("personal-assistants.inline.delivery.to", { project, host: hostName })}</span>
         <span className="shrink-0 text-subtle">· {state}</span>
         {checked && <span className="min-w-0 truncate text-subtle" data-pa-inline-delivery-offline="">· {checked}</span>}
-        <InfoTip>{t("personal-assistants.inline.delivery.tip")}</InfoTip>
+        {stale && <span className="shrink-0 text-warn-text" data-pa-inline-delivery-stale="">· {t("personal-assistants.inline.delivery.stale")}</span>}
+        {(missing || stale) && <button type="button" className={`${btn({ variant: "ghost", size: "sm" })} shrink-0`} onClick={() => setNonce((n) => n + 1)} data-pa-inline-delivery-retry="">{t("personal-assistants.inline.delivery.retry")}</button>}
+        <InfoTip>{t(missing ? "personal-assistants.inline.delivery.lostTip" : stale ? "personal-assistants.inline.delivery.staleTip" : "personal-assistants.inline.delivery.tip")}</InfoTip>
       </div>
       {decide && (
         <div className="mt-1.5 max-w-xl" data-pa-inline-delivery-decide="">
@@ -183,12 +220,37 @@ function RequestInline({ hostId, drafted }: { hostId: string; drafted: PaRequest
     catch (e) { await failed(e); }
     finally { setBusy(false); }
   };
+  /**
+   * owner 2026-12-05 (undo, not click-twice): 取消 of a request not sent yet hides the card at once and is sent when the
+   * 撤销 toast goes. Then it reads the request first, like 发送: sent meanwhile (here, in the Shelf or by the project's
+   * rule) or changed, it is left alone — a deferred cancel must never withdraw what already went to the Director.
+   */
+  const cancelDraft = () => {
+    const key = hiddenKey(hostId, r.id);
+    const seen = { assistantId: r.assistantId, id: r.id, revision: r.revision, outcome: r.outcome };
+    hiddenDrafts.hide(key);
+    deferWithUndo(t("undoToast.cancelled", { name: r.outcome.split("\n")[0] ?? r.id }), async () => {
+      try {
+        const d = await hostApi(hostId).paRequest(seen.assistantId, seen.id);
+        if (d.request.revision !== seen.revision || d.request.outcome !== seen.outcome || d.request.state !== "awaitingOwner") {
+          await refreshRequests(hostId, seen.assistantId).catch(() => {});
+          return;
+        }
+        await cancelRequest(hostId, seen.assistantId, seen.id, { expectedRevision: seen.revision });
+      } catch (e) {
+        await failed(e);
+      } finally {
+        hiddenDrafts.show(key);
+      }
+    }, () => hiddenDrafts.show(key));
+  };
+  const hiddenNow = hiddenDrafts.useIds().has(hiddenKey(hostId, r.id));
   const noteLine = note && <div role="status" data-pa-inline-note={note.tone} className={`text-caption/[inherit] ${note.tone === "ok" ? "text-subtle" : note.tone === "warn" ? "text-warn" : "text-danger"}`}>{note.text}</div>;
 
   if (view.kind !== "waiting") {
     const icon = view.kind === "sent" ? <CircleCheck size={13} className="shrink-0 text-ok" aria-hidden /> : <CircleX size={13} className="shrink-0 text-subtle" aria-hidden />;
     const head = view.kind === "sent"
-      ? t(view.by === "rule" ? "personal-assistants.inline.sentRule" : view.by === "ownerMessage" ? "personal-assistants.inline.sentOwnerMessage" : "personal-assistants.inline.sentOwner", { name: director(r.director.sessionId) ?? project, time: when })
+      ? tNodes(t, view.by === "rule" ? "personal-assistants.inline.sentRule" : view.by === "ownerMessage" ? "personal-assistants.inline.sentOwnerMessage" : "personal-assistants.inline.sentOwner", { name: r.director.sessionId ? <AgentLink id={r.director.sessionId} name={director(r.director.sessionId)}>{director(r.director.sessionId)}</AgentLink> : project, time: when })
       : t(view.kind === "cancelled" ? "personal-assistants.inline.cancelled" : "personal-assistants.inline.replaced");
     // A state past 已排队 (accepted, answered, done) is said too: the same words as the Shelf.
     const state = view.kind === "sent" && r.state !== "queued" ? t(`personal-assistants.state.${r.state}` as "personal-assistants.state.queued") : null;
@@ -210,6 +272,7 @@ function RequestInline({ hostId, drafted }: { hostId: string; drafted: PaRequest
     );
   }
 
+  if (hiddenNow) return null;
   const seat = director(r.director.sessionId);
   const long = r.outcome.split("\n").length > FOLD_LINES || r.outcome.length > FOLD_LINES * 60;
   const autoOffered = !!host?.featureSet?.has(PA_SCOPE_RULES_FEATURE) && !!assistant;
@@ -217,7 +280,7 @@ function RequestInline({ hostId, drafted }: { hostId: string; drafted: PaRequest
     <div className="my-2 max-w-[44rem] rounded-xl border border-border bg-surface px-3 py-2.5" data-pa-inline={r.id} data-pa-inline-kind="waiting">
       <div className="flex min-w-0 items-center gap-1.5 text-meta/[inherit] text-muted" data-pa-inline-to="">
         <Send size={12} className="shrink-0" aria-hidden />
-        <span className="min-w-0 truncate">{seat ? t("personal-assistants.inline.to", { name: seat, project }) : t("personal-assistants.inline.toNone", { project })}</span>
+        <span className="min-w-0 truncate">{seat && r.director.sessionId ? tNodes(t, "personal-assistants.inline.to", { name: <AgentLink id={r.director.sessionId} name={seat}>{seat}</AgentLink>, project }) : t("personal-assistants.inline.toNone", { project })}</span>
       </div>
       <div className="mt-1.5 text-ui/[inherit] break-words whitespace-pre-wrap" data-pa-inline-outcome=""
         style={long && !open ? { maxHeight: `${FOLD_LINES}lh`, overflow: "hidden", maskImage: "linear-gradient(black calc(100% - 1.2lh), transparent)" } : undefined}>
@@ -235,9 +298,9 @@ function RequestInline({ hostId, drafted }: { hostId: string; drafted: PaRequest
             <PencilLine size={12} aria-hidden />{t("personal-assistants.inline.edit")}
           </button>
         )}
-        <ArmedButton shape={btnShape({ size: "sm" })} idle={btnFace({ variant: "ghost" })} hint={t("personal-assistants.card.cancelHint")} disabled={busy} onConfirm={() => void cancel()} testId="pa-inline-cancel">
+        <button type="button" className={btn({ variant: "ghost", size: "sm" })} disabled={busy} onClick={cancelDraft} data-testid="pa-inline-cancel">
           {t("personal-assistants.inline.cancel")}
-        </ArmedButton>
+        </button>
         <span className="flex-1" />
         {autoOffered && (
           <label className="flex cursor-pointer items-center gap-1.5 text-meta/[inherit] text-muted" data-tip={t("personal-assistants.inline.autoHint", { project })} data-pa-inline-auto="">

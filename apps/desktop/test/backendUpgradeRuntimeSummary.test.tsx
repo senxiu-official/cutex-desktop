@@ -17,6 +17,8 @@ vi.mock("../src/renderer/src/i18n", async () => {
 vi.mock("../src/renderer/src/lib/targetHost", () => ({ useTargetHostId: () => "host-a", useTargetApi: () => ({}) }));
 vi.mock("../src/renderer/src/lib/settingsNav", () => ({ settingsAnchorId: (key: string) => key, cutexBuildText: () => "r268" }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({ confirmDialog: vi.fn() }));
+// Module cards placed on the page (维护升级) need the module host; not under test here.
+vi.mock("../src/renderer/src/modules/Outlet", () => ({ SettingsSections: () => null }));
 vi.mock("../src/renderer/src/modules/backend-upgrade/hooks", () => ({ useHostServiceInfo: () => fx.info, useUpgradeAction: () => ({ busy: false, error: null }) }));
 vi.mock("../src/renderer/src/modules/backend-upgrade/store", () => ({
   useHostUpgrade: () => ({ connected: true, supported: true, installedNotes: false, runs: [], status: {

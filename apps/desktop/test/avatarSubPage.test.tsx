@@ -91,7 +91,7 @@ describe("外观 → 头像", () => {
     expect(Object.keys(page.subPages ?? {})).toEqual([AVATAR_SUB, HEADWEAR_SUB]);
     for (const anchor of AVATAR_SUB_ANCHORS) expect(subPageOfAnchor(page, anchor), anchor).toBe(AVATAR_SUB);
     for (const anchor of HEADWEAR_SUB_ANCHORS) expect(subPageOfAnchor(page, anchor), anchor).toBe(HEADWEAR_SUB);
-    for (const anchor of ["colors", "fonts", "layout", "avatar", "work-surface", "launchArt"]) expect(subPageOfAnchor(page, anchor), anchor).toBeUndefined();
+    for (const anchor of ["colors", "fonts", "layout", "avatar", "work-surface"]) expect(subPageOfAnchor(page, anchor), anchor).toBeUndefined();
     const searched = APPEARANCE_SEARCH.sections!.map((s) => s.anchor);
     for (const anchor of [...AVATAR_SUB_ANCHORS, ...HEADWEAR_SUB_ANCHORS, "avatar"]) expect(searched).toContain(anchor);
   }, 30000);

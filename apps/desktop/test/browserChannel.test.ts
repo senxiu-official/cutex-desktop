@@ -19,6 +19,13 @@ function fixture(initiallyEnabled = true) {
     getHosts: () => hosts, isEnabled: () => enabled, setEnabled, resetOrigins, execute });
   return { connections, execute, setEnabled, resetOrigins, handle };
 }
+describe("openRefused codes (owner 2026-12-12)", () => {
+  it("accepts the honest refusals and nothing else", () => {
+    for (const code of ["lease_limit", "scope_invalid", "scope_unsupported", "target_closed", "stale_connection", "browser_disabled", "invalid_request", "unsupported_operation", "browser_unavailable"])
+      expect(parseBrowserRequest({ op: "openRefused", requestId: "call-1", code })).toEqual({ op: "openRefused", requestId: "call-1", code });
+    for (const code of ["module_disabled", "permission_denied", "anything"]) expect(() => parseBrowserRequest({ op: "openRefused", requestId: "call-1", code })).toThrow("invalid_browser_request");
+  });
+});
 describe("browser narrow channel parsing", () => {
   it.each([
     { op: "list" }, { op: "setEnabled", enabled: false }, { op: "resetOrigins" }, { op: "reserveOwnerTab" },

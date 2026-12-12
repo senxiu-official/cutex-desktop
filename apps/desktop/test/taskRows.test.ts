@@ -149,9 +149,9 @@ describe("delegation rows", () => {
     });
   });
 
-  it("leaves agent_list, services and other servers as plain tool rows", () => {
+  it("leaves agent_list, unknown cutex tools and other servers as plain tool rows", () => {
     expect(taskToolRow(call("agent_list", {}))).toBeNull();
-    expect(taskToolRow(call("service_register", { slug: "web" }))).toBeNull();
+    expect(taskToolRow(call("fleet_rebalance", { pool: "sol" }))).toBeNull();
     expect(taskToolRow({ ...call("agent_delegate", { target: "Kimi", text: "x" }), server: "other" })).toBeNull();
     expect(taskToolRow(call("toString", {}))).toBeNull();
   });

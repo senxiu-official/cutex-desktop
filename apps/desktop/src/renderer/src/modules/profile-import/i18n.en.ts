@@ -20,7 +20,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "profile-import.existing": "Existing profile: {name}",
   "profile-import.noKey": "No API key, cannot be imported",
   "profile-import.unsupported": "Not supported yet",
-  "profile-import.note": "Importing copies the API keys into cutex profiles; CC Switch is only read, never changed.",
+  "profile-import.note": "Importing copies the API keys into cutex Profiles. It does not modify CC Switch data.",
   "profile-import.import": "Import {n}",
   "profile-import.importing": "Importing…",
   "profile-import.created": "Imported {n} profiles: {names}",
@@ -28,5 +28,5 @@ export const en: Record<keyof typeof zhCN, string> = {
   "profile-import.failed": "{n} not imported:",
   "profile-import.failedRow": "{name}: {message}",
   "profile-import.err.unsupportedVersion": "Your CC Switch is newer than this host's cutex: update cutex, then import again",
-  "profile-import.err.unsupportedFormat": "This CC Switch data could not be read (unexpected format)",
+  "profile-import.err.unsupportedFormat": "The CC Switch data format is not supported",
 };

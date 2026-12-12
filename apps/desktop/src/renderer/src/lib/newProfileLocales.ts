@@ -286,6 +286,17 @@ const ROWS: Record<Key, Row> = {
   "newProfile.model.label": ["Standardmodell für {runtime}", "Modelo predeterminado de {runtime}", "Modèle par défaut de {runtime}", "Modello predefinito di {runtime}", "{runtime} の既定のモデル", "{runtime} 기본 모델", "Modelo padrão do {runtime}", "Модель {runtime} по умолчанию"],
   "newProfile.model.placeholder": ["Leer = Standard des Anbieters", "Vacío = predeterminado del proveedor", "Vide = défaut du fournisseur", "Vuoto = predefinito del provider", "空 = プロバイダーの既定", "비우면 공급자 기본값", "Vazio = padrão do provedor", "Пусто = по умолчанию у провайдера"],
   "newProfile.model.placeholderDefault": ["Leer = {model}", "Vacío = {model}", "Vide = {model}", "Vuoto = {model}", "空 = {model}", "비우면 {model}", "Vazio = {model}", "Пусто = {model}"],
+  "newProfile.model.placeholderNone": ["Modellname", "Nombre del modelo", "Nom du modèle", "Nome del modello", "モデル名", "모델 이름", "Nome do modelo", "Имя модели"],
+  "newProfile.model.hintNone": [
+    "Dieser Anbieter hat kein Standardmodell. Sie können das Feld leer lassen und beim Anlegen eines {{agent}} ein Modell aus der Liste wählen.",
+    "Este proveedor no tiene modelo predeterminado. Puedes dejarlo vacío y elegir uno de la lista de modelos al crear un {{agent}}.",
+    "Ce fournisseur n’a pas de modèle par défaut. Vous pouvez laisser vide et choisir un modèle dans la liste en créant un {{agent}}.",
+    "Questo provider non ha un modello predefinito. Puoi lasciarlo vuoto e scegliere un modello dall’elenco quando crei un {{agent}}.",
+    "このプロバイダーには既定のモデルがありません。空のままにして、{{agent}}を作成するときにモデル一覧から選べます。",
+    "이 공급자에는 기본 모델이 없습니다. 비워 두고 {{agent}}를 만들 때 모델 목록에서 고를 수 있습니다.",
+    "Este provedor não tem modelo padrão. Você pode deixar vazio e escolher um na lista de modelos ao criar um {{agent}}.",
+    "У этого провайдера нет модели по умолчанию. Можно оставить поле пустым и выбрать модель из списка при создании {{agent}}.",
+  ],
   "newProfile.model.hint": [
     "Betrifft nur später angelegte {{agents}}; nach dem Anlegen können Sie aus der Modellliste wählen",
     "Solo afecta a los {{agents}} creados después; tras crearlo puedes elegir de la lista de modelos",

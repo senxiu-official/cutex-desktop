@@ -1,8 +1,10 @@
 // One quota bar used everywhere a percentage quota is shown (composer popover, profile page,
-// Settings → 用量): used vs limit, colour shifting to warn / danger near the limit.
+// Settings → 用量): used vs limit, colour shifting to warn / danger near the limit. With its gauge (owner 2026-12-12,
+// every window bar): the even-pace triangle above, and short ticks under it, one per unit of the window (5h: 6 ticks,
+// 5 segments; 7d / week: 8 ticks, 7 segments; lib/quota quotaWindowSegments) — none for a balance or an unknown length.
 import { useI18n } from "../i18n";
 import { useClock } from "../lib/time";
-import { fillColor, formatBalance, gaugeLabel, quotaEvenPaceRemaining, resetsIn, usedRatio, type QuotaGauge, type QuotaView } from "../lib/quota";
+import { fillColor, formatBalance, gaugeLabel, quotaEvenPaceRemaining, quotaWindowSegments, resetsIn, usedRatio, type QuotaGauge, type QuotaView } from "../lib/quota";
 
 /** `view="remaining"`: the bar fills with what is left and warms as it runs out (lib/quota fillColor). */
 export function GaugeBar({ ratio, className = "h-1.5 w-full", view = "used", gauge }: { ratio: number; className?: string; view?: QuotaView; gauge?: QuotaGauge }) {
@@ -10,21 +12,43 @@ export function GaugeBar({ ratio, className = "h-1.5 w-full", view = "used", gau
   return (
     <div className={`${className} relative rounded-full bg-surface-2`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(r * 100)}>
       <div className="h-full rounded-full" style={{ width: `${r * 100}%`, background: fillColor(r, view) }} />
-      {gauge && <EvenPaceMarker gauge={gauge} />}
+      {gauge && <EvenPaceMarker gauge={gauge} view={view} />}
+      {gauge && <WindowTicks gauge={gauge} />}
     </div>
   );
 }
 
-/** An overlay: its tip meets the track; its four pixels fit in the existing row padding. */
-function EvenPaceMarker({ gauge }: { gauge: QuotaGauge }) {
+/**
+ * An overlay: its tip meets the track; its four pixels fit in the existing row padding. Where an even pace would have
+ * the bar now: what is left (view "remaining"), or what is used (view "used").
+ */
+function EvenPaceMarker({ gauge, view }: { gauge: QuotaGauge; view: QuotaView }) {
   const { t } = useI18n();
   const now = useClock();
-  const pace = quotaEvenPaceRemaining(gauge, now);
-  if (pace === null) return null;
-  const title = t("quota.evenPace", { percent: Math.round(pace * 100) });
+  const left = quotaEvenPaceRemaining(gauge, now);
+  if (left === null) return null;
+  const pace = view === "used" ? 1 - left : left;
+  const title = t(view === "used" ? "quota.evenPaceUsed" : "quota.evenPace", { percent: Math.round(pace * 100) });
   return <span data-quota-even-pace className="absolute -top-1 h-1 w-1.5 -translate-x-1/2 text-muted" style={{ left: `${pace * 100}%` }} title={title}>
     <svg className="block" width="6" height="4" viewBox="0 0 6 4" aria-hidden><path d="M0 0h6L3 4z" fill="currentColor" /></svg>
   </span>;
+}
+
+/**
+ * Short ticks under the track, both ends included (5h: 6, 7d: 8), quiet so the bar and the triangle stay the thing to
+ * read. Each sits inside the track's width (the ends flush with its edges). Decoration only: the meter says the value.
+ */
+function WindowTicks({ gauge }: { gauge: QuotaGauge }) {
+  const segments = gauge.kind === "window" ? quotaWindowSegments(gauge.windowLabel) : null;
+  if (segments === null) return null;
+  return (
+    <span aria-hidden data-quota-ticks={segments} className="pointer-events-none absolute inset-x-0 top-full mt-px block h-[3px]">
+      {Array.from({ length: segments + 1 }, (_, i) => {
+        const at = (i / segments) * 100;
+        return <span key={i} data-quota-tick="" className="absolute top-0 h-full w-px bg-subtle opacity-45" style={{ left: `${at}%`, transform: `translateX(-${at}%)` }} />;
+      })}
+    </span>
+  );
 }
 
 /** Compact gauge: "GLM 5h · 已用 38% · 2h 18m" with a small bar underneath (balances: text only). */
@@ -40,7 +64,7 @@ export function GaugeChip({ gauge: g }: { gauge: QuotaGauge }) {
         {g.resetAt ? ` · ${resetsIn(g.resetAt)}` : ""}
         {g.error ? <span className="text-danger"> !</span> : null}
       </span>
-      {g.kind !== "balance" && ratio !== null && <GaugeBar ratio={ratio} className="h-1 w-full" />}
+      {g.kind !== "balance" && ratio !== null && <GaugeBar ratio={ratio} gauge={g} className="h-1 w-full" />}
     </span>
   );
 }

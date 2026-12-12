@@ -1,7 +1,8 @@
 // The Shelves' toast (docs/desktop-modules.md §24.12): a deleted page or a closed Shelf with 撤销, and short
 // notices (a drop that became a pane of its own because the Shelf does not allow mixing). One at a time,
 // centred low in the window but never over the tray or a composer (lib/toastSpot); hovering holds nothing
-// (7 s, lib/shelves SHELF_TOAST_MS). A tooltip only when its text is cut off (lib/tips `data-tip-overflow`).
+// (7 s, lib/shelves SHELF_TOAST_MS). Long text wraps to at most four lines (owner 2026-12-10: runtime results were cut to
+// one); a tooltip only when its text is still cut off (lib/tips `data-tip-overflow`).
 // Multi-window P3.5: App and every desk (components/DeskWindows) mount it; it shows in the window the change happened in.
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
@@ -28,7 +29,7 @@ export function ShelfToast() {
   return (
     <div role="status" data-shelf-toast="" className="pointer-events-none fixed z-[170] flex justify-center" style={spot.wrapper}>
       <div ref={card} key={toast.id} className="float float-toast max-w-[min(34rem,calc(100vw-2rem))]" style={spot.maxWidth === undefined ? undefined : { maxWidth: `min(34rem, ${spot.maxWidth}px)` }}>
-        <span className="min-w-0 flex-1 truncate" data-tip={toast.text} data-tip-overflow="">
+        <span className="min-w-0 flex-1 whitespace-pre-line break-words line-clamp-4" data-tip={toast.text} data-tip-overflow="">
           {toast.text}
         </span>
         {toast.undo && (

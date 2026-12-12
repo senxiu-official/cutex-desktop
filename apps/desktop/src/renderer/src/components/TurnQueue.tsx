@@ -27,6 +27,7 @@
 // localStorage). Ride-along rows: kind icon, sender + first line, timing words (components/AdmissionRows).
 // The card's header line (接下来 · N, 暂停委托, collapse) is QueuePanel's.
 // (待处理委托 — awaiting the owner's review — stays QueuePanel's extra section below.)
+import { rowPreview } from "../lib/rowPreview";
 import type { AgentRuntime } from "../lib/agentFeatures";
 import type { InputRecord } from "@cutex-desktop/protocol";
 import { LedgerAdmissionRow } from "./AdmissionRows";
@@ -54,7 +55,7 @@ import { queueItemText, useApp, viewOf } from "../store";
 import { queuedRowText } from "../lib/queuePause";
 import { ledgerOrderRef } from "../lib/admissionOrder";
 import { AskTurnRow, KindIcon, NextStepRow, SteerDeliveryNote, TimingSlot, type RideAlongOrder } from "./AdmissionRows";
-import { META_YIELDS, QUEUE_ROW, ROW_ACTIONS, ROW_META, ROW_TEXT, rowText } from "../lib/queueRow";
+import { META_YIELDS, QUEUE_ROW, ROW_ACTIONS, ROW_META, ROW_TEXT } from "../lib/queueRow";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { HoverActions, Rail, RailRow } from "./QueueRail";
 import { QueuedImages } from "./ImageThumbs";
@@ -395,7 +396,7 @@ export function TurnQueue({
       <RailRow key={p.id} rail={bRail()} testId="boundary-steer">
         <div className={QUEUE_ROW}>
           {steerDelivery(p, runtime, imageSteering) === "nextTurn" ? <KindIcon icon={ArrowDownToLine} label={t("queue.meta.nextTurn")} /> : <KindIcon icon={CornerDownRight} label={t("queue.turn.inserting")} />}
-          <span className={`${ROW_TEXT} text-foreground`}>{rowText(p.text)}</span>
+          <span className={`${ROW_TEXT} text-foreground`}>{rowPreview(p.text)}</span>
           <QueuedImages images={messageImages((p.extra ?? []) as { type: string }[])} total={p.imageCount} hostId={hostId} />
           {(p.state === "checking" ? null : insertStatus?.(p.id)) ?? <SteerDeliveryNote steer={p} runtime={runtime} imageSteering={imageSteering} className={META_YIELDS} onRecheck={onRecheckSteer && (() => onRecheckSteer(p.id))} />}
           {p.state !== "checking" && <span className={`${ROW_ACTIONS} h-5 max-h-5`}>

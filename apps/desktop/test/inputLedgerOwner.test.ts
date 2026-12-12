@@ -526,3 +526,26 @@ describe("057 per-notice hold", () => {
     expect(mock.calls.some(c => c.method === "inputHold")).toBe(false);
   });
 });
+
+describe("input-skip-wait-v1 立即插入", () => {
+  const wake = (patch = {}) => record("wake", { kind: "agentMessage", surface: "nextUp", state: "waiting", reason: "afterTurn", rev: 4, actions: ["hold", "dismiss"], ...patch });
+  it("sends the record CAS and keeps the host's answer", async () => {
+    const before = wake();
+    const after = { ...before, rev: 5, stateRevision: 2, wakeSchedule: { nextStepAt: "2026-12-10T00:00:00Z", waitSecs: 120, capability: "soon", timing: "nextStep" } } as typeof before;
+    app.setState({ features: new Set(["input-ledger-v1", "input-skip-wait-v1"]), inputs: { [key]: seed([before]) } });
+    mock.responses.set("inputSkipWait", () => ({ ledgerEpoch: "e", stateRevision: 2, outcome: "nextStep", record: after }));
+    mock.responses.set("inputGet", () => ({ ledgerEpoch: "e", stateRevision: 2, records: [after], missing: [] }));
+    expect(await app.getState().skipWaitInput("cutex.s1", "wake", "local")).toEqual({ ok: true });
+    expect(mock.calls.find(c => c.method === "inputSkipWait")?.args).toEqual(["cutex.s1", { inputId: "wake", expectedRev: 4 }]);
+    expect(app.getState().inputs[key]!.records.get("wake")).toEqual(after);
+  });
+  it("never calls an older host, the owner's own message or a row no longer waiting", async () => {
+    app.setState({ features: new Set(["input-ledger-v1"]), inputs: { [key]: seed([wake()]) } });
+    expect(await app.getState().skipWaitInput("cutex.s1", "wake", "local")).toEqual({ ok: false, reason: "featureOff" });
+    app.setState({ features: new Set(["input-ledger-v1", "input-skip-wait-v1"]), inputs: { [key]: seed([wake({ kind: "owner" })]) } });
+    expect(await app.getState().skipWaitInput("cutex.s1", "wake", "local")).toEqual({ ok: false, reason: "notOffered" });
+    app.setState({ inputs: { [key]: seed([wake({ state: "accepted", reason: null })]) } });
+    expect(await app.getState().skipWaitInput("cutex.s1", "wake", "local")).toEqual({ ok: false, reason: "notOffered" });
+    expect(mock.calls.some(c => c.method === "inputSkipWait")).toBe(false);
+  });
+});

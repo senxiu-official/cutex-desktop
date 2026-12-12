@@ -9,10 +9,12 @@ export type { PageQuery, OwnerNotificationsPageQuery, SafetyChecksPageQuery } fr
 export type { ApprovalsPage, OwnerNotificationList, SafetyChecksPage } from "@cutex-desktop/protocol";
 import { delegationControlRoute, delegationId, requireDelegationCapability } from "./delegation";
 import { DELEGATION_CAPABILITIES, type DelegationTreeQuery, type DelegationTreePage, type DelegationAttempts, type DelegationPolicy, type DelegationGrants, type DelegationApproval, type DelegationContinuationApproval, type ProjectRunControl, type DelegationControlRequest, type DelegationOperationResult, type DelegationOperationLookup, type PermanentRetirementReviewRequest, type PermanentRetirementReview, type PermanentRetirementRequest, type AgentArchiveReceipt } from "@cutex-desktop/protocol";
-import { INPUT_HOLD, INPUT_DISMISS, INPUT_DISPOSE, INPUT_GET, INPUT_GET_MAX_IDS, INPUT_LEASE_RELEASE, INPUT_LIST, INPUT_RETRY, INPUT_INTERRUPT_SEND } from "@cutex-desktop/protocol";
+import { INPUT_SKIP_WAIT, INPUT_HOLD, INPUT_DISMISS, INPUT_DISPOSE, INPUT_GET, INPUT_GET_MAX_IDS, INPUT_LEASE_RELEASE, INPUT_LIST, INPUT_RETRY, INPUT_INTERRUPT_SEND } from "@cutex-desktop/protocol";
 import type {
   InputHoldParams,
   InputHoldResult,
+  InputSkipWaitParams,
+  InputSkipWaitResult,
   InputInterruptSendParams,
   InputInterruptSendResult,
   InputDismissParams,
@@ -657,6 +659,8 @@ export class CutexClient {
       interruptSend?: UserInputSubmitParams["interruptSend"];
       /** mention-grants-v1 (the caller checked the feature and the items). */
       mentionGrants?: UserInputSubmitParams["mentionGrants"];
+      /** session-file-attachments-v1 (the caller checked the feature): committed plain attachments, in order. */
+      fileAttachments?: UserInputSubmitParams["fileAttachments"];
     } = {},
   ): Promise<UserInputSubmitResult> {
     const params: UserInputSubmitParams = {
@@ -673,6 +677,7 @@ export class CutexClient {
     if (extra.allowHeld) params.allowHeld = true;
     if (extra.interruptSend && strategy === "interrupt") params.interruptSend = extra.interruptSend;
     if (extra.mentionGrants) params.mentionGrants = extra.mentionGrants;
+    if (extra.fileAttachments?.length) params.fileAttachments = extra.fileAttachments.map((f) => ({ fileId: f.fileId }));
     // The same requestId on every attempt (the idempotency key); clientUserMessageId is fixed in params.
     const requestId = randomUUID();
     return this.retryWhenFull(async (attempt) => {
@@ -824,6 +829,11 @@ export class CutexClient {
     return this.cutex(sessionId, INPUT_HOLD, params);
   }
 
+  /** input-skip-wait-v1: the owner ends a waiting wake's busy wait now (read at the recipient's next tool call). */
+  inputSkipWait(sessionId: string, params: InputSkipWaitParams): Promise<InputSkipWaitResult> {
+    return this.cutex(sessionId, INPUT_SKIP_WAIT, params);
+  }
+
   inputRetry(sessionId: string, inputId: string, expectedRev: number): Promise<unknown> {
     const params: InputRetryParams = { inputId, expectedRev };
     return this.cutex(sessionId, INPUT_RETRY, params);
@@ -914,9 +924,9 @@ export class CutexClient {
    * `POST /v2/pairing-codes` (capability `device-pairing`; root or client token on the loopback
    * listener — 403 `loopback_only` elsewhere). The reply's `code` is a one-time secret: never log it.
    */
-  async createPairingCode(label?: string, options: { userId?: string; scope?: DeviceScope } = {}): Promise<PairingCode> {
+  async createPairingCode(label?: string, options: { userId?: string; scope?: DeviceScope; includeTailnet?: boolean } = {}): Promise<PairingCode> {
     const text = label?.trim();
-    const body: Record<string, string> = text ? { label: text.slice(0, 60) } : {};
+    const body: Record<string, string | boolean> = text ? { label: text.slice(0, 60) } : {};
     // users: the user the paired device is bound to (cutex default: owner). Only sent when given.
     if (options.userId !== undefined) {
       if (!USER_ID.test(options.userId)) throw new Error("bad user id");
@@ -927,6 +937,8 @@ export class CutexClient {
       if (!DEVICE_SCOPES.includes(options.scope)) throw new Error("bad scope");
       body.scope = options.scope;
     }
+    // r327: the host's Tailscale addresses in the QR only on request (default: none). Only sent when true.
+    if (options.includeTailnet === true) body.includeTailnet = true;
     return this.request("POST", "/v2/pairing-codes", { body });
   }
 
@@ -937,7 +949,7 @@ export class CutexClient {
 
   /** Pairing v2: a 5-minute invite (owner-local). The reply's `qr` is a one-time secret: never log it. */
   async createPairingInvite(options: PairingInviteCreate = {}): Promise<CreatedPairingInvite> {
-    return readCreatedPairingInvite(await this.request<unknown>("POST", pairingInvitePaths.create, { body: pairingInviteBody(options) }));
+    return readCreatedPairingInvite(await this.request<unknown>("POST", pairingInvitePaths.create, { body: { ...pairingInviteBody(options), ...(options.includeTailnet === true ? { includeTailnet: true } : {}) } }));
   }
 
   /** 公网扫码配对 (`relay-pairing-switch-v1`, owner-local): the switch and whether the entry listens. */

@@ -86,7 +86,7 @@ export function FillOfferList({ offer, onHide }: { offer: BrowserFillOfferView; 
     onHide();
   }
   return (
-    <div role="listbox" aria-label={t("browser.password.fillTitle")} data-browser-fill-offer={offer.offerId} data-browser-fill-granted={granted ? "" : undefined}
+    <div role="listbox" aria-label={t("browser.password.fillTitle")} data-browser-fill-offer={offer.offerId} data-native-occludes="" data-browser-fill-granted={granted ? "" : undefined}
       className="float absolute z-30 w-[17rem] p-1 text-xs"
       style={{ left: Math.max(4, offer.field.x), top: offer.field.y + offer.field.height + 4, minWidth: Math.min(offer.field.width, 320) }}
       onKeyDown={(e) => { if (e.key === "Escape") dismiss(); }}>

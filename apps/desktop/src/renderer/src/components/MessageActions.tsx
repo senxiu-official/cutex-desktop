@@ -20,6 +20,7 @@ import { useSlot } from "../modules/react";
 import { useHostEntryGate } from "../lib/hostGatingView";
 import { refActionApplies } from "../lib/refActionApplies";
 import { ownerWindowOf } from "../lib/ownerWindow";
+import { commitBeforePaint, sharedResizeObserver } from "../lib/resizeHub";
 import { getUiPrefs, setUiPref, useUiPrefs } from "../lib/prefs";
 import { layoutTurnBar, refPinId, turnBarCap, turnBarPins, withTurnBarPin, type TurnBar } from "../lib/turnBarPins";
 import { contextMenu, openMenuFrom, type MenuEntry } from "../lib/contextMenu";
@@ -38,6 +39,7 @@ import { useAgentFeatures } from "../lib/agentFeaturesView";
 import { revertTexts } from "../lib/runtimeWording";
 import { structuralBlockText, structuralErrorText, useStructuralBlock } from "../lib/structuralGateView";
 import { turnRefNow } from "../lib/refServices";
+import { popoutBarAction } from "../lib/messagePopoutView";
 
 const ICON = 14;
 
@@ -139,13 +141,19 @@ function useTurnRefEntries(hostId: string | undefined): AppSlotEntry<"ref.action
 function useRowWidth(): [React.RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  // From the shared observer's first report (after the frame's layout, before paint): reading clientWidth here forced a
+  // layout per reply bar as a conversation mounted (delegation 995aa8: ~0.34 s of a 100-turn switch).
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setWidth(el.clientWidth);
-    const Observer = ownerWindowOf(el).ResizeObserver;
-    if (!Observer) return;
-    const observer = new Observer(() => setWidth(el.clientWidth));
+    if (!ownerWindowOf(el).ResizeObserver) {
+      setWidth(el.clientWidth);
+      return;
+    }
+    const observer = sharedResizeObserver(() => {
+      const next = el.clientWidth;
+      commitBeforePaint(() => setWidth(next));
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -265,7 +273,7 @@ function PinnedBar({ bar, own, build, width, armed }: { bar: TurnBar; own: BarAc
 }
 
 /** Under the last message of a finished agent turn. */
-export function ReplyActions({ sessionId, bar, readOnly, fold, status }: { sessionId: string; bar: ReplyBar; readOnly: boolean; fold?: MessageFold; /** The turn's quiet status line at the row's start (components/DelegationRows RepliedBadge `inline`). */ status?: ReactNode }) {
+export function ReplyActions({ sessionId, itemId, bar, readOnly, fold, status }: { sessionId: string; /** The reply's timeline item: 在浮窗中打开 (module message-popout) shows it; absent while the module is off. */ itemId?: string; bar: ReplyBar; readOnly: boolean; fold?: MessageFold; /** The turn's quiet status line at the row's start (components/DelegationRows RepliedBadge `inline`). */ status?: ReactNode }) {
   const { t } = useI18n();
   const agent = useAgentFeatures(sessionId);
   const conv = useConvScope();
@@ -295,6 +303,7 @@ export function ReplyActions({ sessionId, bar, readOnly, fold, status }: { sessi
     { id: "copy", label: t("reply.copy"), icon: <Copy size={ICON} />, run: () => void copyQuietly(bar.text).catch(() => {}), button: <CopyButton text={bar.text} /> },
     canFork && { id: "fork", label: t("reply.fork"), icon: <GitFork size={ICON} />, disabled: forking || !!forkBlocked, title: forkBlocked ?? undefined, run: fork },
     foldAction(fold, t),
+    !!itemId && popoutBarAction({ hostId, sessionId, itemId, role: "agent" }, t),
     !readOnly && { id: "quote", label: t("reply.quote"), icon: <MessageSquareQuote size={ICON} />, run: () => useApp.getState().insertIntoComposer(sessionId, quoteText(bar.text), "append", undefined, hostId) },
     canRevert && { id: "revert", label: t("reply.revert"), icon: <History size={ICON} />, disabled: !!blocked, title: blocked ?? t(revertHint, { n: bar.laterTurns }), run: () => (setWithFiles(false), setArmed(true)) },
     canRevertFiles && { id: "revertFiles", label: t("reply.revertWithFiles"), icon: <FileClock size={ICON} />, disabled: !!blocked, title: blocked ?? t("reply.revertFilesHint", { n: bar.laterTurns }), run: () => (setWithFiles(true), setArmed(true)) },
@@ -332,7 +341,7 @@ export function ReplyActions({ sessionId, bar, readOnly, fold, status }: { sessi
  * Under a user bubble, right-aligned, on hover. `dropped`: turns an edit & resend removes. `blocked`:
  * why edit & resend (a revert) is not possible right now (a busy Claude agent), shown disabled.
  */
-export function UserActions({ sessionId, text, extra, turnId, dropped, canRevert, blocked, fold }: { sessionId: string; text: string; /** Its image / skill input items (back in the composer with the text). */ extra?: unknown[]; turnId: string | null; dropped: number; canRevert: boolean; blocked?: string | null; fold?: MessageFold }) {
+export function UserActions({ sessionId, itemId, text, extra, turnId, dropped, canRevert, blocked, fold }: { sessionId: string; /** The message's timeline item: 在浮窗中打开 (module message-popout); absent while the module is off. */ itemId?: string; text: string; /** Its image / skill input items (back in the composer with the text). */ extra?: unknown[]; turnId: string | null; dropped: number; canRevert: boolean; blocked?: string | null; fold?: MessageFold }) {
   const { t } = useI18n();
   const [armed, setArmed] = useArmed(blocked ?? null);
   const report = useReport();
@@ -345,6 +354,7 @@ export function UserActions({ sessionId, text, extra, turnId, dropped, canRevert
     !!text && { id: "copy", label: t("reply.copy"), icon: <Copy size={ICON} />, run: () => void copyQuietly(plain).catch(() => {}), button: <CopyButton text={plain} /> },
     canEdit && { id: "editResend", label: t("menu.editResend"), icon: <PencilLine size={ICON} />, disabled: !!blocked, title: blocked ?? t(texts.editResendHint), run: () => setArmed(true) },
     foldAction(fold, t),
+    !!itemId && popoutBarAction({ hostId, sessionId, itemId, role: "user" }, t),
   ].filter((a): a is BarAction => !!a);
   const confirm =
     armed && canEdit && !blocked

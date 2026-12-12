@@ -6,7 +6,7 @@ import { moduleMetadata } from "../../../shared/moduleMetadata";
 
 /** Places a contributed slot shows up in, in the order a row lists them. Slots that only add to another place
  *  (reference menus, overlays, the status surface, internal panels) are not listed on their own. */
-export const MODULE_PLACES = ["nav", "page", "shelf", "status", "toolbar", "composer", "timeline", "codeBlock", "projectTab", "projectCard", "desktop", "tray", "settingsPage", "settingsSection", "quickSwitch", "notifyMethod", "profileField", "identityMenu"] as const;
+export const MODULE_PLACES = ["nav", "page", "shelf", "status", "toolbar", "composer", "timeline", "codeBlock", "projectTab", "projectCard", "delegationCard", "approvalCard", "assistantCard", "desktop", "tray", "settingsPage", "settingsSection", "quickSwitch", "notifyMethod", "profileField", "identityMenu"] as const;
 export type ModulePlace = (typeof MODULE_PLACES)[number];
 
 const PLACE_OF_SLOT: Readonly<Record<string, ModulePlace>> = {
@@ -21,10 +21,16 @@ const PLACE_OF_SLOT: Readonly<Record<string, ModulePlace>> = {
   "timeline.received": "timeline",
   "timeline.turnAttachment": "timeline",
   "timeline.intro": "timeline",
+  // v1.36 (§33): a skin of the timeline's bubbles; a card on a personal assistant's 设置 tab.
+  "timeline.bubbleSkin": "timeline",
+  "assistant.settingsCard": "assistantCard",
   "timeline.codeBlockAction": "codeBlock",
   "project.tab": "projectTab",
   "project.page": "projectTab",
   "project.overviewCard": "projectCard",
+  // v1.37 (§34): a line on a delegation's card and detail; a field of a routing approval.
+  "delegation.context": "delegationCard",
+  "approval.routingField": "approvalCard",
   "desktop.widget": "desktop",
   "pane.desktop": "desktop",
   "tray.entry": "tray",
@@ -37,7 +43,7 @@ const PLACE_OF_SLOT: Readonly<Record<string, ModulePlace>> = {
 };
 
 /** Slots that add to another place and are never a place of their own (the test checks every slot is one or the other). */
-export const UNLISTED_SLOTS: ReadonlySet<string> = new Set(["customize.region", "conversation.statusSurface", "conversation.overlay", "ref.action", "ref.target"]);
+export const UNLISTED_SLOTS: ReadonlySet<string> = new Set(["customize.region", "conversation.statusSurface", "conversation.overlay", "sidebar.banner", "ref.action", "ref.target"]);
 export const PLACE_SLOTS: ReadonlySet<string> = new Set(Object.keys(PLACE_OF_SLOT));
 
 /** Where a module's contributions show up (each place once, in MODULE_PLACES order). */

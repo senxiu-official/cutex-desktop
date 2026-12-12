@@ -1,12 +1,12 @@
 // 今日's calendar controls (cutex r296 read-only calendar snapshot): 导入日历 / 替换日历 opens a panel where the owner
 // picks an .ics export or pastes a JSON snapshot (lib/calendarSnapshot), names the source and sees what will be sent —
 // the event count and span, what was left out and why, the size — checked against cutex's limits before it is sent
-// (1,000 events, byte limits per text, 1 MiB per import). 清除日历 is click-twice. Writes go at the revision shown; a lost
-// reply is retried with the same action id; a conflict reads the calendar again.
+// (1,000 events, byte limits per text, 1 MiB per import). 清除日历 is sent when its 撤销 toast goes. Writes go at the
+// revision shown; a lost reply is retried with the same action id; a conflict reads the calendar again.
 import { useMemo, useRef, useState } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
-import { ArmedButton } from "../../components/ArmedButton";
-import { btnFace, btnShape } from "../../components/Button";
+import { btn } from "../../components/Button";
+import { deferWithUndo } from "../../lib/undoToast";
 import { Button, TextArea, TextInput } from "../../components/settings/Form";
 import {
   PA_CALENDAR_BODY_MAX, PA_CALENDAR_EVENTS_MAX, paCalendarProblem, utf8Bytes,
@@ -84,7 +84,23 @@ export function CalendarImport({ hostId, assistantId, info, readOnly, onChanged 
       setFileName(null);
     }
   };
-  const clear = () => void write((actionId) => hostApi(hostId).paCalendarClear(assistantId, { actionId, expectedRevision: info.revision }), "calendar", `clear\n${info.revision}`, t("personal-assistants.calendar.cleared"));
+  /**
+   * owner 2026-12-05 (undo, not click-twice): 清除日历 goes from the controls at once and is sent when the 撤销 toast
+   * goes, at the revision shown at the click: a calendar imported or replaced meanwhile makes it a conflict (nothing
+   * cleared, the stale note). 撤销 sends nothing.
+   */
+  const [clearing, setClearing] = useState(false);
+  const clear = () => {
+    const revision = info.revision;
+    setClearing(true);
+    deferWithUndo(t("undoToast.cleared", { name: info.source ?? t("personal-assistants.today.calendar") }), async () => {
+      try {
+        await write((actionId) => hostApi(hostId).paCalendarClear(assistantId, { actionId, expectedRevision: revision }), "calendar", `clear\n${revision}`, t("personal-assistants.calendar.cleared"));
+      } finally {
+        setClearing(false);
+      }
+    }, () => setClearing(false));
+  };
   const span = snapshot?.events.length ? `${day(snapshot.events[0]!.startsAt)}` : "";
   const spanEnd = snapshot?.events.length ? day(snapshot.events.reduce((m, e) => (e.endsAt > m ? e.endsAt : m), snapshot.events[0]!.endsAt)) : "";
   const problemText = problem
@@ -94,11 +110,11 @@ export function CalendarImport({ hostId, assistantId, info, readOnly, onChanged 
     <div data-pa-calendar-import="">
       {!readOnly && (
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <Button onClick={() => setOpen(!open)} disabled={busy}>{t(info.status === "ready" ? "personal-assistants.calendar.replace" : "personal-assistants.calendar.import")}</Button>
-          {info.status === "ready" && (
-            <ArmedButton shape={btnShape()} idle={btnFace({ variant: "secondary" })} hint={t("personal-assistants.calendar.clearHint")} disabled={busy} onConfirm={clear} testId="pa-calendar-clear">
+          <Button onClick={() => setOpen(!open)} disabled={busy}>{t(info.status === "ready" && !clearing ?"personal-assistants.calendar.replace" : "personal-assistants.calendar.import")}</Button>
+          {info.status === "ready" && !clearing && (
+            <button type="button" className={btn({ variant: "secondary" })} disabled={busy} onClick={clear} data-testid="pa-calendar-clear">
               {t("personal-assistants.calendar.clear")}
-            </ArmedButton>
+            </button>
           )}
         </div>
       )}

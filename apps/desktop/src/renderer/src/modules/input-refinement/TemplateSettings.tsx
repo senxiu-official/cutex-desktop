@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { useModelName } from "../../lib/modelDisplay";
 import type { ProfileItem } from "../../../../shared/ipc";
 import { FEATURE_PROFILES_FEATURE } from "../../../../shared/featureProfiles";
 import { TEXT_REWRITE_MAX_PROFILES, utf8Bytes } from "../../../../shared/textRewrite";
@@ -43,9 +44,10 @@ function CandidateList({ hostId, list, max, onChange }: { hostId: string; list: 
   const hasFeatureProfiles = useTargetFeatures().has(FEATURE_PROFILES_FEATURE);
   const features = useFeatureProfiles(hostId, hasFeatureProfiles).list ?? [];
   const profiles = useProfiles(hostId) ?? [];
+  const modelName = useModelName();
   const choices = [
-    ...features.map((f) => ({ value: `featureProfile:${f.id}`, label: `${f.name} · ${f.model}`, group: t("input-refinement.template.candidateKind.featureProfile") })),
-    ...profiles.map((p) => ({ value: `profile:${p.id}`, label: p.model ? `${p.name} · ${p.model}` : p.name, group: t("input-refinement.template.candidateKind.profile"), entity: { kind: "profile" as const, profile: p, hostId } })),
+    ...features.map((f) => ({ value: `featureProfile:${f.id}`, label: `${f.name} · ${modelName(f.model, null, f.id) || f.model}`, group: t("input-refinement.template.candidateKind.featureProfile") })),
+    ...profiles.map((p) => ({ value: `profile:${p.id}`, label: p.model ? `${p.name} · ${modelName(p.model, null, p.id) || p.model}` : p.name, group: t("input-refinement.template.candidateKind.profile"), entity: { kind: "profile" as const, profile: p, hostId } })),
   ];
   const keyOf = (c: RewriteCandidate) => `${c.kind}:${c.profileId}`;
   const nameOf = (c: RewriteCandidate) => (c.kind === "featureProfile" ? features.find((f) => f.id === c.profileId)?.name : profiles.find((p) => p.id === c.profileId)?.name) ?? c.profileId;

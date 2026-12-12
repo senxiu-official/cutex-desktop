@@ -245,7 +245,7 @@ describe("page", () => {
     const entries = (f.menuAt.mock.calls[0]![0] as ({ label: string; disabled?: boolean; armed?: string; danger?: boolean } | string)[]).filter((e) => typeof e === "object") as { label: string; disabled?: boolean; armed?: string; danger?: boolean; onSelect(): void }[];
     expect(entries.map((e) => e.label)).toEqual(["Open copy", "Show in folder", "Open remote original", "Download again", "Keep", "Delete copy now"]);
     expect(entries.map((e) => !!e.disabled)).toEqual([true, true, true, true, true, false]);
-    expect(entries.at(-1)).toMatchObject({ danger: true, armed: "Click again to delete this copy" });
+    expect(entries.at(-1)).toMatchObject({ danger: true, armed: "Confirm again to delete the local copy" });
     act(() => row("alpha.csv").querySelector<HTMLButtonElement>("[data-copy-more]")!.click());
     const more = (f.menuFrom.mock.calls[0]![1] as ({ label: string; disabled?: boolean; onSelect(): void } | string)[]).filter((e) => typeof e === "object") as { label: string; disabled?: boolean; onSelect(): void }[];
     expect(more.map((e) => e.label)).toEqual(["Open copy", "Show in folder", "Open remote original", "Download again", "Stop keeping", "Delete copy now"]);

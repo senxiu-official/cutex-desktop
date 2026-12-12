@@ -96,6 +96,8 @@ export interface PaProjectRef {
 }
 export interface PaConfig {
   name: string;
+  /** chat-bubbles-v1: the assistant's chat bubble (absent on older hosts, null = default). */
+  chatBubble?: { id: string; sha256: string } | null;
   /** The Profile (or provider selector) chosen at creation; the session's current one is `activeProfile`. */
   profile: string;
   homeInstanceId: string;
@@ -426,7 +428,9 @@ export type PaChange =
   /** r307: the complete project creation policy (`personal-assistants-project-creation-v1`). */
   | { kind: "projectCreation"; policy: PaProjectCreationPolicyInput }
   /** r318: Director changes and 副主管 grants without the owner's card (independent of projectCreation's autoConfirm). */
-  | { kind: "projectRoles"; autoConfirm: boolean };
+  | { kind: "projectRoles"; autoConfirm: boolean }
+  /** chat-bubbles-v1: the assistant's chat bubble (null = default); a pack in the host's library, by sha256. */
+  | { kind: "chatBubble"; chatBubble: { id: string; sha256: string } | null };
 
 export interface PaCreateInput {
   permissionMode?: PaPermissionMode;
@@ -434,6 +438,8 @@ export interface PaCreateInput {
   approvalRules?: Partial<Record<PaDefaultRuleKind, boolean>>;
   actionId: string;
   config: PaConfig;
+  /** Feature project-workspace-root: the project creation policy set at create time (same shape as the projectCreation change). */
+  projectCreation?: PaProjectCreationPolicyInput;
 }
 export interface PaUpdateInput {
   actionId: string;
@@ -720,7 +726,8 @@ export function paCreateBody(input: PaCreateInput): PaCreateInput {
   }
   return { actionId: text(input?.actionId, 128, "action id"), config,
     ...(input.permissionMode === undefined ? {} : { permissionMode: permissionMode(input.permissionMode) }),
-    ...(input.approvalRules === undefined ? {} : { approvalRules: approvalRules(input.approvalRules) }) };
+    ...(input.approvalRules === undefined ? {} : { approvalRules: approvalRules(input.approvalRules) }),
+    ...(input.projectCreation === undefined ? {} : { projectCreation: creationPolicyInput(input.projectCreation) }) };
 }
 function approvalRules(value: unknown): Partial<Record<PaDefaultRuleKind, boolean>> {
   if (!obj(value)) throw new Error("invalid approval rules");
@@ -764,6 +771,12 @@ export function paChange(change: PaChange): PaChange {
     case "enabled":
       if (typeof change.enabled !== "boolean") throw new Error("invalid change");
       return { kind: "enabled", enabled: change.enabled };
+    case "chatBubble": {
+      const b = change.chatBubble;
+      if (b === null) return { kind: "chatBubble", chatBubble: null };
+      if (!b || typeof b.id !== "string" || !b.id || b.id.length > 64 || typeof b.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(b.sha256)) throw new Error("invalid change");
+      return { kind: "chatBubble", chatBubble: { id: b.id, sha256: b.sha256 } };
+    }
     default:
       throw new Error("invalid change");
   }
@@ -934,6 +947,11 @@ function bad(what: string): never {
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const readRef = (v: unknown): PaProjectRef | null => (obj(v) && typeof v.instanceId === "string" && typeof v.projectId === "string" ? { instanceId: v.instanceId, projectId: v.projectId } : null);
 const readSeat = (v: unknown): PaSeat | null => (obj(v) ? { sessionId: str(v.sessionId), epoch: typeof v.epoch === "number" ? v.epoch : 0 } : null);
+/** chat-bubbles-v1 `config.chatBubble`: kept when well-formed (null = default); absent otherwise. */
+function readChatBubble(v: unknown): { chatBubble?: { id: string; sha256: string } | null } {
+  if (v === null) return { chatBubble: null };
+  return obj(v) && typeof v.id === "string" && typeof v.sha256 === "string" && /^[0-9a-f]{64}$/.test(v.sha256) ? { chatBubble: { id: v.id, sha256: v.sha256 } } : {};
+}
 function readAssistant(v: unknown): PaAssistant {
   if (!obj(v) || typeof v.id !== "string" || typeof v.revision !== "number" || !obj(v.config) || !obj(v.grants) || typeof v.enabled !== "boolean") bad("assistant");
   const c = v.config as Record<string, unknown>;
@@ -942,7 +960,7 @@ function readAssistant(v: unknown): PaAssistant {
   return {
     id: v.id,
     revision: v.revision,
-    config: { name: String(c.name ?? ""), profile: String(c.profile ?? ""), homeInstanceId: String(c.homeInstanceId ?? ""), projectIds: Array.isArray(c.projectIds) ? c.projectIds.map(String) : [], ...(refs ? { projectRefs: refs } : {}) },
+    config: { name: String(c.name ?? ""), profile: String(c.profile ?? ""), homeInstanceId: String(c.homeInstanceId ?? ""), projectIds: Array.isArray(c.projectIds) ? c.projectIds.map(String) : [], ...(refs ? { projectRefs: refs } : {}), ...readChatBubble(c.chatBubble) },
     grants: { tier: (PA_TIERS.includes(g.tier as PaTier) ? g.tier : "coordinator") as PaTier, operations: Array.isArray(g.operations) ? (g.operations.filter((op) => PA_OPERATIONS.includes(op as PaOperation)) as PaOperation[]) : [], fullOwner: g.fullOwner === true },
     coordinationProjectId: String(v.coordinationProjectId ?? ""),
     sessionId: typeof v.sessionId === "string" ? v.sessionId : null,
@@ -1265,6 +1283,8 @@ export function readPaRuns(v: unknown): PaRunPage {
 // (POST /v2/approvals/{id}/approve `projectCreation`), bound to the card's `requestSha256`. Validation is cutex's: here
 // only the shape the schema states.
 export const PA_PROJECT_CREATION_FEATURE = "personal-assistants-project-creation-v1";
+/** Host project workspace root (GET/PUT /v2/settings/project-workspace-root); also lets PA create carry projectCreation. */
+export const PROJECT_WORKSPACE_ROOT_FEATURE = "project-workspace-root";
 export const PA_PROJECT_CREATION_KIND = "personal_assistant_project_creation";
 export const PA_PROJECT_ACTION_SCHEMA = "cutex.personal-assistant-project-action.v1";
 /** The first task's limit (UTF-8 bytes; the schema's FirstTask). */

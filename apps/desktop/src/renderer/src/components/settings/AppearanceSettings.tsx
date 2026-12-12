@@ -1,6 +1,6 @@
 // Appearance: colors, fonts, layout and default avatar display live on this desktop.
 // Portrait themes are local; the explicitly scoped bulk action writes avatars to their hosts.
-import { setUiPref, useUiPrefs } from "../../lib/prefs";
+import { PAGE_HEAD_TABS, setUiPref, useUiPrefs, type PageHeadTabs } from "../../lib/prefs";
 import { useState, useSyncExternalStore } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { setAppearance, useAppearance, useFontStatus, type Density } from "../../lib/appearance";
@@ -13,12 +13,12 @@ import { ColorPreview } from "./ColorPreview";
 import { AppearanceNumberRow, FontRow } from "./AppearanceRows";
 import { ResetButton, Section, Segmented, Select, SettingRow, SwatchPicker } from "./Form";
 import { PreviewBand } from "./PreviewBand";
-import { LaunchArtSection } from "./LaunchArtSettings";
 import { FontPackRow } from "./FontPackSettings";
 import { AppIconSection } from "./AppIconPicker";
 import { BUNDLED_LATIN_FONTS, PACK_FONTS } from "../../../../shared/fontCatalog";
 import { WorkSurfaceSection } from "../WorkSurfaceSettings";
 import { AvatarEntrySection } from "./AvatarSettings";
+import { SettingsSections } from "../../modules/Outlet";
 import { NAME_GROUPINGS, NAME_READINGS, nameComparer } from "@cutex-desktop/cutex-client/nameOrder";
 import { nameOrderOf } from "../../lib/rosterOrder";
 
@@ -154,19 +154,39 @@ export function AppearancePage() {
             onChange={(v) => setAppearance({ density: v })}
           />
         </SettingRow>
+        <PageHeadTabsRow />
         <NameOrderRows />
       </Section>
 
       {/* 头像 (owner 2026-11-27): one row with a summary; every avatar setting is on its sub-page. */}
       <AvatarEntrySection />
 
+      {/* Module cards (e.g. 聊天气泡, chat-bubbles, owner 2026-12-07). */}
+      <SettingsSections page="appearance" />
+
       <WorkSurfaceSection />
 
-      <LaunchArtSection />
 
       {/* 应用图标 last (owner 2026-11-28: rarely changed). */}
       <AppIconSection />
     </>
+  );
+}
+
+const PAGE_HEAD_TABS_KEY = { auto: "appearance.pageHeadTabs.auto", icons: "appearance.pageHeadTabs.icons", text: "appearance.pageHeadTabs.text", both: "appearance.pageHeadTabs.both" } as const satisfies Record<PageHeadTabs, MessageKey>;
+
+/** 页面标签 (owner 2026-12-11): how the 项目 / 个人助理 pages' title-bar tabs show (components/PageHeadRow). */
+function PageHeadTabsRow() {
+  const { t } = useI18n();
+  const look = useUiPrefs().pageHeadTabs;
+  return (
+    <SettingRow agents="none" source="local" label={t("appearance.pageHeadTabs")} info={t("appearance.pageHeadTabsHint")}>
+      <Segmented
+        value={look}
+        options={PAGE_HEAD_TABS.map((v) => ({ value: v, label: t(PAGE_HEAD_TABS_KEY[v]) }))}
+        onChange={(v) => setUiPref("pageHeadTabs", v)}
+      />
+    </SettingRow>
   );
 }
 

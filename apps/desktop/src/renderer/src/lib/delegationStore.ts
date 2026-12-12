@@ -28,7 +28,7 @@ import { applyAskEvent, ASKS_FEATURE, DELEGATION_VIEWS_FEATURE, followUpActionId
 import { delegationRefresh } from "./delegationRefresh";
 import { focusHostId, hostKey, parseHostKey, type HostKey } from "./hostKeys";
 import { onEveryAppWindow } from "./appWindowSet";
-import { isShortId, parseIdRef, resolveId } from "./shortIds";
+import { delegationDisplayId, isShortId, parseIdRef, resolveId } from "./shortIds";
 
 export interface DelegationsState {
   /** Delegations by `hostKey(hostId, askId)`: open ones, those of agents opened, closed ones loaded. */
@@ -584,7 +584,7 @@ function deliveryFailedText(raw: unknown): string {
   const p = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const asks = Array.isArray(p.askIds) ? p.askIds.filter((x): x is string => typeof x === "string") : [];
   const agent = typeof p.targetName === "string" && p.targetName ? p.targetName : typeof p.target === "string" ? p.target : "";
-  const vars = { agent, asks: asks.join(", "), detail: typeof p.detail === "string" ? p.detail : "" };
+  const vars = { agent, asks: asks.map(delegationDisplayId).join(", "), detail: typeof p.detail === "string" ? p.detail : "" };
   return translate(p.kind === "results" ? "delegation.resultsUndelivered" : "delegation.deliveryFailed", vars);
 }
 

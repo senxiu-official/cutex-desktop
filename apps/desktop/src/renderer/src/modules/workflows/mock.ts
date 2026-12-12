@@ -127,6 +127,8 @@ function initialRuns(): MockRun[] {
       limits: { maxAgents: 24, maxConcurrency: 4, maxTokens: 1_500_000, hardStop: false }, stepProfiles: ["gamma", "Iota"], approvalId: "apr-wf000008",
       state: "pendingApproval", createdAt: iso(50), draftPath: "/home/sam/Projects/cutex-desktop/.cutex/workflow-drafts/audit-i18n-catalogs-1.js",
       warnings: ["line 14: agent() inside a while loop without a budget check"],
+      // cutex workflow-agent-proposal (the approval apr-wf000008 carries the same).
+      initiated: "agent_proposal", reason: "i18n 目录已经漂移三周：11 个语言里至少 4 个缺键，英文改过的 37 条中文和繁体还是旧说法。逐个语言开一个读者并行扫描，再按缺口各出一个补丁，比我一个个手查快得多，也不会漏；预算按每个语言 12 万 token 估，总上限 150 万，超了就停。",
     },
     [],
     [],
@@ -135,7 +137,7 @@ function initialRuns(): MockRun[] {
   const completed = view(
     {
       runId: doneId, seq: 6, name: "map-agent-bus", description: "Map the agent bus: one reader per module, then one summary", phases: [{ title: "Read" }, { title: "Summarize" }],
-      author: { kind: "owner" }, projectId: null, cwd: "/home/sam/Projects/cutex", limits: LIMITS, state: "completed", createdAt: iso(7600), startedAt: iso(7600), endedAt: iso(6900),
+      author: { kind: "owner" }, projectId: null, cwd: "/home/sam/Projects/cutex", limits: LIMITS, initiated: "owner_request", state: "completed", createdAt: iso(7600), startedAt: iso(7600), endedAt: iso(6900),
       hasResult: true, resultPreview: '"The agent bus has three layers: transport (mcp.rs), policy (tool_policy.rs) and delivery (asks)…"',
     },
     [step(doneId, 0, "Read", "mcp.rs", "done"), step(doneId, 1, "Read", "tool_policy.rs", "done"), step(doneId, 2, "Read", "asks", "done"), step(doneId, 3, "Summarize", "summary", "done", { resultPreview: '"The agent bus has three layers…"' })],

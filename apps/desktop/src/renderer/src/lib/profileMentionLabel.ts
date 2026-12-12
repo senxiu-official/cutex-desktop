@@ -8,7 +8,8 @@
 import { useEffect, useState } from "react";
 import type { ProfileItem } from "../../../shared/ipc";
 import { findMentionProfile as findProfile, shortProfileRef } from "@cutex-desktop/cutex-client/mentions";
-import { cachedProfileList, loadProfileList } from "./profileSnapshot";
+import { cachedProfile, cachedProfileList, loadProfileList, loadProfileSnapshot } from "./profileSnapshot";
+import { modelName } from "./modelDisplay";
 
 /** A chip whose profile is missing reads its host's list again at most this often (many chips, one deleted profile). */
 const REREAD_MS = 30_000;
@@ -45,4 +46,27 @@ export function useMentionProfile(hostId: string | null | undefined, ref: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return { profile: current.profile ?? (ref ? cached() : null), settled: current.settled };
+}
+
+/**
+ * The catalog name of a referenced model on the referenced profile ("Opus 5.5" for claude-opus-5-5), for a chip whose
+ * model has no shown name yet (nothing on this desktop has read that profile's models): its model list is read once
+ * (profileSnapshot dedupes and caches it), on the chip's own host. null while unknown — the chip shows the id then.
+ */
+export function useMentionModelCatalogName(hostId: string | null | undefined, profile: ProfileItem | null, model: string | null): string | null {
+  const host = hostId ?? undefined;
+  const fromCache = () => (profile && model ? cachedProfile(profile.name, host)?.models?.models.find(m => m.id === model)?.displayName?.trim() || null : null);
+  const [, setRead] = useState(0);
+  const named = !!profile && !!model && modelName(model, null, profile.id) !== model;
+  const cached = fromCache();
+  useEffect(() => {
+    if (!profile || !model || named || cached || cachedProfile(profile.name, host)) return;
+    let alive = true;
+    try {
+      loadProfileSnapshot(profile, host).then(() => { if (alive) setRead(n => n + 1); }, () => {});
+    } catch { /* no host to read from */ }
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [host, profile?.id, model, named]);
+  return cached;
 }

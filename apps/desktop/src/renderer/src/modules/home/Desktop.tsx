@@ -14,7 +14,7 @@ import type { PaneDesktopProps } from "../slots";
 import { EditPanel } from "./EditPanel";
 import { setHomeEditing, useHomeEdit } from "./store";
 import { useDeskBackdrop } from "./hooks";
-import { ArtCredit, DesktopBackdrop } from "./Parts";
+import { DesktopBackdrop } from "./Parts";
 import { deskGeometry } from "../../lib/trayModel";
 import { contextMenu } from "../../lib/contextMenu";
 import { DeskSurface, deskMenu, useDeskUi } from "./DeskSurface";
@@ -74,8 +74,6 @@ export function DesktopLayer({ reason, hostId: _focus, tray = false }: PaneDeskt
         if (build) contextMenu(() => build(e.clientX, e.clientY))(e);
       }}
     >
-      {/* The background is the window's (DesktopBackground): only the art's credit here. */}
-      <ArtCredit backdrop={backdrop} />
       <div className="relative h-full overflow-y-auto" style={{ paddingTop: geo.content.top, paddingRight: geo.content.right, paddingBottom: tray ? `calc(${geo.content.bottom}px + var(--tray-extra, 0px))` : geo.content.bottom, paddingLeft: geo.content.left }} data-home-content="">
         <DeskSurface />
       </div>

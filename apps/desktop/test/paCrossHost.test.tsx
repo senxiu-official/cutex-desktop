@@ -37,7 +37,7 @@ vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (k: string, v?
 import { ScopeAndRoles } from "../src/renderer/src/modules/personal-assistants/ScopeAndRoles";
 import { includesAll, remoteHostState } from "../src/renderer/src/modules/personal-assistants/projectRulesModel";
 import { crossHostRefusalOfTool, remoteDeliveryOfTool, requestToolMatches } from "../src/renderer/src/modules/personal-assistants/requestTool";
-import { remoteDeliveryDone, remoteDeliveryKey } from "../src/renderer/src/modules/personal-assistants/remoteDelivery";
+import { nextRemoteDeliveryPoll, REMOTE_DELIVERY_MAX_MISSES, remoteDeliveryDone, remoteDeliveryKey } from "../src/renderer/src/modules/personal-assistants/remoteDelivery";
 import { paCodeText } from "../src/renderer/src/modules/personal-assistants/paHooks";
 import { zhCN } from "../src/renderer/src/modules/personal-assistants/i18n";
 import { en } from "../src/renderer/src/modules/personal-assistants/i18n.en";
@@ -153,9 +153,21 @@ describe("the assistant's conversation", () => {
     expect(remoteDeliveryKey({ state: "directorChanged" }, d, false)).toBe("delivery.directorChanged");
     expect(remoteDeliveryKey({ state: "queued" }, d, false)).toBe("state.queued");
     expect(remoteDeliveryKey({ state: "laterState" }, d, false)).toBe("laterState");
+    expect(remoteDeliveryKey(null, d, true, true)).toBe("lost");
+    expect(remoteDeliveryKey({ state: "queued" }, d, true, true)).toBe("state.queued");
     expect(remoteDeliveryDone({ state: "completed" })).toBe(true);
     expect(remoteDeliveryDone({ state: "pendingDispatch" })).toBe(false);
     for (const k of ["reconciling", "expiredNeedsOwner", "directorChanged", "grantReplaced", "pendingDispatch"]) expect(zhCN[`personal-assistants.inline.delivery.${k}` as keyof typeof zhCN]).toBeTruthy();
+  });
+});
+
+describe("cross-host delivery polling (timeline gallery 2026-12-05: it read every 15 s for ever)", () => {
+  it("doubles the wait while nothing changes, up to 5 min, and stops after six reads without the card", () => {
+    expect([0, 1, 2, 3, 4, 5, 9].map((q) => nextRemoteDeliveryPoll(q, 0))).toEqual([15_000, 30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
+    expect(nextRemoteDeliveryPoll(3, REMOTE_DELIVERY_MAX_MISSES - 1)).toBe(120_000);
+    expect(nextRemoteDeliveryPoll(0, REMOTE_DELIVERY_MAX_MISSES)).toBeNull();
+    expect(REMOTE_DELIVERY_MAX_MISSES).toBe(6);
+    expect(zhCN["personal-assistants.inline.delivery.lost"]).toBe("投递状态未确认");
   });
 });
 

@@ -75,6 +75,20 @@ describe("browser timeline safe summaries", () => {
     expect(view?.title).toBe("Fill …");
     expect(JSON.stringify(view)).not.toContain(secret);
   });
+  it("shows one batch summary with the ordered step outcomes and redacts both fill values", () => {
+    const view = browserToolView(mcp({ tool: "browser", arguments: { command: "act", args: { guestId: "g",
+      title: "Fill the form with private-first and private-second",
+      actions: [{ kind: "fill", ref: "r1", text: "private-first" }, { kind: "fill", ref: "r2", text: "private-second" }, { kind: "click", ref: "r3" }],
+    } }, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ kind: "tab.actBatch",
+      steps: [{ status: "done" }, { status: "failed", code: "outcome_unknown" }, { status: "not_run" }],
+      page: { pageGeneration: 1, url: "https://example.test/private" },
+    }) }] } }));
+    expect(view).toMatchObject({ summary: "browser.timeline.batch", state: "failed", errorCode: "outcome_unknown",
+      steps: [{ summary: "browser.timeline.fill", ok: true }, { summary: "browser.timeline.fill", errorCode: "outcome_unknown" },
+        { summary: "browser.timeline.click", notRun: true }],
+    });
+    expect(JSON.stringify(view)).not.toContain("private");
+  });
   it("action summaries are a finite vocabulary with no refs, URLs, options or prompt values", () => {
     for (const kind of ["click", "fill", "press", "scroll", "scrollIntoView", "select", "check", "uncheck", "hover", "wait", "back", "forward", "reload", "dialog"]) {
       const view = browserToolView(mcp({ tool: "browser_act", arguments: { title: "Action", action: { kind, text: "secret", promptText: "secret", values: ["secret"], ref: "secret" } } }));

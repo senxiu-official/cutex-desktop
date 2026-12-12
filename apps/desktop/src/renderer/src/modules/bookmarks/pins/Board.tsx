@@ -11,6 +11,7 @@ import { Markdown } from "../../../components/Markdown";
 import { CountBadge } from "../../../components/Tag";
 import { useI18n, type MessageKey } from "../../../i18n";
 import { openMenuFrom, contextMenu, type MenuEntry } from "../../../lib/contextMenu";
+import { openInZoneEntry } from "../../../lib/publicZone";
 import { RefOpenVia } from "../../../lib/refOpenVia";
 import { formatAbsolute, formatWhen, useClock } from "../../../lib/time";
 import { useApp } from "../../../store";
@@ -32,6 +33,8 @@ function PinRowView({ row, compact, onOpen }: { row: PinRow; compact?: boolean; 
   const Icon = KIND_ICON[pin.kind];
   const created = Date.parse(pin.createdAt) / 1000;
   const menu = (): MenuEntry[] => [
+    // 公共区 (owner 2026-12-05): the 备忘's detail pane in the 公共区.
+    openInZoneEntry(() => onOpen(row)),
     { label: t("bookmarks.memo.open"), onSelect: () => onOpen(row) },
     { label: t("bookmarks.memo.jump"), onSelect: () => void jumpToPin(hostId, pin) },
     "separator",
@@ -106,7 +109,7 @@ export function PinBoard({ agentId, max, compact, showResolved = true, onOpen = 
       <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center" data-owner-pins-empty="">
         <Pin size={18} className="text-subtle" aria-hidden />
         <p className="text-xs text-muted">{t(agentId ? "bookmarks.memo.agentEmpty" : "bookmarks.memo.empty", { board: t("bookmarks.memo.title") })}</p>
-        {!agentId && <p className="text-caption/[inherit] text-subtle">{t("bookmarks.memo.emptyHint")}</p>}
+        {!agentId && <p className="text-caption/[inherit] text-subtle">{t("bookmarks.memo.emptyHint", { board: t("bookmarks.memo.title") })}</p>}
       </div>
     );
   return (

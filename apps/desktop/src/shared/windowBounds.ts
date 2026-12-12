@@ -91,7 +91,15 @@ export const MAX_DESK_RECORDS = 8;
 export interface WindowStates {
   main: WindowState | null;
   desks: Record<string, WindowState>;
+  /** The message popout closed or moved last (在浮窗中打开, its 上次的位置); absent: none yet. */
+  popout?: WindowState | null;
 }
+
+/** A message popout (owner 2026-12-12): one message, so a small window; it may be made smaller still. */
+export const DEFAULT_POPOUT_SIZE = { width: 560, height: 640 } as const;
+export const MIN_POPOUT_SIZE = { width: 320, height: 240 } as const;
+/** Each further popout opened while others are open steps this far right / down, so none hides another. */
+export const POPOUT_CASCADE = 28;
 
 const DESK_KEY = /^d[0-9a-f]{12}$/;
 
@@ -107,7 +115,28 @@ export function parseWindowStates(raw: unknown): WindowStates {
     const state = DESK_KEY.test(id) ? parseWindowState(record) : null;
     if (state) desks[id] = state;
   }
-  return { main: parseWindowState(value.main), desks };
+  const popout = parseWindowState(value.popout);
+  return { main: parseWindowState(value.main), desks, ...(popout ? { popout } : {}) };
+}
+
+/**
+ * Where a message popout opens. `area`: the work area of the display its setting picks (shared/popoutDisplay), null
+ * when the setting is 上次的位置; `last`: the last popout's bounds. 上次的位置 keeps them when they are still on a display
+ * (fitted), else the popout centres on `fallback` (the display it would follow). `open`: popouts already open — the
+ * new one steps down-right of the position by that many cascades so it does not cover them.
+ */
+export function placePopout(area: Rect | null, last: WindowState | null, workAreas: readonly Rect[], fallback: Rect, open = 0): Rect {
+  const step = (open % 6) * POPOUT_CASCADE;
+  if (!area && last) {
+    const on = bestArea(last.bounds, workAreas);
+    if (on) return fitInto({ ...last.bounds, x: last.bounds.x + step, y: last.bounds.y + step }, on, MIN_POPOUT_SIZE);
+  }
+  const target = area ?? fallback;
+  const size = last ? { width: last.bounds.width, height: last.bounds.height } : DEFAULT_POPOUT_SIZE;
+  const fitted = fitInto({ x: target.x, y: target.y, ...size }, target, MIN_POPOUT_SIZE);
+  const x = target.x + Math.round((target.width - fitted.width) / 2) + step;
+  const y = target.y + Math.round((target.height - fitted.height) / 2) + step;
+  return fitInto({ ...fitted, x, y }, target, MIN_POPOUT_SIZE);
 }
 
 /** The display (work area) a rect lies on most, or null when none shows MIN_VISIBLE of it. */

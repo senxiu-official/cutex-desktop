@@ -28,7 +28,7 @@ export const zhCN = {
   "desk-pet.count.tools": "工具调用",
   "desk-pet.count.total": "合计",
   "desk-pet.reset": "清零",
-  "desk-pet.resetConfirm": "确定清零",
+  "desk-pet.resetConfirm": "清零使用计数",
   "desk-pet.cancel": "取消",
   "desk-pet.artHint": "把角色放进此文件夹，每个角色一个子文件夹，格式见模块说明。文件由你自行提供并负责。",
   "desk-pet.artFolder": "文件夹",
@@ -99,7 +99,3 @@ declare module "../i18nCatalog" {
   interface ModuleMessages extends Messages {}
 }
 type Messages = typeof zhCN;
-
-declare module "../i18nCatalog" {
-  interface ModuleZhHantMessages extends Record<keyof typeof zhCN, string> {}
-}

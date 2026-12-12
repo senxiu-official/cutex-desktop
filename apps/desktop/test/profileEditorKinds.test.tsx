@@ -110,6 +110,22 @@ it.each(cases)("renders %s without a boundary fallback and with the correct acco
   }
 });
 
+it.each([
+  [{}, false],
+  [{ delegationWaitExplicit: true, delegationWaitDefault: false }, true],
+  [{ delegationWaitExplicit: null, delegationWaitDefault: true }, true],
+] as const)("shows the delegation wait default or host choice %j", async (waitSettings, checked) => {
+  env.features.add("delegation-tools");
+  const detail = fixture("wait-profile", "codex", "apiKey", "relay", { ...nested(), ...waitSettings });
+  env.snapshot = { detail, models: null, quota: null, account: null };
+  await act(async () => root.render(h(ProfileEditor, {
+    profile: detail.name, item: detail as ProfileItem, isDefault: false, refusal: null,
+    onChanged: vi.fn(), onDuplicate: vi.fn(), onDelete: async () => {}, onCreateProvider: vi.fn(),
+  })));
+  const row = container.querySelector('[title="delegation_wait"]')?.closest("[data-setting-row]");
+  expect(row?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe(String(checked));
+});
+
 it.each([false, undefined])("keeps the API-key credential separate from providerEnvKey (editable=%s)", async editable => {
   const detail = fixture("api-key-account", "codex", "apiKey", "relay", {
     config: { ...config, providerEnvKey: "R270_VIRTUAL_ENV" },

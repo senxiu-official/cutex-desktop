@@ -50,7 +50,7 @@ export function useBrowserTab({ instance, hostId }: SideTabProps<BrowserState>):
     createElement("span", { className: "shrink-0", title: [t(view?.carrier === "background" ? "browser.maid.background" : "browser.maid.inUse", { name: grantee }), label ? t("browser.label.tip", label) : ""].filter(Boolean).join("\n"), "data-side-tab-grantee": view?.carrier === "background" ? "background" : "" }, createElement(Avatar, { name: grantee, seed: grantee, size: 13 })),
     revoke) : undefined;
   const tooltip = [view?.url ?? instance.state.url, label ? t("browser.label.owner", label) : identity && !identity.isDefault ? t("browser.identity.tabTooltip", { name: identity.name }) : ""].filter(Boolean).join("\n");
-  return { title: view?.title || instance.state.title || t("browser.title"), tooltip, busy: view?.loading || view?.control?.operating || undefined, ...(view?.favicon ? { favicon: view.favicon } : {}), ...(audio ? { audio } : {}), ...(tint ? { tint } : {}), ...(trailing ? { trailing } : {}) };
+  return { title: view?.title || instance.state.title || t(instance.state.site === "chatgpt" ? "browser.chatgpt.title" : "browser.title"), tooltip, busy: view?.loading || view?.control?.operating || undefined, ...(view?.favicon ? { favicon: view.favicon } : {}), ...(audio ? { audio } : {}), ...(tint ? { tint } : {}), ...(trailing ? { trailing } : {}) };
 }
 
 export function useServiceTab(props: SideTabProps<BrowserState>) {

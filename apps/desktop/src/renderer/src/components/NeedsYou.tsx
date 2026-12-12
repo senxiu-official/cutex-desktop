@@ -5,9 +5,13 @@
 // (lib/needsYouPage); each row is avatar · name (「就在这里」 when it is on screen) and the reason in a few words.
 // A row opens the agent where its need is handled (lib/attentionActivate); × hides it until its need changes — on a host
 // with cross-device read state (design 061) for the person on every device: exactly those items, by their keys.
+// Settings entries (owner 2026-12-07): the header gear opens Settings › 通知 on the scope's focus host; a row's gear
+// opens it on the row's host at the event it waits on (lib/notifySettingsNav).
 import { useRef, useState, type RefObject } from "react";
 import { Bell, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
+import { reasonEvent } from "../lib/notifyTargets";
 import { activateAttention } from "../lib/attentionActivate";
 import { ALL_HOSTS } from "../lib/hostScope";
 import { dismissNeed, dismissRuntimeError, runtimeErrorFingerprint } from "../lib/needsYouDismiss";
@@ -116,17 +120,33 @@ export function NeedsYouList({ anchor, side, onClose, onUsed }: { anchor: RefObj
     markSeenOn(item.host, item.chip.id);
   };
   const label = t("needsYou.label");
+  const settings = (hostId: string | undefined, event?: string) => {
+    // Loaded on use: the Settings navigation stays out of the status row's and tray's imports.
+    void import("../lib/notifySettingsNav").then((m) => m.openNotifySettings({ ...(hostId ? { hostId } : {}), ...(event ? { event } : {}) }));
+    onClose();
+    onUsed?.();
+  };
 
   return (
     <AnchoredPanel anchor={anchor} side={side} label={t("tray.needsYou", { n: items.length })} onClose={onClose} data-needs-list="">
       <div className="flex shrink-0 items-center gap-2 px-3 pt-2.5 pb-1.5">
         <span className="text-ui font-semibold">{label}</span>
         {items.length > 0 && <CountBadge count={items.length} />}
+        <button
+          type="button"
+          data-needs-settings=""
+          onClick={() => settings(scope.focus)}
+          aria-label={t("needsYou.settings")}
+          data-tip={t("needsYou.settings")}
+          className="ml-auto flex size-6 items-center justify-center rounded-chip text-subtle hover:bg-hover hover:text-foreground"
+        >
+          <Icon name="settings" size="sm" />
+        </button>
       </div>
       <div className="min-h-0 overflow-y-auto px-1.5 pb-1.5">
         {rows.length === 0 && <p className="px-1.5 py-3 text-meta text-muted">{t("tray.needsEmpty")}</p>}
         {rows.map((item) => (
-          <Row key={item.key} item={item} scopeMarks={scope.showHostMarks ? scope.host(item.host) : null} onOpen={() => open(item)} onDismiss={() => dismiss(item)} />
+          <Row key={item.key} item={item} scopeMarks={scope.showHostMarks ? scope.host(item.host) : null} onOpen={() => open(item)} onDismiss={() => dismiss(item)} onSettings={() => settings(item.host, rowEvent(item))} />
         ))}
       </div>
       {localOnly && <p data-needs-local-only="" className="mx-3 mb-1.5 shrink-0 text-caption text-muted">{t("needsYou.readStateLocal")}</p>}
@@ -158,7 +178,13 @@ export function NeedsYouList({ anchor, side, onClose, onUsed }: { anchor: RefObj
   );
 }
 
-function Row({ item, scopeMarks, onOpen, onDismiss }: { item: NeedItem; scopeMarks: Parameters<typeof HostMark>[0]["host"] | null | undefined; onOpen(): void; onDismiss(): void }) {
+/** The event a row waits on: its one reason (several or none: the page). */
+function rowEvent(item: NeedItem): string | undefined {
+  if (item.chip.signal !== "needsYou" || item.need?.reasons.length !== 1) return undefined;
+  return reasonEvent(item.need.reasons[0]);
+}
+
+function Row({ item, scopeMarks, onOpen, onDismiss, onSettings }: { item: NeedItem; scopeMarks: Parameters<typeof HostMark>[0]["host"] | null | undefined; onOpen(): void; onDismiss(): void; onSettings(): void }) {
   const { t } = useI18n();
   const { chip, row } = item;
   const here = isOnScreen({ kind: "agent", hostId: item.host, key: chip.id });
@@ -172,7 +198,7 @@ function Row({ item, scopeMarks, onOpen, onDismiss }: { item: NeedItem; scopeMar
         data-panel-row=""
         onClick={onOpen}
         data-tip={approvalsOnly ? t("needsYou.openApprovals") : `${chip.name} · ${reason}`}
-        className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-ctl pr-8 pl-1.5 text-left outline-none"
+        className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-ctl pr-14 pl-1.5 text-left outline-none"
       >
         {row ? (
           <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={28} signal="idle" />
@@ -189,6 +215,16 @@ function Row({ item, scopeMarks, onOpen, onDismiss }: { item: NeedItem; scopeMar
           </span>
           <span className={`truncate text-meta ${chip.signal === "error" ? "text-danger" : "text-warn-text"}`}>{reason}</span>
         </span>
+      </button>
+      <button
+        type="button"
+        data-need-settings=""
+        onClick={onSettings}
+        aria-label={t("needsYou.rowSettings")}
+        data-tip={t("needsYou.rowSettings")}
+        className="absolute right-8 flex size-6 items-center justify-center rounded-chip text-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-2 hover:text-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+      >
+        <Icon name="settings" size="xs" />
       </button>
       <button
         type="button"

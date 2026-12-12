@@ -834,11 +834,6 @@
   "chars": 0,
   "offTier": 1
  },
- "apps/desktop/src/renderer/src/components/settings/RuntimePackagesSection.tsx": {
-  "lucide": 3,
-  "chars": 0,
-  "offTier": 3
- },
  "apps/desktop/src/renderer/src/components/settings/SecuritySettings.tsx": {
   "lucide": 3,
   "chars": 0,
@@ -1544,16 +1539,6 @@
   "chars": 0,
   "offTier": 1
  },
- "apps/desktop/src/renderer/src/modules/claude-science/ClaudeSciencePage.tsx": {
-  "lucide": 1,
-  "chars": 0,
-  "offTier": 0
- },
- "apps/desktop/src/renderer/src/modules/claude-science/index.ts": {
-  "lucide": 1,
-  "chars": 0,
-  "offTier": 0
- },
  "apps/desktop/src/renderer/src/modules/codex-config/index.ts": {
   "lucide": 6,
   "chars": 0,
@@ -2208,11 +2193,6 @@
   "lucide": 1,
   "chars": 0,
   "offTier": 0
- },
- "apps/desktop/src/renderer/src/modules/services/ServiceCards.tsx": {
-  "lucide": 5,
-  "chars": 0,
-  "offTier": 3
  },
  "apps/desktop/src/renderer/src/modules/services/ServicesPage.tsx": {
   "lucide": 1,

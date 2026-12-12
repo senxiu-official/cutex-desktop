@@ -20,6 +20,7 @@ import { errorKey, needFingerprint, pruneStoredDismissals, runtimeErrorFingerpri
 import { useScopedAttention, useScopedSidebar } from "./scopedSidebarView";
 import { rowKey, type AgentRow } from "./sidebar";
 import { turnMarksOn } from "./turnUnread";
+import { useOwnerNeed } from "./ownerNeedFilter";
 
 type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string;
 export type { NeedItem };
@@ -46,7 +47,8 @@ export function useNeedsYouView() {
   const elsewhere = useOutOfScopeAttention();
   const hostState = useHostAttentionVersion();
   const markOf = useMemo(() => (row: AgentRow) => ((row.hostId ?? focus) === focus ? marks[row.id] : turnMarksOn(row.hostId!)[row.id]), [marks, focus, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- other hosts' marks follow their state
-  const agentItems = useMemo(() => needItems({ rows, signals, needs, markOf, focus, dismissals }), [rows, signals, needs, markOf, focus, dismissals, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
+  const ownerNeed = useOwnerNeed();
+  const agentItems = useMemo(() => needItems({ rows, signals, needs, markOf, focus, dismissals, ownerNeed }), [rows, signals, needs, markOf, focus, dismissals, ownerNeed, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
   // 个人助理 requests waiting for the owner, on the hosts in view (lib/assistantNeeds).
   const paHosts = usePa((s) => s.byHost);
   const inScope = scoped.scope.ids as readonly string[] | undefined;

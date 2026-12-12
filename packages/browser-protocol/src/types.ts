@@ -59,6 +59,7 @@ export type BrowserTabOperation =
   | { kind: 'tab.snapshot' }
   | { kind: 'tab.find'; query: BrowserFindQuery }
   | { kind: 'tab.act'; action: BrowserAction }
+  | { kind: 'tab.actBatch'; actions: BrowserAction[]; snapshot?: boolean }
   | { kind: 'tab.navigate'; url: string }
   | { kind: 'tab.screenshot'; ref?: string; format?: 'png'; quality?: never }
   | { kind: 'tab.screenshot'; ref?: string; format: 'jpeg'; quality?: number }
@@ -73,6 +74,34 @@ export type BrowserOperation = BrowserTabOperation
   | { kind: 'tabs.claim'; reason: string; urlHint?: string }
   /** The identities the caller may use (browser-identities-v1, relay). */
   | { kind: 'identities.list' };
+
+export const MAX_ACTION_BATCH = 20;
+export const MAX_BATCH_FILL_BYTES = 256 * 1024;
+export type BrowserActionReadback = string | boolean | string[];
+export type BrowserBatchStep = { status: 'done'; value?: BrowserActionReadback }
+  | { status: 'failed'; code: string; kind?: BrowserAction['kind']; ref?: string } | { status: 'not_run' };
+
+export function browserEnterModifiers(raw: string): number | undefined {
+  const parts = raw.split('+').map(part => part.trim().toLowerCase());
+  if (!['enter', 'return'].includes(parts.pop() ?? '')) return undefined;
+  let modifiers = 0;
+  for (const part of parts) {
+    if (['alt', 'option', 'opt'].includes(part)) modifiers |= 1;
+    else if (['ctrl', 'control'].includes(part)) modifiers |= 2;
+    else if (['meta', 'cmd', 'command', 'super', 'win', 'os'].includes(part)) modifiers |= 4;
+    else if (part === 'shift') modifiers |= 8;
+    else return undefined;
+  }
+  return modifiers;
+}
+
+export function endsBrowserActionBatch(action: BrowserAction): boolean {
+  const enter = action.kind === 'press' ? browserEnterModifiers(action.key) : undefined;
+  return action.kind === 'click' || action.kind === 'back' || action.kind === 'forward' || action.kind === 'reload'
+    || action.kind === 'dialog' && action.response === 'accept'
+    || action.kind === 'wait' && action.condition.kind === 'url'
+    || enter !== undefined && (enter === 0 || (enter & 6) !== 0);
+}
 
 export const BROWSER_ERROR_CODES = [
   'invalid_request', 'message_too_large', 'version_mismatch', 'permission_denied',
@@ -153,6 +182,8 @@ export type BrowserOperationResult =
   | ({ kind: 'tab.find' } & BrowserSnapshot)
   /** `scroll` (wheel scroll only, sent only to a host advertising browser-scroll-outcome): CSS px
    * the scrolled container moved and whether it is at the edge in the requested direction. */
+  | { kind: 'tab.actBatch'; steps: BrowserBatchStep[]; page?: { pageGeneration: number; url: string };
+      stopReason?: 'navigation_started'; snapshot?: { kind: 'tab.snapshot' } & BrowserSnapshot }
   | { kind: 'tab.act'; pageGeneration: number; scroll?: { dx: number; dy: number; atEdge: boolean };
     /** The click opened a new tab (main grants it under the opener lease), or main blocked the
      * page's attempt to open one (browser-page-links-v1). */

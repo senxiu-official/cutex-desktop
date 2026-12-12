@@ -19,6 +19,7 @@ const { useApp } = await import("../src/renderer/src/store");
 const { NewProfileVariantsForm } = await import("../src/renderer/src/components/settings/NewProfileVariantsForm");
 const { ProfileCredentialSection } = await import("../src/renderer/src/components/settings/ProfileCredentialSection");
 const { ProfileVariantsSection } = await import("../src/renderer/src/components/settings/ProfileVariantsSection");
+const { settleShelfToast } = await import("../src/renderer/src/lib/shelves");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const KEY = "sk-test-only-variants";
@@ -120,11 +121,15 @@ it("运行时变体: removing is blocked for the primary and a bound variant; cu
   // Free variant: cutex still refuses (an agent was bound meanwhile).
   act(() => root.render(h(ProfileVariantsSection, { detail: free, onChanged: vi.fn() })));
   const remove = [...host.querySelectorAll('[data-variant-row="dsh"] button')].find((b) => !b.hasAttribute("disabled") && (b.getAttribute("title") ?? b.getAttribute("aria-label") ?? "").startsWith("variants.delete")) as HTMLButtonElement;
+  // owner 2026-12-05: one click hides the row; the delete goes when the 撤销 toast goes (settled here).
   act(() => remove.click());
-  const again = [...host.querySelectorAll('[data-variant-row="dsh"] button')].find((b) => b.textContent === "variants.deleteAgain") as HTMLButtonElement;
-  await act(async () => again.click());
+  expect(host.querySelector('[data-variant-row="dsh"]')!.hasAttribute("hidden")).toBe(true);
+  expect(fx.api.deleteProfileVariant).not.toHaveBeenCalled();
+  await act(async () => { settleShelfToast(); await new Promise((r) => setTimeout(r, 0)); });
   expect(fx.api.deleteProfileVariant).toHaveBeenCalledWith("omega", "dsh");
   expect(host.textContent).toContain('variants.deleteBlockedInUse{"n":7}');
+  // Refused: the row shows again.
+  expect(host.querySelector('[data-variant-row="dsh"]')!.hasAttribute("hidden")).toBe(false);
 });
 
 it("运行时变体: a DSH variant's model list is cutex's catalog for it (QA 2026-10-27), not the hardcoded fallback", async () => {

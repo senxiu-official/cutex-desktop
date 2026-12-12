@@ -118,7 +118,7 @@ function ExternalTags({ job }: { job: JobRow }) {
   );
 }
 
-function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope }) {
+function JobList({ preset, presetScope, presetQuery }: { preset?: string; presetScope?: Scope; presetQuery?: string }) {
   const { t } = useI18n();
   const nciOn = useModuleEnabled(NCI_MODULE);
   const hosts = useListHosts();
@@ -151,7 +151,8 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
   const presetKey = preset ? hostKey(hosts.focus, preset) : "";
   const [agent, setAgent] = useState(presetKey);
   useEffect(() => setAgent(presetKey), [presetKey]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(presetQuery ?? "");
+  useEffect(() => setQuery(presetQuery ?? ""), [presetQuery]);
   const [marking, setMarking] = useState<Row | null>(null);
 
   const othersRunning = others.some((id) => hostJobs[id]?.rows.some((j) => j.state === "running" || j.state === "launch_pending"));
@@ -389,14 +390,15 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
   );
 }
 
-/** The 作业 page `jobs.page` (params `agent` / `scope` preset the filters: the capsule's 查看全部). */
+/** The 作业 page `jobs.page` (params `agent` / `scope` preset the filters: the capsule's 查看全部; `q` the search: a
+ *  job-completion row opens its job by id). */
 export function JobsPage({ params }: { params: PageParams }) {
   const agent = params.agent;
   useArchivedAgents();
   const scope = params.scope === "active" || params.scope === "queued" || params.scope === "done" ? params.scope : undefined;
   return (
     <PageBody width="wide">
-      <JobList preset={agent} presetScope={scope} />
+      <JobList preset={agent} presetScope={scope} presetQuery={params.q} />
     </PageBody>
   );
 }

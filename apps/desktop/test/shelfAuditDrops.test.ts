@@ -41,9 +41,9 @@ describe("#1 a page onto the other workspace's Shelf Rail", () => {
     const to = peer();
     const page = from.pages[1]!.id;
     expect(crossPageTarget(from, to, page, { at: "page", pageId: to.pages[0]!.id, zone: "middle", half: "top" })).toEqual({ kind: "mergePage", pageId: page, into: to.pages[0]!.id });
-    expect(crossPageTarget(from, to, page, { at: "page", pageId: to.pages[0]!.id, zone: "top", half: "top" })).toEqual({ kind: "movePage", pageId: page, shelfId: shelvesOf(to)[0]!.id, before: to.pages[0]!.id });
-    expect(crossPageTarget(from, to, page, { at: "page", pageId: to.pages[0]!.id, zone: "bottom", half: "bottom" })).toEqual({ kind: "movePage", pageId: page, shelfId: shelvesOf(to)[0]!.id, before: to.pages[1]!.id });
-    expect(crossPageTarget(from, to, page, { at: "newPage", shelfId: shelvesOf(to)[0]!.id })).toEqual({ kind: "movePage", pageId: page, shelfId: shelvesOf(to)[0]!.id, before: null });
+    expect(crossPageTarget(from, to, page, { at: "page", pageId: to.pages[0]!.id, zone: "top", half: "top" })).toEqual({ kind: "movePage", pageId: page, shelfId: shelvesOf(to)[0]!.id, before: to.pages[0]!.id, shared: false });
+    expect(crossPageTarget(from, to, page, { at: "page", pageId: to.pages[0]!.id, zone: "bottom", half: "bottom" })).toEqual({ kind: "movePage", pageId: page, shelfId: shelvesOf(to)[0]!.id, before: to.pages[1]!.id, shared: false });
+    expect(crossPageTarget(from, to, page, { at: "newPage", shelfId: shelvesOf(to)[0]!.id })).toEqual({ kind: "movePage", pageId: page, shelfId: shelvesOf(to)[0]!.id, before: null, shared: false });
     // Not a rail: nothing.
     expect(crossPageTarget(from, to, page, { at: "outside" })).toBeNull();
   });
@@ -83,7 +83,7 @@ describe("#1 a page onto the other workspace's Shelf Rail", () => {
     const merged = applyCrossPageDrop(from, to, { kind: "mergePage", pageId: from.pages[0]!.id, into: to.pages[1]!.id }, 20)!;
     expect(kindsOf(merged.to)).toEqual([["deleg"], ["proj", "files"]]);
     expect(kindsOf(merged.from)).toEqual([["preview", "term"]]);
-    const last = applyCrossPageDrop(from, to, { kind: "movePage", pageId: from.pages[0]!.id, shelfId: shelvesOf(to)[0]!.id, before: null }, 20)!;
+    const last = applyCrossPageDrop(from, to, { kind: "movePage", pageId: from.pages[0]!.id, shelfId: shelvesOf(to)[0]!.id, before: null, shared: false }, 20)!;
     expect(kindsOf(last.to)).toEqual([["deleg"], ["proj"], ["files"]]);
   });
 });
@@ -114,7 +114,7 @@ describe("#6 撤销 of a Shelf drop", () => {
   it("across workspaces: each Shelf back as it was, the instances taken from wherever they are now", () => {
     const from = shelf([["files"], ["preview"]], 0, "a");
     const to = shelf([["deleg"]], 0, "b");
-    const out = applyCrossPageDrop(from, to, { kind: "movePage", pageId: from.pages[1]!.id, shelfId: shelvesOf(to)[0]!.id, before: null }, 20)!;
+    const out = applyCrossPageDrop(from, to, { kind: "movePage", pageId: from.pages[1]!.id, shelfId: shelvesOf(to)[0]!.id, before: null, shared: false }, 20)!;
     const pool = [out.from, out.to];
     const liveBack = undoArrangement(out.from, from, pool);
     const peerBack = undoArrangement(out.to, to, pool);

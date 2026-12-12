@@ -56,10 +56,17 @@ export const zhCN = {
   "mention-grants.failure.checking": "还在核对",
   "mention-grants.failure.preparationExpired": "核对已过期，请重试",
   "mention-grants.failure.dispatchInterrupted": "发送中断，没有送达",
-  "mention-grants.failure.persistenceUnavailable": "主机暂时记不下这次共享，请重试",
+  "mention-grants.failure.persistenceUnavailable": "主机暂时无法记录此次 @ 授权，请重试",
   "mention-grants.failure.hostIdentityUnknown": "无法确认共享所用的主机，请刷新连接后重试",
   "mention-grants.failure.invalidIntent": "主机没能核对这项共享，请刷新连接后重试",
   "mention-grants.failure.generic": "共享失败（{code}）",
+  // A cross-host chip names the other host (R3). An older host (before cutex r323) answers an unreachable peer with
+  // persistenceUnavailable and no cause: that is said as an unknown cause with the code, never guessed (R2).
+  "mention-grants.failure.peerUnreachable": "无法连接到 {host}，共享未发出。",
+  "mention-grants.failure.peerIncomplete": "与 {host} 的共享未完成，原因未知（{code}）。",
+  "mention-grants.failure.peerStoreUnavailable": "无法读取本机的跨主机配置，共享未发出。",
+  "mention-grants.failure.internal": "主机发生内部错误，共享未发出（{code}）。",
+  "mention-grants.failure.codeTip": "主机返回的代码：{code}",
   // Why a share could not be granted (lib/mentionGrantReasons): one line per reason.
   "mention-grants.reason.capability": "对方主机的 cutex 不支持共享",
   "mention-grants.reason.unavailable": "对方看不到这一项，或它已归档",

@@ -36,7 +36,9 @@ describe("structured common tools", () => {
  it("agent inventory supports MCP structured/text and Claude dynamic results, including empty lists", () => {
   const data = { agents: [{ id: "agent-1", name: "Kai", status: "busy" }, null, { name: "bad" }], agents_total: 20, next_cursor: 5 };
   const m = standardToolRow(list(data))!;
-  expect(m.agents).toEqual([{ id: "agent-1", name: "Kai", status: "busy" }]); expect(m.agentCount).toBe(1);
+  expect(m.agents).toEqual([{ id: "agent-1", name: "Kai", status: "busy", project: null, profile: null, model: null, runtime: null }]); expect(m.agentCount).toBe(1);
+  // What Avatar draws for an agent the app does not hold (owner 2026-12-11).
+  expect(standardToolRow(list({ agents: [{ id: "cutex.…064750", name: "model-packaging", project: "ml", profile: "gamma", model: "gpt-5.5", provider_runtime: "codex" }] }))?.agents[0]).toMatchObject({ project: "ml", profile: "gamma", model: "gpt-5.5", runtime: "codex" });
   expect(standardToolRow(list(null, { result: { content: [{ type: "text", text: JSON.stringify(data) }] } }))?.agents).toEqual(m.agents);
   expect(standardToolRow(native("agent_list", {}, { contentItems: [{ type: "inputText", text: JSON.stringify(data) }] }))?.agents).toEqual(m.agents);
   expect(standardToolRow(list({ agents: [] }))?.agentCount).toBe(0);
@@ -62,10 +64,10 @@ describe("dedicated tool row interactions", () => {
   mount(command([{ type: "search", query: "needle", path: "src" }])); toggle(); expect(box.querySelector("pre")?.textContent).toBe("src/a.ts:10:needle");
  });
  it("discovery summarizes query, with max_results on expansion", () => {
-  mount(native("ToolSearch", { query: "select:mcp__cutex__agent_list", max_results: 3 })); expect(box.textContent).toContain("conversation.tools.tools"); expect(box.textContent).toContain("select:mcp__cutex__agent_list"); toggle(); expect(box.textContent).toContain("max_results3");
+  mount(native("ToolSearch", { query: "select:mcp__cutex__agent_list", max_results: 3 })); expect(box.textContent).toContain("conversation.tools.toolsLoaded"); expect(box.textContent).toContain("agent_list"); expect(box.textContent).not.toContain("mcp__cutex__"); toggle(); expect(box.textContent).toContain("max_results3");
  });
  it("agent lists show returned count, expandable identities and complete result pagination metadata", () => {
-  mount(list({ agents: [{ id: "agent-1", name: "Kai", status: "busy" }], next_cursor: 10 })); expect(box.textContent).toContain("conversation.tools.agentCount:1"); expect(box.querySelector("ul")).toBeNull(); toggle(); expect(box.querySelector("ul")?.textContent).toBe("Kaiagent-1status.running"); expect(box.querySelector("pre")?.textContent).toContain('"next_cursor": 10');
+  mount(list({ agents: [{ id: "agent-1", name: "Kai", status: "busy" }], next_cursor: 10 })); expect(box.textContent).toContain("conversation.tools.agentPresence"); expect(standardToolRow(list({ agents: [{ id: "agent-1", name: "Kai", status: "busy" }] }))?.presence).toEqual({ online: 1, offline: 0 }); expect(box.querySelector("ul")).toBeNull(); toggle(); expect(box.querySelector("ul [data-who] .truncate")?.textContent).toBe("Kai"); expect(box.querySelector("ul")?.textContent).toMatch(/Kaiagent-1status.running$/); expect(box.querySelector("pre")?.textContent).toContain('"next_cursor": 10');
  });
  it("pending notices: counts on the row, titles in the details; an older host or none pending adds nothing", () => {
   const pending = { total: 3, counts: { answer: 2, question: 0, state: 1 }, more: true, entries: [{ delivery_id: "d1", delegation: "ask-1", kind: "answer", title: "Fix the sidebar" }, { delivery_id: "d2", delegation: "ask-2", kind: "newKind", title: "" }, { title: "no delegation" }] };
@@ -84,7 +86,7 @@ describe("dedicated tool row interactions", () => {
   const m = standardToolRow(item)!;
   expect(m.agentCount).toBe(1); expect(m.pendingNotices).toBeNull();
   mount(item);
-  expect(box.textContent).toContain("conversation.tools.agentCount:1"); expect(box.textContent).not.toContain("pendingNotices");
+  expect(box.textContent).toContain("conversation.tools.agentsNamed"); expect(box.textContent).not.toContain("agentCount"); expect(box.textContent).not.toContain("agentPresence"); expect(box.textContent).not.toContain("pendingNotices");
   toggle(); expect(box.querySelectorAll("ul")).toHaveLength(1); expect(box.querySelector("pre")?.textContent).toContain("resolutionNotes");
  });
  it("agent_list with sections: an absent agents / pending_notices says nothing; total 0 adds nothing", () => {
@@ -112,7 +114,7 @@ describe("dedicated tool row interactions", () => {
   const old = list({ agents: [{ id: "agent-1", name: "Kai", status: "busy" }], pending_notices: { total: 0, counts: { answer: 0, question: 0, state: 0 }, entries: [], more: false }, next_cursor: null });
   expect(standardToolRow(old)).toMatchObject({ agentCount: 1, pendingNotices: { total: 0 } });
   mount(old);
-  expect(box.textContent).toContain("conversation.tools.agentCount:1"); expect(box.textContent).not.toContain("pendingNotices");
+  expect(box.textContent).toContain("conversation.tools.agentPresence"); expect(box.textContent).not.toContain("pendingNotices");
  });
  it("failed native calls retain visible error and stay collapsed", () => {
   mount(native("Read", { file_path: "missing" }, { status: "failed", success: false, contentItems: [{ type: "inputText", text: "file not found" }] })); expect(box.textContent).toContain("taskrow.outcome.failed"); expect(box.textContent).toContain("file not found"); expect(box.querySelector('button[aria-expanded="false"]')).not.toBeNull();
@@ -179,11 +181,19 @@ describe("operation tool views", () => {
  });
  it("completed action status says the tool call completed and explains the distinction from delegated work", () => {
   mount(operation("action_status", actionArgs, receipt("completed", { result: { delegation: "delegation-1" } })));
-  expect(box.textContent).toContain("conversation.tools.actionStatus.completed"); expect(box.textContent).not.toContain("taskrow.outcome.failed"); toggle(); expect(box.textContent).toContain("conversation.tools.actionStatus.hint");
+  expect(box.textContent).toContain("conversation.tools.actionStatus.delegate.completed"); expect(box.textContent).not.toContain("taskrow.outcome.failed"); toggle(); expect(box.textContent).toContain("conversation.tools.actionStatus.hint"); expect([...box.querySelectorAll("dt")].map(d => d.textContent)).not.toContain("action_id");
  });
  it("notFound/unknown states never display completion and operation failure does not imply query failure", () => {
   mount(operation("action_status", actionArgs, receipt("notFound"))); expect(box.textContent).toContain("conversation.tools.actionStatus.notFound"); expect(box.textContent).not.toContain("actionStatus.completed");
-  update(operation("action_status", actionArgs, receipt("failed", { result: { ok: false } }))); expect(box.textContent).toContain("conversation.tools.actionStatus.failed"); expect(box.textContent).not.toContain("taskrow.outcome.failed");
+  update(operation("action_status", actionArgs, receipt("failed", { result: { ok: false } }))); expect(box.textContent).toContain("conversation.tools.actionStatus.delegate.failed"); expect(box.textContent).not.toContain("taskrow.outcome.failed");
+ });
+ it("a failed agent_create says the member exists only when its receipt shows it (bugs §14)", () => {
+  const createArgs = { tool: "agent_create", action_id: "action-2" };
+  const createReceipt = (result: unknown) => ({ schema: "cutex.tool-action-receipt.v1", ok: true, ...createArgs, status: "failed", outcomeUnknown: false, result });
+  mount(operation("action_status", createArgs, createReceipt({ outcome: { status: "complete", receipt: { result: { agent: { name: "Mika" }, delegation: { ok: false } } } } })));
+  expect(box.textContent).toContain("conversation.tools.actionStatus.create.delegationFailed"); expect(box.textContent).toContain("Mika");
+  update(operation("action_status", createArgs, createReceipt({ ok: false })));
+  expect(box.textContent).toContain("conversation.tools.actionStatus.create.failed"); expect(box.textContent).not.toContain("delegationFailed");
  });
  it("completed failure and uncertain management envelopes keep the correct outcome visible", () => {
   mount(operation("member_runtime", { cutex_session_id: "kai", change: "online" }, { outcome: { status: "no_write", code: "response_uncertain", detail: "check exact receipt" } }));

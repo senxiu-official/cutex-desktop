@@ -1,6 +1,6 @@
 // Settings → 浏览器 → 已保存的密码 of one identity (design browser-profiles v3 §8–§9, sketch passwords.png): the store's
-// state said plainly (no Windows Hello, key lost after a Hello reset or on a new PC — those passwords cannot be
-// recovered), the logins (显示 / 复制 after Hello in main, 删除), 从不保存 sites and the three switches.
+// state said plainly (no Windows Hello; the saved passwords cannot be read now — main does not tell a lost key from a
+// read failure, so no line says they are gone), the logins (显示 / 复制 after Hello in main, 删除), 从不保存 sites and the three switches.
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import { Button, EmptyState, ListFilter, ListRow, Loading, Section, SettingRow, SettingsGroup, Toggle } from "../../components/settings/Form";
@@ -10,7 +10,7 @@ import { matchesFilter } from "../../lib/listFilter";
 import type { BrowserPasswordStoreStatus, BrowserSavedLoginView } from "../../../../shared/browserIdentity";
 import { identityRequest, onBrowserIdentityEvent, setBrowserPrefs, useBrowserIdentities, useIdentity, useIdentityPage } from "./identities";
 import { IdentityBadge } from "./IdentityBadge";
-import { passwordErrorKey } from "./passwordUi";
+import { passwordErrorText, passwordReasonText } from "./passwordUi";
 
 /** What the store can do now, in one plain line (null: all fine). */
 function StatusNote({ status }: { status: BrowserPasswordStoreStatus | null }) {
@@ -32,6 +32,9 @@ export function BrowserPasswordsSubPage() {
   const prefs = useBrowserIdentities((s) => s.prefs);
   const [logins, setLogins] = useState<BrowserSavedLoginView[] | null>(null);
   const [never, setNever] = useState<string[] | null>(null);
+  // A list that could not be read is not an empty one (R9): its own line, no 「暂无」.
+  const [loginsFailed, setLoginsFailed] = useState<string | null>(null);
+  const [neverFailed, setNeverFailed] = useState<string | null>(null);
   const [status, setStatus] = useState<BrowserPasswordStoreStatus | null>(null);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -41,8 +44,9 @@ export function BrowserPasswordsSubPage() {
   useEffect(() => {
     if (!id) return;
     let live = true;
-    void identityRequest((ids) => ids.passwords(id)).then((l) => { if (live) setLogins(l); }, (e) => { if (live) { setLogins([]); setError(t(passwordErrorKey(e))); } });
-    void identityRequest((ids) => ids.neverSave(id)).then((l) => { if (live) setNever(l); }, () => { if (live) setNever([]); });
+    setLoginsFailed(null); setNeverFailed(null);
+    void identityRequest((ids) => ids.passwords(id)).then((l) => { if (live) setLogins(l); }, (e) => { if (live) { setLogins(null); setLoginsFailed(passwordReasonText(t, e)); } });
+    void identityRequest((ids) => ids.neverSave(id)).then((l) => { if (live) setNever(l); }, (e) => { if (live) { setNever(null); setNeverFailed(passwordReasonText(t, e)); } });
     void identityRequest((ids) => ids.passwordStatus()).then((s) => { if (live) setStatus(s); }, () => {});
     return () => { live = false; };
   }, [id, reload, t]);
@@ -51,7 +55,7 @@ export function BrowserPasswordsSubPage() {
 
   async function act(key: string, run: () => Promise<unknown>) {
     setBusy(key); setError(null);
-    try { await run(); } catch (e) { setError(t(passwordErrorKey(e))); } finally { setBusy(null); }
+    try { await run(); } catch (e) { setError(passwordErrorText(t, e)); } finally { setBusy(null); }
   }
   const rows = (logins ?? []).filter((l) => matchesFilter(filter, `${l.origin} ${l.username}`));
   const site = (origin: string) => { try { return new URL(origin).host; } catch { return origin; } };
@@ -60,7 +64,8 @@ export function BrowserPasswordsSubPage() {
       <Section title={<span className="flex items-center gap-2"><IdentityBadge view={identity} size={20} />{t("browser.password.listTitle", { identity: identity.name })}</span>} hint={t("browser.password.listHint")}>
         <StatusNote status={status} />
         <SettingsGroup agents="none" source="local"><div data-browser-passwords={identity.id}>
-          {!logins && <Loading rows={2} />}
+          {!logins && !loginsFailed && <Loading rows={2} />}
+          {loginsFailed && <p role="alert" data-browser-passwords-failed="" className="py-2 text-xs text-danger">{t("browser.password.loadFailed", { reason: loginsFailed })}</p>}
           {logins && logins.length > 5 && <div role="search" className="contents"><ListFilter count={logins.length} value={filter} onChange={setFilter} /></div>}
           {logins && !logins.length && <EmptyState>{t("browser.password.empty")}</EmptyState>}
           {rows.map((l) => (
@@ -78,7 +83,8 @@ export function BrowserPasswordsSubPage() {
       </Section>
       <Section title={t("browser.password.neverTitle")} hint={t("browser.password.neverHint")}>
         <SettingsGroup agents="none" source="local"><div data-browser-password-never-list>
-          {!never && <Loading rows={1} />}
+          {!never && !neverFailed && <Loading rows={1} />}
+          {neverFailed && <p role="alert" data-browser-password-never-failed="" className="py-2 text-xs text-danger">{t("browser.password.neverLoadFailed", { reason: neverFailed })}</p>}
           {never && !never.length && <EmptyState>{t("browser.password.neverEmpty")}</EmptyState>}
           {never?.map((origin) => (
             <ListRow key={origin} title={site(origin)} actions={<Button disabled={!!busy} onClick={() => void act(`never:${origin}`, async () => setNever(await identityRequest((ids) => ids.neverSave(identity.id, origin))))}>{t("browser.password.neverRemove")}</Button>} />

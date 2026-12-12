@@ -8,8 +8,12 @@
 
 export type TurnBar = "reply" | "user";
 
-/** Today's bars: 复制 · 分叉 on replies, 复制 · 回退并编辑 on user bubbles (then the `inline` ref items). */
-export const DEFAULT_TURN_BAR_PINS: Record<TurnBar, readonly string[]> = { reply: ["copy", "fork"], user: ["copy", "editResend"] };
+/**
+ * Today's bars: 复制 · 分叉 on replies, 复制 · 回退并编辑 on user bubbles, then 在浮窗中打开 (`popout`, module message-popout,
+ * owner 2026-12-12; only while the module is on), then the `inline` ref items. A bar the owner already changed keeps
+ * its own pins: a new default never lands on it.
+ */
+export const DEFAULT_TURN_BAR_PINS: Record<TurnBar, readonly string[]> = { reply: ["copy", "fork", "popout"], user: ["copy", "editResend", "popout"] };
 const ID = /^[A-Za-z0-9:._-]{1,200}$/;
 const MAX = 50;
 

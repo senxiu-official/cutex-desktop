@@ -6,6 +6,8 @@ import { Hourglass } from "lucide-react";
 import { JOB_SERVICE_FEATURE } from "../../lib/jobs";
 import { pageTitle } from "../react";
 import { defineModule } from "../slots";
+import { JobCompletionRow } from "./JobCompletionRow";
+import { JOB_COMPLETION_SCHEMA } from "./jobCompletion";
 import { JobsPage } from "./JobsPage";
 import { JobsBody, JobsMeta, JobsStatusBar } from "./JobStatus";
 import { useJobsStatus } from "./useJobsStatus";
@@ -23,5 +25,7 @@ export default defineModule({
     ],
     "nav.primary": [{ id: "jobs.nav", order: 600, icon: Hourglass, titleKey: "jobs.nav", unavailable: "hide", target: { page: "jobs.page" } }],
     "main.page": [{ id: "jobs.page", Page: JobsPage, useTitle: pageTitle("jobs.nav") }],
+    // 作业结束通知: one localized line from cutex's structured view (the model text is English, for the agent).
+    "timeline.received": [{ id: "jobs.completion", order: 100, schemas: [JOB_COMPLETION_SCHEMA], Row: JobCompletionRow }],
   },
 });

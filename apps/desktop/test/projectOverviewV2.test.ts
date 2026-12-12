@@ -72,10 +72,26 @@ describe("one page for the project page and the Shelf", () => {
     expect(view).toContain("props.close();");
     expect(view).not.toContain('from "../projects/');
   });
-  it("layout: wide two columns (sections left, 成员 / 花费 / 服务 · 记忆 right), narrow one column; module cards (v1.35) in the main column, last", () => {
+  it("layout: wide two columns (sections left — 委托 one card since 2026-12-11 —, 成员 / 花费 / 服务 · 记忆 right), narrow one column; module cards (v1.35) in the main column, last; a built-in's leading card (议程, 2026-12-11) right after 需要你", () => {
     const o = src("modules/projects/pages/Overview.tsx");
-    expect(o).toContain('<div className="flex min-w-0 flex-col gap-5" data-overview-col="main">{needs}{active}{done}{artifacts}{addons}</div>');
+    expect(o).toContain('<div className="flex min-w-0 flex-col gap-5" data-overview-col="main">{needs}{lead}{delegations}{artifacts}{addons}</div>');
+    expect(o).toContain('const lead = <AddonOverviewCards props={slotProps} place="lead" />;');
+    expect(src("modules/agenda/index.ts")).toContain('setOverviewCardLead("agenda.card");');
     expect(o).toContain('<aside className="flex min-w-0 flex-col gap-5" data-overview-col="side">{members}{spend}{servicesMemory}</aside>');
-    expect(o).toContain('<div className="flex min-w-0 flex-col gap-5" data-overview-col="one">{needs}{active}{members}{done}{artifacts}{spend}{servicesMemory}{addons}</div>');
+    expect(o).toContain('<div className="flex min-w-0 flex-col gap-5" data-overview-col="one">{needs}{lead}{delegations}{members}{artifacts}{spend}{servicesMemory}{addons}</div>');
+  });
+  it("记忆 · 服务 (owner 2026-12-11): the 记忆 line first, then the 服务 line and its listed services; fixed-height rows; pins shared with the 服务 page", () => {
+    const o = src("modules/projects/pages/Overview.tsx");
+    const card = o.slice(o.indexOf("function ServicesMemorySection"));
+    expect(card.indexOf('data-overview-line="memory"')).toBeGreaterThan(0);
+    expect(card.indexOf('data-overview-line="memory"')).toBeLessThan(card.indexOf('data-overview-line="services"'));
+    expect(card.indexOf('data-overview-line="services"')).toBeLessThan(card.indexOf("data-overview-service-rows"));
+    // A status change never moves the card: every row (and each reserved one while loading) is h-8.
+    expect(o).toContain('const SERVICE_ROW = "group flex h-8 min-w-0');
+    expect(card).toContain("<div key={i} className={SERVICE_ROW} aria-hidden />");
+    // Pin / unpin writes the 服务 page's per-device pins; opening goes through lib/services; no import from the services module.
+    expect(card).toContain('setUiPref("servicePins", pinned ? withoutPin(getUiPrefs().servicePins, key) : withPin(getUiPrefs().servicePins, key, name))');
+    expect(card).toContain("openService(s, hostId)");
+    expect(o).not.toContain('from "../../services/');
   });
 });

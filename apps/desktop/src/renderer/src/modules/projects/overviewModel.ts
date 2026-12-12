@@ -14,19 +14,21 @@ export const FILL_MAX = 10;
 export const FILL_DEFAULT = 4;
 export const MEMORY_SHOWN = 3;
 
-/** One list of a column: its rows, a row's height and its 「还有 N 个」 line's (gone when every row shows). */
+/** One list of a column: its rows, a row's height and its 「还有 N 个」 line's (gone when every row shows, unless
+ *  `footerAlways`: the list draws a line even then — more than it can list, or a count of something else). */
 export interface FillList {
   key: string;
   total: number;
   rowPx: number;
   footerPx: number;
+  footerAlways?: boolean;
 }
 
 /** A list's first rows: FILL_MIN, or all of them. */
 export const fillStart = (total: number): number => Math.min(total, FILL_MIN);
 
 /** Height of a list's rows and its footer at `n` rows. */
-export const fillHeight = (l: FillList, n: number): number => n * l.rowPx + (n < l.total ? l.footerPx : 0);
+export const fillHeight = (l: FillList, n: number): number => n * l.rowPx + (n < l.total || l.footerAlways ? l.footerPx : 0);
 
 /**
  * Rows per list for `spare` px beyond every list's start (fillStart): one row at a time to the list with the most rows
@@ -91,11 +93,77 @@ export function recentClosed(rows: readonly AskSummary[], projectId: string, now
   return { rows: closed.slice(0, max), total: closed.length, today };
 }
 
-/** Services that need a look come first; the rest is one count. */
-const PROBLEM: ReadonlySet<ServiceView["health"]> = new Set(["unreachable", "crashLooped", "starting"]);
+/**
+ * 「N 个要看看」 (Director 2026-12-11: the same rule as the 服务 page's 失败): a process that keeps crashing, failed to wake,
+ * does not answer or is in a state this version cannot read, and a static page whose files cannot be served. Sleeping
+ * or stopped is idle, not a problem; starting counts as running; an external link's state is only shown. Archived
+ * ones are left out. Crash loops first, then unreachable ones; the rest is one count.
+ */
 export function serviceProblems(services: readonly ServiceView[]): { problems: ServiceView[]; rest: number } {
-  const problems = services.filter((s) => PROBLEM.has(s.health)).sort((a, b) => Number(b.health === "crashLooped") - Number(a.health === "crashLooped") || Number(b.health === "unreachable") - Number(a.health === "unreachable"));
+  const problems = services.filter((s) => !s.archived && serviceFailed(s)).sort((a, b) => Number(b.health === "crashLooped") - Number(a.health === "crashLooped") || Number(b.health === "unreachable") - Number(a.health === "unreachable"));
   return { problems, rest: services.length - problems.length };
+}
+
+const isProcess = (s: Pick<ServiceView, "runtime">) => s.runtime === "managed" || s.runtime === "worker";
+const FAILED: ReadonlySet<ServiceRowState> = new Set(["crashLooped", "wakeFailed", "unreachable", "other"]);
+/** The 服务 page's 失败 bucket (modules/services/overview bucketOf). */
+function serviceFailed(s: Pick<ServiceView, "runtime" | "health" | "idleWakeFailedAt">): boolean {
+  const { state } = serviceRowState(s);
+  if (s.runtime === "static") return state !== "available";
+  return isProcess(s) && FAILED.has(state);
+}
+
+/** How many services the 记忆 · 服务 card lists under its 服务 line (owner 2026-12-11). */
+export const SERVICE_ROWS_MAX = 4;
+
+/**
+ * The services the overview card lists (owner 2026-12-11): the project's pinned ones first, in the 服务 page's pin
+ * order (prefs `servicePins`, keyed hostKey(hostId, slug)); the rest of the SERVICE_ROWS_MAX rows are its most
+ * recently used that are not pinned (the 服务 page's 最近用过: active, used through cutex, newest first), so pinning
+ * one of them moves it up without the others going. An archived pin is left out.
+ */
+export function overviewServiceRows(services: readonly ServiceView[], pinKeys: readonly string[], keyOf: (slug: string) => string, max = SERVICE_ROWS_MAX): { s: ServiceView; pinned: boolean }[] {
+  const byKey = new Map(services.map((s) => [keyOf(s.slug), s] as const));
+  const pinned = pinKeys.map((k) => byKey.get(k)).filter((s): s is ServiceView => !!s && !s.archived).slice(0, max);
+  const pinnedKeys = new Set(pinKeys);
+  const recent = services.filter((s) => !s.hidden && !s.archived && s.lastTrafficAt && !pinnedKeys.has(keyOf(s.slug))).sort((a, b) => (b.lastTrafficAt ?? "").localeCompare(a.lastTrafficAt ?? ""));
+  return [...pinned.map((s) => ({ s, pinned: true })), ...recent.slice(0, max - pinned.length).map((s) => ({ s, pinned: false }))];
+}
+
+/**
+ * A listed service's state and dot tone, as the 服务 page marks it (modules/services/overview markOf): a process green
+ * running, grey sleeping / stopped, amber starting / waiting to restart / an unknown state (the row shows its raw
+ * code), red failed; a static page red when its files cannot be served; an external link amber when it does not answer.
+ */
+export type ServiceRowState = "running" | "available" | "starting" | "sleeping" | "stopped" | "unreachable" | "crashLooped" | "restarting" | "wakeFailed" | "other";
+export type ServiceTone = "ok" | "idle" | "warn" | "danger";
+export function serviceRowState(s: Pick<ServiceView, "runtime" | "health" | "idleWakeFailedAt">): { state: ServiceRowState; tone: ServiceTone } {
+  const state = rowState(s);
+  return { state, tone: toneOf(s, state) };
+}
+
+function rowState(s: Pick<ServiceView, "runtime" | "health" | "idleWakeFailedAt">): ServiceRowState {
+  const up = s.health === "reachable" || s.health === "starting";
+  if (s.idleWakeFailedAt && !up) return "wakeFailed";
+  switch (s.health) {
+    case "reachable": return s.runtime === "static" ? "available" : "running";
+    case "starting": return "starting";
+    case "stoppedIdle": return "sleeping";
+    case "stopped": return "stopped";
+    case "crashLooped": return "crashLooped";
+    // A worker has no probe: unreachable = waiting to restart (lib/serviceWorker).
+    case "unreachable": return s.runtime === "worker" ? "restarting" : "unreachable";
+    default: return "other";
+  }
+}
+
+function toneOf(s: Pick<ServiceView, "runtime">, state: ServiceRowState): ServiceTone {
+  if (s.runtime === "static") return state === "available" ? "ok" : "danger";
+  if (!isProcess(s)) return state === "running" || state === "available" || state === "starting" ? "ok" : "warn";
+  if (state === "running") return "ok";
+  if (state === "starting" || state === "restarting" || state === "other") return "warn";
+  if (state === "crashLooped" || state === "wakeFailed" || state === "unreachable") return "danger";
+  return "idle";
 }
 
 export type MemoryEntry = ProjectMemoryView["entries"][number];

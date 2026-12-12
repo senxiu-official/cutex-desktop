@@ -1,4 +1,6 @@
 import { isBrowserCursorColor } from "../../shared/browserCursor";
+import { BROWSER_NATIVE_FEATURES, type BrowserNativeFeatureChanges } from "../../shared/browserNativeTabs";
+import { isBrowserSiteLock } from "../../shared/browserSiteLock";
 import { isBrowserCarrierFrameRate, type BrowserCarrierFrameRate } from "../../shared/browserCarrier";
 import { BROWSER_OWNER_INPUT_KINDS, isBrowserControlSettings, isBrowserToolSurface, type BrowserOwnerInputKind, type BrowserRequest } from "../../shared/browser";
 import { browserLoginOrigin } from "./loginWarning";
@@ -36,6 +38,23 @@ export function parseBrowserRequest(raw: unknown): BrowserRequest {
   if (value.op === "cursorColor") {
     if (Object.keys(value).some(k => !["op", "color"].includes(k)) || (value.color !== undefined && value.color !== null && !isBrowserCursorColor(value.color))) throw Error("invalid_browser_request");
     return value.color === undefined ? { op: "cursorColor" } : { op: "cursorColor", color: value.color as string | null };
+  }
+  if (value.op === "nativeTabs") {
+    if (Object.keys(value).some(k => !["op", "enabled", "held", "features"].includes(k)) || (value.enabled !== undefined && typeof value.enabled !== "boolean")
+      || (value.held !== undefined && typeof value.held !== "boolean")) throw Error("invalid_browser_request");
+    const features: BrowserNativeFeatureChanges = {};
+    if (value.features !== undefined) {
+      if (!value.features || typeof value.features !== "object" || Array.isArray(value.features)) throw Error("invalid_browser_request");
+      for (const key of Object.keys(value.features)) if (!BROWSER_NATIVE_FEATURES.some(feature => feature === key)) throw Error("invalid_browser_request");
+      for (const key of BROWSER_NATIVE_FEATURES) {
+        if (!Object.hasOwn(value.features, key)) continue;
+        const checked = (value.features as Record<string, unknown>)[key];
+        if (typeof checked !== "boolean") throw Error("invalid_browser_request");
+        features[key] = checked;
+      }
+    }
+    return { op: "nativeTabs", ...(typeof value.enabled === "boolean" ? { enabled: value.enabled } : {}),
+      ...(typeof value.held === "boolean" ? { held: value.held } : {}), ...(value.features !== undefined ? { features } : {}) };
   }
   if (value.op === "carrierFrameRate") {
     if (Object.keys(value).some(k => !["op", "frameRate"].includes(k)) || (value.frameRate !== undefined && !isBrowserCarrierFrameRate(value.frameRate))) throw Error("invalid_browser_request");
@@ -111,7 +130,7 @@ export function parseBrowserRequest(raw: unknown): BrowserRequest {
     return { op: "claimOpen", approvalId: value.approvalId, settings: value.settings };
   }
   if (value.op === "openRefused") {
-    if (Object.keys(value).some(k => !["op", "requestId", "code"].includes(k)) || !validId(value.requestId) || !["lease_limit", "scope_invalid", "scope_unsupported", "target_closed", "stale_connection", "browser_disabled", "invalid_request"].includes(value.code as string)) throw Error("invalid_browser_request");
+    if (Object.keys(value).some(k => !["op", "requestId", "code"].includes(k)) || !validId(value.requestId) || !["lease_limit", "scope_invalid", "scope_unsupported", "target_closed", "stale_connection", "browser_disabled", "invalid_request", "unsupported_operation", "browser_unavailable"].includes(value.code as string)) throw Error("invalid_browser_request");
     return value as unknown as BrowserRequest;
   }
   if (["grantAgent", "holdReady", "releaseLease", "resumeLease", "pauseLease"].includes(value.op as string)) {
@@ -175,15 +194,20 @@ export function parseBrowserRequest(raw: unknown): BrowserRequest {
     let identity: Extract<BrowserRequest, {op:"open"}>["identity"];
     if (value.op === "open" && value.identity !== undefined) {
       const raw = value.identity as Record<string, unknown>;
-      if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(k => !["pendingOpen", "agentOpened", "carrier", "browserIdentityId", "agentIdentity"].includes(k))
+      if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(k => !["pendingOpen", "agentOpened", "carrier", "browserIdentityId", "agentIdentity", "siteLock", "recoverGuestId"].includes(k))
+        || raw.recoverGuestId !== undefined && (!validId(raw.recoverGuestId) || Object.keys(raw).length !== 1 || value.receipt !== undefined || value.desktopLoopback !== undefined)
         || (raw.pendingOpen !== undefined && !validId(raw.pendingOpen)) || (raw.agentOpened !== undefined && raw.agentOpened !== true)
         || (raw.carrier !== undefined && (raw.carrier !== "background" || value.receipt !== undefined))
         || raw.browserIdentityId !== undefined && (!isBrowserIdentityId(raw.browserIdentityId) || raw.agentOpened === true || raw.pendingOpen !== undefined || raw.carrier !== undefined)
-        || raw.agentIdentity !== undefined && (!isOwnerOpenableAgentKey(raw.agentIdentity) || raw.browserIdentityId !== undefined || raw.agentOpened === true || raw.pendingOpen !== undefined || raw.carrier !== undefined)) throw Error("invalid_browser_request");
+        || raw.agentIdentity !== undefined && (!isOwnerOpenableAgentKey(raw.agentIdentity) || raw.browserIdentityId !== undefined || raw.agentOpened === true || raw.pendingOpen !== undefined || raw.carrier !== undefined)
+        // 站点锁定 (shared/browserSiteLock): a known preset, owner tabs in an owner identity only.
+        || raw.siteLock !== undefined && (!isBrowserSiteLock(raw.siteLock) || raw.agentIdentity !== undefined || raw.agentOpened === true || raw.pendingOpen !== undefined || raw.carrier !== undefined)) throw Error("invalid_browser_request");
       identity = { ...(raw.pendingOpen !== undefined ? { pendingOpen: raw.pendingOpen as string } : {}), ...(raw.agentOpened === true ? { agentOpened: true as const } : {}),
         ...(raw.carrier === "background" ? { carrier: "background" as const } : {}),
         ...(isBrowserIdentityId(raw.browserIdentityId) ? { browserIdentityId: raw.browserIdentityId } : {}),
-        ...(isOwnerOpenableAgentKey(raw.agentIdentity) ? { agentIdentity: raw.agentIdentity } : {}) };
+        ...(isOwnerOpenableAgentKey(raw.agentIdentity) ? { agentIdentity: raw.agentIdentity } : {}),
+        ...(isBrowserSiteLock(raw.siteLock) ? { siteLock: raw.siteLock } : {}),
+        ...(typeof raw.recoverGuestId === "string" ? { recoverGuestId: raw.recoverGuestId } : {}) };
     }
     if (value.op === "open" && value.receipt !== undefined) {
       const r = value.receipt as Record<string, unknown>;
@@ -217,9 +241,10 @@ export function createBrowserChannel<E, D extends { readonly generation: number 
   systemProxy?(enabled?: boolean): unknown;
   cursorColor?(color?: string | null): unknown;
   carrierFrameRate?(frameRate?: BrowserCarrierFrameRate): unknown;
+  nativeTabs?(enabled?: boolean, held?: boolean, features?: BrowserNativeFeatureChanges): unknown;
   /** Remembered site permissions (host-independent, owner UI only). */
   sitePermissions?(forget?: Extract<BrowserRequest, { op: "sitePermissions" }>["forget"]): unknown;
-  execute(request: Exclude<BrowserRequest, { op: "setEnabled" | "resetOrigins" | "externalPages" | "systemProxy" | "sitePermissions" | "cursorColor" | "carrierFrameRate" | "whatsAppModule" }>, hostId: string, fence?: HostFence<D>): Promise<unknown>;
+  execute(request: Exclude<BrowserRequest, { op: "setEnabled" | "resetOrigins" | "externalPages" | "systemProxy" | "sitePermissions" | "cursorColor" | "carrierFrameRate" | "nativeTabs" | "whatsAppModule" }>, hostId: string, fence?: HostFence<D>): Promise<unknown>;
 }) {
   return async (event: E, raw: unknown, binding: HostBinding | null | undefined): Promise<unknown> => {
     if (!options.isAppSender(event)) throw new Error("untrusted_sender");
@@ -228,6 +253,10 @@ export function createBrowserChannel<E, D extends { readonly generation: number 
     if (request.op === "cursorColor") {
       if (!options.cursorColor) throw Error("unsupported_operation");
       return options.cursorColor(request.color);
+    }
+    if (request.op === "nativeTabs") {
+      if (!options.nativeTabs) throw Error("unsupported_operation");
+      return options.nativeTabs(request.enabled, request.held, request.features);
     }
     if (request.op === "carrierFrameRate") {
       if (!options.carrierFrameRate) throw Error("unsupported_operation");

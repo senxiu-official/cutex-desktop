@@ -395,8 +395,11 @@ export function InteractionDock({
   runtime,
   optionsV1 = false,
   draftScope,
+  readOnly = false,
 }: {
   pending: PendingRequest[];
+  /** A stale view (kept across a host reset, or resyncing): the cards show but take no answer until the fresh read lands. */
+  readOnly?: boolean;
   optionsV1?: boolean;
   draftScope?: QuestionDraftScope;
   /** The agent's runtime: names whose sandbox asks (DSH's own approvals are not Codex's). */
@@ -413,11 +416,12 @@ export function InteractionDock({
   const model = toInteraction(first, optionsV1);
   const draftKey = model.kind === "questions" ? questionDraftKey(draftScope, first, model.questions) : null;
   const questionKey = model.kind === "questions" ? JSON.stringify([draftKey, first.id, questionSchemaIdentity(model.questions)]) : null;
-  const reply = (result: unknown) => onReply(first, { result });
+  const reply = (result: unknown) => { if (!readOnly) onReply(first, { result }); };
   return (
-    <TakeFocus.Provider value={takeFocus}>
-    <KeyHints.Provider value={keyHints}>
-    <div data-gutter-anchor="dock" className="side-col side-col-composer w-full px-4 pb-2">
+    <TakeFocus.Provider value={takeFocus && !readOnly}>
+    <KeyHints.Provider value={keyHints && !readOnly}>
+    <div data-gutter-anchor="dock" data-dock-stale={readOnly || undefined} inert={readOnly || undefined} className={`side-col side-col-composer w-full px-4 pb-2 ${readOnly ? "opacity-60" : ""}`}>
+      {readOnly && <p className="mb-1 text-caption/[inherit] text-warn" data-dock-stale-note="">{t("conversation.resync")}</p>}
       {pending.length > 1 && <p className="mb-1 text-caption/[inherit] text-subtle">{t("pending.title", { count: pending.length })}</p>}
       {model.kind === "approval" && <Approval key={String(first.id)} model={model} runtime={runtime} onReply={reply} />}
       {model.kind === "questions" && (model.questions.some(q => q.cutexQuestionOptions)

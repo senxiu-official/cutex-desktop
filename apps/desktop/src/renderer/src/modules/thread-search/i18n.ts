@@ -12,7 +12,7 @@ export const zhCN = {
   "thread-search.unsupported": "这个{{agent}}的运行时还不支持对话搜索（Codex 需要 0.160 以上的原生版本）",
   "thread-search.offline": "{{agent}}离线：启动它的运行时后才能搜索",
   "thread-search.failed": "搜索失败：{error}",
-  "thread-search.noThread": "这个{{agent}}还没有对话",
+  "thread-search.noThread": "此{{agent}}暂无会话记录",
 } as const;
 
 // Adds these keys to MessageKey (modules/i18nCatalog.ts collects the dictionary itself).

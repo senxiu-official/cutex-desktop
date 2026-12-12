@@ -7,11 +7,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProfileItem } from "../src/shared/ipc";
 import { profileMentionText, profileMentionTokens } from "@cutex-desktop/cutex-client/mentions";
 import { resetMentionProfileReadsForTest, shortProfileRef } from "../src/renderer/src/lib/profileMentionLabel";
+import { forgetCatalogNames, noteCatalogNames, setProfileModelNames } from "../src/renderer/src/lib/modelDisplay";
 
-const fx = vi.hoisted(() => ({ lists: new Map<string, { defaultProfile: null; profiles: ProfileItem[] } | null>(), load: vi.fn(), avatarHosts: [] as (string | undefined)[] }));
+const fx = vi.hoisted(() => ({ lists: new Map<string, { defaultProfile: null; profiles: ProfileItem[] } | null>(), load: vi.fn(), avatarHosts: [] as (string | undefined)[], snaps: new Map<string, { models: { models: { id: string; displayName?: string }[] } | null }>(), loadSnap: vi.fn() }));
 vi.mock("../src/renderer/src/lib/profileSnapshot", () => ({
   cachedProfileList: (host?: string) => fx.lists.get(host ?? "focus") ?? null,
   loadProfileList: (host?: string) => fx.load(host),
+  cachedProfile: (name: string, host?: string) => fx.snaps.get(`${host ?? "focus"}/${name}`) ?? null,
+  loadProfileSnapshot: (item: { name: string }, host?: string) => fx.loadSnap(item, host),
 }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => vars?.name ? `${key}:${vars.name}` : key }) }));
 vi.mock("../src/renderer/src/components/ProfileAvatar", () => ({
@@ -29,7 +32,8 @@ const chip = (raw: string) => profileMentionTokens(raw)[0]!;
 let root: Root, element: HTMLDivElement;
 beforeEach(() => {
   element = document.createElement("div"); document.body.append(element); root = createRoot(element);
-  fx.lists.clear(); fx.avatarHosts = []; resetMentionProfileReadsForTest();
+  fx.lists.clear(); fx.avatarHosts = []; resetMentionProfileReadsForTest(); fx.snaps.clear();
+  fx.loadSnap.mockReset().mockResolvedValue({ models: null });
   fx.load.mockReset().mockImplementation(async (host?: string) => fx.lists.get(host ?? "focus") ?? null);
 });
 afterEach(() => { act(() => root.unmount()); element.remove(); });
@@ -95,4 +99,48 @@ it("a deleted profile falls back to the written name (not a short UUID); without
   expect(shown().textContent).not.toContain(UUID.slice(0, 8));
   await act(async () => root.render(h(ProfileMentionChip, { token: chip(profileMentionText(UUID)), hostId: "remote" })));
   expect(shown().textContent).toBe(`${shortProfileRef(UUID)}mention.unknownProfile`);
+});
+
+// Owner 2026-12-05 (「模型原始代码暴露？」: 「Amber · claude-opus-5-5」): the model reads as everywhere else.
+it("shows the model's display name (the profile's own name first); the raw id only in the hover", async () => {
+  fx.lists.set("remote", { defaultProfile: null, profiles: [ada] });
+  setProfileModelNames([{ id: UUID, name: "Ada", modelDisplayNames: { "claude-opus-5-5": "Opus 5.5" } }]);
+  try {
+    const raw = profileMentionText(UUID, "claude-opus-5-5");
+    await act(async () => root.render(h(ProfileMentionChip, { token: chip(raw), hostId: "remote" })));
+    expect(shown().textContent).toBe("Ada · Opus 5.5");
+    expect(shown().textContent).not.toContain("claude-opus-5-5");
+    expect(shown().getAttribute("title")).toBe("mention.profileChip:Ada · mention.modelRaw:Opus 5.5");
+    expect(shown().getAttribute("aria-label")).toBe(shown().getAttribute("title"));
+    // The reference written and sent is unchanged.
+    expect(raw).toContain('model: "claude-opus-5-5"');
+  } finally { setProfileModelNames([]); }
+});
+
+it("a model-only reference reads with the catalog's name; an unknown id stays as it is", async () => {
+  noteCatalogNames([{ id: "gpt-6-astra", displayName: "GPT-6 Astra" }]);
+  try {
+    await act(async () => root.render(h(ProfileMentionChip, { token: chip(profileMentionText(null, "gpt-6-astra", "high")), hostId: "x" })));
+    expect(shown().textContent).toBe("GPT-6 Astra · high");
+    await act(async () => root.render(h(ProfileMentionChip, { token: chip(profileMentionText(null, "brand-new-model")), hostId: "x" })));
+    expect(shown().textContent).toBe("brand-new-model");
+    expect(shown().getAttribute("title")).toBe("brand-new-model");
+  } finally { forgetCatalogNames(); }
+});
+
+it("a model no list has named yet reads its profile's model list once (on the chip's host) and shows the catalog name", async () => {
+  fx.lists.set("remote", { defaultProfile: null, profiles: [ada] });
+  fx.loadSnap.mockImplementation(async (item: { name: string }, host?: string) => {
+    const snap = { models: { models: [{ id: "claude-opus-5-5", displayName: "Opus 5.5" }] } };
+    fx.snaps.set(`${host}/${item.name}`, snap);
+    return snap;
+  });
+  await act(async () => root.render(h(ProfileMentionChip, { token: chip(profileMentionText(UUID, "claude-opus-5-5")), hostId: "remote" })));
+  expect(fx.loadSnap).toHaveBeenCalledTimes(1);
+  expect(fx.loadSnap.mock.calls[0]![1]).toBe("remote");
+  expect(shown().textContent).toBe("Ada · Opus 5.5");
+  expect(shown().getAttribute("title")).toBe("mention.profileChip:Ada · mention.modelRaw:Opus 5.5");
+  // Cached now: another chip reads nothing.
+  await act(async () => root.render(h("div", null, h(ProfileMentionChip, { token: chip(profileMentionText(UUID, "claude-opus-5-5")), hostId: "remote" }))));
+  expect(fx.loadSnap).toHaveBeenCalledTimes(1);
 });

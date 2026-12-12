@@ -3,6 +3,8 @@ import type { WhatsAppWatchView } from "../../../../shared/browser";
 
 export const WHATSAPP_SLUG = "whatsapp";
 export const WHATSAPP_URL = "https://web.whatsapp.com/";
+/** WhatsApp's own Shelf page (owner 2026-12-04): a side component of this module showing the bound owner tab. */
+export const WHATSAPP_PAGE_KIND = "whatsapp.web";
 
 /** main's WhatsApp watcher view (shared/browser.ts). */
 export type WhatsAppWatch = WhatsAppWatchView;

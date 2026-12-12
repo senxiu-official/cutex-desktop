@@ -13,6 +13,7 @@ import { useThumbnail, type ThumbnailBytes } from "../lib/fileThumbnails";
 import { useUiPrefs } from "../lib/prefs";
 import { RefOpenVia } from "../lib/refOpenVia";
 import { refActionEntries } from "../lib/refActions";
+import { openInZoneEntry } from "../lib/publicZone";
 import { services } from "../modules/app";
 import { useSlot } from "../modules/react";
 import type { AppSlotEntry, CutexRef, RefLinkView, RefOpenResult } from "../modules/slots";
@@ -53,11 +54,14 @@ function useOpen() {
   const { t } = useI18n();
   const conv = useConvScope();
   const via = useContext(RefOpenVia);
-  return (ref: CutexRef, how?: "auto" | "peek" | "page") => void (via ?? services.refs.open)(ref, how ? { how } : {}).then((r) => explain(t, r, conv));
+  // The open's promise (「在公共区打开」 waits for it to settle: review D1).
+  return (ref: CutexRef, how?: "auto" | "peek" | "page"): Promise<void> => (via ?? services.refs.open)(ref, how ? { how } : {}).then((r) => explain(t, r, conv));
 }
 
-function menuFor(ref: CutexRef, open: (ref: CutexRef, how?: "auto" | "peek" | "page") => void, t: (key: MessageKey) => string): () => MenuEntry[] {
+function menuFor(ref: CutexRef, open: (ref: CutexRef, how?: "auto" | "peek" | "page") => Promise<void>, t: (key: MessageKey) => string): () => MenuEntry[] {
   return () => [
+    // 公共区 (owner 2026-12-05): first in every menu of an entry that opens in the Shelf.
+    openInZoneEntry(() => open(ref, "page")),
     { label: t("gutter.openLeft"), onSelect: () => open(ref, "peek") },
     { label: t("gutter.openRight"), onSelect: () => open(ref, "page") },
     ...refActionEntries(ref, true),

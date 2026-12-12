@@ -56,6 +56,8 @@ export interface StorageOverview {
   };
   groups: { id: string; labelKey: string; label: string; bytes: number }[];
   stores: StorageStore[];
+  /** Native archive scheduling (cutex r329, archive-location.md); absent on older hosts. */
+  archive?: import("./storageLocations").ColdArchiveStatus;
 }
 export interface StorageItem extends StorageMeasurement {
   id: string;

@@ -10,8 +10,8 @@ export const GENERAL_SEARCH: Search = {
   sections: [
     { anchor: "language", titleKey: "shell.general.language", keywords: ["shell.language", "shell.dateFormat", "shell.numberFormat"] },
     { anchor: "terms", titleKey: "terms.title", keywords: ["terms.singular", "terms.plural", "terms.sidebarLabel", "terms.sidebarHidden"] },
-    { anchor: "window", titleKey: "shell.general.window", keywords: ["shell.closeWindow", "shell.closeWindow.tray", "remoteClose.allow", "desk.setting"] },
-    { anchor: "performance", titleKey: "shell.perf.title", keywords: ["shell.perf.mode", "shell.perf.save", "shell.perf.smooth", "shell.perf.keywords"] },
+    { anchor: "window", titleKey: "shell.general.window", keywords: ["shell.openAtLogin", "shell.openAtLogin.hidden", "shell.closeWindow", "shell.closeWindow.tray", "remoteClose.allow", "desk.setting"] },
+    { anchor: "performance", titleKey: "shell.perf.title", keywords: ["shell.perf.mode", "shell.perf.save", "shell.perf.smooth", "shell.perf.keywords", "shell.keep.title", "shell.keep.custom", "shell.keep.budget", "shell.sides.keepMounted"] },
   ],
 };
 
@@ -34,6 +34,7 @@ export const ACCESS_SEARCH: Search = {
     // A member's own user and devices (MeOnHost); the owner finds 已登录设备 in the users module's cards.
     { anchor: "users-me", titleKey: "users.me.title", keywords: ["me.access.role.pending", "me.access.device.root"] },
     { anchor: "users-own-devices", titleKey: "users.own.title", keywords: ["users.devices", "users.own.hint", "users.revoke"], access: "member" },
+    { anchor: "projectRoot", titleKey: "shell.access.projectRoot.card", keywords: ["shell.access.projectRoot.label", "shell.access.projectRoot.change", "shell.access.projectRoot.searchTerms"], requires: { capabilities: ["project-workspace-root"] } },
     // 高级 (a sub-page).
     { anchor: "hostInfo", titleKey: "host.info.title", keywords: ["host.info.owner", "host.info.version", "host.info.system"] },
     { anchor: "hostRights", titleKey: "host.rights.title", keywords: ["host.own.role.rights", "host.own.role.member", "host.own.toMember", "host.rights.manageUsers"] },
@@ -59,7 +60,6 @@ export const APPEARANCE_SEARCH: Search = {
     { anchor: "portrait-library", titleKey: "portraitLib.title", keywords: ["portraitLib.download", "portraitLib.check"] },
     { anchor: "portraits-bulk", titleKey: "avatarStyle.bulk.title", keywords: ["avatarStyle.bulk.replaceAll", "avatarStyle.bulk.reassign", "avatarStyle.bulk.repair"] },
     { anchor: "fontPack", titleKey: "appearance.fontPack", keywords: ["appearance.fontPack.import", "appearance.fonts"] },
-    { anchor: "launchArt", titleKey: "appearance.launchArt", keywords: ["appearance.launchArt.import", "appearance.launchArt.clear", "appearance.launchArt.source.imported", "appearance.launchArt.source.bundled"] },
     { anchor: "headwear", titleKey: "appearance.headwear", keywords: ["appearance.headwear.maid", "appearance.headwear.crown", "appearance.headwear.mianguan", "appearance.headwear.detective", "appearance.headwear.graduation", "appearance.headwear.chef", "appearance.headwear.wizard", "appearance.headwear.halo", "appearance.headwear.cat-ears", "appearance.headwear.headphones", "appearance.headwear.none"] },
   ],
 };
@@ -68,7 +68,7 @@ export const SIDEBAR_SEARCH: Search = {
   sections: [
     { anchor: "projects", titleKey: "appearance.sidebar.projects", keywords: ["appearance.projectGrouping", "appearance.noOnlineProjects", "appearance.olderProjects", "appearance.sectionCollapsed", "appearance.projectOrderReset"] },
     { anchor: "agentRows", titleKey: "appearance.sidebar.agentRows", keywords: ["appearance.sidebarLayout", "appearance.runningAgents", "appearance.statusChips", "appearance.rowPreview"] },
-    { anchor: "sidebarStyle", titleKey: "appearance.sidebar.style", keywords: ["appearance.projectIconStyle", "appearance.projectIconStyle.tint", "appearance.projectIconStyle.line", "appearance.projectSeparation", "appearance.systemRows", "appearance.systemRows.line", "appearance.systemRows.band", "appearance.sidebarWidth"] },
+    { anchor: "sidebarStyle", titleKey: "appearance.sidebar.style", keywords: ["appearance.projectIconStyle", "appearance.projectIconStyle.tint", "appearance.projectIconStyle.line", "appearance.projectSeparation", "appearance.systemRows", "appearance.systemRows.line", "appearance.systemRows.band", "appearance.sidebarBottom", "appearance.sidebarBottom.merged", "appearance.sidebarBottom.compact", "appearance.sidebarWidth"] },
   ],
 };
 
@@ -78,7 +78,7 @@ export const SIDES_SEARCH: Search = {
       anchor: "sides",
       titleKey: "shell.sides.rightPane",
       // Design 006 v1 Q5: 右栏布局 / 竖条里页按钮位置 / 右栏收起时 / 点击当前页图标 are gone (lib/prefs drops them).
-      keywords: ["pane.width", "shelf.single", "shell.sides.mode", "shell.sides.narrow", "shell.sides.restore", "shell.sides.keepHidden", "shell.sides.keepMounted", "shell.sides.reset"],
+      keywords: ["pane.width", "shelf.single", "shell.sides.mode", "shell.sides.narrow", "shell.sides.restore", "shell.sides.reset"],
     },
     { anchor: "shelf-place", titleKey: "settings.panel.shelfPlace", keywords: ["workSurface.pageOpen", "workSurface.wsRails", "workSurface.shelfRail", "workSurface.shelfRailAlways", "settings.panel.pageWidth"] },
     { anchor: "open", titleKey: "shell.sides.openSection", keywords: ["shell.sides.preview", "shell.sides.peekTarget", "shell.sides.defaults"] },

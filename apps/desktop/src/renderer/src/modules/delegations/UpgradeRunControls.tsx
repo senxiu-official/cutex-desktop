@@ -3,10 +3,12 @@ import { btn, Button } from "../../components/Button";
 import { DelegationGlyph } from "../../components/DelegationParts";
 import { Tag } from "../../components/Tag";
 import { useI18n } from "../../i18n";
-import { ARMED_COUNTDOWN, useArmed } from "../../lib/armedConfirm";
 import { confirmDialog } from "../../lib/contextMenu";
+import { upgradeOutcomeOf, type UpgradeSubmitOutcome } from "../../lib/delegationOperations";
+import { deferWithUndo } from "../../lib/undoToast";
+import { useApp } from "../../store";
 import type { UpgradeIntent, UpgradeSectionProps } from "./upgradeTypes";
-import { BLOCK, CHECK, DANGER_SOLID, GROUP_TITLE, PHASE_TONE, SECTION_TITLE } from "./upgradeLook";
+import { BLOCK, CHECK, GROUP_TITLE, PHASE_TONE, SECTION_TITLE } from "./upgradeLook";
 
 export function UpgradeRunControls(props: UpgradeSectionProps) {
   const { snapshot, busy } = props;
@@ -15,8 +17,9 @@ export function UpgradeRunControls(props: UpgradeSectionProps) {
   const [directorChoice, setDirectorChoice] = useState({ projectId: snapshot.projectId, checked: false });
   const includeDirector = directorChoice.projectId === snapshot.projectId && directorChoice.checked;
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [armed, setArmed] = useArmed(`${snapshot.projectId}:${run.epoch}:${run.phase}:${run.allowedActions.pause}:${run.allowedActions.pauseAll}:${busy}`);
+  const [failed, setFailed] = useState<UpgradeSubmitOutcome | null>(null);
+  // 回合结束后暂停 clicked, its toast still up: sent when the toast goes (撤销 sends nothing).
+  const [deferred, setDeferred] = useState(false);
   // Dialog confirmation must check the current project, epoch and permission, even after a refresh.
   const latest = useRef<UpgradeSectionProps | null>(props);
   const inFlight = useRef(false);
@@ -25,7 +28,7 @@ export function UpgradeRunControls(props: UpgradeSectionProps) {
     return () => { latest.current = null; };
   }, [props]);
 
-  const disabled = busy || pending;
+  const disabled = busy || pending || deferred;
   const canPause = (includeDirector ? (snapshot.caller.isOwner && run.allowedActions.pauseAll) : run.allowedActions.pause) && !disabled;
   const canResume = run.allowedActions.resume && run.pauseId !== null && !disabled;
   const titles = new Map<string, string>();
@@ -33,12 +36,12 @@ export function UpgradeRunControls(props: UpgradeSectionProps) {
     if (node.kind === "delegation") titles.set(JSON.stringify([node.ref.hostId, node.ref.id]), node.title);
   }
 
-  const submit = async (intent: UpgradeIntent, interrupt = false) => {
-    if (inFlight.current || busy) return;
+  // `projectId`: the project the owner acted on (a deferred pause is sent later, from a later render).
+  const submit = async (intent: UpgradeIntent, interrupt = false, projectId = snapshot.projectId) => {
+    if (inFlight.current || (latest.current?.busy ?? busy)) return;
     inFlight.current = true;
     setPending(true);
-    setFailed(false);
-    setArmed(false);
+    setFailed(null);
     try {
       if (interrupt && !await confirmDialog(
         t(includeDirector ? "delegations.upgrade.run.interruptAll" : "delegations.upgrade.run.interruptMembers"),
@@ -46,7 +49,7 @@ export function UpgradeRunControls(props: UpgradeSectionProps) {
         { ok: t("delegations.upgrade.run.confirmInterrupt"), cancel: t("delegations.upgrade.run.cancel") },
       )) return;
       const current = latest.current;
-      if (!current || current.busy || current.snapshot.projectId !== snapshot.projectId) return;
+      if (!current || current.busy || current.snapshot.projectId !== projectId) return;
       const control = current.snapshot.runControl;
       if (intent.kind === "pause" && (
         !(intent.scope === "all" ? current.snapshot.caller.isOwner && control.allowedActions.pauseAll : control.allowedActions.pause)
@@ -54,12 +57,32 @@ export function UpgradeRunControls(props: UpgradeSectionProps) {
       )) return;
       if (intent.kind === "resume" && (control.scope === "all" && !current.snapshot.caller.isOwner || !control.allowedActions.resume || control.epoch !== intent.expectedEpoch || control.pauseId !== intent.pauseId)) return;
       await current.onAction(intent);
-    } catch {
-      if (latest.current?.snapshot.projectId === snapshot.projectId) setFailed(true);
+    } catch (error) {
+      if (latest.current?.snapshot.projectId === projectId) setFailed(upgradeOutcomeOf(error));
     } finally {
       inFlight.current = false;
       if (latest.current) setPending(false);
     }
+  };
+  const submitNow = useRef(submit);
+  submitNow.current = submit;
+  // owner 2026-12-05 (「二次确认太过分」): 回合结束后暂停 on one click, 撤销 in the toast. Resuming needs the pause's id
+  // (known only once it exists), so nothing is sent until the toast goes; then it is rechecked like the dialog's
+  // interrupt (same project, epoch and permission — otherwise nothing is sent). This section gone by then (the page was
+  // left): its action route is gone too, so it says the pause was not made instead of pretending.
+  const pauseAfterTurn = () => {
+    if (!canPause) return;
+    const intent: UpgradeIntent = { kind: "pause", mode: "afterTurn", scope: includeDirector ? "all" : "members", expectedEpoch: run.epoch };
+    const projectId = snapshot.projectId;
+    setDeferred(true);
+    deferWithUndo(t("undoToast.pauseAfterTurn"), async () => {
+      // Nothing was sent: the section (and its action route) is gone.
+      if (!latest.current) return useApp.getState().notify(t("delegations.upgrade.run.failed"), "error");
+      setDeferred(false);
+      await submitNow.current(intent, false, projectId);
+    }, () => {
+      if (latest.current) setDeferred(false);
+    });
   };
 
   return (
@@ -73,18 +96,11 @@ export function UpgradeRunControls(props: UpgradeSectionProps) {
         <input type="checkbox" className={CHECK} checked={includeDirector} disabled={disabled || (!includeDirector && (!snapshot.caller.isOwner || !run.allowedActions.pauseAll))} onChange={(event) => {
           if (event.target.checked && (!snapshot.caller.isOwner || !run.allowedActions.pauseAll)) return;
           setDirectorChoice({ projectId: snapshot.projectId, checked: event.target.checked });
-          setArmed(false);
         }} />
         {t("delegations.upgrade.run.includeDirector")}
       </label>
       <div className="flex flex-wrap gap-2">
-        {/* Armed: the app's armed-confirm face (solid danger + countdown), not a restyled secondary button. */}
-        <button type="button" disabled={!canPause} className={armed ? `${ARMED_COUNTDOWN} ${DANGER_SOLID}` : btn()} onClick={() => {
-          if (!canPause) return;
-          if (!armed) { setArmed(true); return; }
-          void submit({ kind: "pause", mode: "afterTurn", scope: includeDirector ? "all" : "members", expectedEpoch: run.epoch });
-        }}>{t(armed ? "delegations.upgrade.run.confirmPause" : "delegations.upgrade.run.pause")}</button>
-        {armed ? <Button variant="ghost" onClick={() => setArmed(false)}>{t("delegations.upgrade.run.cancel")}</Button> : null}
+        <button type="button" disabled={!canPause} className={btn()} onClick={pauseAfterTurn}>{t("delegations.upgrade.run.pause")}</button>
         <Button danger disabled={!canPause} onClick={() => {
           if (canPause) void submit({ kind: "pause", mode: "interrupt", scope: includeDirector ? "all" : "members", expectedEpoch: run.epoch }, true);
         }}>{t("delegations.upgrade.run.interrupt")}</Button>
@@ -103,7 +119,7 @@ export function UpgradeRunControls(props: UpgradeSectionProps) {
           })}</ul>
         </div>
       ) : null}
-      {failed ? <p role="alert" className="text-meta text-danger">{t("delegations.upgrade.run.failed")}</p> : null}
+      {failed ? <p role="alert" className="text-meta text-danger">{t(failed === "refused" ? "delegations.upgrade.run.failed" : "delegations.upgrade.run.unconfirmed")}</p> : null}
     </section>
   );
 }

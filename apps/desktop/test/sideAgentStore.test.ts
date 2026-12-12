@@ -208,8 +208,8 @@ describe("side agent view: N live session feeds (docs/research/side-agent-view-2
     await settle();
     expect(calls("unsubscribe", "b2")).toHaveLength(1);
     expect(store.getState().views).toEqual({});
-    // Not a recently viewed agent: its view goes with the side page.
-    expect(store.getState().sessions[viewKey("local", "b2")]).toBeUndefined();
+    // Its feed closed, its copy kept in memory (owner 2026-12-10 「切回来立即显示」): showing it again draws it at once.
+    expect(store.getState().sessions[viewKey("local", "b2")]!.timeline.entries.has("m-b2")).toBe(true);
     // A second release is a no-op.
     release();
     expect(calls("unsubscribe", "b2")).toHaveLength(1);

@@ -7,16 +7,21 @@ import { SERVICES_REMOTE_ACCESS_FEATURE, SERVICES_EPHEMERAL_TTL_FEATURE, SERVICE
 import { api, apiFor } from "../bridge";
 import { translate, type MessageKey } from "../i18n";
 import { services } from "../modules/app";
-import { recentAgentOn, useApp } from "../store";
-import { windowShowing } from "./windowRoute";
-import { currentWindow } from "./windowScope";
+import { useApp } from "../store";
+import { intoZone, openInZoneEntry } from "./publicZone";
+import { updateLayout } from "./sideLayoutStore";
 import { confirmDialog, promptDialog, type MenuEntry } from "./contextMenu";
 import type { ReactNode } from "react";
 import { hostData } from "./hostScope";
 import { copyText } from "./menus";
 import { showShelfToast } from "./shelves";
+import { deferWithUndo } from "./undoToast";
 import { serviceAddressOf, serviceCopyEntries } from "./serviceAddress";
-import { sideShowsHost } from "./sideServices";
+import { sideRevealInstance, sideShowsHost } from "./sideServices";
+import { sideViewNow } from "./sideComponents";
+import { instanceVisible } from "./sideLayout";
+import { useSide } from "./sideLayoutStore";
+import { findServiceTab, isDeepPath, serviceOpenMode, serviceTabHooks, serviceTabUrl, setServiceOpenMode } from "./serviceTabReuse";
 import { SERVICE_COMPONENT } from "./sideKinds";
 import { refActionEntries } from "./refActions";
 import { claimProjectChoices, scopePatch, serviceMayManage, serviceScope } from "./projectServices";
@@ -36,58 +41,92 @@ const daemonOf = (hostId: string | undefined) => (!hostId || hostId === focusId(
  * tab starts an on-demand service and reaches a remote host's service too; openServiceTab), or with
  * `external` (the menu's 「在系统浏览器中打开」) in the system browser.
  */
-export async function openService(s: Pick<ServiceView, "slug"> & { runtime?: ServiceView["runtime"]; displayName?: string | null }, hostId = focusId(), path = "/", opts: { external?: boolean } = {}): Promise<void> {
+export async function openService(s: Pick<ServiceView, "slug"> & { runtime?: ServiceView["runtime"]; displayName?: string | null }, hostId = focusId(), path = "/", opts: { external?: boolean; newTab?: boolean } = {}): Promise<void> {
   // A background service has no page: it is shown on the 服务 page (lib/serviceWorker).
   if (isWorker(s as Pick<ServiceView, "runtime">) || isWorkerOn(hostId, s.slug)) return showWorker(s.slug);
   if (opts.external) return void (await openServiceExternal(s, hostId, path));
-  await openServiceTab(s, hostId, path);
+  await openServiceTab(s, hostId, path, { newTab: opts.newTab });
 }
 
 /**
  * Every default open of a service (服务 page, chat links, tray / desktop pins, ⌘K, reveals, service notifications; owner
- * 2026-11-28 「服务的打开方式又变成了默认系统浏览器」): the in-app tab, on its host's Shelf. While the Shelf shows another host
- * (所有主机 with another host's agent open) it switches there first — this machine's services too, not only remote ones
- * (since 8f5a1a03c only remote services did; this machine's went to the system browser silently). The system browser
- * only while the browser module is off, with a toast saying so; a remote host's never (systemBrowserOpens). Resolves
- * how it ended: "opened" (the tab, the 服务 page for a background service, or the owner moved on meanwhile: nothing
- * more to do), "system" (the system browser), "browser-off" (a remote host's with the module off), "failed" (a toast
- * said why).
+ * 2026-11-28 「服务的打开方式又变成了默认系统浏览器」): the in-app tab. Its own host's service while the Shelf shows that host
+ * opens as before (in the private zone). Another host's — 所有主机 with an agent of another host open, this machine's
+ * services too — opens in this window's 公共区 (owner 2026-12-05 「开服务偶尔还会被带到服务负责人那边去」): the selected
+ * agent stays, the tab keeps its own host. Until 12-05 the app first switched to an agent of that host (openOnItsHost,
+ * Director 2026-11-24); no open needs that any more — a service tab reaches its host through its own binding, so no
+ * entry keeps the switch. The system browser only while the browser module is off, with a toast saying so; a remote
+ * host's never (systemBrowserOpens). Resolves how it ended: "opened" (the tab, or the 服务 page for a background
+ * service), "system" (the system browser), "browser-off" (a remote host's with the module off), "failed" (a toast said
+ * why).
  */
 export type ServiceTabOutcome = "opened" | "system" | "browser-off" | "failed";
-export async function openServiceTab(s: Pick<ServiceView, "slug"> & { displayName?: string | null }, hostId = focusId(), path = "/"): Promise<ServiceTabOutcome> {
+export async function openServiceTab(s: Pick<ServiceView, "slug"> & { displayName?: string | null }, hostId = focusId(), path = "/", opts: { newTab?: boolean } = {}): Promise<ServiceTabOutcome> {
   if (isWorkerOn(hostId, s.slug)) {
     showWorker(s.slug);
     return "opened";
   }
-  const why = sideShowsHost(hostId) ? tabOpen(s.slug, hostId, path) : await openOnItsHost(s.slug, hostId, path);
-  if (why === "opened" || why === "moved") return "opened";
+  const why = tabOpen(s.slug, hostId, path, !!opts.newTab);
+  if (why === "opened") return "opened";
   // The browser module is off: this machine's service in the system browser, saying why; a remote host's never.
   if (why === "browser-off" && systemBrowserOpens(hostId)) {
     showShelfToast(translate("services.browserOff", { name: s.displayName || s.slug }));
     return (await openServiceExternal(s, hostId, path)) ? "system" : "failed";
   }
-  remoteServiceNotice(s, hostId, why);
+  remoteServiceNotice(s, hostId);
   return why === "browser-off" ? "browser-off" : "failed";
 }
 
-/** The in-app browser tab only (false = it cannot open: browser module off, another host's side). */
+/** The in-app tab only (false = it cannot open: the browser module is off, or the open failed). */
 export function openInApp(slug: string, hostId: string, path: string): boolean {
   return tabOpen(slug, hostId, path) === "opened";
 }
 
 /** The in-app browser tab: "opened", "browser-off" (its component is unavailable: the module is off or lacks a
- *  capability), or "no-tab" (another host's side, or the open failed otherwise). */
-function tabOpen(slug: string, hostId: string, path: string): "opened" | "browser-off" | "no-tab" {
-  // The right side shows the open agent's host only: another host's tab would open out of view.
-  if (!sideShowsHost(hostId)) return "no-tab";
+ *  capability), or "no-tab" (the open failed otherwise). Another host's than the Shelf shows: in the 公共区, where a
+ *  host-bound tab shows whichever agent is open, without taking the focus from the conversation (owner 2026-12-05). */
+function tabOpen(slug: string, hostId: string, path: string, newTab = false): "opened" | "browser-off" | "no-tab" {
+  const own = sideShowsHost(hostId);
   try {
-    const url = `cutex:service/${slug}${path.startsWith("/") ? path : `/${path}`}`;
-    const r = services.side.open(SERVICE_COMPONENT, { url }, { binding: { kind: "host", hostId }, reveal: true, focus: true });
-    if (r.status === "opened") return "opened";
+    // One tab per service (owner 2026-12-09, lib/serviceTabReuse): its tab in this window, shown where it is.
+    if (!newTab && reuseTab(slug, hostId, path, own)) return "opened";
+    const url = serviceTabUrl(slug, path);
+    const r = services.side.open(SERVICE_COMPONENT, { url }, { binding: { kind: "host", hostId }, reveal: true, focus: own });
+    if (r.status === "opened") {
+      if (!own && r.where === "card" && r.instanceId) {
+        const id = r.instanceId;
+        updateLayout((l) => intoZone(l, id, Date.now()));
+      }
+      return "opened";
+    }
     return r.status === "unavailable" && ["module-off", "capability", "unknown-kind"].includes(r.reason) ? "browser-off" : "no-tab";
   } catch {
     return "no-tab";
   }
+}
+
+/**
+ * Shows the service's tab this window already has (private zone first, then the 公共区; lib/serviceTabReuse), in place:
+ * a deep link (a path) goes there in that tab, a plain open leaves the page where it is. False: none to reuse (打开方式
+ * 「每次新开」, none open here, or only one an agent opened or holds), or it could not be shown — a new tab opens.
+ */
+function reuseTab(slug: string, hostId: string, path: string, own: boolean): boolean {
+  if (serviceOpenMode(hostId, slug) === "new") return false;
+  const layout = useSide.getState().layout;
+  const hooks = serviceTabHooks();
+  let id: string | null;
+  try {
+    // The view context only when a candidate needs it (most opens have no tab of the service).
+    let ctx: ReturnType<typeof sideViewNow> | null = null;
+    id = findServiceTab(layout, slug, hostId, (i) => instanceVisible(layout, i, (ctx ??= sideViewNow())), (host, key) => hooks?.heldByAgent(host, key) ?? false);
+  } catch {
+    id = null; // the lookup failed: a new tab, as before reuse
+  }
+  if (!id) return false;
+  const tabKey = (layout.instances[id]?.state as { tabKey?: unknown } | null)?.tabKey;
+  if (sideRevealInstance(id, own).status !== "revealed") return false;
+  if (isDeepPath(path) && typeof tabKey === "string") hooks?.navigate(hostId, tabKey, serviceTabUrl(slug, path));
+  return true;
 }
 
 /**
@@ -101,8 +140,8 @@ export const systemBrowserOpens = (hostId: string): boolean => hostId === LOCAL_
 
 /**
  * The system browser (starts an on-demand service first), for this machine's services: the loopback URL. A remote
- * host's service never goes there: it opens in the app on its own host's Shelf (openOnItsHost), or a notice says why
- * not (remoteServiceNotice). Resolves true when it opened.
+ * host's service never goes there: the menu item is greyed; anything else asking gets the in-app tab (in the 公共区
+ * when the Shelf shows another host), or a notice says why not (remoteServiceNotice). Resolves true when it opened.
  */
 export async function openServiceExternal(s: Pick<ServiceView, "slug"> & { displayName?: string | null }, hostId = focusId(), path = "/"): Promise<boolean> {
   if (isWorkerOn(hostId, s.slug)) {
@@ -110,10 +149,8 @@ export async function openServiceExternal(s: Pick<ServiceView, "slug"> & { displ
     return true;
   }
   if (!systemBrowserOpens(hostId)) {
-    const why = sideShowsHost(hostId) ? undefined : await openOnItsHost(s.slug, hostId, path);
-    if (why === "opened") return true;
-    // The owner went elsewhere meanwhile: nothing more (no toast about what they left).
-    if (why !== "moved") remoteServiceNotice(s, hostId, why);
+    if (tabOpen(s.slug, hostId, path) === "opened") return true;
+    remoteServiceNotice(s, hostId);
     return false;
   }
   const r = await daemonOf(hostId).openService(s.slug);
@@ -122,100 +159,14 @@ export async function openServiceExternal(s: Pick<ServiceView, "slug"> & { displ
   return true;
 }
 
-/**
- * The agents that may bring `hostId`'s Shelf into view: listed now as active, shown (not hidden), not archived. Empty
- * when the host is not connected or lists none.
- */
-function shelfCandidates(hostId: string) {
-  const active = hostData(useApp.getState(), hostId)?.sidebar?.active ?? [];
-  // Not one shown in another window's column: switching to it would mean going to that window (one copy per agent).
-  const here = currentWindow();
-  const elsewhere = (id: string) => {
-    const w = windowShowing(hostId, id);
-    return w !== null && w !== here;
-  };
-  return active.filter((a) => a.visible !== false && !a.retiredAt && (a.archiveKind === undefined || a.archiveKind === "active") && !elsewhere(a.cutexSessionId));
-}
-
-/**
- * The agent whose conversation brings `hostId`'s Shelf into view: the one of that host the owner viewed last while it is
- * still a candidate (shelfCandidates; cross-review 2026-11-24: hidden / archived / gone since is skipped), else the
- * most recently active candidate. null = none.
- */
-export function shelfAgentFor(hostId: string): string | null {
-  const candidates = shelfCandidates(hostId);
-  const recent = recentAgentOn(hostId);
-  if (recent && candidates.some((a) => a.cutexSessionId === recent)) return recent;
-  const at = (a: (typeof candidates)[number]) => Date.parse(a.lastActivityAt ?? "") || 0;
-  return [...candidates].sort((x, y) => at(y) - at(x))[0]?.cutexSessionId ?? null;
-}
-
-/** How long the Shelf may take to reach the service's host (its agent's selection, not its history). */
-export const SHELF_SWITCH_MS = 4000;
-
-/**
- * "opened"; "no-agent" (no candidate to open); "not-switched" (the Shelf did not reach the host in time: the agent
- * opened in another window, or the open failed); "moved" (the owner went elsewhere meanwhile: nothing more is done);
- * "no-tab" (reached, but the tab could not open); "browser-off" (reached, but the browser module is off).
- */
-export type OpenOnHostOutcome = "opened" | "no-agent" | "not-switched" | "moved" | "no-tab" | "browser-off";
-
-/**
- * A remote host's service while the Shelf shows another host (Director 2026-11-24, auto-switch): the Shelf follows the
- * open agent's host (lib/sideServices sideShowsHost), so that host's agent is opened (shelfAgentFor) — without marking
- * it read (the owner did not read it; `keepUnread`) — and the service opens in the in-app tab there as soon as the
- * Shelf shows that host: not after the agent's history has loaded (cross-review: a stalled history load never opened
- * it), at most SHELF_SWITCH_MS, and never once the owner has gone elsewhere (no late open in another context).
- */
-export async function openOnItsHost(slug: string, hostId: string, path: string): Promise<OpenOnHostOutcome> {
-  const agent = shelfAgentFor(hostId);
-  if (!agent) return "no-agent";
-  const start = useApp.getState();
-  const was = { id: start.selectedId, host: start.selectedHost };
-  // Given up (moved / late): the open is cancelled too, so a selection still on its way (the host's scope coming in,
-  // store openAgent → inAllDevices) is never made after it (cross-review 2026-11-24).
-  const cancel = new AbortController();
-  const reached = await new Promise<"reached" | "moved" | "late">((resolve) => {
-    let done = false;
-    let unsubscribe = () => {};
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const finish = (r: "reached" | "moved" | "late") => {
-      if (done) return;
-      done = true;
-      if (r !== "reached") cancel.abort();
-      unsubscribe();
-      if (timer) clearTimeout(timer);
-      resolve(r);
-    };
-    let conversation = false;
-    const check = (s: ReturnType<typeof useApp.getState>) => {
-      if (s.selectedId === agent && s.selectedHost === hostId && sideShowsHost(hostId)) return finish("reached");
-      // Another agent selected than before and than ours, or the conversation left after our open showed it.
-      if (s.selectedId !== was.id && s.selectedId !== agent) return finish("moved");
-      if (s.view.kind === "conversation") conversation = true;
-      else if (conversation) finish("moved");
-    };
-    unsubscribe = useApp.subscribe(check);
-    timer = setTimeout(() => finish("late"), SHELF_SWITCH_MS);
-    void useApp.getState().openAgent(agent, hostId, { keepUnread: true, signal: cancel.signal }).catch(() => {});
-    check(useApp.getState());
-  });
-  if (reached === "moved") return "moved";
-  if (reached === "late") return "not-switched";
-  return tabOpen(slug, hostId, path);
-}
-
-/**
- * A remote host's service that the in-app tab could not open: no agent of its host to show its Shelf (not connected,
- * or none), the switch did not happen in this window, or the browser module is off.
- */
-export function remoteServiceNotice(s: Pick<ServiceView, "slug"> & { displayName?: string | null }, hostId: string, why?: OpenOnHostOutcome): void {
+/** A service that the in-app tab could not open (the browser module is off, or the open failed). */
+export function remoteServiceNotice(s: Pick<ServiceView, "slug"> & { displayName?: string | null }, hostId: string): void {
   const name = s.displayName || s.slug;
   const host = useApp.getState().hosts?.hosts.find((h) => h.id === hostId)?.label ?? hostId;
-  const key: MessageKey = why === "not-switched" ? "services.remote.notSwitched" : why === "no-tab" || why === "browser-off" || sideShowsHost(hostId) ? "services.remote.needsBrowser" : "services.remote.otherHost";
+
   // The window-wide toast (components/side/ShelfToast, in every window): the composer notice shows only beside an open
   // conversation, so on the home page / the 服务 page the click would look dead (cross-review 2026-11-23).
-  showShelfToast(translate(key, { name, host }));
+  showShelfToast(translate("services.remote.needsBrowser", { name, host }));
 }
 
 export function serviceMenu(s: ServiceView, t: T, onError: (e: string) => void, toggleLogs?: () => void, hostId?: string, toggleOrganize?: () => void, organization: MenuEntry[] = [], ownerFlyout?: ReactNode): MenuEntry[] {
@@ -248,11 +199,24 @@ export function serviceMenu(s: ServiceView, t: T, onError: (e: string) => void, 
   return [
     ...(worker ? controls : []),
     worker && controls.some(Boolean) && "separator",
+    // 公共区 (owner 2026-12-05): first, the service page in the 公共区.
+    !worker && !s.archived && openInZoneEntry(() => openService(s, hostId).catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)))),
     !worker && !s.archived && { label: t("services.open"), onSelect: () => run(() => openService(s, hostId)) },
     !worker && !s.archived && {
       label: t("services.openExternal"),
       ...(systemBrowserOpens(hostId ?? focusId()) ? {} : { disabled: true, title: t("services.remote.noSystemBrowser") }),
       onSelect: () => run(() => openService(s, hostId, "/", { external: true })),
+    },
+    // One tab per service (owner 2026-12-09, lib/serviceTabReuse): a new tab whatever 打开方式 says, and the setting itself.
+    !worker && !s.archived && { label: t("services.openNewTab"), onSelect: () => run(() => openService(s, hostId, "/", { newTab: true })) },
+    !worker && !s.archived && {
+      label: t("services.openMode"), onSelect: () => {},
+      submenu: (["reuse", "new"] as const).map((mode) => ({
+        label: t(mode === "reuse" ? "services.openMode.reuse" : "services.openMode.new"),
+        checked: serviceOpenMode(hostId ?? focusId(), s.slug) === mode,
+        info: t("services.openMode.hint"),
+        onSelect: () => setServiceOpenMode(hostId ?? focusId(), s.slug, mode),
+      })),
     },
     // The loopback address, not cutex's `url` (the daemon machine's name); another host's is labelled as its own (lib/serviceAddress).
     ...(!s.archived ? serviceCopyEntries(serviceAddressOf(s, hostId ?? focusId(), useApp.getState().hosts?.hosts.find((h) => h.id === (hostId ?? focusId()))), t, copyText) : []),
@@ -345,21 +309,24 @@ export function serviceMenu(s: ServiceView, t: T, onError: (e: string) => void, 
     // The modules' `ref.action` items for the service (§19.8; e.g. 固定到主页 / 取消固定).
     ...refActionEntries({ hostId: hostId ?? focusId(), kind: "service", key: s.slug, title: (s.displayName || s.slug).slice(0, 200), params: {} }, true),
     manage && "separator",
-    // Confirm by risk: a stopped, disposable registration arms in place (「移除登记」); a running or persistent one keeps
-    // the dialog. The record is read again at the click: one that started or was kept since gets the dialog.
+    // Confirm by risk: a stopped, disposable registration goes on one click with 撤销 (「移除登记」, owner 2026-12-05:
+    // 「二次确认太过分」); a running or persistent one keeps the dialog. The record is read again at the click: one that
+    // started or was kept since gets the dialog.
     manage && {
       label: t(serviceDeleteLevel(s) === "armed" ? "services.removeRegistration" : "services.delete"),
       danger: true,
-      ...(serviceDeleteLevel(s) === "armed" ? { armed: t("services.removeRegistrationArmed", { name: s.displayName || s.slug }), info: t("services.removeRegistrationHint") } : {}),
+      ...(serviceDeleteLevel(s) === "armed" ? { info: t("services.removeRegistrationHint") } : {}),
       onSelect: () =>
         void (async () => {
           const fresh = currentService(s, hostId);
           const now = fresh ?? s;
-          // Not in the host's list (another view's record, or gone): the dialog, never the armed shortcut.
+          // Not in the host's list (another view's record, or gone): the dialog, never the one-click removal.
           if (!fresh || serviceDeleteLevel(now) === "dialog" || serviceDeleteLevel(s) === "dialog") {
             if (!(await confirmDialog(t("services.deleteConfirm", { name: now.displayName || now.slug }), true))) return;
+            run(() => api.deleteService(now.slug));
+            return;
           }
-          run(() => api.deleteService(now.slug));
+          removeRegistration(fresh, hostId ?? focusId(), onError);
         })(),
     },
   ];
@@ -399,6 +366,44 @@ function serviceStopped(s: ServiceView): boolean {
  */
 export function serviceDeleteLevel(s: ServiceView): "armed" | "dialog" {
   return s.lifetime === "ephemeral" && !s.pinned && serviceStopped(s) ? "armed" : "dialog";
+}
+
+/** This window's copy of a host's service list, changed in place (an optimistic hide; the next read replaces it). */
+function setHostServices(hostId: string, update: (list: ServiceView[]) => ServiceView[]): void {
+  const state = useApp.getState();
+  if (hostId === focusId()) {
+    if (state.services) useApp.setState({ services: update(state.services) });
+    return;
+  }
+  const slice = state.byHost[hostId];
+  if (slice?.services) useApp.setState({ byHost: { ...state.byHost, [hostId]: { ...slice, services: update(slice.services) } } });
+}
+
+/**
+ * 移除登记 of a stopped, disposable registration: the row goes at once and the deletion is sent when the toast goes (a
+ * registration cannot be written back exactly — re-registering needs what the agent registered); 撤销 sends nothing and
+ * shows the row again. At the toast's end the registration is read again: gone already → nothing; another registration
+ * under the slug, or one that started or was kept meanwhile → nothing is deleted (the row comes back as it is now).
+ */
+function removeRegistration(s: ServiceView, hostId: string, onError: (e: string) => void): void {
+  const daemon = daemonOf(hostId);
+  const restore = () => {
+    setHostServices(hostId, (list) => (list.some((x) => x.slug === s.slug) ? list : [...list, s]));
+    void useApp.getState().refreshServices(hostId).catch(() => {});
+  };
+  setHostServices(hostId, (list) => list.filter((x) => x.slug !== s.slug));
+  deferWithUndo(translate("undoToast.removed", { name: s.displayName || s.slug }), async () => {
+    try {
+      const now = (await daemon.services()).services.find((x) => x.slug === s.slug);
+      if (!now) return;
+      // Not what was removed any more: it stays (the row comes back as it is now); deleting it needs the dialog.
+      if (now.createdAt !== s.createdAt || serviceDeleteLevel(now) === "dialog") return restore();
+      await daemon.deleteService(now.slug);
+    } catch (e) {
+      restore();
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  }, restore);
 }
 
 /** The host's current record of `s` (null: not in the host's service list now). */
@@ -458,6 +463,8 @@ export function groupServices(services: readonly ServiceView[], projects: readon
  */
 export function serviceHealthHint(s: Pick<ServiceView, "runtime" | "health">): MessageKey | null {
   if (s.health !== "reachable") return null;
+  // A static page: no process, cutex serves its files (it is 「可访问」, not 「运行中」).
+  if (s.runtime === "static") return "services.state.available.hint";
   return s.runtime === "worker" ? "services.health.reachable.workerTip" : "services.health.reachable.webTip";
 }
 

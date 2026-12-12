@@ -151,7 +151,6 @@ describe("presets", () => {
 
   it("declares the hard dependencies the study found", () => {
     const req = (id: string) => [...MODULES, ...packOnly.map((p) => p.def)].find((m) => m.id === id)?.requires?.modules ?? [];
-    expect(req("claude-science")).toEqual(["browser"]);
     expect(req("whatsapp")).toEqual(["browser"]);
     expect(req("nci")).toEqual(["jobs"]);
     expect(req("world-clock")).toEqual(["home"]);

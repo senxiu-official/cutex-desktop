@@ -1,5 +1,6 @@
 // The project page's pages (project page v2, owner 2026-12-03 — B1): 概览 · 成员 · 委托 · 成果 · 服务 · 记忆 · 设置, then
-// any other module's `project.tab` item, then any `project.page` item (v1.35, public). Pure data and helpers, shared by the page (modules/projects: its title bar
+// any other module's `project.tab` item, then any `project.page` item (v1.35, public). A built-in tab may sit before a
+// fixed page (setProjectTabBefore: 概览 · 成员 · 议程 · 委托 …, owner 2026-12-12). Pure data and helpers, shared by the page (modules/projects: its title bar
 // and pages/registry, which adds the components) and the project menus (lib/projectMenus). Older links — the tabs and
 // 视图 / 管理 / 协作 segments of 2026-12-02, and module tabs that are now a part of a page — land through `landing`.
 import type { LucideIcon } from "lucide-react";
@@ -42,6 +43,8 @@ const LANDS: Readonly<Record<string, { page: ProjectPageId; focus?: string }>> =
   "delegation-tree": { page: "delegations" },
   "delegation-members": { page: "members" },
   "delegation-review": { page: "settings", focus: "delegation-review" },
+  // 项目议程's switch (module agenda, §34): a part of 设置.
+  "agenda-settings": { page: "settings", focus: "agenda-settings" },
   "assistant-requests": { page: "delegations", focus: "requests" },
   collab: { page: "settings", focus: "collab" },
   users: { page: "settings", focus: "users" },
@@ -61,12 +64,22 @@ export function landing(tab: string | null | undefined, focus?: string | null): 
   return { page: tab, focus: focus ?? null };
 }
 
+// App-internal (built-in modules only, not the public contract; as lib/projectAddonsView setOverviewCardLead): a
+// built-in module's tab placed before a fixed page instead of after them all — 议程 before 委托 (owner 2026-12-12).
+// Registered once, at module load. Any other module tab (and every `project.page` item) still follows the fixed pages.
+const tabBefore = new Map<string, ProjectPageId>();
+/** Places built-in module tab `tab` before the fixed page `before` in the project page's title bar and menus. */
+export function setProjectTabBefore(tab: string, before: ProjectPageId): void {
+  tabBefore.set(tab, before);
+}
+
 /** One tab of the title bar: a fixed page, another module's `project.tab` item, or a `project.page` item. */
 export type ProjectPageTab = { kind: "page"; meta: ProjectPageMeta } | { kind: "module"; slot: ProjectTabSlot } | { kind: "addon"; entry: ProjectPageEntry };
 
 /**
  * The tabs a host offers: the fixed pages (成果 / 服务 only where their module tab is), the other module tabs, then the
- * `project.page` items (already filtered for the host) by order. A page reusing a fixed page, an old-link name or any
+ * `project.page` items (already filtered for the host) by order. A built-in tab placed with setProjectTabBefore goes right
+ * before its fixed page (several there keep their order); when that page is not offered, with the other module tabs. A page reusing a fixed page, an old-link name or any
  * tab name, or an earlier item's page, is dropped.
  */
 export function projectPageTabs(moduleTabs: readonly ProjectTabSlot[], pages: readonly ProjectPageEntry[] = []): ProjectPageTab[] {
@@ -75,14 +88,26 @@ export function projectPageTabs(moduleTabs: readonly ProjectTabSlot[], pages: re
   const addons = [...pages]
     .sort((a, b) => a.item.order - b.item.order || a.item.id.localeCompare(b.item.id))
     .filter((e) => (!e.item.page || taken.has(e.item.page) ? false : (taken.add(e.item.page), true)));
+  const fixed = PROJECT_PAGE_META.filter((p) => !p.moduleTab || offered.has(p.moduleTab));
+  const shownIds = new Set<string>(fixed.map((p) => p.id));
+  const modules = moduleTabs.filter((x) => x.entry && !FOLDED_TABS.has(x.tab));
+  const placed = (x: ProjectTabSlot) => { const before = tabBefore.get(x.tab); return before && shownIds.has(before) ? before : null; };
   return [
-    ...PROJECT_PAGE_META.filter((p) => !p.moduleTab || offered.has(p.moduleTab)).map((meta): ProjectPageTab => ({ kind: "page", meta })),
-    ...moduleTabs.filter((x) => x.entry && !FOLDED_TABS.has(x.tab)).map((slot): ProjectPageTab => ({ kind: "module", slot })),
+    ...fixed.flatMap((meta): ProjectPageTab[] => [
+      ...modules.filter((x) => placed(x) === meta.id).map((slot): ProjectPageTab => ({ kind: "module", slot })),
+      { kind: "page", meta },
+    ]),
+    ...modules.filter((x) => placed(x) === null).map((slot): ProjectPageTab => ({ kind: "module", slot })),
     ...addons.map((entry): ProjectPageTab => ({ kind: "addon", entry })),
   ];
 }
 
 export const tabId = (t: ProjectPageTab): string => (t.kind === "page" ? t.meta.id : t.kind === "module" ? t.slot.tab : t.entry.item.page);
 export const tabTitleKey = (t: ProjectPageTab): MessageKey => (t.kind === "page" ? t.meta.titleKey : t.kind === "module" ? t.slot.titleKey : t.entry.item.titleKey);
-/** The tab's icon, if it has one (a `project.tab` item has none). */
-export const tabIcon = (t: ProjectPageTab): Icon | undefined => (t.kind === "page" ? t.meta.icon : t.kind === "addon" ? t.entry.item.icon : undefined);
+/** The tab's icon, if it has one (a `project.tab` item only when it gives one). */
+export const tabIcon = (t: ProjectPageTab): Icon | undefined => (t.kind === "page" ? t.meta.icon : t.kind === "addon" ? t.entry.item.icon : t.slot.entry?.item.icon);
+
+/** The project has no folder (`workspace_root` null or empty from the host; absent = an older host, unknown): 设置 needs an action. */
+export function projectNeedsFolder(project: { workspace_root?: string | null }): boolean {
+  return project.workspace_root !== undefined && !project.workspace_root;
+}

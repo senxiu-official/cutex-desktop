@@ -31,6 +31,7 @@ import { CutexApiError } from "@cutex-desktop/cutex-client";
 import { DaemonService } from "../src/main/daemon";
 import { parseQueueSteerError, queueSteerErrorKind } from "../src/shared/queueSteer";
 import { QUEUE_STEER_FEATURE, queueSteerNotice, queueSteerRaw } from "../src/renderer/src/lib/queueSteer";
+import { translate } from "../src/renderer/src/i18n";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
 import { en } from "../src/renderer/src/i18n/en";
 import * as diagnostic from "../src/main/errorLog";
@@ -151,7 +152,7 @@ describe("queuePromote with queue-steer", () => {
     await expect(service.queuePromote("s1", "q1", 2, true, join)).rejects.toThrow("queue_steer_refused:ownerRequired");
     expect(c.queueRemove).not.toHaveBeenCalled();
     expect(c.submitInput).not.toHaveBeenCalled();
-    expect(queueSteerNotice("queue_steer_refused:ownerRequired", zh)).toBe("只有主机所有者可以加入此委托");
+    expect(queueSteerNotice("queue_steer_refused:ownerRequired", translate)).toBe("只有主机的主人可以执行此操作。");
   });
 
   it("uses the atomic steer (ifIdle start) and maps its reply to QueuePromoteResult", async () => {
@@ -195,6 +196,9 @@ describe("queuePromote with queue-steer", () => {
     const other = refusal("persistence_failed");
     c.queueSteer.mockRejectedValueOnce(other);
     await expect(service.queuePromote("s1", "q1", 2, true)).rejects.toThrow("queue_steer_refused:unrecognized persistence_failed: kept");
+    // An unknown steer reason travels with the answer so the line can name it (bugs §16).
+    c.queueSteer.mockRejectedValueOnce(refusal("steer_unavailable", { reason: "somethingNew" }));
+    await expect(service.queuePromote("s1", "q1", 2, true)).rejects.toThrow("queue_steer_refused:unrecognized steer_unavailable: kept (reason: somethingNew)");
     // The atomic route validates the revision; no preliminary list decides it.
     c.queueSteer.mockRejectedValueOnce(refusal("revision_conflict"));
     await expect(service.queuePromote("s1", "q1", 1, true)).rejects.toThrow("queue_steer_refused:changed");
@@ -235,6 +239,12 @@ describe("queue-steer notices", () => {
     expect(queueSteerErrorKind("session_offline", {})).toBe("sessionOffline");
     expect(queueSteerErrorKind("queue_input_already_submitted", {})).toBe("gone");
     expect(queueSteerErrorKind("persistence_failed", {})).toBe("unrecognized");
+  });
+
+  it("an unrecognized answer names the host's code on the line (bugs §16)", () => {
+    expect(queueSteerNotice("queue_steer_refused:unrecognized persistence_failed: kept", zh)).toBe("发送状态未识别（persistence_failed），正在确认发送结果。");
+    expect(queueSteerNotice("queue_steer_refused:unrecognized steer_unavailable: kept (reason: somethingNew)", zh)).toBe("发送状态未识别（steer_unavailable:somethingNew），正在确认发送结果。");
+    expect(queueSteerNotice("queue_steer_refused:unrecognized", zh)).toBe("发送状态未识别，正在确认发送结果。");
   });
 
   it("reads the message after Electron's IPC wrapping and maps it to readable text", () => {
@@ -291,5 +301,21 @@ describe("image-input-steering (r264): queue-steer receipt, ifIdle fail, image r
     expect(queueSteerNotice("queue_steer_refused:runtimeNoSteer", zh, { images: true, imageSteering: "pathText" })).toBe(zh("queue.steer.runtimeNoSteer"));
     expect(queueSteerNotice("queue_steer_refused:runtimeNoSteer", zh, { images: true, imageSteering: null })).toBe(zh("queue.steer.runtimeNoSteer"));
     expect(queueSteerNotice("queue_steer_refused:runtimeNoSteer", zh)).toBe("这个运行时只在回合之间接收新消息：已留在队列，本回合结束后发送");
+  });
+});
+
+// Owner 2026-12-10: 「主机暂时无法保存发送记录；请稍后重试」 for an answer the host marked not retryable.
+describe("not retryable refusals", () => {
+  it("attachment_message_conflict and retryable: false say what happened and how to recover, with the code", async () => {
+    const shared = await import("../src/shared/queueSteer");
+    const { queueSteerNotice } = await import("../src/renderer/src/lib/queueSteer");
+    const t = (key: string, vars?: Record<string, unknown>) => (vars ? `${key}${JSON.stringify(vars)}` : key);
+    expect(shared.queueSteerErrorKind("attachment_message_conflict", {})).toBe("attachmentConflict");
+    expect(shared.queueSteerShownKind("persistenceUnavailable", false)).toBe("notRetryable");
+    expect(shared.queueSteerShownKind("persistenceUnavailable", true)).toBe("persistenceUnavailable");
+    expect(shared.queueSteerShownKind("delegationTurn", false)).toBe("delegationTurn");
+    expect(shared.queueSteerShownKind(null, false)).toBeNull();
+    expect(queueSteerNotice(shared.queueSteerErrorMessage("attachmentConflict", "attachment_message_conflict"), t as never)).toBe('queue.steer.attachmentConflict{"code":"attachment_message_conflict"}');
+    expect(queueSteerNotice(shared.queueSteerErrorMessage("notRetryable", "event_persistence_unavailable"), t as never)).toBe('queue.steer.notRetryable{"code":"event_persistence_unavailable"}');
   });
 });

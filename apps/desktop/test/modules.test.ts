@@ -52,7 +52,7 @@ async function gated(features: readonly string[] | null) {
 const MOCK_REMOTE = ["management-client-tokens", "session-attachments", "fs-dir-browse"];
 
 /** The side components' derived pane kinds (v1.17, §24.4): id, single / multi, binding (agent / workspace / follow → follow, host → host). */
-const SIDE_KINDS = ["artifacts.library single follow", "artifacts.view multi host", "bookmarks.list single host", "browser.history single host", "browser.service multi host", "browser.tab multi host", "conversation.agentView single follow", "conversation.projection multi follow", "conversation.turnPeek multi host", "delegations.detail multi host", "diff.view multi follow", "notes.list single host", "notes.note multi host", "remote-copies.list single host", "side-chat.chat single follow", "status:alarms.status single follow", "status:background-terminals.status single follow", "status:delegations.status single follow", "status:goal.status single follow", "status:jobs.status single follow", "status:plan.status single follow", "status:subagents.status single follow", "subagents.thread multi follow", "terminal.pty multi follow", "workspace.changes single follow", "workspace.files single follow", "workspace.preview multi follow"];
+const SIDE_KINDS = ["artifacts.library single follow", "artifacts.view multi host", "bookmarks.list single host", "browser.history single host", "browser.service multi host", "browser.site multi host", "browser.tab multi host", "conversation.agentView single follow", "conversation.projection multi follow", "conversation.turnPeek multi host", "delegations.detail multi host", "diff.view multi follow", "notes.list single host", "notes.note multi host", "remote-copies.list single host", "side-chat.chat single follow", "status:alarms.status single follow", "status:background-terminals.status single follow", "status:delegations.status single follow", "status:goal.status single follow", "status:jobs.status single follow", "status:plan.status single follow", "status:subagents.status single follow", "subagents.thread multi follow", "terminal.pty multi follow", "workspace.changes single follow", "workspace.files single follow", "workspace.preview multi follow"];
 /** The page kinds the mock install derives (`page:<main.page id>`, pages without an Aside). */
 /** v1.21: the page kinds as Shelf components: id, singleton, host, page group, title (the sidebar entry's), persist. */
 const PAGE_SIDE = [
@@ -64,11 +64,12 @@ const PAGE_SIDE = [
   "page:personal-assistants.page singleton host page:personal-assistants.page personal-assistants.nav false",
   "page:projects.page singleton host page:projects.page projects.nav true",
   "page:quick-chats.draft singleton host page:quick-chats.draft quick-chats.nav false",
+  "page:services.manage singleton host page:services.manage services.nav false",
   "page:services.page singleton host page:services.page services.nav false",
-  "page:session-search.page singleton host page:session-search.page pane.page false",
+  "page:session-search.page singleton host page:session-search.page session-search.title true",
   "page:start.page singleton host page:start.page pane.page false",
 ];
-const PAGE_KINDS = ["page:agent-config.newAgent", "page:approvals.page", "page:delegations.page", "page:delegations.treePage", "page:jobs.page", "page:personal-assistants.page", "page:projects.page", "page:quick-chats.draft", "page:services.page", "page:session-search.page", "page:start.page"];
+const PAGE_KINDS = ["page:agent-config.newAgent", "page:approvals.page", "page:delegations.page", "page:delegations.treePage", "page:jobs.page", "page:personal-assistants.page", "page:projects.page", "page:quick-chats.draft", "page:services.manage", "page:services.page", "page:session-search.page", "page:start.page"];
 
 describe("module registry", () => {
   it("ids are valid and unique; dependencies exist and have no cycle; every module activates", async () => {
@@ -160,17 +161,18 @@ describe("module registry", () => {
     expect(new Set(schemas).size).toBe(schemas.length);
     const current = await gated([...MOCK_REMOTE, ...MOCK_BASE_FEATURES, ...MOCK_NEW_FEATURES]);
     // personal-assistants (its capability): the request bubble in the Director conversation and the update line in the assistant one (order 150).
-    expect(current.host.snapshot("timeline.received").map((e) => e.item.id)).toEqual(["task-service.received", "personal-assistants.requestNotice", "personal-assistants.requestUpdate", "conversation.delegationAsk", "conversation.delegationResults"]);
+    // jobs (Job Service): the job-completion line from cutex's structured view (order 100, before task-service by module order).
+    expect(current.host.snapshot("timeline.received").map((e) => e.item.id)).toEqual(["jobs.completion", "task-service.received", "personal-assistants.requestNotice", "personal-assistants.requestUpdate", "conversation.delegationAsk", "conversation.delegationResults"]);
     // v1.7: the artifact publish card (order 150) needs cutex `artifacts` (a new feature).
     // claude-safety-grants (a new feature): the owner's decision under a declined tool row (order 400).
     // owner-approvals (a new feature): the approval line under a cutex call that answered approval_required (order 350).
     // personal-assistants (its capability): a request the assistant drafted is its card in the conversation (order 90).
-    expect(current.host.snapshot("timeline.tool").map((e) => e.item.id)).toEqual(["personal-assistants.requestTool", "personal-assistants.projectAction", "delegations.tool", "browser.tool", "artifacts.tool", "bookmarks.pinTool", "task-service.tool", "conversation.agentTools", "subagents.tool", "subagents.claudeAgent", "approvals.tool", "safety-grants.tool", "projects.memoryEdit", "conversation.standardTools", "conversation.webTools", "conversation.fileChange"]);
+    expect(current.host.snapshot("timeline.tool").map((e) => e.item.id)).toEqual(["personal-assistants.requestTool", "personal-assistants.projectAction", "personal-assistants.directorRespond", "delegations.tool", "browser.tool", "artifacts.tool", "bookmarks.pinTool", "task-service.tool", "conversation.agentTools", "subagents.tool", "subagents.claudeAgent", "approvals.tool", "safety-grants.tool", "projects.memoryEdit", "projects.memoryRead", "conversation.standardTools", "conversation.webTools", "conversation.claudeTools", "conversation.fileChange"]);
     for (const features of [[...MOCK_REMOTE, ...MOCK_BASE_FEATURES], null]) {
       const { host } = await gated(features);
       // Delegation ASK / results render by schema regardless of agent-asks (baseline, O6).
       expect(host.snapshot("timeline.received").map((e) => e.item.id)).toEqual(["task-service.received", "conversation.delegationAsk", "conversation.delegationResults"]);
-      expect(host.snapshot("timeline.tool").map((e) => e.item.id)).toEqual(["browser.tool", "task-service.tool", "conversation.agentTools", "subagents.tool", "subagents.claudeAgent", "projects.memoryEdit", "conversation.standardTools", "conversation.webTools", "conversation.fileChange"]);
+      expect(host.snapshot("timeline.tool").map((e) => e.item.id)).toEqual(["browser.tool", "task-service.tool", "conversation.agentTools", "subagents.tool", "subagents.claudeAgent", "projects.memoryEdit", "projects.memoryRead", "conversation.standardTools", "conversation.webTools", "conversation.claudeTools", "conversation.fileChange"]);
     }
     await current.host.setEnabled("delegations", false);
     await current.host.setEnabled("task-service", false);
@@ -179,11 +181,11 @@ describe("module registry", () => {
     await current.host.setEnabled("bookmarks", false);
     await current.host.setEnabled("safety-grants", false);
     await current.host.setEnabled("approvals", false);
-    expect(current.host.snapshot("timeline.received").map((e) => e.item.id)).toEqual(["personal-assistants.requestNotice", "personal-assistants.requestUpdate", "conversation.delegationAsk", "conversation.delegationResults"]);
+    expect(current.host.snapshot("timeline.received").map((e) => e.item.id)).toEqual(["jobs.completion", "personal-assistants.requestNotice", "personal-assistants.requestUpdate", "conversation.delegationAsk", "conversation.delegationResults"]);
     // The core (required) cutex agent-tool line stays: the baseline formatted these rows unconditionally. Approvals is
     // required too since module-dependencies-20261126 (its tool line stays). Projects is required: the memory edit row stays.
     await current.host.setEnabled("browser", false);
-    expect(current.host.snapshot("timeline.tool").map((e) => e.item.id)).toEqual(["personal-assistants.requestTool", "personal-assistants.projectAction", "conversation.agentTools", "approvals.tool", "projects.memoryEdit", "conversation.standardTools", "conversation.webTools", "conversation.fileChange"]);
+    expect(current.host.snapshot("timeline.tool").map((e) => e.item.id)).toEqual(["personal-assistants.requestTool", "personal-assistants.projectAction", "personal-assistants.directorRespond", "conversation.agentTools", "approvals.tool", "projects.memoryEdit", "projects.memoryRead", "conversation.standardTools", "conversation.webTools", "conversation.claudeTools", "conversation.fileChange"]);
     expect(SLOT_SPECS["timeline.received"].unavailable).toBe("hide");
     expect(SLOT_SPECS["timeline.tool"].unavailable).toBe("hide");
   });
@@ -272,7 +274,7 @@ describe("module registry", () => {
   });
 
   it("the core modules are locked", () => {
-    expect(MODULES.filter((m) => m.required).map((m) => m.id)).toEqual(["shell", "conversation", "connection", "agent-config", "notifications", "quick-switch", "perf-log", "projects", "approvals", "mention-grants", "storage", "archive", "about", "onboarding", "start"]);
+    expect(MODULES.filter((m) => m.required).map((m) => m.id)).toEqual(["shell", "conversation", "connection", "agent-config", "notifications", "quick-switch", "perf-log", "projects", "approvals", "mention-grants", "storage", "archive", "updater", "about", "onboarding", "start", "backend-upgrade", "host-maintenance", "runtimes"]);
   });
 });
 
@@ -308,7 +310,7 @@ describe("module i18n", () => {
     const catalogued = dirs.filter((d) => !packOnly.includes(d));
     expect(Object.keys(MODULE_DICTIONARIES).sort()).toEqual(["modules", ...catalogued].sort());
     expect(Object.keys(MODULE_DICTIONARIES_EN).sort()).toEqual(["modules", ...catalogued].sort());
-    for (const file of ["i18nCatalog.ts", "i18nCatalogEn.ts", "i18nCatalogLocales.ts"]) {
+    for (const file of ["i18nCatalog.ts", "i18nCatalogEn.ts"]) {
       expect([...readFileSync(join(MODULES_DIR, file), "utf8").matchAll(/"!\.\/([a-z0-9-]+)\/\*\*"/g)].map((m) => m[1]).sort(), file).toEqual([...packOnly].sort());
     }
     for (const m of MODULES) expect(MODULE_DICTIONARIES[m.id], m.id).toBeTruthy();
@@ -503,7 +505,7 @@ describe("module import boundaries", () => {
         .snapshot("side.component")
         .map((e) => `${e.item.id} (${e.mode})`)
         .sort(),
-    ).toEqual(["artifacts.library (show)", "artifacts.view (show)", "bookmarks.list (show)", "browser.history (show)", "browser.service (show)", "browser.tab (show)", "conversation.agentView (show)", "conversation.projection (show)", "conversation.turnPeek (show)", "delegations.detail (show)", "diff.view (show)", "notes.list (show)", "notes.note (show)", "remote-copies.list (show)", "side-chat.chat (show)", "subagents.thread (show)", "terminal.pty (show)", "workspace.changes (show)", "workspace.files (show)", "workspace.preview (show)"]);
+    ).toEqual(["artifacts.library (show)", "artifacts.view (show)", "bookmarks.list (show)", "browser.history (show)", "browser.service (show)", "browser.site (show)", "browser.tab (show)", "conversation.agentView (show)", "conversation.projection (show)", "conversation.turnPeek (show)", "delegations.detail (show)", "diff.view (show)", "notes.list (show)", "notes.note (show)", "remote-copies.list (show)", "side-chat.chat (show)", "subagents.thread (show)", "terminal.pty (show)", "workspace.changes (show)", "workspace.files (show)", "workspace.preview (show)"]);
     await host.setEnabled("baidu-pan", true);
     expect(host.snapshot("side.component").find((e) => e.item.id === "baidu-pan.page")?.mode).toBe("show");
     // A referable component (toRef) needs an id refs accept as a kind (lowercase, §19.6).
@@ -549,6 +551,8 @@ describe("module gating snapshot (mock featureLists)", () => {
     "shell.desktop",
     "notifications.settings",
     "service-notify.page",
+    // 项目议程 (agenda, §34): every project's switch, a detail page under 模块; on every host (a host without the capability says so).
+    "agenda.switches",
     "shell.me",
     "connection.hosts",
     "shell.access",
@@ -588,8 +592,8 @@ describe("module gating snapshot (mock featureLists)", () => {
   const BASE_STATUS = ["goal.status", "plan.status", "background-terminals.status", "subagents.status"];
 
   // Sidebar entries (step 3), top list in order; the footer has ⚙ 设置.
-  const ALL_NAV = ["home.nav", "personal-assistants.nav", "quick-chats.nav", "agent-config.newAgent", "projects.nav", "project-view.nav", "services.nav", "delegations.nav", "jobs.nav", "approvals.nav"];
-  const ALL_MAIN = ["shell.settings", "agent-config.newAgent", "session-search.page", "delegations.page", "delegations.treePage", "jobs.page", "quick-chats.draft", "personal-assistants.page", "projects.page", "services.page", "approvals.page", "start.page"];
+  const ALL_NAV = ["home.nav", "personal-assistants.nav", "quick-chats.nav", "agent-config.newAgent", "projects.nav", "project-view.nav", "services.nav", "delegations.nav", "jobs.nav", "session-search.nav", "approvals.nav"];
+  const ALL_MAIN = ["shell.settings", "agent-config.newAgent", "session-search.page", "delegations.page", "delegations.treePage", "jobs.page", "quick-chats.draft", "personal-assistants.page", "projects.page", "services.page", "services.manage", "approvals.page", "start.page"];
 
   it("new cutex: every sidebar entry and page", async () => {
     const { navTop, navFooter, mainPages } = await gated([...MOCK_REMOTE, ...MOCK_BASE_FEATURES, ...MOCK_NEW_FEATURES]);
@@ -611,7 +615,7 @@ describe("module gating snapshot (mock featureLists)", () => {
       "approvals.nav (disable: owner-approvals)",
     ]);
     expect(navFooter).toEqual(["shell.settings"]);
-    expect(mainPages).toEqual(["shell.settings", "agent-config.newAgent", "projects.page", "services.page", "start.page"]);
+    expect(mainPages).toEqual(["shell.settings", "agent-config.newAgent", "projects.page", "services.page", "services.manage", "start.page"]);
   });
 
   it("before capabilities load: capability entries greyed and waiting, 作业 not shown yet", async () => {
@@ -667,14 +671,14 @@ describe("module gating snapshot (mock featureLists)", () => {
     // Profile list (claude-accounts) and 从 CC Switch 导入 after it (profile-import); on 协作 轮换主管 (owner-rotation), 服务 (services-persistent-approval), 消息投递
     // and the 高级 card (消息总线 + 卡住的消息 with agent-bus-stuck-messages) last — page order is by `order`.
     // Design 006 v1: 会话 takes 宽度 / 输入区 / 留白 / 书签条 / 只看 Shelf; 桌面 the home's card; 性能记录 is on 更新与诊断.
-    expect(sections).toEqual(["shell.convWidth", "shell.composer", "input-refinement.card", "shell.gutter", "bookmarks.settings", "side-chat.settings", "side-chat.summarySettings", "shell.shelfOnly", "workspace.viewerSettings", "artifacts.settings", "artifacts.pageData", "remote-copies.settings", "home.desktopSettings", "owner-notify.settings", "service-notify.settings", "users.people", "users.devices", "users.allDevices", "remote-access.onlineDesktops", "remote-access.pairing", "peers.access", "users.peers", "remote-access.listen", "remote-access.cors", "proxy.update", "proxy.host", "claude-accounts.accounts", "kimi-accounts.accounts", "kimi-accounts.all", "profile-import.ccSwitch", "feature-profiles.list", "feature-profiles.all", "mention-grants.settings", "projects.rotation.settings", "approvals.rules.settings", "approvals.rules.auditAll", "approvals.rules.all", "services.persistApproval.settings", "agent-bus.delivery", "shell.queueOrder", "shell.imageBusy", "agent-bus.advanced", "runtime-packages.settings", "runtimes.installed", "perf-log.section", "about.debug", "onboarding.section", "about.knownIssues", "about.changelog", "about.links", "start.help"]);
+    expect(sections).toEqual(["shell.convWidth", "shell.composer", "input-refinement.card", "shell.gutter", "bookmarks.settings", "message-popout.settings", "side-chat.settings", "side-chat.summarySettings", "shell.shelfOnly", "workspace.viewerSettings", "artifacts.settings", "artifacts.pageData", "remote-copies.settings", "home.desktopSettings", "owner-notify.settings", "service-notify.settings", "users.people", "users.devices", "users.allDevices", "remote-access.onlineDesktops", "remote-access.pairing", "peers.access", "users.peers", "remote-access.listen", "remote-access.cors", "proxy.update", "proxy.host", "claude-accounts.accounts", "kimi-accounts.accounts", "kimi-accounts.all", "profile-import.ccSwitch", "feature-profiles.list", "feature-profiles.all", "mention-grants.settings", "projects.rotation.settings", "approvals.rules.settings", "approvals.rules.auditAll", "approvals.rules.all", "services.persistApproval.settings", "agent-bus.delivery", "shell.queueOrder", "shell.imageBusy", "agent-bus.advanced", "runtimes.installed", "host-maintenance.section", "perf-log.section", "about.debug", "about.knownIssues", "about.links", "onboarding.section", "about.changelog", "start.help"]);
     expect(status).toEqual([...BASE_STATUS, "delegations.status", "jobs.status", "alarms.status"]);
   });
 
   it("?legacy: same pages but 跨主机; owner-notify / runtime packages / CORS hidden; listen + pairing + installed runtimes say 需要升级; no 委托 / 作业", async () => {
     const { host, pages, sections, status } = await gated([...MOCK_REMOTE, ...MOCK_BASE_FEATURES]);
     expect(pages).toEqual(BASE_PAGES);
-    expect(sections).toEqual(["shell.convWidth", "shell.composer", "input-refinement.card", "shell.gutter", "bookmarks.settings", "shell.shelfOnly", "workspace.viewerSettings", "remote-copies.settings", "home.desktopSettings", "remote-access.pairing (notice: device-pairing)", "remote-access.listen (notice: listen-settings)", "proxy.update", "proxy.host (notice: proxy-modes)", "agent-bus.delivery", "shell.queueOrder", "shell.imageBusy", "agent-bus.advanced", "runtimes.installed (notice: runtimes-view)", "perf-log.section", "about.debug", "onboarding.section", "about.knownIssues", "about.changelog", "about.links", "start.help"]);
+    expect(sections).toEqual(["shell.convWidth", "shell.composer", "input-refinement.card", "shell.gutter", "bookmarks.settings", "message-popout.settings", "shell.shelfOnly", "workspace.viewerSettings", "remote-copies.settings", "home.desktopSettings", "remote-access.pairing (notice: device-pairing)", "remote-access.listen (notice: listen-settings)", "proxy.update", "proxy.host (notice: proxy-modes)", "agent-bus.delivery", "shell.queueOrder", "shell.imageBusy", "agent-bus.advanced", "runtimes.installed", "perf-log.section", "about.debug", "about.knownIssues", "about.links", "onboarding.section", "about.changelog", "start.help"]);
     expect(status).toEqual(BASE_STATUS);
     expect(host.statuses().get("owner-notify")!.state).toEqual({ kind: "unavailable", missing: { capabilities: ["owner-messages"], modules: [], hostKind: false, waiting: false } });
     expect(host.statuses().get("runtime-packages")!.state.kind).toBe("unavailable");
@@ -686,7 +690,7 @@ describe("module gating snapshot (mock featureLists)", () => {
   it("before capabilities load: capability modules wait, notices are flagged waiting", async () => {
     const { host, pages, sections, status } = await gated(null);
     expect(pages).toEqual(BASE_PAGES);
-    expect(sections).toEqual(["shell.convWidth", "shell.composer", "input-refinement.card", "shell.gutter", "bookmarks.settings", "shell.shelfOnly", "workspace.viewerSettings", "remote-copies.settings", "home.desktopSettings", "remote-access.pairing (notice, waiting: device-pairing)", "remote-access.listen (notice, waiting: listen-settings)", "proxy.update", "proxy.host (notice, waiting: proxy-modes)", "agent-bus.delivery", "shell.queueOrder", "shell.imageBusy", "agent-bus.advanced", "runtimes.installed (notice, waiting: runtimes-view)", "perf-log.section", "about.debug", "onboarding.section", "about.knownIssues", "about.changelog", "about.links", "start.help"]);
+    expect(sections).toEqual(["shell.convWidth", "shell.composer", "input-refinement.card", "shell.gutter", "bookmarks.settings", "message-popout.settings", "shell.shelfOnly", "workspace.viewerSettings", "remote-copies.settings", "home.desktopSettings", "remote-access.pairing (notice, waiting: device-pairing)", "remote-access.listen (notice, waiting: listen-settings)", "proxy.update", "proxy.host (notice, waiting: proxy-modes)", "agent-bus.delivery", "shell.queueOrder", "shell.imageBusy", "agent-bus.advanced", "runtimes.installed", "perf-log.section", "about.debug", "about.knownIssues", "about.links", "onboarding.section", "about.changelog", "start.help"]);
     expect(status).toEqual(BASE_STATUS);
     expect(host.statuses().get("owner-notify")!.state).toMatchObject({ kind: "unavailable", missing: { waiting: true } });
   });

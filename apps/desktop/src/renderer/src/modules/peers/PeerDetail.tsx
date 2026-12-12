@@ -13,7 +13,8 @@ import { MaskedText } from "../../components/MaskedText";
 import { ArmedHint } from "../../components/ArmedHint";
 import { PeerParty } from "../../components/PeerParty";
 import { PeerAgentFace, peerAgentPictureVersion } from "./PeerAgentFace";
-import { ArmedRemove, Button, Checkbox, EmptyState, ErrorNote, IconButton, Loading, Notice, NumberField, RefreshButton, Section, Segmented, Select, SettingRow, SettingsGroup, TextField, TextInput, Toggle } from "../../components/settings/Form";
+import { Button, Checkbox, EmptyState, ErrorNote, IconButton, Loading, Notice, NumberField, RefreshButton, RemoveButton, Section, Segmented, Select, SettingRow, SettingsGroup, TextField, TextInput, Toggle } from "../../components/settings/Form";
+import { offerUndo } from "../../lib/undoToast";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { summaryFromRecord } from "../../lib/delegations";
@@ -48,13 +49,14 @@ function LastSeen({ iso }: { iso: string | null | undefined }) {
   return <span title={formatAbsolute(s)}>{t("peers.lastSeen", { t: formatWhen(s, now, locale) })}</span>;
 }
 
-function UrlsEditor({ urls, disabled, onCommit }: { urls: string[]; disabled: boolean; onCommit(urls: string[]): void }) {
+/** `onCommit` resolves whether the host took the list. */
+function UrlsEditor({ urls, disabled, onCommit }: { urls: string[]; disabled: boolean; onCommit(urls: string[]): Promise<boolean> }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState("");
   const add = () => {
     const u = draft.trim();
     if (!u || urls.includes(u)) return;
-    onCommit([...urls, u]);
+    void onCommit([...urls, u]);
     setDraft("");
   };
   return (
@@ -64,7 +66,8 @@ function UrlsEditor({ urls, disabled, onCommit }: { urls: string[]; disabled: bo
           <span className="max-w-72 truncate font-mono text-caption/[inherit]" title={u}>
             {u}
           </span>
-          <ArmedRemove title={t("peers.detail.removeUrl", { url: u })} disabled={disabled || urls.length <= 1} onRemove={() => onCommit(urls.filter((x) => x !== u))} />
+          {/* Acts at once; 撤销 writes back the addresses as they were (lib/undoToast). */}
+          <RemoveButton title={t("peers.detail.removeUrl", { url: u })} disabled={disabled || urls.length <= 1} onRemove={() => void onCommit(urls.filter((x) => x !== u)).then((ok) => { if (ok) offerUndo(t("undoToast.removed", { name: u }), () => onCommit(urls)); })} />
         </div>
       ))}
       {urls.length < PEER_URLS_MAX && (
@@ -430,9 +433,10 @@ export function PeerDetail({ peer, onBack, onChanged, onDeleted }: { peer: PeerV
     setSaved(null);
     const next = await write(() => api.patchPeer(peer.id, body), setError);
     setBusy(false);
-    if (!next) return;
+    if (!next) return false;
     onChanged(next);
     if (!quiet && body.policy) setSaved(t("peers.policy.saved", { n: next.policyRevision ?? 0 }));
+    return true;
   };
   const savePolicy = (next: PeerPolicy) => {
     const policy = policyPatch(peer.policy, next);
@@ -466,7 +470,7 @@ export function PeerDetail({ peer, onBack, onChanged, onDeleted }: { peer: PeerV
           <Toggle checked={peer.enabled} disabled={disabled || peer.state === "removedByPeer" || (lock.locked && !peer.enabled)} label={t("peers.enable")} onChange={(enabled) => void patch({ enabled }, true)} />
         </SettingRow>
         <SettingRow agents="now" source="host" label={t("peers.detail.urls")} info={t("peers.detail.urlsHint")}>
-          <UrlsEditor urls={peer.urls} disabled={disabled} onCommit={(urls) => void patch({ urls }, true)} />
+          <UrlsEditor urls={peer.urls} disabled={disabled} onCommit={(urls) => patch({ urls }, true)} />
         </SettingRow>
         <SettingRow readOnly agents="none" source="host" label={t("peers.detail.host")}>
           <span className="flex min-w-0 items-center gap-1 truncate text-xs text-muted">

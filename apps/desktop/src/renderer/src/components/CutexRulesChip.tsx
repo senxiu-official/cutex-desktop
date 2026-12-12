@@ -7,10 +7,14 @@
 // asks before revoking the whole rule where it would not (1 小时 / 今天 on a host without approval-rule-exact-narrow);
 // a Director identity grant is paused / resumed as a whole, never deleted.
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { knownCode, knownOr } from "../lib/unknownCode";
 import { Crown, FilePen, FolderOpen, Globe, Infinity as InfinityIcon, MousePointerClick, Send, Server, TriangleAlert, UserCog, Users, Workflow } from "lucide-react";
 import type { ApprovalKind, ApprovalRule, ApprovalRuleDraft, ApprovalRuleExpiryMode, ApprovalRulesView, DaemonApi } from "../../../shared/ipc";
 import type { Icon } from "../modules/slots";
 import { TypedRuleConfirmation } from "./TypedRuleConfirmation";
+import { OwnerNotifyAllowRow } from "./OwnerNotifyAllowRow";
+import { OWNER_NOTIFY_AGENT_FEATURE } from "../../../shared/ownerNotifyAgent";
+import { useHostAccess } from "../lib/hostAccess";
 import { ErrorNote } from "./settings/Form";
 import { useI18n, type MessageKey } from "../i18n";
 import { approvalRuleDraft, availableApprovalKinds, isDirectorRoleRule, ruleSaveAction, type ApprovalIdentityRole, type ApprovalKindFacts } from "../lib/approvalRuleKinds";
@@ -21,8 +25,8 @@ import { captureHostAction } from "../lib/hostSwitch";
 type T = (key: MessageKey, params?: Record<string, string | number>) => string;
 const EXPIRIES: readonly ApprovalRuleExpiryMode[] = ["turn", "hour", "today", "revoked"];
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
-const kindLabel = (t: T, kind: ApprovalKind) => t(`approvals.kind.${kind}` as MessageKey);
-const kindHint = (t: T, kind: ApprovalKind) => t(`approvals.rules.kindHint.${kind}` as MessageKey);
+const kindLabel = (t: T, kind: ApprovalKind) => knownOr(t, "approvals.kind", kind, "approvals.kind.other");
+const kindHint = (t: T, kind: ApprovalKind) => (knownCode("approvals.rules.kindHint", kind) ? t(`approvals.rules.kindHint.${kind}` as MessageKey) : "");
 const active = (rule: ApprovalRule) => rule.enabled && !rule.expired;
 /**
  * Whether a PATCH that drops a type keeps the rule's deadline exactly: always for 这一轮 / 一直; for 1 小时 / 今天 only
@@ -116,6 +120,9 @@ export const CutexRulesPanel = memo(function CutexRulesPanel({ hostId, api, sess
   const browserTools = browserCapability.profile === profile ? browserCapability.value : profile ? cachedProfiles?.profiles.find((item) => item.name === profile || item.id === profile)?.browserTools ?? null : false;
   const availableKinds = useMemo(() => availableApprovalKinds({ ...capabilityFacts, browserTools }), [capabilityFacts, browserTools]);
   const exactNarrow = !!capabilityFacts.hostFeatures?.has("approval-rule-exact-narrow");
+  // cutex owner-notify-agent-allowlist; owner only (a shared user never sees it).
+  const access = useHostAccess(hostId);
+  const notifyAllow = !!capabilityFacts.hostFeatures?.has(OWNER_NOTIFY_AGENT_FEATURE) && access.isOwner;
   const mine = view?.rules.filter((rule) => rule.subject.cutexSessionId === sessionId) ?? [];
   // Every type the agent may get, plus any a rule of it already covers (shown truthfully even when not offered).
   const kinds = [...availableKinds, ...[...new Set(mine.flatMap((rule) => rule.kinds))].filter((kind) => !availableKinds.includes(kind))];
@@ -323,6 +330,8 @@ export const CutexRulesPanel = memo(function CutexRulesPanel({ hostId, api, sess
         </label>
       )}
     </div>
+    {/* 可以通知你: not an approval rule (no expiry), kept apart from the switches and the 新打开的有效 row above. */}
+    {notifyAllow && <OwnerNotifyAllowRow hostId={hostId} api={api} sessionId={sessionId} />}
     {confirming && <TypedRuleConfirmation draft={confirming} busy={busy} close={() => setConfirming(null)} submit={(typed) => void saveConfirmed(confirming, typed)} />}
   </div>;
 });

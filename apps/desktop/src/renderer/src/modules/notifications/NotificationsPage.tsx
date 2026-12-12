@@ -6,27 +6,34 @@
 // notification-levels shows 「需要升级 cutex」 for its tables, then 新智能体的提醒 and the owner-notify sections.
 // Two parts (review 2026-10-15 UI-02): 主机 edits the Settings target host (the host picker of the
 // host pages, components/SettingsHostFrame), never the focus host in its place; 这台设备 is this device.
-// Order (owner 2026-10-19): 这台设备 first (why nothing arrives is answered there), then the host's
-// 通知方式, 主人通知, and the long 通知等级 list last, not folded. 新智能体的提醒 (the bell's off / on /
-// important for new agents) is off the page (owner 2026-10-19): a second set of level words beside the
+// Order (owner 2026-10-19, reorganised 2026-12-07): 本机提醒 first (why nothing arrives is answered there), then
+// the host's 回合完成, 主人通知 and services; the 通知方式 matrix and the other events' levels are the 高级规则
+// (主人通知's rows too since 2026-12-09: its card has one preset row 安静 / 推荐 / 全部 / 自定义)
+// sub-page (AdvancedRulesPage). Every event row is a deep-link target (lib/notifySettingsNav).
+// 新智能体的提醒 (the bell's off / on / important for new agents) is off the page (owner 2026-10-19): a second set of level words beside the
 // four levels, for a per-agent bell the levels design retires (docs/research/notification-levels.md §4.3);
 // the host keeps its stored value and the bell still changes one agent. 按项目通知 and the
 // owner-notify per-agent list are hidden until they get sub-pages (their stored values still apply).
 // A change only touches its own control (owner 2026-10-25: changing one level flashed the whole page): the control
 // shows the new value at once (optimistic, until the host answers), nothing else is disabled or dimmed, and the
 // writes go out one after another so answers land in order; unchanged event rows skip the re-render (EventRow memo).
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { bridge } from "../../bridge";
+import { displayOptionValue, displayText, prefOfOption, selectedOption, type AlertDisplayPref, type DisplayInfo } from "../../../../shared/alertDisplay";
 import { OwnerNotifyLevelsContext } from "../../lib/ownerNotifyLevels";
 import { Check, Lock, Wrench } from "lucide-react";
-import { cellPatch, cellValue, fixedCell, groupedMethods, localText, LEGACY_PRESET, NOTIFICATION_LEVELS, NOTIFICATION_LEVELS_FEATURE, INDEPENDENT_PROJECT, isDeviceMethod, presetChoices, type EventView, type MethodGroup, type MethodSpec, type NotificationLevel, type NotificationLevelsPatch, type NotificationLevelsView } from "../../../../shared/notificationLevels";
-import { ErrorNote, ListRow, Loading, Notice, ResetButton, ScopeChip, Section, Segmented, Select, SettingRow, SettingsGroup, Toggle, Button, EmptyState } from "../../components/settings/Form";
+import { cellPatch, cellValue, eventMethodRow, fixedCell, groupedMethods, hasEventMethods, recommendedLevel, localText, LEGACY_PRESET, NOTIFICATION_LEVELS, NOTIFICATION_LEVELS_FEATURE, INDEPENDENT_PROJECT, isDeviceMethod, presetChoices, type EventView, type MethodGroup, type MethodSpec, type NotificationLevel, type NotificationLevelsPatch, type NotificationLevelsView } from "../../../../shared/notificationLevels";
+import { ErrorNote, HintAction, InfoTip, ListRow, Loading, NeedsHostCapability, Notice, ResetButton, ScopeChip, Section, Segmented, Select, SettingRow, SettingsGroup, SubPageRow, Toggle, Button, EmptyState } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useGlobalSettings } from "../../lib/globalSettings";
 import { setDeviceOff, useDeviceOff } from "../../lib/notifyDevice";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { projectIcon } from "../../lib/projectIcons";
 import { useProjectIcons } from "../../lib/projectIconSync";
-import { useUiPrefs } from "../../lib/prefs";
+import { setUiPref, useUiPrefs } from "../../lib/prefs";
+import { eventAnchor, FIRST_PAGE_EVENTS, NOTIFY_ADVANCED_SUB, OWNER_NOTIFY_LEVELS_ANCHOR } from "../../lib/notifyTargets";
+import { requestSettingsReveal } from "../../lib/settingsSearchView";
+import { useApp } from "../../store";
 import { resolveTerms, retermDaemonText, useTermOverrides, type TermLocale } from "../../lib/terms";
 import { ProjectBadge } from "../../components/ProjectBadge";
 import { SettingsDevicePart, SettingsHostPart } from "../../components/SettingsHostFrame";
@@ -35,6 +42,7 @@ import { SettingsSections } from "../Outlet";
 import { useSlot } from "../react";
 import { testMethod } from "./runtime";
 import { projectMutePatch, useHostNotificationLevels, type TargetLevels } from "./targetLevels";
+import { OWNER_NOTIFY_PRESETS, ownerNotifyPreset, ownerNotifyPresetPatch, type OwnerNotifyPreset } from "./ownerNotifyPresets";
 
 // `legacy` (older hosts only) is never offered: presetChoices shows it read-only as 旧版.
 const KNOWN_PRESETS = new Set(["legacy", "quiet", "default", "all"]);
@@ -88,6 +96,10 @@ export function usePatchQueue(): PatchQueue {
   return useRef<Promise<unknown>>(Promise.resolve());
 }
 
+/** An event row's shown level: a reset on its way shows the recommended level, a pick its level, else the host's. */
+const shownLevel = (pending: Pending, view: NotificationLevelsView, e: EventView): NotificationLevel =>
+  pending[`ev:${e.id}`] === null ? (recommendedLevel(view, e.id) ?? e.level) : shown(pending, `ev:${e.id}`, e.level);
+
 /** The shown value of control `key`: its pending one, else the host's. */
 const shown = <T,>(pending: Pending, key: string, actual: T): T => (key in pending && pending[key] !== null ? (pending[key] as T) : actual);
 
@@ -107,7 +119,11 @@ export function NotificationsPage() {
   );
 }
 
-/** The Settings target host's part (inside SettingsHostPart: lib/targetHost is that host). */
+/**
+ * The Settings target host's part (inside SettingsHostPart: lib/targetHost is that host). Reorganised
+ * (owner 2026-12-07, D:/at/notify-settings-study/REPORT.md): what the owner looks for first — 回合完成, then
+ * 主人通知 and the services through the outlet — and one 高级规则 row to the matrix and the other events.
+ */
 function HostSections() {
   const { t } = useI18n();
   const hostId = useTargetHostId();
@@ -115,25 +131,113 @@ function HostSections() {
   const features = useTargetFeatures();
   const supported = features.has(NOTIFICATION_LEVELS_FEATURE);
   const levels = useHostNotificationLevels(hostId, focus, supported);
-  // The page's cards write one after another (主人通知's levels and 事件分级's preset included).
+  // The page's cards write one after another (回合完成's and 主人通知's levels).
   const queue = usePatchQueue();
-  // 主人通知's four levels go into the 主人通知 card (lib/ownerNotifyLevels) while it shows them.
-  const [ownerCard, setOwnerCard] = useState(false);
-  const ownerRows = supported ? <OwnerNotifyLevelRows levels={levels} queue={queue} /> : null;
+  const ownerLink = supported ? <OwnerNotifyPresetRow levels={levels} queue={queue} /> : null;
   return (
     <>
       {supported && levels.error && <ErrorNote>{levels.error}</ErrorNote>}
-      {supported && <MatrixSection levels={levels} queue={queue} />}
+      {supported && <TurnsSection levels={levels} queue={queue} />}
       {!supported && features.size > 0 && (
-        <Section id={settingsAnchorId("levels")} title={t("notifications.matrix.title")} >
-          <Notice tone="info">{t("modules.needsUpgrade", { feature: NOTIFICATION_LEVELS_FEATURE })}</Notice>
+        <Section id={settingsAnchorId("turns")} title={t("notifications.turns.title")}>
+          <Notice tone="info"><NeedsHostCapability text={t("modules.needsUpgrade")} capability={NOTIFICATION_LEVELS_FEATURE} /></Notice>
         </Section>
       )}
-      <OwnerNotifyLevelsContext value={{ rows: ownerRows, onShown: setOwnerCard }}>
+      <OwnerNotifyLevelsContext value={{ link: ownerLink }}>
         <SettingsSections page="notifications" />
       </OwnerNotifyLevelsContext>
-      {supported && <EventsSection levels={levels} queue={queue} without={ownerCard ? "ownerNotify" : undefined} />}
+      {supported && (
+        <Section id={settingsAnchorId("advanced")}>
+          <SubPageRow title={t("notifications.advanced.title")} summary={t("notifications.advanced.summary")} effect={{ agents: "none", source: "host" }} onOpen={() => useApp.getState().openSettings("notifications", { sub: NOTIFY_ADVANCED_SUB })} />
+        </Section>
+      )}
     </>
+  );
+}
+
+/** 高级规则 (sub-page): the 通知方式 matrix and every event's level not on the first page. */
+export function AdvancedRulesPage() {
+  return (
+    <SettingsHostPart>
+      <AdvancedSections />
+    </SettingsHostPart>
+  );
+}
+
+function AdvancedSections() {
+  const { t } = useI18n();
+  const hostId = useTargetHostId();
+  const focus = useFocusHostId();
+  const features = useTargetFeatures();
+  const supported = features.has(NOTIFICATION_LEVELS_FEATURE);
+  const levels = useHostNotificationLevels(hostId, focus, supported);
+  const queue = usePatchQueue();
+  if (!supported) {
+    return features.size > 0 ? (
+      <Section id={settingsAnchorId("levels")} title={t("notifications.matrix.title")}>
+        <Notice tone="info"><NeedsHostCapability text={t("modules.needsUpgrade")} capability={NOTIFICATION_LEVELS_FEATURE} /></Notice>
+      </Section>
+    ) : null;
+  }
+  return (
+    <>
+      {levels.error && <ErrorNote>{levels.error}</ErrorNote>}
+      <MatrixSection levels={levels} queue={queue} />
+      <EventsSection levels={levels} queue={queue} exclude={FIRST_PAGE_EVENTS} />
+    </>
+  );
+}
+
+// ---------- 0 回合完成 ----------
+
+/** What a level does for one event, in a few words: its methods, 「仅在应用内标记」, or 「不提醒」. */
+function effectText(t: (k: MessageKey, vars?: Record<string, string>) => string, view: NotificationLevelsView, event: string, level: string, ownRow: boolean, locale: string): string {
+  const row = ownRow ? eventMethodRow(view, event, level) : Object.fromEntries(view.methods.map((m) => [m.id, cellValue(view, level, m.id)]));
+  const on = view.methods.filter((m) => row[m.id]);
+  if (on.length === 0) return t("notifications.turns.none");
+  if (on.length === 1 && on[0]!.id === "mark") return t("notifications.turns.markOnly");
+  return on.map((m) => methodName(t, m, locale)).join(t("notifications.turns.joiner"));
+}
+
+/**
+ * 回合完成 (first card of the host): the two completion events with what their level does. cutex r325 gives
+ * 你的回合已完成 its own method row by default (in-app mark only, `effective.eventMethods`); saving its level
+ * explicitly uses the level's 通知方式 instead, ↺ returns to the recommendation. Older hosts: the level's row.
+ */
+export function TurnsSection({ levels: target, queue }: { levels: TargetLevels; queue?: PatchQueue }) {
+  const { t, locale } = useI18n();
+  const { view } = target;
+  const { send, pending } = usePendingPatch(target, queue);
+  const levels = useLevelOptions();
+  const onLevel = useCallback((id: string, level: NotificationLevel | null) => send(`ev:${id}`, level, { events: { levels: { [id]: level } } }), [send]);
+  const events = FIRST_PAGE_EVENTS.map((id) => view?.events.find((e) => e.id === id)).filter((e): e is EventView => !!e);
+  return (
+    <Section id={settingsAnchorId("turns")} title={t("notifications.turns.title")} info={t("notifications.turns.info")}>
+      {!view && <Loading rows={2} />}
+      {view &&
+        events.map((e) => {
+          const key = `ev:${e.id}`;
+          const level = shownLevel(pending, view, e);
+          // A level on its way is an explicit one (the level's row, r325); a reset waits for the host's answer.
+          const ownRow = !(key in pending && pending[key] !== null) && hasEventMethods(view, e.id);
+          const explicit = key in pending ? pending[key] !== null : e.overridden;
+          const effect = t("notifications.turns.effect", { effect: effectText(t, view, e.id, level, ownRow, locale) }) + (explicit ? t("notifications.turns.explicit") : "");
+          return (
+            <EventRow
+              key={e.id}
+              event={e}
+              locale={locale}
+              levels={levels}
+              level={level}
+              resetting={pending[key] === null}
+              onLevel={onLevel}
+              effect={effect}
+              recommended={recommendedLevel(view, e.id)}
+              useLevel={ownRow && !e.overridden ? t("notifications.turns.useLevel") : undefined}
+            />
+          );
+        })}
+    </Section>
   );
 }
 
@@ -178,9 +282,11 @@ export function MatrixSection({ levels, queue }: { levels: TargetLevels; queue?:
     else acc.push({ group: c.group, span: 1 });
     return acc;
   }, []);
-  const template = `minmax(8rem, 1.6fr) repeat(${Math.max(1, columns.length)}, minmax(3.25rem, 1fr))`;
+  // Fits the Settings shelf's card (owner 2026-12-09: at 440-510 px the fixed 36rem table scrolled and cut off 手机通知):
+  // the columns share the width, headers wrap; it scrolls only below the columns' minimums (about 290 px for 6 methods).
+  const template = `minmax(4.5rem, 1fr) repeat(${Math.max(1, columns.length)}, minmax(2.25rem, 1fr))`;
   return (
-    <Section id={settingsAnchorId("levels")} title={t("notifications.matrix.title")} hint={t("notifications.matrix.hint")} >
+    <Section id={settingsAnchorId("levels")} title={t("notifications.matrix.title")} hint={t("notifications.matrix.hint")} info={matrixInfo(t)}>
       {!view && <Loading rows={4} />}
       {view && (
         <>
@@ -189,11 +295,11 @@ export function MatrixSection({ levels, queue }: { levels: TargetLevels; queue?:
           </SettingRow>
           <SettingsGroup agents="none" source="host">
           <div className="-mx-4 overflow-x-auto px-4 py-2">
-            <div role="table" aria-label={t("notifications.matrix.title")} className="grid min-w-[36rem] text-xs" style={{ gridTemplateColumns: template }}>
+            <div role="table" aria-label={t("notifications.matrix.title")} data-notify-matrix="" className="grid text-xs" style={{ gridTemplateColumns: template }}>
               <div role="row" className="contents">
                 <div role="columnheader" />
                 {groups.map((g, i) => (
-                  <div key={`${g.group}-${i}`} role="columnheader" style={{ gridColumn: `span ${g.span}` }} className={`border-b border-border pb-1 text-center font-medium ${g.group === "outbound" ? "text-subtle/60" : "text-muted"}`}>
+                  <div key={`${g.group}-${i}`} role="columnheader" style={{ gridColumn: `span ${g.span}` }} className={`border-b border-border px-0.5 pb-1 text-center leading-tight font-medium [overflow-wrap:anywhere] ${g.group === "outbound" ? "text-subtle/60" : "text-muted"}`}>
                     {t(`notifications.group.${g.group}` as MessageKey)}
                   </div>
                 ))}
@@ -204,7 +310,7 @@ export function MatrixSection({ levels, queue }: { levels: TargetLevels; queue?:
                   const deviceOff = c.method && isDeviceMethod(c.method.id) && off[c.method.id];
                   const phoneOff = c.method?.id === "phone" && !phonePaired;
                   return (
-                    <div key={c.method?.id ?? "outbound"} role="columnheader" title={c.method ? localText(c.method.description, locale) || undefined : t("notifications.outbound.later")} className={`px-1 pt-1.5 pb-1 text-center leading-tight ${c.method ? "text-subtle" : "text-subtle/50"}`}>
+                    <div key={c.method?.id ?? "outbound"} role="columnheader" title={c.method ? localText(c.method.description, locale) || undefined : t("notifications.outbound.later")} className={`px-0.5 pt-1.5 pb-1 text-center text-caption/[inherit] leading-tight text-balance [overflow-wrap:anywhere] ${c.method ? "text-subtle" : "text-subtle/50"}`}>
                       {c.method ? methodName(t, c.method, locale) : "—"}
                       {deviceOff && <div className="text-caption/[inherit] text-warn">{t("notifications.deviceOff")}</div>}
                       {phoneOff && <div className="text-caption/[inherit] text-warn">{t("notifications.phoneUnpaired")}</div>}
@@ -214,7 +320,7 @@ export function MatrixSection({ levels, queue }: { levels: TargetLevels; queue?:
               </div>
               {view.levels.map((level) => (
                 <div key={level.id} role="row" className="contents">
-                  <div role="rowheader" className="border-t border-border/60 py-1.5 pr-2">
+                  <div role="rowheader" className="min-w-0 border-t border-border/60 py-1.5 pr-1.5">
                     <div className="text-sm">{levelName(t, view, level.id, locale)}</div>
                     <div className="text-caption/[inherit] text-subtle">{(NOTIFICATION_LEVELS as readonly string[]).includes(level.id) ? t(`notifications.levelHint.${level.id}` as MessageKey) : localText(level.description, locale)}</div>
                   </div>
@@ -242,9 +348,34 @@ export function MatrixSection({ levels, queue }: { levels: TargetLevels; queue?:
             </div>
           </div>
           </SettingsGroup>
+          <EventRowNotes view={view} onUseLevel={(id, level) => send(`ev:${id}`, level, { events: { levels: { [id]: level } } })} />
         </>
       )}
     </Section>
+  );
+}
+
+/**
+ * r325: events whose own method row differs from their level's (你的回合已完成: in-app mark only). The matrix shows
+ * the level's row, so each gets a line under it saying what the event does instead and how to use the level's row.
+ */
+function EventRowNotes({ view, onUseLevel }: { view: NotificationLevelsView; onUseLevel(id: string, level: NotificationLevel): void }) {
+  const { t, locale } = useI18n();
+  const ids = Object.keys(view.effective.eventMethods ?? {}).filter((id) => hasEventMethods(view, id) && view.effective.eventLevels[id]);
+  if (!ids.length) return null;
+  return (
+    <div data-matrix-event-rows="" className="border-t border-border/60 py-2 text-xs text-subtle">
+      {ids.map((id) => {
+        const level = view.effective.eventLevels[id]!;
+        const title = knownEventTitle(t, id) ?? (localText(view.events.find((e) => e.id === id)?.title, locale) || id);
+        return (
+          <p key={id} data-matrix-event-row={id}>
+            {t("notifications.matrix.eventRow", { event: title, level: levelName(t, view, level, locale), effect: effectText(t, view, id, level, true, locale) })}
+            <HintAction onClick={() => onUseLevel(id, level)}>{t("notifications.turns.useLevel")}</HintAction>
+          </p>
+        );
+      })}
+    </div>
   );
 }
 
@@ -289,6 +420,7 @@ const KNOWN_EVENTS: Record<string, EventGroup> = {
   "ownerNotify.attention": "ownerNotify",
   "ownerNotify.urgent": "ownerNotify",
   "ownerNotify.needsReply": "ownerNotify",
+  "ownerNotify.rateLimited": "ownerNotify",
   "turn.other.completed": "others",
   "turn.other.failed": "others",
   "job.completed.agent": "others",
@@ -299,6 +431,11 @@ const KNOWN_EVENTS: Record<string, EventGroup> = {
   "agentBus.messageFailed": "trouble",
   "runtime.error": "trouble",
 };
+/** Our own title of an event we know (KNOWN_EVENTS), else null. */
+function knownEventTitle(t: (k: MessageKey) => string, id: string): string | null {
+  return id in KNOWN_EVENTS ? t(`notifications.ev.${id}` as MessageKey) : null;
+}
+
 function eventGroup(e: EventView): EventGroup {
   const known = KNOWN_EVENTS[e.id];
   if (known) return known;
@@ -327,25 +464,77 @@ function GroupBand({ group, first }: { group: EventGroup; first: boolean }) {
   );
 }
 
-/** The owner_notify levels as rows of the 主人通知 card (the band's rows, with their own pending writes). */
-export function OwnerNotifyLevelRows({ levels: target, queue }: { levels: TargetLevels; queue?: PatchQueue }) {
-  const { locale } = useI18n();
+/** An event preset's name (推荐, 旧版, 自定义, or the host's own title). */
+function eventPresetName(t: (k: MessageKey) => string, view: NotificationLevelsView | null, id: string, locale: string): string {
+  if (id === "custom") return t("notifications.preset.custom");
+  if (KNOWN_EVENT_PRESETS.has(id)) return t(`notifications.eventPreset.${id}` as MessageKey);
+  return localText(view?.eventPresets.find((p) => p.id === id)?.title, locale) || id;
+}
+
+/** Each choice's name and what it does (a closed set: static keys). */
+const OWNER_PRESET_TEXT: Record<OwnerNotifyPreset, readonly [MessageKey, MessageKey]> = {
+  quiet: ["notifications.preset.quiet", "notifications.ownerNotify.preset.quiet.title"],
+  default: ["notifications.preset.default", "notifications.ownerNotify.preset.default.title"],
+  all: ["notifications.preset.all", "notifications.ownerNotify.preset.all.title"],
+  custom: ["notifications.preset.custom", "notifications.ownerNotify.preset.custom.title"],
+};
+
+/**
+ * The owner_notify card's one row about its messages' levels (owner 2026-12-09): 安静 / 推荐 / 全部 picked in place
+ * (modules/notifications/ownerNotifyPresets); 自定义, or 逐条设置, opens 高级规则 at the 主人通知 rows.
+ */
+export function OwnerNotifyPresetRow({ levels: target, queue }: { levels: TargetLevels; queue?: PatchQueue }) {
+  const { t } = useI18n();
+  const { view } = target;
   const { send, pending } = usePendingPatch(target, queue);
-  const levels = useLevelOptions();
-  const onLevel = useCallback((id: string, level: NotificationLevel | null) => send(`ev:${id}`, level, { events: { levels: { [id]: level } } }), [send]);
-  const events = (target.view?.events ?? []).filter((e) => eventGroup(e) === "ownerNotify");
-  if (!target.view) return <Loading rows={2} />;
+  const openRows = () => {
+    useApp.getState().openSettings("notifications", { sub: NOTIFY_ADVANCED_SUB });
+    requestSettingsReveal(OWNER_NOTIFY_LEVELS_ANCHOR);
+  };
+  const current = view ? shown<OwnerNotifyPreset>(pending, "ownerNotify.preset", ownerNotifyPreset(view)) : null;
+  const options = [...OWNER_NOTIFY_PRESETS, "custom" as const].map((id) => ({ value: id, label: t(OWNER_PRESET_TEXT[id][0]), title: t(OWNER_PRESET_TEXT[id][1]) }));
   return (
-    <>
-      {events.map((e) => (
-        <EventRow key={e.id} event={e} locale={locale} levels={levels} level={shown(pending, `ev:${e.id}`, e.level)} resetting={pending[`ev:${e.id}`] === null} onLevel={onLevel} />
-      ))}
-    </>
+    <SettingRow
+      anchorId={settingsAnchorId("owner-notify-preset")}
+      agents="none"
+      source="host"
+      label={t("notifications.ownerNotify.link")}
+      info={t("notifications.ownerNotify.presetInfo")}
+      hint={<HintAction onClick={openRows}>{t("notifications.ownerNotify.editRows")}</HintAction>}
+    >
+      {view && current ? (
+        <Segmented
+          value={current}
+          options={options}
+          label={t("notifications.ownerNotify.link")}
+          onChange={(id) => {
+            if (id === "custom") return openRows();
+            if (id !== current) send("ownerNotify.preset", id, ownerNotifyPresetPatch(view, id));
+          }}
+        />
+      ) : (
+        <Loading rows={1} />
+      )}
+    </SettingRow>
   );
 }
 
-/** `without`: a group shown elsewhere (主人通知 in its own card). */
-export function EventsSection({ levels: target, without, queue }: { levels: TargetLevels; without?: EventGroup; queue?: PatchQueue }) {
+/** The 主人通知 rows' column heads: what the agent sent on the left, the level that alerts you on the right. */
+function OwnerNotifyColumns() {
+  const { t } = useI18n();
+  return (
+    <div data-owner-notify-columns="" className="flex items-center justify-between border-b border-border/60 pt-2 pb-1 text-caption text-subtle">
+      <span>{t("notifications.ownerNotify.kindColumn")}</span>
+      <span className="inline-flex items-center gap-1">
+        {t("notifications.ownerNotify.levelColumn")}
+        <InfoTip>{t("notifications.ownerNotify.levelColumn.info")}</InfoTip>
+      </span>
+    </div>
+  );
+}
+
+/** `exclude`: events shown elsewhere (回合完成). */
+export function EventsSection({ levels: target, exclude, queue }: { levels: TargetLevels; exclude?: readonly string[]; queue?: PatchQueue }) {
   const { t, locale } = useI18n();
   const { view } = target;
   const { send, pending } = usePendingPatch(target, queue);
@@ -353,15 +542,12 @@ export function EventsSection({ levels: target, without, queue }: { levels: Targ
   const current = shown(pending, "events.preset", actualPreset);
   const choices = presetChoices(view?.eventPresets.map((p) => p.id) ?? [], actualPreset);
   const pickable = (id: string) => id !== current && !choices.find((c) => c.id === id)?.readOnly;
-  const options = choices.map(({ id }) => ({
-    value: id,
-    label: id === "custom" ? t("notifications.preset.custom") : KNOWN_EVENT_PRESETS.has(id) ? t(`notifications.eventPreset.${id}` as MessageKey) : localText(view?.eventPresets.find((p) => p.id === id)?.title, locale) || id,
-  }));
+  const options = choices.map(({ id }) => ({ value: id, label: eventPresetName(t, view, id, locale) }));
   const levels = useLevelOptions();
   // One callback for every row (EventRow is memoised on it).
   const onLevel = useCallback((id: string, level: NotificationLevel | null) => send(`ev:${id}`, level, { events: { levels: { [id]: level } } }), [send]);
-  const events = view?.events ?? [];
-  const groups = EVENT_GROUPS.filter((g) => g !== without && events.some((e) => eventGroup(e) === g));
+  const events = (view?.events ?? []).filter((e) => !exclude?.includes(e.id));
+  const groups = EVENT_GROUPS.filter((g) => events.some((e) => eventGroup(e) === g));
   return (
     <Section
       id={settingsAnchorId("events")}
@@ -373,12 +559,14 @@ export function EventsSection({ levels: target, without, queue }: { levels: Targ
       {view && events.length === 0 && <EmptyState>{t("notifications.events.none")}</EmptyState>}
       {view &&
         groups.map((g, i) => (
-          <div key={g}>
+          // 主人通知 is a deep-link target (the owner_notify card's 「这些消息怎么提醒你」).
+          <div key={g} id={g === "ownerNotify" ? settingsAnchorId(OWNER_NOTIFY_LEVELS_ANCHOR) : undefined}>
             <GroupBand group={g} first={i === 0} />
+            {g === "ownerNotify" && <OwnerNotifyColumns />}
             {events
               .filter((e) => eventGroup(e) === g)
               .map((e) => (
-                <EventRow key={e.id} event={e} locale={locale} levels={levels} level={shown(pending, `ev:${e.id}`, e.level)} resetting={pending[`ev:${e.id}`] === null} onLevel={onLevel} />
+                <EventRow key={e.id} event={e} locale={locale} levels={levels} level={shownLevel(pending, view, e)} resetting={pending[`ev:${e.id}`] === null} onLevel={onLevel} recommended={recommendedLevel(view, e.id)} />
               ))}
           </div>
         ))}
@@ -398,23 +586,48 @@ function useLevelOptions(): LevelOption[] {
   return memo.current.options;
 }
 
-type EventRowProps = { event: EventView; locale: string; levels: LevelOption[]; level: NotificationLevel; resetting: boolean; onLevel(id: string, level: NotificationLevel | null): void };
+type EventRowProps = {
+  event: EventView;
+  locale: string;
+  levels: LevelOption[];
+  level: NotificationLevel;
+  resetting: boolean;
+  onLevel(id: string, level: NotificationLevel | null): void;
+  /** 回合完成: what the level does for this event (「当前效果：…」). */
+  effect?: string;
+  /** 回合完成 on its recommended row: the action that saves the level explicitly (uses the level's 通知方式). */
+  useLevel?: string;
+  /** The level the event preset recommends: picking it restores the recommendation (PATCH null), not an explicit level. */
+  recommended?: NotificationLevel | null;
+};
 
 /** A new view (every answer is a whole one) re-renders only the rows whose event changed. */
 const sameEvent = (a: EventRowProps, b: EventRowProps) =>
-  a.locale === b.locale && a.levels === b.levels && a.level === b.level && a.resetting === b.resetting && a.onLevel === b.onLevel &&
+  a.locale === b.locale && a.levels === b.levels && a.level === b.level && a.resetting === b.resetting && a.onLevel === b.onLevel && a.effect === b.effect && a.useLevel === b.useLevel && a.recommended === b.recommended &&
   a.event.id === b.event.id && a.event.level === b.event.level && a.event.overridden === b.event.overridden && JSON.stringify([a.event.title, a.event.description]) === JSON.stringify([b.event.title, b.event.description]);
 
 /** One event: a settings row whose ↺ (reset slot) drops the override, like every defaultable row. */
-const EventRow = memo(function EventRow({ event, locale, levels, level, resetting, onLevel }: EventRowProps) {
+const EventRow = memo(function EventRow({ event, locale, levels, level, resetting, onLevel, effect, useLevel, recommended }: EventRowProps) {
   const { t } = useI18n();
   const terms = resolveTerms(useTermOverrides(), locale as TermLocale);
   // Known ids carry our own title and one-line description (owner 2026-10-19); others keep cutex's.
   const known = event.id in KNOWN_EVENTS;
-  const title = known ? t(`notifications.ev.${event.id}` as MessageKey) : retermDaemonText(localText(event.title, locale), terms, locale as TermLocale) || event.id;
+  const title = known ? knownEventTitle(t, event.id)! : retermDaemonText(localText(event.title, locale), terms, locale as TermLocale) || event.id;
   const description = known ? t(`notifications.ev.${event.id}.desc` as MessageKey) : retermDaemonText(localText(event.description, locale), terms, locale as TermLocale);
+  const hint = effect ? (
+    <>
+      {description && <span className="block">{description}</span>}
+      <span className="block" data-event-effect={event.id}>
+        {effect}
+        {useLevel && <HintAction onClick={() => onLevel(event.id, level)}>{useLevel}</HintAction>}
+      </span>
+    </>
+  ) : (
+    description || undefined
+  );
   return (
     <SettingRow
+      anchorId={settingsAnchorId(eventAnchor(event.id))}
       agents="none"
       source="host"
       label={
@@ -422,10 +635,10 @@ const EventRow = memo(function EventRow({ event, locale, levels, level, resettin
           <span className="truncate">{title}</span>
         </span>
       }
-      hint={description || undefined}
+      hint={hint}
       reset={<ResetButton title={t("notifications.events.reset")} disabled={resetting || !event.overridden} onClick={() => onLevel(event.id, null)} />}
     >
-      <Segmented accent value={level} options={levels} label={title} onChange={(next) => onLevel(event.id, next)} />
+      <Segmented accent value={level} options={levels} label={title} onChange={(next) => onLevel(event.id, recommended !== undefined && next === recommended ? null : next)} />
     </SettingRow>
   );
 }, sameEvent);
@@ -435,6 +648,7 @@ const EventRow = memo(function EventRow({ event, locale, levels, level, resettin
 function DeviceSection() {
   const { t } = useI18n();
   const off = useDeviceOff();
+  const { quotaRunOutAlert } = useUiPrefs();
   const items = useSlot("notify.method");
   const [, rerender] = useState(0);
   const desktop = items.find((e) => e.item.method === "desktop")?.item;
@@ -470,7 +684,64 @@ function DeviceSection() {
           </SettingRow>
         );
       })}
+      <AlertDisplayRow />
+      {/* The composer's quota popover keeps its own switch: the same preference (UiPrefs.quotaRunOutAlert). */}
+      <SettingRow anchorId={settingsAnchorId("quota-alert")} label={t("notifications.device.quota")} info={t("notifications.device.quota.info")} agents="none" source="local">
+        <Toggle checked={quotaRunOutAlert} label={t("notifications.device.quota")} onChange={(v) => setUiPref("quotaRunOutAlert", v)} />
+      </SettingRow>
     </Section>
+  );
+}
+
+/** The matrix's ⓘ: where each desktop method shows, and the Windows setting Do Not Disturb needs. */
+function matrixInfo(t: (k: MessageKey) => string): string {
+  return bridge.platform === "win32" ? `${t("notifications.matrix.info")} ${t("notifications.matrix.infoWindows")}` : t("notifications.matrix.info");
+}
+
+/** 置顶提醒窗位置 (this device, main stores it): follow the window in use, the primary display, or one listed display. */
+function AlertDisplayRow() {
+  const { t } = useI18n();
+  const shell = bridge.shell;
+  const [data, setData] = useState<{ displays: DisplayInfo[]; pref: AlertDisplayPref } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void shell?.alertDisplays?.().then((d) => live && setData(d), () => {});
+    return () => {
+      live = false;
+    };
+  }, [shell]);
+  if (!shell?.alertDisplays || !shell.setAlertDisplay || !data) return null;
+  const words = {
+    numbered: t("notifications.device.alertDisplay.numbered"),
+    portrait: t("notifications.device.alertDisplay.portrait"),
+    landscape: t("notifications.device.alertDisplay.landscape"),
+    primary: t("notifications.device.alertDisplay.isPrimary"),
+  };
+  const picked = selectedOption(data.pref, data.displays);
+  const options = [
+    { value: "follow", label: t("notifications.device.alertDisplay.follow") },
+    { value: "primary", label: t("notifications.device.alertDisplay.primary") },
+    ...data.displays.map((d, i) => ({ value: displayOptionValue(d), label: displayText(d, i, words) })),
+    ...(picked === null && data.pref.mode === "display"
+      ? [{ value: "missing", label: t("notifications.device.alertDisplay.missing", { name: data.pref.label || words.numbered.replace("{n}", "?") } as never), disabled: true }]
+      : []),
+  ];
+  const label = t("notifications.device.alertDisplay");
+  return (
+    <SettingRow label={label} info={t("notifications.device.alertDisplay.info")} agents="none" source="local">
+      <Select
+        value={picked ?? "missing"}
+        label={label}
+        // Display names with resolution and orientation: wider than a generic select (the full text is its tooltip).
+        width="w-80"
+        options={options}
+        onChange={(value) => {
+          const pref = prefOfOption(value, data.displays);
+          if (!pref) return;
+          void shell.setAlertDisplay?.(pref).then((state) => setData({ displays: data.displays, pref: state.prefs.ownerAlertDisplay ?? { mode: "follow" } }), () => {});
+        }}
+      />
+    </SettingRow>
   );
 }
 

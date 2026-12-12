@@ -15,6 +15,7 @@ import { useFeatureProfiles } from "../../lib/featureProfiles";
 import { useSizeFlags, dataFlags, type SizeTest } from "../../lib/sizeFlags";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
+import { rawIdTitle, useModelName } from "../../lib/modelDisplay";
 import { correctionEdits, diffTexts, type CorrectionEdit, type DiffPart } from "./rewrite";
 import { shownVersion, versionText, type EnhanceState, type RewriteVersion } from "./useRewrite";
 import { Icon } from "@cutex-desktop/ui-icons";
@@ -192,6 +193,10 @@ export function PromptEnhancePanel({ state, hostId, templateLabel, adoptKey, onA
   const version = shownVersion(state);
   const used = version?.used ?? null;
   const names = useProfileNames(hostId, !!used || state.phase === "failed");
+  // 「由 Amber · Opus 5.5 改写」: the model's shown name (the raw id in the hover when it differs).
+  const modelName = useModelName();
+  const usedModel = used ? (used.model ?? used.requestedModel ?? null) : null;
+  const usedModelShown = usedModel ? modelName(usedModel, null, used?.profileId) || usedModel : null;
   const shownIndex = state.phase === "idle" ? 0 : state.shown;
   const [picks, setPicks] = useState<Record<string, Pick>>({});
   // A new version shown: its own checkboxes.
@@ -283,9 +288,9 @@ export function PromptEnhancePanel({ state, hostId, templateLabel, adoptKey, onA
 
       {version && state.target && (
           <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border px-3 pt-1.5 pb-2" data-prompt-enhance-foot="">
-            <span className="min-w-0 flex-1 truncate text-caption/[inherit] text-subtle" data-testid="prompt-enhance-used">
+            <span className="min-w-0 flex-1 truncate text-caption/[inherit] text-subtle" data-testid="prompt-enhance-used" title={usedModel && usedModelShown ? rawIdTitle(usedModel, usedModelShown) : undefined}>
               {used
-                ? <>{tNodes(t, "input-refinement.used", { profile: profileMention(used.profileId), model: used.model ?? used.requestedModel })}{used.fallbackUsed && <span className="text-warn-text"> · {t("input-refinement.fallbackUsed")}</span>}</>
+                ? <>{tNodes(t, "input-refinement.used", { profile: profileMention(used.profileId), model: usedModelShown })}{used.fallbackUsed && <span className="text-warn-text"> · {t("input-refinement.fallbackUsed")}</span>}</>
                 : t("input-refinement.usedNone")}
             </span>
             <button type="button" onClick={onCancel} className={QUIET}>{t("input-refinement.cancel")} <kbd className="font-mono text-subtle">Esc</kbd></button>

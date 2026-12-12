@@ -3,7 +3,7 @@
 // the host has project-table-summary-v1, only while it is reachable), partial totals, filters / sort / Shift range, the
 // 更多 tab split, 最近打开 across windows, the batch calls (bounded, one result per project, a lost reply is unknown and
 // the state is read before another write, a pause still settling is not done, one batch at a time, kept when the page is
-// left; explicit host reads, never the store's cached sidebar; one batch across windows through main's lease) and the table's batch bar (an in-place second click to archive; 移到主机 and an unsupported pause disabled with
+// left; explicit host reads, never the store's cached sidebar; one batch across windows through main's lease) and the table's batch bar (归档 / 暂停 at once with 撤销, owner 2026-12-05; 移到主机 and an unsupported pause disabled with
 // the reason; failed rows stay selected and in view whatever the filter; filters locked while a batch runs).
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -21,6 +21,7 @@ const fx = vi.hoisted(() => ({
   read: vi.fn(async (hostId: string): Promise<any> => undefined),
   lease: vi.fn(async (_r: any): Promise<any> => ({ ok: true, token: "t1" })),
   open: vi.fn(),
+  offerUndo: vi.fn(),
   scope: { focus: "local", hostsInScope: [{ id: "local" }, { id: "ws" }], showHostMarks: false, host: (id: string) => ({ id, label: id === "ws" ? "workstation" : "EVA" }) },
 }));
 vi.mock("../src/renderer/src/store", () => ({
@@ -50,10 +51,7 @@ vi.mock("../src/renderer/src/components/settings/Form", () => ({
   Select: ({ value, options, onChange, label, disabled }: { value: string; options: { value: string; label: string }[]; onChange(v: string): void; label?: string; disabled?: boolean }) =>
     h("select", { "aria-label": label, value, disabled, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }, options.map((o) => h("option", { key: o.value, value: o.value }, o.label))),
 }));
-vi.mock("../src/renderer/src/lib/armedConfirm", async () => {
-  const { useState } = await import("react");
-  return { ARMED_FORM_BUTTON: "border-danger-solid bg-danger-solid", useArmed: () => useState(false) };
-});
+vi.mock("../src/renderer/src/lib/undoToast", () => ({ offerUndo: fx.offerUndo }));
 
 const table = await import("../src/renderer/src/modules/projects/projectTable");
 const recent = await import("../src/renderer/src/modules/projects/recentProjects");
@@ -302,7 +300,7 @@ describe("project batch", () => {
 
 describe("AllProjects", () => {
   let host: HTMLDivElement; let root: Root;
-  beforeEach(() => { host = document.createElement("div"); document.body.append(host); root = createRoot(host); fx.features.clear(); fx.open.mockClear(); fx.api.clear(); fx.sidebars.clear(); fx.refresh.mockReset().mockResolvedValue(undefined); resetProjectBatch();
+  beforeEach(() => { host = document.createElement("div"); document.body.append(host); root = createRoot(host); fx.features.clear(); fx.open.mockClear(); fx.offerUndo.mockReset(); fx.api.clear(); fx.sidebars.clear(); fx.refresh.mockReset().mockResolvedValue(undefined); resetProjectBatch();
     fx.read.mockReset().mockImplementation(async (h: string) => { const s = fx.sidebars.get(h); if (!s) throw new Error("unread"); return s; });
     fx.lease.mockReset().mockImplementation(async (r: { op: string; token?: string }) => ({ ok: true, token: r.token ?? "t1" }));
   });
@@ -320,7 +318,6 @@ describe("AllProjects", () => {
   const archiveAll = async () => {
     await click(host.querySelectorAll('[role="checkbox"]')[0]!); // 全选
     await click(button("归档所选"));
-    await click(host.querySelector('[data-projects-armed="archive"]'));
   };
 
   it("shows each project with its host chip and figures, and opens it", async () => {
@@ -339,9 +336,9 @@ describe("AllProjects", () => {
     expect(figures).toContain("1 / 1 个成员在线（1 个项目读不到）");
   });
 
-  it("archives the selection only after a second click, and disables 移到主机 and an unsupported pause with the reason", async () => {
+  it("archives the selection at once with 撤销 (restores the same projects), and disables 移到主机 and an unsupported pause with the reason", async () => {
     const calls: string[] = [];
-    fx.api.set("local", { projectLifecycle: vi.fn(async (id: string) => { calls.push(id); return { outcome: "done" }; }) });
+    fx.api.set("local", { projectLifecycle: vi.fn(async (id: string, _e: unknown, kind: string) => { calls.push(`${kind}:${id}`); return { outcome: "done" }; }) });
     fx.sidebars.set("local", sidebarWith([project("alpha"), project("beta")]));
     await mount([facts("alpha"), facts("beta")]);
     await click(host.querySelectorAll('[role="checkbox"]')[0]!);
@@ -351,12 +348,17 @@ describe("AllProjects", () => {
     expect(button("暂停成员")?.disabled).toBe(true);
     expect(button("暂停成员")?.getAttribute("title")).toContain("还不能暂停整个项目");
     await click(button("归档所选"));
-    expect(calls).toEqual([]);
-    const armed = host.querySelector('[data-projects-armed="archive"]');
-    expect(armed?.textContent).toBe("再左键点击一次归档 2 个");
-    await click(armed);
+    expect(host.querySelector("[data-projects-armed]")).toBeNull();
     await vi.waitFor(() => expect(host.querySelector('[data-projects-progress="done"]')).not.toBeNull());
-    expect(calls.sort()).toEqual(["alpha", "beta"]);
+    expect(calls.sort()).toEqual(["archive:alpha", "archive:beta"]);
+    await vi.waitFor(() => expect(fx.offerUndo).toHaveBeenCalledOnce());
+    const [text, undo] = fx.offerUndo.mock.calls[0]! as [string, () => Promise<unknown>];
+    expect(text).toBe("undoToast.archivedN");
+    // 撤销: the restore batch over the same projects (now archived on the host).
+    fx.sidebars.set("local", sidebarWith([], [project("alpha"), project("beta")]));
+    calls.length = 0;
+    await act(async () => { await undo(); });
+    expect(calls.sort()).toEqual(["restore:alpha", "restore:beta"]);
   });
 
   it("enables the whole-project pause where every picked host has run control", async () => {

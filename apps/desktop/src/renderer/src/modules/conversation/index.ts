@@ -9,6 +9,8 @@ import { standardToolRow } from "../../lib/standardToolRows";
 import { webToolRow } from "../../lib/webToolRows";
 import { toolOutput } from "../../lib/workGroups";
 import { WebToolRow } from "./WebToolRow";
+import { ClaudeToolRow } from "./ClaudeToolRow";
+import { claudeToolRow } from "../../lib/claudeToolRows";
 import { FileChangeRow } from "./FileChangeRow";
 import { isAgentTaskTool } from "../../lib/taskRows";
 import { defineModule } from "../slots";
@@ -39,6 +41,8 @@ export default defineModule({
       { id: "conversation.standardTools", order: 450, match: item => standardToolRow(item) !== null, Row: StandardToolRow },
       // TODO 工具行专用视图 (2026-11-12): web lookups by what they looked up; a file change's diff in the diff viewer.
       { id: "conversation.webTools", order: 455, match: item => webToolRow(item) !== null, Row: WebToolRow },
+      // Claude Code's other built-in tools (Skill, PowerShell, TaskOutput …): what they did, not 「调用工具 claude.X」.
+      { id: "conversation.claudeTools", order: 457, match: item => claudeToolRow(item) !== null, Row: ClaudeToolRow },
       { id: "conversation.fileChange", order: 460, match: item => item.type === "fileChange" && !!toolOutput(item), Row: FileChangeRow }],
     // The turn reference (§19.4): ungated, like the timeline it reads. v1.17 (§24.4): another agent's
     // live conversation (`conversation.agent`, v1.16) is a conversation pane now — no side component.

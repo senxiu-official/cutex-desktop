@@ -13,10 +13,20 @@ export const MODULES_RELEASE_TAG = "modules-release";
 export const DEFAULT_MODULES_REPO = { owner: "senxiu-official", repo: "cutex-desktop" } as const;
 export const MODULES_INDEX_FILE = "modules.json";
 export const MODULE_UPGRADE_PAYLOAD = "module-upgrade";
-export const UPGRADE_PACK_BASELINES = { "claude-science": "1.0.0", nci: "1.0.0", "baidu-pan": "1.0.0" } as const;
+export const UPGRADE_PACK_BASELINES = { nci: "1.0.0", "baidu-pan": "1.0.0" } as const;
 export type UpgradePackId = keyof typeof UPGRADE_PACK_BASELINES;
 export const ON_DEMAND_UPGRADE_PACKS = ["nci", "baidu-pan"] as const;
 export type PackMigration = "installed" | "kept" | "seed_missing" | "seed_invalid" | "complete" | "busy";
+
+/**
+ * Modules removed from the app (Claude Science, owner 2026-12-04: 「把claude science删了」). Main deletes an installed pack
+ * of these at start and never offers or installs one from the index; the renderer drops their saved Shelf tabs, pins
+ * and launch-page choices, so an install that had one on starts cleanly.
+ */
+export const RETIRED_MODULE_IDS: readonly string[] = ["claude-science"];
+export function isRetiredModuleId(id: unknown): boolean {
+  return typeof id === "string" && RETIRED_MODULE_IDS.includes(id);
+}
 
 export function isUpgradePackId(id: unknown): id is UpgradePackId {
   return typeof id === "string" && Object.hasOwn(UPGRADE_PACK_BASELINES, id);
@@ -41,10 +51,10 @@ export const LIMITS = {
 
 /** Ids of the modules in registry.ts: a local module may not use them (§23.14; test/modulePacksLocal keeps this in step). */
 export const BUILT_IN_MODULE_IDS: readonly string[] = [
-  "about", "agent-bus", "agent-config", "alarms", "approvals", "archive", "artifacts", "backend-upgrade",
-  "background-terminals", "baidu-pan", "bookmarks", "browser", "claude-accounts", "claude-science", "codex-config",
-  "connection", "conversation", "delegations", "diff", "feature-profiles", "goal", "home", "input-refinement", "intro", "jobs", "kimi-accounts",
-  "mention-grants", "nci", "notes", "notifications", "onboarding", "owner-notify", "peers", "perf-log", "personal-assistants", "plan",
+  "about", "agenda", "agent-bus", "agent-config", "alarms", "approvals", "archive", "artifacts", "backend-upgrade",
+  "background-terminals", "baidu-pan", "bookmarks", "browser", "chat-bubbles", "claude-accounts", "codex-config",
+  "connection", "conversation", "delegations", "diff", "feature-profiles", "goal", "home", "host-maintenance", "input-refinement", "intro", "jobs", "kimi-accounts",
+  "mention-grants", "message-popout", "nci", "notes", "notifications", "onboarding", "owner-notify", "peers", "perf-log", "personal-assistants", "plan",
   "profile-import", "project-view", "projects", "proxy", "quick-chats", "quick-switch", "remote-access",
   "remote-copies", "running-agents", "runtime-packages", "runtimes", "safety-grants", "service-notify", "services", "session-search", "shell",
   "side-chat", "start", "status-capsule", "storage", "subagents", "task-service", "terminal", "thread-search",

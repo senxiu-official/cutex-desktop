@@ -105,7 +105,8 @@ describe("the letter tile has no fill", () => {
     const tile = q("[data-minor-tile]")!;
     expect(tile.style.background).toBe("var(--surface)");
     expect(tile.getAttribute("style")).not.toContain("e64980");
-    expect(tile.style.boxShadow).toMatch(/^inset 0 0 0 1px color-mix\(in oklab, var\(--prov-\w+\) 85%, transparent\)$/);
+    // Option 甲 (owner 2026-12-10): the model colour in full, 1.5 px from 24 px up, 1 px below.
+    expect(tile.style.boxShadow).toMatch(size < 24 ? /^inset 0 0 0 1px var\(--prov-\w+\)$/ : /^inset 0 0 0 1\.5px var\(--prov-\w+\)$/);
     expect(tile.className).not.toContain("rounded-full");
     expect(tile.textContent).toBe("Mo");
   });

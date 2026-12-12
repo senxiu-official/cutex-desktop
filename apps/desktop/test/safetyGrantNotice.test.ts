@@ -71,6 +71,6 @@ describe("the notice fields from cutex", () => {
     }
     expect(zhCN["safetyBlock.notice.waiting"]).toBe("已批准一次，等待当前工具返回后送达");
     expect(zhCN["safetyBlock.notice.cap"]).toBe("最晚 {time} 前有效");
-    expect(zhCN["safetyBlock.notice.read"]).toBe("已送达 · 有效至 {time}");
+    expect(zhCN["safetyBlock.notice.read"]).toBe("通知已读入 · 有效至 {time}");
   });
 });

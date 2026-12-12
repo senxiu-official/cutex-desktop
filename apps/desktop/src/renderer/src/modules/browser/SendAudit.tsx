@@ -10,7 +10,7 @@ import { settingsAnchorId } from "../../lib/settingsNav";
 import { useTargetHostId } from "../../lib/targetHost";
 import { useBrowserIdentitiesV1 } from "../../lib/browserIdentitiesV1";
 import type { BrowserSendAuditView } from "../../../../shared/browser";
-import { browserErrorKey } from "./browserState";
+import { browserErrorText } from "../../lib/browserErrorText";
 
 const SHOWN = 30;
 
@@ -41,7 +41,7 @@ export function BrowserSendAuditSection() {
     const read = v1 ? auditApi(hostId)?.() ?? null : null;
     if (!read) { setRows(null); return; }
     void read.then((list) => { if (live) setRows([...list].sort((a, b) => b.at.localeCompare(a.at))); },
-      (e) => { if (live) { setRows([]); setFailed(t("browser.actionFailed", { reason: t(browserErrorKey(e)) })); } });
+      (e) => { if (live) { setRows(null); setFailed(t("browser.sendAudit.loadFailed", { reason: browserErrorText(t, e) })); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t only words the failure
   }, [hostId, v1, tick]);
@@ -54,7 +54,7 @@ export function BrowserSendAuditSection() {
     <Section id={settingsAnchorId("browser-send-audit")} title={t("browser.sendAudit.title")} info={t("browser.sendAudit.info")}
       actions={<Button onClick={() => setTick((n) => n + 1)} title={t("browser.sendAudit.refresh")}><RefreshCw size={12} aria-hidden /> {t("browser.sendAudit.refresh")}</Button>}>
       <SettingsGroup agents="now" source="host"><div data-browser-send-audit={rows?.length ?? ""}>
-        {!rows ? <Loading rows={1} /> : !rows.length ? <EmptyState>{t("browser.sendAudit.empty")}</EmptyState> : rows.slice(0, SHOWN).map((r, i) => (
+        {failed ? null : !rows ? <Loading rows={1} /> : !rows.length ? <EmptyState>{t("browser.sendAudit.empty")}</EmptyState> : rows.slice(0, SHOWN).map((r, i) => (
           <ListRow key={`${r.at}-${i}`}
             title={<span className="flex min-w-0 items-center gap-1.5"><span className="truncate">{t("browser.label.owner", { agent: r.agentName, identity: r.identityName })}</span></span>}
             detail={<span className="flex min-w-0 gap-1.5"><span className="shrink-0 font-mono text-caption">{r.method}</span><span className="truncate" title={`${r.origin}${r.path}`}>{r.origin}{r.path}</span></span>}

@@ -24,6 +24,7 @@ import {
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
 import { OverviewHeading } from "../../components/OverviewSection";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 /** The 成员 page shows this many of each list until 展开. */
 const PAGE_LIMIT = 3;
@@ -402,7 +403,7 @@ export function DirectorPanel({
                   className="my-2 rounded-lg border border-border p-2"
                 >
                   <div className="flex justify-between gap-2">
-                    <b className="break-all">{h.askId}</b>
+                    <b className="break-all">{delegationDisplayId(h.askId)}</b>
                     <span>{label(h.state)}</span>
                   </div>
                   <p>
@@ -489,7 +490,7 @@ export function DirectorPanel({
                         {c.title} · {name(c.requester.cutexSessionId)} →{" "}
                         {name(c.targetSession)}
                         <br />
-                        <code>{c.askId}</code>
+                        <code>{delegationDisplayId(c.askId)}</code>
                         <span className="ml-2 text-subtle">
                           {t(
                             c.provenanceKnown

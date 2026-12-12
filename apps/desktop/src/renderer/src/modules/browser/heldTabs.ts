@@ -19,7 +19,7 @@ export function agentTabAskingShow(hostId: string, sessionId: string, views?: It
 function signature(hostId: string | null, sessionId: string | null): string {
   if (!hostId || !sessionId) return "";
   return JSON.stringify(agentHeldTabs(hostId, sessionId).map(view => [view.tabKey, view.title, view.url, view.lease?.leaseId,
-    view.ownerNotices?.some(notice => notice.kind === "show") ? 1 : 0]));
+    view.ownerNotices?.some(notice => notice.kind === "show") ? 1 : 0, !!view.nativeReturning]));
 }
 
 /** agentHeldTabs as a hook: re-renders only when the held set (or a title / show request) changes. */

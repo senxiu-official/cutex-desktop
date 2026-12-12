@@ -2,6 +2,7 @@
 // hint over the empty input (正在处理 [avatar] Lead 的委托 #3 title · 已运行 2m), the small line above
 // a draft (Enter 排到委托完成后), the 主人插话过 badge, and the send menu with the explicit choices
 // (排队 / 加入此委托 / 打断委托, each with what it means for the requester).
+import { rowPreview } from "../lib/rowPreview";
 import { ChevronUp, Hourglass } from "lucide-react";
 import { EVENT_ICONS } from "../lib/eventIcons";
 import type { AskSummary } from "../../../shared/ipc";
@@ -66,7 +67,7 @@ export function DelegationTurnOverlay({ turn }: { turn: DelegationTurn }) {
         <DelegationTag askId={turn.askId} />
         {seconds !== null && <span className="min-w-0 truncate tabular-nums">· {t("delegationTurn.elapsed", { t: formatSpan(seconds) })}</span>}
       </span>
-      {turn.title && <span className="col-start-2 min-w-0 truncate" data-delegation-overlay-title="">{turn.title}</span>}
+      {turn.title && <span className="col-start-2 min-w-0 truncate" data-delegation-overlay-title="">{rowPreview(turn.title)}</span>}
     </div>
   );
 }
@@ -150,7 +151,7 @@ export function DelegationAwaitLine({ d, draft }: { d: AskSummary; draft: boolea
       </span>
       <span className="shrink-0">{label}</span>
       <DelegationTag askId={d.askId} />
-      {d.title && <span className="min-w-0 truncate">{d.title}</span>}
+      {d.title && <span className="min-w-0 truncate">{rowPreview(d.title)}</span>}
       {what && <span className="shrink-0 tabular-nums">· {what}</span>}
     </div>
   );

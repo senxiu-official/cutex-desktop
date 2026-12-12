@@ -2,12 +2,14 @@
 // archived-agents page's controls (设置 → 归档 → 已归档的智能体):
 // - figures of what is shown; search (name, Director, directory), host, status and sort; 清除筛选; + 新建项目;
 // - a checkbox per row, 全选 of the shown rows, Shift-click for a range; a new filter starts a new selection;
-// - batch 归档 / 恢复 (an in-place second click: restorable, medium risk) and whole-project 暂停 / 恢复成员 where the host
-//   offers it (project-run-control-v1); 移到主机 has no cutex call and stays disabled with the reason;
+// - batch 归档 / 恢复 and whole-project 暂停 / 恢复成员 where the host offers it (project-run-control-v1), all at once
+//   (owner 2026-12-05): 归档 and 暂停 then offer 撤销 (lib/undoToast), which restores / resumes the projects they changed; 移到主机 has no cutex call and stays disabled with the reason;
 // - the host as a named colour chip (no dot at the row end, which read as a status); one host in view: no host column.
 // The rows' figures: projectTable.ts. The calls: projectBatch.ts, whose store keeps a batch (its guard, progress and
 // results) when this page is left; while one runs the filters are locked, and after it what failed or is unknown stays
 // selected and in view whatever the filter, until its results are closed.
+import { ArchivedWorkspaceRow } from "../../components/ArchivedWorkspaceRow";
+import { useArchivedWorkspaces, useArchivedWorkspacesEnabled } from "../../lib/archivedWorkspaces";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { Plus } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -15,11 +17,15 @@ import { Button, EmptyState, Select, TextInput, TextLink } from "../../component
 import { EntityIcon } from "../../components/EntityIcon";
 import { HostMark } from "../../components/HostMark";
 import { RowCheck } from "../../components/RowCheck";
-import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { entityIconSlot, projectEntity } from "../../lib/entityIcon";
 import { useProjectIcons } from "../../lib/projectIconSync";
 import { relativeTime } from "../../lib/sidebarView";
 import { useSizeFlags, widthAtLeast } from "../../lib/sizeFlags";
+import { offerUndo } from "../../lib/undoToast";
+import { contextMenu, openMenuFrom, type MenuEntry } from "../../lib/contextMenu";
+import { projectDeleteMenuEntry } from "../../lib/projectDelete";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { btn } from "../../components/Button";
 import { featuresOf, useApp } from "../../store";
 import { useHostScope } from "../../lib/useHostScope";
 import { openProject } from "./projectNav";
@@ -51,9 +57,6 @@ export function AllProjects({ facts, newProject }: { facts: readonly ProjectFact
   useEffect(() => {
     if (results) setSelected(new Set(pinned));
   }, [results, pinned]);
-  const [armed, setArmed] = useState<"archive" | "restore" | "pause" | null>(null);
-  // A new selection disarms (not the arming itself: the kind is set together with it).
-  const [armedOn, setArmedOn] = useArmed(selected);
   const [sizeRef, flags] = useSizeFlags(TABLE_FLAGS);
 
   const hostIds = useMemo(() => [...new Set(facts.map((p) => p.hostId))], [facts]);
@@ -77,7 +80,6 @@ export function AllProjects({ facts, newProject }: { facts: readonly ProjectFact
     // Batch actions act on what is shown: a new filter starts a new selection (what a batch left to retry stays).
     setSelected((prev) => new Set([...prev].filter((k) => pinned.has(k))));
     setAnchor(null);
-    setArmedOn(false);
   };
   const toggle = (key: string, e: MouseEvent) => {
     const on = !selected.has(key);
@@ -88,27 +90,30 @@ export function AllProjects({ facts, newProject }: { facts: readonly ProjectFact
       return next;
     });
     setAnchor(key);
-    setArmedOn(false);
   };
-  const run = (kind: BatchKind) => {
-    setArmedOn(false);
-    // The store refuses a second batch while one runs (another window of this page, or before coming back here).
-    void startProjectBatch(kind, picked);
+  const run = async (kind: BatchKind) => {
+    const list = picked;
+    // The store refuses a second batch while one runs (another window of this page, or before coming back here): null.
+    const results = await startProjectBatch(kind, list);
+    if (!results || (kind !== "archive" && kind !== "pause")) return;
+    // 撤销 is the inverse batch over the projects this one changed (done, or unknown: it may have gone through); those it
+    // skipped (already archived / paused) are left as they were.
+    const changed = new Set(results.filter((r) => r.status === "done" || r.status === "unknown").map((r) => r.key));
+    const inverse = list.filter((p) => changed.has(p.key));
+    if (!inverse.length) return;
+    offerUndo(t(kind === "archive" ? "undoToast.archivedN" : "undoToast.pausedN", { n: inverse.length }), () => startProjectBatch(kind === "archive" ? "restore" : "resume", inverse));
   };
-  const arm = (kind: "archive" | "restore" | "pause") => {
-    setArmed(kind);
-    setArmedOn(true);
-  };
-  const armedButton = (kind: "archive" | "restore" | "pause", label: string, armedLabel: string, tone: "danger" | "accent", disabled = false, title?: string) =>
-    armed === kind && armedOn && picked.length > 0 ? (
-      <button type="button" className={tone === "danger" ? ARMED_FORM_BUTTON : ARMED_FORM_BUTTON.replace("border-danger-solid bg-danger-solid", "border-accent bg-accent").replace("text-white", "text-on-accent")} data-projects-armed={kind} disabled={running} onClick={() => run(kind)}>
-        {armedLabel}
-      </button>
-    ) : (
-      <Button disabled={running || !picked.length || disabled} title={title} onClick={() => arm(kind)}>
-        {kind === "archive" ? <span className="text-danger">{label}</span> : label}
-      </Button>
-    );
+  const batchButton = (kind: BatchKind, label: string, disabled = false, title?: string) => (
+    <Button disabled={running || !picked.length || disabled} title={title} onClick={() => void run(kind)}>
+      {kind === "archive" ? <span className="text-danger">{label}</span> : label}
+    </Button>
+  );
+
+  // An archived project's own menu (it has no page): 恢复, and 永久删除… where the host offers it (owner 2026-12-09).
+  const archivedMenu = (p: ProjectFacts): MenuEntry[] => [
+    { label: t("projects.all.restoreRow"), icon: <Icon name="unarchive" />, disabled: running, onSelect: () => void startProjectBatch("restore", [p]) },
+    projectDeleteMenuEntry({ hostId: p.hostId, projectId: p.id, name: p.name }),
+  ];
 
   const totals = projectTotals(isFiltered(filter) ? shown : active);
   const figures = [
@@ -157,21 +162,20 @@ export function AllProjects({ facts, newProject }: { facts: readonly ProjectFact
         {/* Selection + batch actions */}
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2" data-projects-batch="">
           <RowCheck checked={allPicked} mixed={picked.length > 0 && !allPicked} disabled={running || !shown.length} label={t("projects.all.selectAll", { n: shown.length })}
-            onClick={() => { setSelected(allPicked ? new Set() : new Set(shownKeys)); setAnchor(null); setArmedOn(false); }} />
+            onClick={() => { setSelected(allPicked ? new Set() : new Set(shownKeys)); setAnchor(null); }} />
           <span className="text-xs text-muted">{picked.length ? t("projects.all.selected", { n: picked.length, members: t("projects.members", { n: picked.reduce((n, p) => n + p.members, 0) }) }) : t("projects.all.selectAll", { n: shown.length })}</span>
           <span className="ml-auto flex flex-wrap items-center gap-1.5">
             {archivedView ? (
-              armedButton("restore", t("projects.all.restore"), t("projects.all.restoreArmed", { n: picked.length }), "accent")
+              batchButton("restore", t("projects.all.restore"))
             ) : (
               <>
-                {armedButton("pause", t("projects.all.pause"), t("projects.all.pauseArmed", { n: picked.length }), "accent", !!pauseBlocked, pauseBlocked ? t("projects.all.pauseUnsupported", { host: hostLabel(pauseBlocked.hostId) }) : undefined)}
-                <Button disabled={running || !picked.length || !!pauseBlocked} title={pauseBlocked ? t("projects.all.pauseUnsupported", { host: hostLabel(pauseBlocked.hostId) }) : undefined} onClick={() => run("resume")}>{t("projects.all.resume")}</Button>
+                {batchButton("pause", t("projects.all.pause"), !!pauseBlocked, pauseBlocked ? t("projects.all.pauseUnsupported", { host: hostLabel(pauseBlocked.hostId) }) : undefined)}
+                <Button disabled={running || !picked.length || !!pauseBlocked} title={pauseBlocked ? t("projects.all.pauseUnsupported", { host: hostLabel(pauseBlocked.hostId) }) : undefined} onClick={() => void run("resume")}>{t("projects.all.resume")}</Button>
                 <Button disabled title={t("projects.all.moveUnsupported")} onClick={() => {}}>{t("projects.all.move")}</Button>
-                {armedButton("archive", t("projects.all.archive"), t("projects.all.archiveArmed", { n: picked.length }), "danger")}
+                {batchButton("archive", t("projects.all.archive"))}
               </>
             )}
           </span>
-          {armedOn && picked.length > 0 && armed && <p className="w-full text-xs text-subtle" data-projects-armed-note="">{t(`projects.all.${armed}Note` as MessageKey)}</p>}
           {!running && picked.length > 0 && !archivedView && pauseBlocked && <p className="w-full text-xs text-subtle">{t("projects.all.pauseUnsupported", { host: hostLabel(pauseBlocked.hostId) })}</p>}
         </div>
 
@@ -198,7 +202,7 @@ export function AllProjects({ facts, newProject }: { facts: readonly ProjectFact
               </div>
             )}
             {shown.map((p) => (
-              <ProjectRow key={p.key} p={p} wide={flags.wide} hostColumn={hostColumn} slot={slot} host={look(p.hostId)} checked={selected.has(p.key)} disabled={running} onToggle={(e) => toggle(p.key, e)} />
+              <ProjectRow key={p.key} p={p} wide={flags.wide} hostColumn={hostColumn} slot={slot} host={look(p.hostId)} checked={selected.has(p.key)} disabled={running} onToggle={(e) => toggle(p.key, e)} menu={p.archived ? () => archivedMenu(p) : undefined} />
             ))}
           </div>
         )}
@@ -213,14 +217,29 @@ function Num({ value, children }: { value: number | null; children?: React.React
   return <>{children ?? value}</>;
 }
 
-function ProjectRow({ p, wide, hostColumn, slot, host, checked, disabled, onToggle }: { p: ProjectFacts; wide: boolean; hostColumn: boolean; slot: number; host: ReturnType<ReturnType<typeof useHostScope>["host"]>; checked: boolean; disabled: boolean; onToggle(e: MouseEvent): void }) {
+/** An archived project's workspace folder in one line (cutex archived-workspace-stats; owner and capability only). */
+function ArchivedLine({ hostId, projectId, indent }: { hostId: string; projectId: string; indent: number }) {
+  const enabled = useArchivedWorkspacesEnabled(hostId);
+  const state = useArchivedWorkspaces(hostId, enabled);
+  const row = state.rows?.find((r) => r.projectId === projectId);
+  if (!enabled || !row) return null;
+  return <span className="block min-w-0" style={{ paddingLeft: indent }}><ArchivedWorkspaceRow hostId={hostId} row={row} state={state} owner compact /></span>;
+}
+
+function ProjectRow({ p, wide, hostColumn, slot, host, checked, disabled, onToggle, menu }: { p: ProjectFacts; wide: boolean; hostColumn: boolean; slot: number; host: ReturnType<ReturnType<typeof useHostScope>["host"]>; checked: boolean; disabled: boolean; onToggle(e: MouseEvent): void; menu?: () => MenuEntry[] }) {
   const { t } = useI18n();
   // 全部项目 is 项目管理: a row opens the project's 管理 segment (owner 2026-12-02).
   const open = () => openProject(p.id, "overview", p.hostId);
   const who = p.directorName ? t("projects.all.director", { name: p.directorName }) : t("projects.all.noDirector");
   const online = <Num value={p.online}><span className="tabular-nums">{p.online ? <span className="mr-1 inline-block size-1.5 rounded-full bg-ok align-middle" aria-hidden /> : null}{p.online}<span className="text-subtle"> / {p.members}</span></span></Num>;
   const needs = <Num value={p.needsYou}>{p.needsYou ? <span className="rounded-full bg-warn/20 px-1.5 text-xs font-semibold text-warn tabular-nums" data-projects-needs="">{p.needsYou}</span> : <span className="text-subtle">—</span>}</Num>;
-  const activity = p.archived ? <span className="text-subtle">{t("projects.all.archivedTag")}</span> : p.lastActivity ? <span className="tabular-nums" title={new Date(p.lastActivity).toLocaleString()}>{relativeTime(p.lastActivity)}</span> : <span className="text-subtle" title={t("projects.all.unknownHint")}>—</span>;
+  const more = menu && (
+    <button type="button" className={btn({ variant: "ghost", size: "sm", icon: true })} aria-label={t("projects.all.rowMenu", { name: p.name })} data-tip={t("projects.all.rowMenu", { name: p.name })} data-projects-row-menu={p.key} onClick={(e) => openMenuFrom(e.currentTarget, menu())}>
+      <Icon name="more" />
+    </button>
+  );
+  const onContextMenu = menu ? contextMenu(menu) : undefined;
+  const activity = p.archived ? <span className="inline-flex items-center gap-1 text-subtle">{t("projects.all.archivedTag")}{more}</span> : p.lastActivity ? <span className="tabular-nums" title={new Date(p.lastActivity).toLocaleString()}>{relativeTime(p.lastActivity)}</span> : <span className="text-subtle" title={t("projects.all.unknownHint")}>—</span>;
   const chip = host ? <HostMark host={host} className="max-w-full" /> : <span className="truncate text-xs text-muted">{p.hostId}</span>;
   // An archived project has no page to open (restore it first): its name is plain text.
   const Name = p.archived ? "span" : "button";
@@ -235,9 +254,9 @@ function ProjectRow({ p, wide, hostColumn, slot, host, checked, disabled, onTogg
   );
   if (wide) {
     return (
-      <div role="row" className={`grid items-center gap-x-3 border-b border-border/60 px-2 py-1.5 text-sm hover:bg-surface-2/50 ${checked ? "bg-accent/5" : ""}`} style={{ gridTemplateColumns: COLUMNS(hostColumn) }} data-projects-row={p.key}>
+      <div role="row" onContextMenu={onContextMenu} className={`grid items-center gap-x-3 border-b border-border/60 px-2 py-1.5 text-sm hover:bg-surface-2/50 ${checked ? "bg-accent/5" : ""}`} style={{ gridTemplateColumns: COLUMNS(hostColumn) }} data-projects-row={p.key}>
         <RowCheck checked={checked} disabled={disabled} label={t("projects.all.select", { name: p.name })} onClick={onToggle} />
-        <span role="cell" className="flex min-w-0">{name}</span>
+        <span role="cell" className="flex min-w-0 flex-col gap-0.5">{name}{p.archived && <ArchivedLine hostId={p.hostId} projectId={p.id} indent={slot + 10} />}</span>
         {hostColumn && <span role="cell" className="min-w-0">{chip}</span>}
         <span role="cell" className="text-right">{online}</span>
         <span role="cell" className="text-right">{needs}</span>
@@ -247,7 +266,7 @@ function ProjectRow({ p, wide, hostColumn, slot, host, checked, disabled, onTogg
   }
   // Narrow: two lines (name + Director; host · 在线 / 成员 · 最近活动), 需要你 at the end.
   return (
-    <div role="row" className={`flex items-center gap-2.5 border-b border-border/60 px-2 py-1.5 text-sm hover:bg-surface-2/50 ${checked ? "bg-accent/5" : ""}`} data-projects-row={p.key}>
+    <div role="row" onContextMenu={onContextMenu} className={`flex items-center gap-2.5 border-b border-border/60 px-2 py-1.5 text-sm hover:bg-surface-2/50 ${checked ? "bg-accent/5" : ""}`} data-projects-row={p.key}>
       <RowCheck checked={checked} disabled={disabled} label={t("projects.all.select", { name: p.name })} onClick={onToggle} />
       <span role="cell" className="flex min-w-0 flex-1 flex-col gap-0.5">
         {name}
@@ -257,6 +276,7 @@ function ProjectRow({ p, wide, hostColumn, slot, host, checked, disabled, onTogg
           <span>·</span>
           {activity}
         </span>
+        {p.archived && <ArchivedLine hostId={p.hostId} projectId={p.id} indent={slot + 10} />}
       </span>
       <span role="cell" className="shrink-0">{p.needsYou ? needs : null}</span>
     </div>

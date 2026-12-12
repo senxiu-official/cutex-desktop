@@ -7,7 +7,8 @@ import { useEffect, useState, type RefObject } from "react";
 import type { AskDetail, AskSummary } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { requesterSession } from "../lib/delegations";
-import { currentEnding, isHandlerFailure, KNOWN_COMPONENTS, noticeWordKey, pendingRetryAfter, reasonOf, selfCaused, terminalNoticesOf, type TerminalActor, type TerminalNotice } from "../lib/delegationTerminal";
+import { currentEnding, isHandlerFailure, KNOWN_COMPONENTS, noticeWords, pendingRetryAfter, reasonOf, selfCaused, terminalNoticesOf, type TerminalActor, type TerminalNotice } from "../lib/delegationTerminal";
+import { withCode } from "../lib/unknownCode";
 import { hostKey } from "../lib/hostKeys";
 import { loadDelegationDetail, useDelegations } from "../lib/delegationStore";
 import { noteDetail, requestEnding, useEndingHosts } from "../lib/endingLoader";
@@ -29,7 +30,7 @@ export function actorText(actor: TerminalActor, t: T, nameOf: (id: string) => st
       const who = known ? t(`delegation.ending.system.${actor.component}` as Key, { name: targetName }) : t("delegation.ending.system.other", { component: actor.component });
       return t("delegation.ending.by", { who });
     }
-    default: return t("delegation.ending.byUnknown");
+    default: return actor.code ? withCode(t, t("delegation.ending.byUnknown"), actor.code) : t("delegation.ending.byUnknown");
   }
 }
 
@@ -41,7 +42,7 @@ export function reasonText(n: TerminalNotice, t: T): string | null {
 
 /** One notice as words: status, by whom, its attempt (a failure says it in its status), its reason. */
 export function noticeParts(n: TerminalNotice, t: T, nameOf: (id: string) => string, targetName: string) {
-  const word = t(noticeWordKey(n) as Key, { n: n.attempt ?? "", name: targetName });
+  const word = noticeWords(n, t, { n: n.attempt ?? "", name: targetName });
   const by = actorText(n.actor, t, nameOf, targetName);
   const attempt = !isHandlerFailure(n) && n.attempt !== null ? t("delegation.ending.attempt", { n: n.attempt }) : null;
   return { word, by, attempt, reason: reasonText(n, t) };

@@ -93,6 +93,42 @@ export interface ArtifactVersion {
   producer: ArtifactProducer;
   git: { commit: string; dirty: boolean } | null;
   createdAt: string;
+  /** artifact-version-notices: when the readers of older versions were told about this version (null / absent: not yet). */
+  notifiedAt?: string | null;
+}
+
+// ---------- readers (capability artifact-version-notices) ----------
+
+/** One read of a version (`GET /v2/artifact-store/{id}/readers`), newest sequence first. */
+export interface ArtifactRead {
+  sequence: number;
+  readerSessionId: string;
+  version: number;
+  readAt: string;
+}
+export interface ArtifactReadersPage {
+  artifactId: string;
+  latestVersion: number;
+  readers: ArtifactRead[];
+  /** Pass as `cursor` for older reads; null at the end. */
+  nextCursor: number | null;
+}
+/** `POST /v2/artifact-store/{id}/versions/{n}/notify-readers` (idempotent per version). */
+export type ArtifactNotifyReadersResult =
+  | { ok: true; ref: string; enqueued: boolean; pending: boolean; notifiedAt: string | null }
+  | { ok: false; error: CutexRefusal };
+/** Reads per page the desktop asks for (cutex allows 1-200). */
+export const ARTIFACT_READERS_PAGE = 200;
+
+/** The readers route's query: a positive cursor (reader sequence) when given. */
+export function artifactReadersQuery(cursor: unknown): { limit: number; cursor?: number } {
+  if (cursor === undefined || cursor === null) return { limit: ARTIFACT_READERS_PAGE };
+  return { limit: ARTIFACT_READERS_PAGE, cursor: versionNumber(cursor, "readers cursor") };
+}
+
+/** The notify route's pinned version (never "latest"). */
+export function artifactNotifyVersion(v: unknown): number {
+  return versionNumber(v, "notify version");
 }
 
 export interface ArtifactSummary {

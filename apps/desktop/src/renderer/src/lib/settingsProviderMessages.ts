@@ -13,7 +13,7 @@ export const zhCN = {
   "settings.provider.anthropic": "Anthropic (Claude)",
   "settings.provider.anthropicHint": "Codex 的 API Profile 需要 Responses 接口。Anthropic API 密钥可通过 Claude 账户添加，由 Claude Code 使用；提供 Responses 接口的中转站可选「自定义」。",
   "settings.provider.auth": "认证方式",
-  "settings.provider.authKey": "此 Profile 的 API key（Bearer）",
+  "settings.provider.authKey": "此 Profile 的 API 密钥（Bearer）",
   "settings.provider.authHint": "使用保存到所选主机的 API key，不使用 ChatGPT 登录。服务商密钥不会随预设复制；切换服务商后请换成新服务商的密钥",
   "settings.provider.defaultModel": "默认模型：{model}",
   "settings.provider.noDefaultModel": "服务商未声明默认模型；创建后在模型列表中选择或填写模型 ID。",

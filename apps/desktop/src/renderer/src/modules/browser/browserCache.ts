@@ -57,6 +57,8 @@ export function createBrowserCache() {
         cursor: browserCursorView(view.cursor),
         control: view.control ? Object.freeze({ grantee: view.control.grantee, state: view.control.state, operating: view.control.operating }) : undefined,
         carrier: view.carrier === "background" ? "background" : undefined,
+        nativeThumbnail: view.nativeThumbnail === true ? true : undefined,
+        nativeReturning: view.nativeReturning === true ? true : undefined,
         handover: view.handover === true ? true : undefined,
         // 演讲者视图 (owner tabs only).
         presenter: view.pool !== "agent" && (view.presenter === "available" || view.presenter === "active" || view.presenter === "returning" || view.presenter === "page") ? view.presenter : undefined,

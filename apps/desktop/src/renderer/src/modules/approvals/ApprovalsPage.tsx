@@ -5,6 +5,7 @@
 // Multi-host (RFC §9.2): the scope's connected hosts, merged by time; each card / row carries its host
 // (HostMark when the scope shows host marks) and decisions go to that host.
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { knownOr } from "../../lib/unknownCode";
 import { ShieldCheck } from "lucide-react";
 import type { ApprovalRecord } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -33,7 +34,7 @@ function DecidedRow({ record, origin }: { record: ApprovalRecord; origin: Origin
     <div className="flex items-start gap-3 border-b border-border py-2 last:border-b-0">
       <span className={`flex w-14 shrink-0 items-center gap-1.5 pt-px text-xs ${STATE_TONE[record.state]}`}>
         <RowHost host={origin.look} show={origin.mark} />
-        {t(`approvals.state.${record.state}` as MessageKey)}
+        {knownOr(t, "approvals.state", record.state, "approvals.state.other")}
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">

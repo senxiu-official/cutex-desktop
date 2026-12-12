@@ -67,7 +67,9 @@ const rec = (over: Partial<OwnerNotification> = {}): OwnerNotification => ({
 describe("safety-block notices", () => {
   it("parse from the wire; a malformed block is dropped", () => {
     expect(asRecord(rec())?.safetyBlock).toEqual(block());
-    expect(asRecord({ ...rec(), safetyBlock: { ...block(), state: "weird" } })?.safetyBlock).toBeUndefined();
+    // An unknown state keeps the block (shown with its code; no decision offered, not pending).
+    expect(asRecord({ ...rec(), safetyBlock: { ...block(), state: "weird" } })?.safetyBlock?.state).toBe("weird");
+    expect(isPending({ ...asRecord({ ...rec(), safetyBlock: { ...block(), state: "weird" } })! })).toBe(false);
     expect(asRecord({ ...rec(), safetyBlock: { blockId: "x" } })?.safetyBlock).toBeUndefined();
   });
 

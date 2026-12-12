@@ -41,7 +41,8 @@ describe("peer state", () => {
     const t = (key: string) => `<${key}>`;
     expect(peerErrorText(null, t)).toBeNull();
     expect(peerErrorText({ code: "peer_unreachable", message: "connect refused" }, t)).toEqual({ text: "<peers.refusal.peer_unreachable>", title: "peer_unreachable · connect refused" });
-    expect(peerErrorText({ code: "some_new_code", message: "" }, t)).toEqual({ text: "<peers.lastErrorUnknown>", title: "some_new_code" });
+    // The code is on the line (owner 2026-12-06), the raw line in the tooltip.
+    expect(peerErrorText({ code: "some_new_code", message: "" }, t)).toEqual({ text: "<unknownCode.with>", title: "some_new_code" });
   });
 
   it("sanitizes remote text", () => {

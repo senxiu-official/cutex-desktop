@@ -933,3 +933,71 @@ describe('R1 unconditional bounded focus restoration', () => {
     await expect(action).resolves.toMatchObject({ observed: true });
   });
 });
+
+// Route B (owner 2026-12-08): a host keyboard for a <webview> guest without the app's focus. CDP keys would reach the
+// app's focused widget; the host's own path (Electron sendInputEvent / insertText) reaches the guest.
+describe('host keyboard (ExecutorOptions.keyboard)', () => {
+  function sink(transport: FakeTransport, delay = 0) {
+    const sent: unknown[] = [];
+    const deliver = (apply: () => void) => { if (delay) setTimeout(apply, delay); else apply(); };
+    return { sent, keyboard: {
+      key: vi.fn((spec: Json) => { sent.push({ key: spec }); deliver(() => { transport.receiptSeen = true; if (spec.key === 'Backspace') transport.value = ''; }); }),
+      insertText: vi.fn(async (text: string) => { sent.push({ text }); deliver(() => { transport.receiptSeen = true; transport.value = text; }); }),
+    } };
+  }
+  it('sends fill and press through the host keyboard after the page focus and checks, never CDP keys', async () => {
+    const { executor, transport } = setup();
+    const host = sink(transport), focusedFirst: boolean[] = [];
+    const keyboard = vi.fn(() => {
+      const before = transport.calls.length;
+      return { key: (spec: Json) => { focusedFirst.push(transport.calls.slice(before).some(call => call.method === 'DOM.focus')); return host.keyboard.key(spec); },
+        insertText: (text: string) => { focusedFirst.push(transport.calls.slice(before).some(call => call.method === 'DOM.focus')); return host.keyboard.insertText(text); } };
+    });
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = keyboard;
+    await expect(executor.act(await ref(executor), 'fill', '中文 hello')).resolves.toMatchObject({ status: 'dispatched', observed: true });
+    await expect(executor.act(await ref(executor), 'press', 'Enter')).resolves.toMatchObject({ observed: true });
+    await executor.act(await ref(executor), 'fill', '');
+    expect(host.sent).toEqual([{ text: '中文 hello' }, { key: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' } },
+      { key: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 } }]);
+    expect(transport.inputCalls()).toEqual([]);
+    // The target got the page's own focus (and its focus check) before every key.
+    expect(focusedFirst).toEqual([true, true, true]);
+    // Clicks stay CDP mouse input; the host keyboard is asked for keyboard actions only.
+    keyboard.mockClear();
+    await executor.act(await ref(executor, 'Submit'), 'click');
+    expect(keyboard).not.toHaveBeenCalled();
+    expect(transport.inputCalls().map(call => call.params.type)).toEqual(['mousePressed', 'mouseReleased']);
+  });
+  it('selects an email field with Ctrl+A through the host keyboard before inserting', async () => {
+    const { executor, transport } = setup();
+    const host = sink(transport);
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => host.keyboard;
+    transport.handler = (method, params) => method === 'Runtime.callFunctionOn' && String(params.functionDeclaration).includes("this.type === 'email'")
+      ? { result: { value: { keyboardSelect: true } } } : undefined;
+    await executor.act(await ref(executor), 'fill', 'a@b.c');
+    expect(host.sent).toEqual([{ key: { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 } }, { text: 'a@b.c' }]);
+  });
+  it('waits briefly for the queued input to show in the page receipt, and still refuses an unobserved one', async () => {
+    const { executor, transport } = setup();
+    const late = sink(transport, 60);
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => late.keyboard;
+    await expect(executor.act(await ref(executor), 'press', 'ArrowUp')).resolves.toMatchObject({ observed: true });
+    const lost = { key: vi.fn(), insertText: vi.fn(async () => {}) };
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => lost;
+    await expect(executor.act(await ref(executor), 'press', 'ArrowUp')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    expect(lost.key).toHaveBeenCalledOnce();
+  });
+  it('runs the side-effect gates before the host keyboard and maps its failure', async () => {
+    let visible = true;
+    const { executor, transport } = setup({ ensureVisible: () => { if (!visible) throw new ProtocolError('target_hidden', 'Hidden'); } });
+    const host = sink(transport);
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => { visible = false; return host.keyboard; };
+    await expect(executor.act(await ref(executor), 'press', 'Enter')).rejects.toMatchObject({ code: 'target_hidden' });
+    expect(host.keyboard.key).not.toHaveBeenCalled();
+    visible = true;
+    const broken = { key: () => { throw new Error('gone'); }, insertText: async () => {} };
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => broken;
+    // After the side-effect point: never replayed automatically (as a failed CDP key).
+    await expect(executor.act(await ref(executor), 'press', 'Enter')).rejects.toMatchObject({ code: 'outcome_unknown' });
+  });
+});

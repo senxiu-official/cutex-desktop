@@ -110,7 +110,7 @@ describe("host object", () => {
     const target: Record<string, unknown> = {};
     const host = installPackHost(target);
     expect(installPackHost(target)).toBe(host);
-    expect(host.apiVersion).toBe("1.35");
+    expect(host.apiVersion).toBe("1.37");
     expect(host.get("react").useState).toBe(React.useState);
     expect(() => host.get("fs")).toThrow(/not provided/);
     expect(() => host.get("__proto__")).toThrow(/not provided/);
@@ -120,20 +120,20 @@ describe("host object", () => {
   });
 
   it("the pilot is packable", () => {
-    expect(BUNDLED_PACK_VERSIONS["claude-science"]).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(BUNDLED_PACK_VERSIONS["nci"]).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });
 
 describe("pack messages", () => {
   it("override the bundled text for the module's own keys only, and go away again", () => {
-    const key = "claude-science.title" as Parameters<typeof translate>[0];
+    const key = "nci.title" as Parameters<typeof translate>[0];
     const before = translate(key);
-    registerModuleMessages("claude-science", { en: { "claude-science.title": "Pack title" }, "zh-CN": { "claude-science.title": "包标题" } });
+    registerModuleMessages("nci", { en: { "nci.title": "Pack title" }, "zh-CN": { "nci.title": "包标题" } });
     expect(["Pack title", "包标题"]).toContain(translate(key));
-    unregisterModuleMessages("claude-science");
+    unregisterModuleMessages("nci");
     expect(translate(key)).toBe(before);
-    expect(() => registerModuleMessages("claude-science", { en: { "shell.title": "x" } })).toThrow(/not its own/);
-    expect(() => registerModuleMessages("claude-science", { xx: { "claude-science.x": "x" } })).toThrow(/unknown locale/);
+    expect(() => registerModuleMessages("nci", { en: { "shell.title": "x" } })).toThrow(/not its own/);
+    expect(() => registerModuleMessages("nci", { xx: { "nci.x": "x" } })).toThrow(/unknown locale/);
   });
 });
 

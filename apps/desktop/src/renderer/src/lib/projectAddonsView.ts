@@ -28,12 +28,26 @@ export function projectAddonPagesNow(hostId: string): readonly ProjectPageEntry[
   return entries.filter((e) => e.mode === "show" && entryGateNow(hostId, e).ok);
 }
 
-/** Hook: the 概览 cards for a project on `hostId`, by order (then id). */
-export function useProjectOverviewCards(hostId: string): readonly ProjectOverviewCardEntry[] {
+// App-internal (built-in modules only, not the public contract): 概览 cards that lead the page — above 进行中 rather
+// than after the app's own sections, where every other `project.overviewCard` goes (§32). The 议程 card (owner
+// 2026-12-11); it still shows only while its useShown says so. Registered once, at module load, before any render.
+const leadCards = new Set<string>();
+/** Marks a built-in module's 概览 card (by item id) as leading the page. */
+export function setOverviewCardLead(id: string): void {
+  leadCards.add(id);
+}
+/** Where a 概览 card goes: "lead" above the app's own sections, "rest" after them. */
+export type OverviewCardPlace = "lead" | "rest";
+
+/** Hook: the 概览 cards for a project on `hostId` in `place`, by order (then id). */
+export function useProjectOverviewCards(hostId: string, place: OverviewCardPlace = "rest"): readonly ProjectOverviewCardEntry[] {
   const entries = useSlot("project.overviewCard");
   const onHost = useHostEntryGate(hostId);
   return useMemo(
-    () => entries.filter((e) => e.mode === "show" && onHost(e)).sort((a, b) => a.item.order - b.item.order || a.item.id.localeCompare(b.item.id)),
-    [entries, onHost],
+    () =>
+      entries
+        .filter((e) => e.mode === "show" && onHost(e) && leadCards.has(e.item.id) === (place === "lead"))
+        .sort((a, b) => a.item.order - b.item.order || a.item.id.localeCompare(b.item.id)),
+    [entries, onHost, place],
   );
 }

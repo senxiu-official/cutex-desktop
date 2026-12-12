@@ -30,6 +30,9 @@ export function noteDeliveryRecords(id: string, now: number, revision: number): 
     base("note-behind", { preview: "and please rebase before the next kit", surface: "nextUp", createdAt: iso(40 * 60_000), since: iso(40 * 60_000),
       details: { blockedByInputId: "note-blocker", projectionFailure: { code: "external_projection_blocked", blockedByInputId: "note-blocker", message: "an earlier input of this sender is blocked", retryable: true, attempts: 0, since: iso(40 * 60_000), lastObservedAt: iso(60_000) },
         deliveryDiagnostics: { stage: "bus", since: iso(40 * 60_000), sinceEvidence: "durableQueue", lastAttemptAt: null, lastAttemptKind: null, lastError: null, waitingFor: "earlierInput", blockedByInputId: "note-blocker" } } }),
+    // Owner 2026-12-05: a mention and an attachment reference in the one-line preview read as @name / [附件].
+    base("note-mention", { preview: "我同步启动了 [@sample-vice](cutex:agent/cutex.12345678-1234-7234-8234-123456789abc)，截图 cutex:attachment/0bdb794d-7582-4b7a-ad0b-cab077148829（此模型无法看图）", surface: "nextUp", createdAt: iso(5 * 60_000), since: iso(5 * 60_000) }),
+    base("note-mention-pending", { preview: "用 [profile: \"sol\", name: \"Sol 高\"] 跑一遍，结果交给 [@kai](cutex:agent/kai)", createdAt: iso(4 * 60_000), since: iso(4 * 60_000) }),
     // Paused by the owner and held at an old boundary: 允许发送 lifts the pause only.
     base("note-paused-stale", { preview: "weekly ops summary", surface: "nextUp", reason: "staleHeld", actions: ["releaseHold", "dismiss"], createdAt: iso(3 * 3600_000), since: iso(3 * 3600_000),
       details: { staleReleaseAllowed: true, ownerHold: true, releaseEffect: "removeOwnerPauseOnly",

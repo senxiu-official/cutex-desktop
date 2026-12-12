@@ -11,8 +11,11 @@ import { isImeComposing } from "../lib/ime";
 //   Claude agent there, never written into the repository) and hands them to running agents;
 // - the Claude Code sources note (components/ClaudeCodeSourcesNote).
 // The permission menu itself lists only the modes.
-import { useEffect, useState } from "react";
-import { CircleHelp, Crown, Plus, ShieldCheck, SquareTerminal, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { CircleHelp, Crown, ShieldCheck, SquareTerminal } from "lucide-react";
+import { Icon, type IconName } from "@cutex-desktop/ui-icons";
+import { btn } from "./Button";
+import { InfoMark } from "./InfoMark";
 import type { ClaudePermissionRules } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { CLAUDE_CODE_SOURCES_FEATURE } from "../lib/claudeCodeSources";
@@ -38,6 +41,8 @@ export function RulesChip({
   rulesFeature,
   cutex,
   iconOnly = false,
+  extra,
+  openSignal,
 }: {
   hostId: string | null | undefined;
   sessionId: string;
@@ -46,6 +51,10 @@ export function RulesChip({
   exec: boolean | null;
   rulesFeature: boolean;
   cutex?: CutexRulesPanelProps;
+  /** A runtime's own block above the tabs (Gemini: who approves its tools, components/GeminiAuthority). */
+  extra?: React.ReactNode;
+  /** Opens the panel (e.g. the Gemini prompt's 「在规则面板中设置」). */
+  openSignal?: number;
   /** A narrow toolbar: the icon (and the warn dot) only, so the permission chip keeps its width. */
   iconOnly?: boolean;
 }) {
@@ -89,7 +98,7 @@ export function RulesChip({
     return () => { live = false; stop(); };
   }, [cutexApi, rulesHostId, sessionId]);
   const showClaude = claudeRulesChipShown({ claude, rulesFeature, toolsOff: off, sourcesFeature });
-  if (!showClaude && !cutex) return null;
+  if (!showClaude && !cutex && !extra) return null;
   const offText = off.length ? t("composer.claude.toolsOff", { tools: off.map((k) => t(k === "write" ? "composer.claude.toolWrite" : "composer.claude.toolExec")).join(t("composer.claude.listSeparator")) }) : null;
   const total = (showClaude ? count ?? 0 : 0) + (cutexCount ?? 0);
   // The count on the chip is the sum; the tip says what it is made of (owner 2026-10-26).
@@ -101,6 +110,7 @@ export function RulesChip({
   const name = session?.displayName ?? cutex?.displayName ?? sessionId;
   return (
     <Popover
+      openSignal={openSignal}
       triggerTitle={title}
       width={cutex ? "w-[40rem] max-w-[calc(100vw-2rem)]" : "w-80 max-w-[calc(100vw-2rem)]"}
       fitViewport
@@ -130,6 +140,7 @@ export function RulesChip({
             </span>
             {cutex && <span className="shrink-0 text-subtle" data-tip={t("approvals.rules.explainer")} aria-label={t("approvals.rules.explainer")}><CircleHelp size={14} aria-hidden /></span>}
           </div>
+          {extra}
           {tabs && (
             <div role="tablist" className="mb-2 flex rounded-full bg-surface-2 p-0.5" data-rules-tabs="">
               {(["cutex", "claude"] as const).map((id) => (
@@ -142,18 +153,85 @@ export function RulesChip({
               ))}
             </div>
           )}
-          {showClaude && shown === "claude" && <div data-testid="claude-rules-panel" className="min-w-0 px-1 text-xs">
-            <div className={`mb-2 rounded-inner px-2.5 py-2 ${offText ? "bg-warn/10 text-warn-text" : "bg-surface-2/60 text-muted"}`} data-testid="claude-tools-note">
-              <div className="mb-0.5 font-medium">{t("composer.claude.toolsTitle")}</div>
-              <p>{offText ?? t("composer.claude.toolsOn")}</p>
-            </div>
+          {/* Owner 2026-12-10: switching tabs never changes the panel's height. Both bodies share one grid cell, so it is
+              as tall as the taller one; the other stays laid out but invisible and inert. Past the cap each scrolls inside. */}
+          <div data-rules-bodies="" className={tabs ? "grid max-h-[min(30rem,60vh)] grid-rows-[minmax(0,1fr)]" : undefined}>
+          {showClaude && (shown === "claude" || tabs) && <div data-testid="claude-rules-panel" {...tabBody(tabs, shown === "claude")} className={`flex min-w-0 flex-col gap-2 text-xs ${tabs ? TAB_BODY : ""}`}>
+            <ClaudeToolsCard write={write} exec={exec} offText={offText} />
             {rulesFeature && <ClaudeAllowRules key={`${rulesHostId}:${sessionId}`} hostId={rulesHostId} sessionId={sessionId} onView={(v) => setCount(v.allow.length)} />}
-            <ClaudeCodeSourcesNote hostId={hostId} sessionId={sessionId} />
+            <ClaudeCodeSourcesNote hostId={hostId} sessionId={sessionId} compact />
           </div>}
-          {cutex && <div hidden={shown !== "cutex"}><CutexRulesPanel key={`${rulesHostId}:${sessionId}`} {...cutex} onCount={setCutexCount} /></div>}
+          {cutex && <div data-rules-body="cutex" {...(tabs ? tabBody(true, shown === "cutex") : { hidden: shown !== "cutex" })} className={tabs ? TAB_BODY : undefined}><CutexRulesPanel key={`${rulesHostId}:${sessionId}`} {...cutex} onCount={setCutexCount} /></div>}
+          </div>
         </div>
       )}
     </Popover>
+  );
+}
+
+/** A tab body in the shared cell: the shown one, or kept for its height (invisible, inert, hidden from readers). */
+const TAB_BODY = "col-start-1 row-start-1 min-h-0 overflow-y-auto overscroll-contain";
+function tabBody(tabs: boolean, active: boolean): { "data-tab-active"?: string; inert?: boolean; "aria-hidden"?: boolean; style?: React.CSSProperties } {
+  if (!tabs) return {};
+  return active ? { "data-tab-active": "" } : { inert: true, "aria-hidden": true, style: { visibility: "hidden" } };
+}
+
+// The Claude tab in the Cutex tab's look (owner 2026-12-11: 「好丑」 — plain stacked text): grouped cards, each with an
+// icon tile, a title and one line under it; longer explanations behind an (i). Appearance only.
+
+/** An icon tile in the Cutex tab's style (CutexRulesChip KindTile): the hue mixed with the surface, both themes. */
+function Tile({ name, hue }: { name: IconName; hue: number }) {
+  const color = `hsl(${hue} 60% 48%)`;
+  return <span className="flex size-7 shrink-0 items-center justify-center rounded-ctl" style={{ color, background: `color-mix(in srgb, ${color} 15%, transparent)` }}><Icon name={name} size="sm" /></span>;
+}
+
+/** A card's head: tile, title (an optional count), one line under it, (i) and anything on the right. */
+function CardHead({ tile, title, count, sub, subTone = "subtle", subTip, info, right }: { tile: ReactNode; title: string; count?: number; sub: ReactNode; subTone?: "subtle" | "warn"; subTip?: string; info?: string; right?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2.5" data-card-head="">
+      {tile}
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 text-meta font-medium text-foreground">
+          <span className="truncate">{title}</span>
+          {count !== undefined && count > 0 && <span className="rounded-full bg-accent-soft px-1.5 text-caption tabular-nums text-accent">{count}</span>}
+        </span>
+        <span className={`block truncate text-caption ${subTone === "warn" ? "text-warn-text" : "text-subtle"}`} data-tip={subTip}>{sub}</span>
+      </span>
+      {right}
+      {info && <InfoMark text={info} />}
+    </div>
+  );
+}
+
+const CARD = "rounded-inner bg-surface-2/40 px-2 py-2";
+
+/** 工具: whether the agent can write files and run commands (its cutex switches; a permission mode never turns them on). */
+function ClaudeToolsCard({ write, exec, offText }: { write: boolean | null; exec: boolean | null; offText: string | null }) {
+  const { t } = useI18n();
+  // Each tool a tag on the head's right: its name and whether it is on (warn when off).
+  const tool = (key: "write" | "exec", on: boolean, icon: IconName) => {
+    const label = t(key === "write" ? "composer.claude.toolWriteLabel" : "composer.claude.toolExecLabel");
+    const state = t(on ? "composer.claude.toolStateOn" : "composer.claude.toolStateOff");
+    return (
+      <li key={key} data-claude-tool={key} data-on={on ? "" : undefined} data-tip={`${label}: ${state}`} className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-caption ${on ? "bg-surface-2 text-muted" : "bg-warn/15 text-warn-text"}`}>
+        <Icon name={icon} size="xs" />
+        <span>{label}</span>
+        <span className={on ? "text-ok-text" : ""}>{state}</span>
+      </li>
+    );
+  };
+  return (
+    <section className={offText ? "rounded-inner bg-warn/10 px-2 py-2" : CARD} data-testid="claude-tools-note">
+      <CardHead
+        tile={<Tile name="tool" hue={205} />}
+        title={t("composer.claude.toolsTitle")}
+        sub={offText ?? t("composer.claude.toolsAllOn")}
+        subTone={offText ? "warn" : "subtle"}
+        subTip={offText ?? undefined}
+        info={t("composer.claude.toolsOn")}
+        right={<ul className="flex shrink-0 items-center gap-1">{tool("write", write !== false, "edit")}{tool("exec", exec !== false, "toolCommand")}</ul>}
+      />
+    </section>
   );
 }
 
@@ -224,36 +302,44 @@ export function ClaudeAllowRules({ sessionId, hostId = "local", onView }: { sess
   };
 
   return (
-    <div className="mt-1.5" data-testid="claude-allow-rules">
-      <div className="mb-0.5 text-subtle" data-tip={t("composer.claude.rulesHint")}>
-        {t("composer.claude.rulesTitle")}
-        {view && view.allow.length > 0 && <span className="ml-1 tabular-nums">· {view.allow.length}</span>}
-      </div>
-      {error && <p className="text-danger">{t("composer.claude.rulesLoadFailed", { error })}</p>}
-      {view && !view.supported && <p className="text-warn">{t("composer.claude.rulesUnsupported")}</p>}
+    <section className={CARD} data-testid="claude-allow-rules">
+      <CardHead
+        tile={<Tile name="approvals" hue={150} />}
+        title={t("composer.claude.rulesCardTitle")}
+        count={view?.allow.length}
+        sub={view ? t("composer.claude.rulesScope", { workspace: view.workspace }) : t("composer.claude.rulesTitle")}
+        subTip={view?.workspace}
+        info={t("composer.claude.rulesHint")}
+      />
+      {error && <p className="mt-1.5 px-1 text-caption text-danger">{t("composer.claude.rulesLoadFailed", { error })}</p>}
+      {view && !view.supported && <p className="mt-1.5 rounded-ctl bg-warn/10 px-2 py-1 text-caption text-warn-text">{t("composer.claude.rulesUnsupported")}</p>}
       {view && (
         <>
           {view.allow.length === 0 ? (
-            <p className="text-subtle">{t("composer.claude.rulesEmpty")}</p>
+            <div className="mt-1.5 rounded-inner border border-dashed border-border px-2.5 py-2" data-claude-rules-empty="">
+              <p className="text-meta text-muted">{t("composer.claude.rulesEmpty")}</p>
+              <p className="mt-0.5 text-caption text-subtle">{t("composer.claude.rulesEmptyHow")}</p>
+            </div>
           ) : (
-            <ul className="max-h-36 overflow-auto">
+            <ul className="mt-1.5 flex max-h-36 flex-col gap-0.5 overflow-auto" data-claude-rules-list="">
               {view.allow.map((rule) => (
-                <li key={rule} className="group flex items-center gap-1 py-0.5">
-                  <span className="min-w-0 flex-1 truncate font-mono text-caption/[inherit] text-foreground" data-tip={rule}>{rule}</span>
+                <li key={rule} data-claude-rule={rule} className="group flex items-center gap-2 rounded-inner bg-surface-2/60 py-0.5 pr-0.5 pl-2.5">
+                  <span className="min-w-0 flex-1 truncate font-mono text-caption text-foreground" data-tip={rule}>{rule}</span>
                   <button
+                    type="button"
                     onClick={() => void save(view.allow.filter((r) => r !== rule))}
                     disabled={saving}
                     aria-label={t("composer.claude.ruleRemove", { rule })}
                     data-tip={t("composer.claude.ruleRemove", { rule })}
-                    className="rounded p-0.5 text-subtle hover:bg-surface-2 hover:text-danger disabled:opacity-50"
+                    className={`${btn({ variant: "ghost", size: "sm", icon: true })} hover:text-danger`}
                   >
-                    <X size={12} aria-hidden />
+                    <Icon name="close" size="xs" />
                   </button>
                 </li>
               ))}
             </ul>
           )}
-          <div className="mt-1 flex items-center gap-1">
+          <div className="mt-2 flex items-center gap-1.5">
             <input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -266,20 +352,21 @@ export function ClaudeAllowRules({ sessionId, hostId = "local", onView }: { sess
               placeholder={t("composer.claude.rulePlaceholder")}
               aria-label={t("composer.claude.ruleAdd")}
               disabled={saving}
-              className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-caption/[inherit] outline-none focus:border-accent"
+              // The app's field (settings/Form FIELD) with the rule in mono.
+              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-xs outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50"
             />
-            <button onClick={add} disabled={saving || !draft.trim()} data-tip={t("composer.claude.ruleAdd")} aria-label={t("composer.claude.ruleAdd")} className="rounded p-0.5 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-50">
-              <Plus size={13} aria-hidden />
+            <button type="button" onClick={add} disabled={saving || !draft.trim()} data-tip={t("composer.claude.ruleAdd")} aria-label={t("composer.claude.ruleAdd")} className={btn({ size: "sm" })} data-claude-rule-add="">
+              <Icon name="add" size="xs" className="mr-1 -ml-0.5" />
+              {t("composer.claude.ruleAddShort")}
             </button>
           </div>
-          <p className="mt-1 truncate text-caption/[inherit] text-subtle" data-tip={view.workspace}>{t("composer.claude.rulesScope", { workspace: view.workspace })}</p>
         </>
       )}
       {note && (
-        <p className={`mt-0.5 ${note.kind === "failed" ? "text-danger" : "text-subtle"}`} role={note.kind === "failed" ? "alert" : undefined}>
+        <p className={`mt-1.5 px-1 text-caption ${note.kind === "failed" ? "text-danger" : "text-ok-text"}`} role={note.kind === "failed" ? "alert" : "status"}>
           {note.kind === "failed" ? t("composer.claude.rulesFailed", { error: note.error }) : note.kind === "live" ? t("composer.claude.rulesLive") : t("composer.claude.rulesNextStart")}
         </p>
       )}
-    </div>
+    </section>
   );
 }

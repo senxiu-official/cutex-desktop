@@ -92,11 +92,21 @@ describe("ClaudeRulesChip", () => {
     expect(panel.querySelector("[data-rules-header]")?.textContent).toContain("approvals.rules.title");
     expect(document.querySelector<HTMLElement>("[data-popover]")!.style.height).toBe("");
     expect(panel.querySelectorAll("[data-rules-tab]")).toHaveLength(2);
-    expect(panel.querySelector("[data-testid=claude-rules-panel]")).toBeNull();
-    expect(panel.querySelector("[data-approval-rules-panel]")!.parentElement!.hidden).toBe(false);
+    // Owner 2026-12-10: both bodies share one cell (the taller sets the height), so switching never changes it; the
+    // one not shown stays laid out, invisible and inert.
+    const claudeBody = () => panel.querySelector<HTMLElement>("[data-testid=claude-rules-panel]")!;
+    const cutexBody = () => panel.querySelector<HTMLElement>("[data-rules-body=cutex]")!;
+    expect(panel.querySelector("[data-rules-bodies]")!.className).toContain("grid");
+    expect(cutexBody().hasAttribute("data-tab-active")).toBe(true);
+    expect(claudeBody().hasAttribute("inert")).toBe(true);
+    expect(claudeBody().style.visibility).toBe("hidden");
+    expect(claudeBody().getAttribute("aria-hidden")).toBe("true");
+    for (const body of [claudeBody(), cutexBody()]) expect(body.className).toContain("col-start-1 row-start-1");
     await act(async () => panel.querySelector<HTMLButtonElement>("[data-rules-tab=claude]")!.click());
-    expect(panel.querySelector("[data-testid=claude-rules-panel]")).not.toBeNull();
-    expect(panel.querySelector("[data-approval-rules-panel]")!.parentElement!.hidden).toBe(true);
+    expect(claudeBody().hasAttribute("data-tab-active")).toBe(true);
+    expect(claudeBody().hasAttribute("inert")).toBe(false);
+    expect(cutexBody().hasAttribute("inert")).toBe(true);
+    expect(cutexBody().style.visibility).toBe("hidden");
     expect(panel.querySelector("[data-rules-header]")?.textContent).toContain("approvals.rules.subtitleClaude");
 
     await act(async () => root.unmount());
@@ -167,8 +177,27 @@ describe("ClaudeRulesChip", () => {
     expect(order.every(Boolean)).toBe(true);
     expect(order[0]!.compareDocumentPosition(order[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(order[1]!.compareDocumentPosition(order[2]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(order[0]!.textContent).toContain("composer.claude.toolsOn");
-    expect(panel.textContent).toContain("Bash(git status:*)");
+    // Owner 2026-12-11 (the tab redone in the Cutex tab's look): the sandbox note sits behind the card's (i).
+    expect(order[0]!.textContent).toContain("composer.claude.toolsAllOn");
+    expect(order[0]!.querySelector("[data-info-mark]")?.getAttribute("data-tip")).toBe("composer.claude.toolsOn");
+    expect([...order[0]!.querySelectorAll("[data-claude-tool]")].map((li) => `${li.getAttribute("data-claude-tool")}:${li.hasAttribute("data-on")}`)).toEqual(["write:true", "exec:true"]);
+    expect(panel.querySelector("[data-claude-rule]")?.textContent).toContain("Bash(git status:*)");
+    expect(order[1]!.querySelector("[data-info-mark]")?.getAttribute("data-tip")).toBe("composer.claude.rulesHint");
+    unmount();
+  });
+
+  it("no rules: the empty card says what rules are and how to add one; a turned-off tool reads 已关闭 in warn", async () => {
+    fx.allow = [];
+    const { div, unmount } = await mount({ rulesFeature: true, write: false });
+    await act(async () => button(div)!.click());
+    const empty = document.querySelector("[data-claude-rules-empty]")!;
+    expect(empty.textContent).toContain("composer.claude.rulesEmpty");
+    expect(empty.textContent).toContain("composer.claude.rulesEmptyHow");
+    expect(document.querySelector("[data-claude-rule-add]")?.textContent).toContain("composer.claude.ruleAddShort");
+    const write = document.querySelector("[data-claude-tool=write]")!;
+    expect(write.hasAttribute("data-on")).toBe(false);
+    expect(write.textContent).toContain("composer.claude.toolStateOff");
+    expect(document.querySelector("[data-testid=claude-tools-note]")!.textContent).toContain("composer.claude.toolsOff(composer.claude.toolWrite)");
     unmount();
   });
 });

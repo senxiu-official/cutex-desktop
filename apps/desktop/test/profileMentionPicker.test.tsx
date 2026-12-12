@@ -11,6 +11,7 @@ import type { SidebarSnapshot } from "../src/shared/ipc";
 import { mentionAt } from "@cutex-desktop/cutex-client/mentions";
 import { profileMentionModelChoices } from "@cutex-desktop/cutex-client/models";
 import { en } from "../src/renderer/src/lib/agentMentionMessages";
+import { setProfileModelNames } from "../src/renderer/src/lib/modelDisplay";
 const mocks = vi.hoisted(() => ({ list: vi.fn(), models: vi.fn() }));
 vi.mock("../src/renderer/src/bridge", () => ({ apiFor: (host: string) => ({ profileModels: (id: string) => mocks.models(host, id) }) }));
 vi.mock("../src/renderer/src/lib/profileSnapshot", () => ({ cachedProfile: () => null, cachedProfileList: () => null, loadProfileList: (host: string) => mocks.list(host) }));
@@ -57,6 +58,18 @@ it("m@ uses the current profile catalog and creates model-only text", async () =
  await render("one", "m@ast"); expect(result.rows.map(r => r.model?.id)).toEqual(["gpt-6-astra"]);
  await act(async () => result.pick(0)); expect(draft).toBe(profileMentionText(null, "gpt-6-astra") + " ");
  expect(mocks.models).toHaveBeenCalledWith("one", "Ada");
+});
+it("model rows read by the shown name (the profile's own names first), the raw id below; picking writes the id", async () => {
+ setProfileModelNames([{ id: "Ada", name: "Ada", modelDisplayNames: { "gpt-6-astra": "Astra（我的叫法）" } }]);
+ try {
+  await render("one", "m@");
+  const astra = result.rows.find(r => r.model?.id === "gpt-6-astra")!;
+  expect(astra.label).toBe("Astra（我的叫法）");
+  expect(astra.description).toBe("gpt-6-astra");
+  expect(result.rows.find(r => r.model?.id === "gpt-6-sol")?.label).toBe("Sol");
+  await change("m@我的叫法"); expect(result.rows.map(r => r.model?.id)).toEqual(["gpt-6-astra"]);
+  await act(async () => result.pick(0)); expect(draft).toBe(profileMentionText(null, "gpt-6-astra") + " ");
+ } finally { setProfileModelNames([]); }
 });
 it("ignores late model results from a previous host", async () => {
  let resolve!: (value: ProfileModelsView) => void;
@@ -159,16 +172,16 @@ describe("plain @: the profile group beside the agents", () => {
   expect(atAgentRows(agents, 0)).toMatchObject({ shown: agents, total: 8, cut: false });
   expect(atAgentRows(agents.slice(0, 3), 2)).toMatchObject({ total: 3, cut: false });
  });
- it("「@ 列表顺序」: agents first by default; profiles first moves that group up, paths stay last, and the flat index follows", () => {
-  expect(getUiPrefs().atMentionOrder).toBe("agents");
+ it("「@ 列表顺序」: profiles first by default (owner 2026-12-11); agents first moves that group up, paths stay last, and the flat index follows", () => {
+  expect(getUiPrefs().atMentionOrder).toBe("profiles");
   expect(atOrdered("agents", ["a1", "a2"], ["p1"], ["f1"])).toEqual(["a1", "a2", "p1", "f1"]);
   expect(atOrdered("profiles", ["a1", "a2"], ["p1"], ["f1"])).toEqual(["p1", "a1", "a2", "f1"]);
   expect(atGroupOffsets("agents", 2, 1)).toEqual({ agents: 0, profiles: 2, paths: 3 });
   expect(atGroupOffsets("profiles", 2, 1)).toEqual({ profiles: 0, agents: 1, paths: 3 });
   // No profile group (host without profiles): the agents start at 0 either way.
   expect(atGroupOffsets("profiles", 3, 0)).toEqual({ profiles: 0, agents: 0, paths: 3 });
-  setUiPref("atMentionOrder", "profiles");
-  try { expect(getUiPrefs().atMentionOrder).toBe("profiles"); } finally { setUiPref("atMentionOrder", "agents"); }
+  setUiPref("atMentionOrder", "agents");
+  try { expect(getUiPrefs().atMentionOrder).toBe("agents"); } finally { setUiPref("atMentionOrder", "profiles"); }
  });
  it("Composer: rows, the keyboard index and the pick all use the one order (no group read by a fixed offset)", () => {
   const src = readFileSync("src/renderer/src/components/Composer.tsx", "utf8");

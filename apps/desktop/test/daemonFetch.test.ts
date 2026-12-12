@@ -13,7 +13,8 @@ describe("main daemon fetch parser", () => {
       const source = readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), "utf8");
       const constructions = source.match(/new CutexClient\([^;\n]+/g) ?? [];
       expect(constructions.length).toBeGreaterThan(0);
-      for (const construction of constructions) expect(construction).toContain("fetch: daemonFetch");
+      // The connection may wrap it (main/sharedReads clears shared reads before a write); the parser underneath is the fixed one.
+      for (const construction of constructions) expect(construction).toMatch(/fetch: (?:daemonFetch|this\.sharedReads\.clearingFetch\(daemonFetch\))[,} ]/);
     }
   });
 

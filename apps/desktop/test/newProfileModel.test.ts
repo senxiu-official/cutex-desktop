@@ -72,8 +72,8 @@ describe("provider cards follow the host's presets and capabilities", () => {
 
   it("chips and the runtime line", () => {
     const cards = providerCards(R266, ALL);
-    expect(cardChips(t, card(cards, "openai"))).toEqual(["ChatGPT 登录", "API key"]);
-    expect(cardChips(t, card(cards, "kimi"))).toEqual(["API key", "Anthropic 兼容"]);
+    expect(cardChips(t, card(cards, "openai"))).toEqual(["ChatGPT 登录", "API 密钥"]);
+    expect(cardChips(t, card(cards, "kimi"))).toEqual(["API 密钥", "Anthropic 兼容"]);
     expect(cardChips(t, card(cards, "more"))).toEqual(["MiniMax", "Grok", "OpenRouter"]);
     expect(cardRuntimes(t, card(cards, "gemini"))).toBe("Codex · 需填中转地址");
     expect(cardRuntimes(t, card(cards, "deepseek"))).toBe("Codex · Claude · DSH");
@@ -86,19 +86,19 @@ describe("login options lead to one runtime each (P1: one runtime per Profile)",
     const all = cards.flatMap((c) => c.options.map((o) => [`${c.id}/${o.id}`, o.runtime, optionLabel(t, o)]));
     expect(all).toEqual([
       ["openai/chatgpt", "codex", "ChatGPT 登录"],
-      ["openai/apiKey", "codex", "API key"],
+      ["openai/apiKey", "codex", "API 密钥"],
       ["anthropic/claudeSubscription", "claude", "Claude 订阅"],
       ["anthropic/anthropicKey", "claude", "API key"],
-      ["deepseek/apiKey", "codex", "API key"],
+      ["deepseek/apiKey", "codex", "API 密钥"],
       ["deepseek/anthropicCompatible", "claude", "Anthropic 兼容 key"],
       ["deepseek/dshEnv", "dsh", "主机环境变量"],
-      ["kimi/apiKey:moonshot", "codex", "Moonshot 开放平台 API key"],
-      ["kimi/apiKey:kimi-code", "codex", "Kimi Code 会员 API key"],
+      ["kimi/apiKey:moonshot", "codex", "Moonshot 开放平台 API 密钥"],
+      ["kimi/apiKey:kimi-code", "codex", "Kimi Code 会员 API 密钥"],
       ["kimi/anthropicCompatible", "claude", "Anthropic 兼容 key"],
-      ["glm/apiKey", "codex", "API key"],
+      ["glm/apiKey", "codex", "API 密钥"],
       ["glm/anthropicCompatible", "claude", "Anthropic 兼容 key"],
-      ["gemini/apiKey", "codex", "API key"],
-      ["more/apiKey", "codex", "API key"],
+      ["gemini/apiKey", "codex", "API 密钥"],
+      ["more/apiKey", "codex", "API 密钥"],
       ["custom/customOpenai", "codex", "OpenAI 兼容"],
       ["custom/customAnthropic", "claude", "Anthropic 兼容"],
     ]);
@@ -182,7 +182,7 @@ describe("requests sent to cutex, per provider and login method", () => {
     const r = resolve(cards, "kimi", "apiKey:kimi-code", "kimi-code", "kimi-code-cn");
     expect(plan(r, { name: "Example", address: "https://relay.example/kimi/v1", apiKey: "org-key" })).toEqual({ plan: { account: null, profile: { name: "Example", kind: "apiKey", preset: "kimi-code-cn", baseUrl: "https://relay.example/kimi/v1", apiKey: "org-key" }, color: null } });
     expect(relayHost(r, "https://relay.example/kimi/v1")).toBe("relay.example");
-    expect(summaryLine(t, r, "https://relay.example/kimi/v1")).toBe("Kimi 中国大陆 · Kimi Code 会员 API key · 经 relay.example · 只用 Codex");
+    expect(summaryLine(t, r, "https://relay.example/kimi/v1")).toBe("Kimi 中国大陆 · Kimi Code 会员 API 密钥 · 经 relay.example · 只用 Codex");
   });
 
   it("Gemini: preset + its required relay; custom OpenAI: baseUrl alone", () => {
@@ -254,5 +254,23 @@ describe("requests sent to cutex, per provider and login method", () => {
       // The cards don't depend on any address at all.
       expect(providerCards(R266, host)).toEqual(before);
     }
+  });
+});
+
+describe("开始使用 「你想用什么」 opens the form on its choice (owner 2026-12-09)", () => {
+  it("maps each start to its card and login option", async () => {
+    const { choiceForStart } = await import("../src/renderer/src/lib/newProfileModel");
+    const { ANTIGRAVITY_PROFILES_FEATURE } = await import("../src/shared/antigravity");
+    const cards = providerCards(R266, new Set([...ALL, "profile-runtime-variants", "kimi-runtime-profiles", "kimi-accounts", ANTIGRAVITY_PROFILES_FEATURE]));
+    const pick = (start: Parameters<typeof choiceForStart>[1]) => {
+      const c = choiceForStart(cards, start);
+      return c ? `${c.card}/${c.option}` : null;
+    };
+    expect(pick("antigravity")).toBe("gemini/antigravity");
+    expect(pick("kimiAccount")).toBe("kimi/kimiAccount");
+    expect(pick("custom")).toBe("custom/customOpenai");
+    expect(pick("apiKey")).toBeNull();
+    // A host without the Google sign-in: no choice (the form opens on its first card).
+    expect(choiceForStart(providerCards(R266, ALL), "antigravity")).toBeNull();
   });
 });

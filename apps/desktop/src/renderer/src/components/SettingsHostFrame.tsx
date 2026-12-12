@@ -15,7 +15,7 @@ import { setSettingsHost, useSettingsTarget, type SettingsTarget } from "../lib/
 import { TargetHostContext, useTargetFeatures } from "../lib/targetHost";
 import { useHostData, useHostScope } from "../lib/useHostScope";
 import { HostPicker } from "./HostPicker";
-import { Banner, EmptyState, Notice, Section } from "./settings/Form";
+import { Banner, EmptyState, NeedsHostCapability, Notice, Section } from "./settings/Form";
 import { WifiOff } from "lucide-react";
 
 // The last data each host reported while its capabilities were known (kept across page visits:
@@ -73,7 +73,7 @@ function RequiresGate({ requires, children }: { requires: readonly string[]; chi
   if (!features.size) return null;
   return (
     <Section>
-      <Notice tone="info">{t("modules.needsUpgrade", { feature: missing.join(", ") })}</Notice>
+      <Notice tone="info"><NeedsHostCapability text={t("modules.needsUpgrade")} capability={missing.join(", ")} /></Notice>
     </Section>
   );
 }

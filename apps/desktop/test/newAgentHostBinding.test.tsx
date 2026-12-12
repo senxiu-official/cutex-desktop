@@ -123,16 +123,16 @@ it.each(["ready", "empty", "failed", "pending", "stale"])("creation checks an un
 
 // 303c48e3a: the project list is a portalled EntitySelect popover (5a29fcb09). The launch panel's outside-mousedown
 // handler closed the panel before the option's click ran, so every new agent went to the temporary project.
-it("a project picked in the launch panel's portalled list sticks, the panel stays open, and create sends it", async () => {
+it("已有项目 shows the project picker on the form; a project picked in its portalled list sticks and create sends it (owner 2026-12-09)", async () => {
   fx.dock = true; fx.draftProject = "";
   const initial = useApp.getState(); const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   useApp.setState({ sidebar: snapshot() as never, byHost: {}, openAgent: vi.fn(async () => {}), sessionAction: vi.fn(async () => {}), refreshHostSidebar: vi.fn(async () => {}) });
   try {
     await act(async () => root.render(h(NewAgentPage, { params: { host: "host-a" } })));
-    await act(async () => host.querySelector<HTMLButtonElement>('[data-launch-option="project"]')!.click());
-    const panel = () => document.getElementById("agent-launch-options");
+    expect(host.querySelector('[data-launch-project-fields="existing"]')).toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-project-kind="existing"]')!.click());
+    const panel = () => host.querySelector('[data-launch-project-fields="existing"]');
     const select = () => panel()!.querySelector<HTMLButtonElement>("[data-entity-select]")!;
-    expect(select().getAttribute("data-value")).toBe("");
     await act(async () => select().click());
     const option = document.body.querySelector<HTMLButtonElement>('button[role=option][data-value="proj"]')!;
     expect(panel()!.contains(option)).toBe(false);

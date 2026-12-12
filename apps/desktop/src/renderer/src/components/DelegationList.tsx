@@ -21,7 +21,8 @@ import { taskTag } from "../lib/tasks";
 import { formatAbsolute, formatWhen, useClock } from "../lib/time";
 import { Avatar } from "./Avatar";
 import { DataTable, type Column } from "./DataTable";
-import { DelegationHops, DelegationStatusMark, DelegationTag } from "./DelegationParts";
+import { DelegationHops, DelegationTag } from "./DelegationParts";
+import { DelegationStatusMarkFor } from "./DelegationStatusMarkFor";
 import { PeerParty } from "./PeerParty";
 import { RowReceiptTag } from "./CrossHostReceipt";
 import { crossHostOf, receiptWords } from "../lib/crossHost";
@@ -89,7 +90,7 @@ function useColumns(compact: boolean): Column<AskSummary>[] {
         const ch = crossHostOf(d, features);
         const words = ch ? receiptWords((k, v) => t(k as MessageKey, v), ch) : null;
         const receipt = words ? t("crossHost.receiptHover", { words: [words.state, words.reason].filter(Boolean).join(" · ") }) : null;
-        return <DelegationStatusMark status={delegationStatus(d, ctxOf(d))} name={d.remote?.targetName ?? d.targetName ?? nameOf(d.target)} error={[receipt, d.attempt?.lastError ?? d.remote?.lastError].filter(Boolean).join("\n") || null} className="max-w-full text-xs" />;
+        return <DelegationStatusMarkFor status={delegationStatus(d, ctxOf(d))} name={d.remote?.targetName ?? d.targetName ?? nameOf(d.target)} error={[receipt, d.attempt?.lastError ?? d.remote?.lastError].filter(Boolean).join("\n") || null} ask={hostId ? { hostId, askId: d.askId } : undefined} className="max-w-full text-xs" />;
       },
     },
     {

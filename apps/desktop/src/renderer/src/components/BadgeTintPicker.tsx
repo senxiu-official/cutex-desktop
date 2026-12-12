@@ -2,7 +2,7 @@ import { useRef, type KeyboardEvent } from "react";
 import { useI18n } from "../i18n";
 import { BADGE_TINTS, badgeColor, type BadgeTint } from "../lib/sessionBadge";
 import { projectColor } from "../lib/sidebar";
-import { ColorChoices } from "./ColorChoices";
+import { ColorChoices, SWATCH, SWATCH_GRID, SWATCH_RING } from "./ColorChoices";
 
 /** A badge's colour. `hex` (the host has `agent-badge-tint-hex`, r318): the shared colour picker, lowercase `#rrggbb`;
  *  a named tint shows as its colour. Otherwise cutex takes the five names only, offered as one radio group. */
@@ -24,7 +24,7 @@ export function BadgeTintPicker({ value, onChange, hex = false, className = "" }
     group.current?.querySelector<HTMLElement>(`[data-tint="${next}"]`)?.focus();
   };
   return (
-    <div ref={group} role="radiogroup" aria-label={t("info.badgeTint")} className={`flex items-center gap-1.5 ${className}`}
+    <div ref={group} role="radiogroup" aria-label={t("info.badgeTint")} className={`${SWATCH_GRID} ${className}`}
       onKeyDown={(e) => {
         if (e.key === "ArrowRight" || e.key === "ArrowDown") move(e, 1);
         else if (e.key === "ArrowLeft" || e.key === "ArrowUp") move(e, -1);
@@ -36,8 +36,8 @@ export function BadgeTintPicker({ value, onChange, hex = false, className = "" }
           // A hex tint (set where the host took it) checks none; the first stays reachable by Tab.
           <button key={tint} type="button" role="radio" aria-checked={on} aria-label={name} data-tip={name} data-tint={tint} tabIndex={on || (at < 0 && i === 0) ? 0 : -1}
             onClick={() => onChange(tint)}
-            // The outline's offset gap shows whatever is behind, so the selection reads on any surface and theme.
-            className={`size-5 shrink-0 rounded-full border border-foreground/20 outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${on ? "outline-2 outline-foreground" : ""}`}
+            // The shared swatch (components/ColorChoices): one size, the selected ring outside it.
+            className={`${SWATCH} border border-foreground/20 outline-none focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-accent ${on ? SWATCH_RING : ""}`}
             style={{ background: projectColor(badgeColor(tint)) }} />
         );
       })}

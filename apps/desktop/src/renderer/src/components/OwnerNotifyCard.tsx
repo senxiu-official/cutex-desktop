@@ -25,13 +25,14 @@ import { openDelegationDetail } from "../lib/delegationOpen";
 import { focusDelegation } from "../lib/focusRequest";
 import { ARMED_BUTTON, ARMED_FRAME, useArmed } from "../lib/armedConfirm";
 import { canReply, isFinal, isSystemNotice, notePresentation, OWNER_NOTIFY_DELETE_FEATURE } from "../lib/ownerNotify";
-import { ownerNotifyAct, useHostOwnerNotes } from "../lib/ownerNotifyStore";
+import { useHostOwnerNotes } from "../lib/ownerNotifyStore";
+import { useOwnerNoteAct } from "./ownerNoteActs";
 import { ownerNotifyStateWord } from "../lib/ownerNotifyStateLabel";
 import { openJobOutput } from "../lib/jobStore";
 import { JOB_SERVICE_FEATURE } from "../lib/jobs";
 import { formatAbsolute, formatWhen, useClock } from "../lib/time";
 import { useApp } from "../store";
-import { convFeaturesOf, convNotify, convSidebarOf, useConvHost, useConvScope } from "../lib/conversationScope";
+import { convFeaturesOf, convSidebarOf, useConvHost, useConvScope } from "../lib/conversationScope";
 import { rowsOf } from "../lib/viewHost";
 import { DelegationTag } from "./DelegationParts";
 import { ClampBox } from "./ClampBox";
@@ -46,7 +47,10 @@ import { tNodes } from "../lib/textNodes";
 import { services } from "../modules/app";
 import { noticeTextFor, PA_RECURRING_FEATURE } from "../../../shared/personalAssistants";
 import { RecurringFailedBody, recurringFailureOf } from "./RecurringFailedNotice";
-import { TEMPLATE_REVIEW_KIND } from "../../../shared/ownerNotify";
+import { TEMPLATE_REVIEW_KIND, unknownNotifyCodes } from "../../../shared/ownerNotify";
+import { knownOr, withCode } from "../lib/unknownCode";
+import { usePaChat } from "../lib/paChatContext";
+import { OwnerNotifyBubble } from "./OwnerNotifyBubble";
 
 const TONE: Record<OwnerNotification["level"], { frame: string; icon: string; tag: TagTone; dot: string }> = {
   info: { frame: "border-accent/30 bg-accent/5", icon: "text-accent", tag: "accent" as TagTone, dot: "bg-accent" },
@@ -66,9 +70,13 @@ const ROW_BUTTON = "press flex items-center gap-1 rounded-md px-1.5 py-0.5 text-
 // memo (perf §9): the timeline body re-renders on every streamed delta; the card only follows its record.
 export const OwnerNotifyCard = memo(function OwnerNotifyCard({ notificationId, sessionId, hostId }: { notificationId: string; sessionId: string; hostId: string }) {
   const record = useHostOwnerNotes(hostId)[notificationId];
+  const chat = usePaChat();
   if (!record) return null;
   // claude-safety-grants: a stopped command with 批准一次 / 不批准 instead of a message.
   if (record.safetyBlock) return <SafetyBlockCard record={record} block={record.safetyBlock} hostId={hostId} />;
+  // A personal assistant's chat (owner 2026-12-09): its own message to the owner is a bubble on its side. cutex's notices
+  // about it and a failed 定期任务 run keep the card.
+  if (chat && !isSystemNotice(record) && !recurringFailureOf(record)) return <OwnerNotifyBubble record={record} sessionId={sessionId} hostId={hostId} />;
   return <Card record={record} sessionId={sessionId} hostId={hostId} />;
 });
 
@@ -80,7 +88,6 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
   const host = useConvHost();
   const conv = useConvScope();
   const jobs = useApp((s) => convFeaturesOf(conv, s).has(JOB_SERVICE_FEATURE));
-  const notify = (text: string, tone?: "info" | "error") => convNotify(conv, text, tone);
   const deletable = useApp((s) => convFeaturesOf(conv, s).has(OWNER_NOTIFY_DELETE_FEATURE));
   const review = r.systemKind === TEMPLATE_REVIEW_KIND ? r.templateReview : undefined;
   const recurring = useApp((s) => convFeaturesOf(conv, s).has(PA_RECURRING_FEATURE));
@@ -94,9 +101,13 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
     system ? (rowsOf(s.sidebar, convSidebarOf(conv, s)).find((x) => x.cutexSessionId === r.agentId)?.displayName ?? r.agentName ?? r.agentId) : null,
   );
   const [replying, setReplying] = useState(false);
-  const [busy, setBusy] = useState<null | "ack" | "reply" | "dismiss" | "delete">(null);
+  const { busy, setBusy, act } = useOwnerNoteAct(r, hostId);
   const [deleteArmed, setDeleteArmed] = useArmed(r.state);
   const tone = TONE[r.level];
+  // A level / state a newer cutex sent that this app does not know: neutral look, the code on the card (shared/ownerNotify).
+  const unknown = unknownNotifyCodes(r);
+  const levelWords = unknown?.level !== undefined ? withCode(t, t("ownerNotify.level.other"), unknown.level) : t(`ownerNotify.level.${r.level}` as MessageKey);
+  const stateWords = unknown?.state !== undefined ? withCode(t, t("ownerNotify.state.other"), unknown.state) : t(`ownerNotify.state.${r.state}` as MessageKey);
   const created = Date.parse(r.createdAt) / 1000;
   const open = !isFinal(r.state);
   const replyable = canReply(r);
@@ -104,22 +115,10 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
   const card = notePresentation(r) === "card";
   const button = card ? CARD_BUTTON : ROW_BUTTON;
 
-  const act = async (action: "ack" | "dismiss" | "delete") => {
-    setBusy(action);
-    try {
-      const result = await ownerNotifyAct(r, action, undefined, hostId);
-      if (!result.ok) notify(result.error.code === "notification_closed" ? t("ownerNotify.closedMeanwhile") : result.error.message || result.error.code, "error");
-    } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), "error");
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const note = r.muted
     ? t("ownerNotify.mutedNote")
     : r.downgraded
-      ? t(r.downgraded.reason === "rateLimit" ? "ownerNotify.downgradedRate" : "ownerNotify.downgradedUrgent", { from: t(`ownerNotify.level.${r.downgraded.from}` as MessageKey), to: t(`ownerNotify.level.${r.level}` as MessageKey) })
+      ? t(r.downgraded.reason === "rateLimit" ? "ownerNotify.downgradedRate" : "ownerNotify.downgradedUrgent", { from: knownOr(t, "ownerNotify.level", r.downgraded.from, "ownerNotify.level.other"), to: levelWords })
       : null;
 
   return (
@@ -140,9 +139,9 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
         <span className={card ? "font-medium text-foreground" : "text-muted"}>{t(system ? "system.cutex" : "ownerNotify.toYou")}</span>
         {system && <span className="min-w-0 truncate text-muted">{tNodes(t, "ownerNotify.aboutAgent", { name: <EntityMention entity={{ kind: "agent", id: r.agentId, name: agentName ?? r.agentId }}>{agentName ?? r.agentId}</EntityMention> })}</span>}
         {card ? (
-          <Tag tone={tone.tag}>{t(`ownerNotify.level.${r.level}` as MessageKey)}</Tag>
+          <Tag tone={tone.tag}>{levelWords}</Tag>
         ) : (
-          <span className="text-subtle">· {t(`ownerNotify.level.${r.level}` as MessageKey)}</span>
+          <span className="text-subtle">· {levelWords}</span>
         )}
         {r.needsReply && open && <Tag tone="attention">{t("ownerNotify.needsReply")}</Tag>}
         <span className="text-subtle" title={Number.isFinite(created) ? formatAbsolute(created) : undefined}>
@@ -151,7 +150,7 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
         <span className="ml-auto flex shrink-0 items-center gap-1 text-subtle">
           {/* A quiet row still says it is unread: a small dot in the level's colour. */}
           {!card && r.state === "open" && <span aria-hidden className={`size-1.5 rounded-full ${tone.dot}`} />}
-          {ownerNotifyStateWord(r) === "awaitingReply" ? <span data-tip={t("ownerNotify.state.awaitingReplyHint")}>{t("ownerNotify.state.awaitingReply")}</span> : t(`ownerNotify.state.${r.state}` as MessageKey)}
+          {ownerNotifyStateWord(r) === "awaitingReply" ? <span data-tip={t("ownerNotify.state.awaitingReplyHint")}>{t("ownerNotify.state.awaitingReply")}</span> : stateWords}
         </span>
       </div>
       {failure ? (

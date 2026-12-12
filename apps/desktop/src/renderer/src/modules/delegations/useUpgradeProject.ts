@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { queueUpgradeRead } from "./upgradeReads";
 import { apiFor, bridge } from "../../bridge";
 import { canUpgradeAction, isConfirmedUpgradeResult, isKnownNoneUpgradeResult, isUpgradePreconditionFailure, validApprovalRead, unresolvedUpgradeActions as unresolved } from "./upgradeActions";
-import { blockingOperation, forgetOperation, operationEntity, operationScope, projectOperations, type TrackedOperation } from "../../lib/delegationOperations";
+import { blockingOperation, forgetOperation, operationEntity, operationScope, projectOperations, withUpgradeOutcome, type TrackedOperation } from "../../lib/delegationOperations";
 import { delegationUpgradeCapabilities, type DelegationUpgradeCapabilities } from "./upgradeCapabilities";
 import { isUpgradeSnapshotComplete, isUpgradeApprovalRead, panelSnapshotOf } from "./upgradeContract";
 import type { UpgradeAction, UpgradeIntent, UpgradeSnapshot, PermanentRetirementReviewRequest } from "./upgradeTypes";
@@ -86,11 +86,11 @@ export function useUpgradeProject(hostId: string, projectId: string, enabled: bo
   }, [hostId, projectId, read]);
   const onAction = useCallback(async (intent: UpgradeIntent) => {
     const fn = upgradePreviewApiOf(hostId).delegationUpgradeAction;
-    if (currentScope.current !== scope || activeScope.current !== scope || !enabled || !fn || mutating.current || !isUpgradeSnapshotComplete(snapshotRef.current, capabilities)) throw new Error("action_unavailable");
+    if (currentScope.current !== scope || activeScope.current !== scope || !enabled || !fn || mutating.current || !isUpgradeSnapshotComplete(snapshotRef.current, capabilities)) throw withUpgradeOutcome(new Error("action_unavailable"), "refused");
     const token = generation.current;
     const entity = operationEntity(intent), entityScope = operationScope(hostId, projectId, entity);
-    if (blockingOperation(hostId, projectId, entity)) throw new Error("outcome_unknown");
-    if (!canUpgradeAction(panelSnapshotOf(snapshotRef.current!), intent, capabilities)) throw new Error("action_unavailable");
+    if (blockingOperation(hostId, projectId, entity)) throw withUpgradeOutcome(new Error("outcome_unknown"), "unknown");
+    if (!canUpgradeAction(panelSnapshotOf(snapshotRef.current!), intent, capabilities)) throw withUpgradeOutcome(new Error("action_unavailable"), "refused");
     mutating.current = true; setBusy(true); setNotice(null);
     let submittedActionId: string | undefined;
     try {
@@ -128,13 +128,16 @@ export function useUpgradeProject(hostId: string, projectId: string, enabled: bo
       if (committed) unresolved.delete(entityScope, action.actionId);
       setNotice(committed ? result.readError ? "readFailed" : "done" : "partialResult");
       if (!committed) throw new Error("partial_result");
+      return result;
     } catch (error) {
       if (submittedActionId && isUpgradePreconditionFailure(error)) {
         unresolved.delete(entityScope, submittedActionId);
         if (token === generation.current && currentScope.current === scope) void read();
       }
       if (token === generation.current && currentScope.current === scope) setNotice(error instanceof Error && error.message === "contract_incomplete" ? "incomplete" : unresolved.get(entityScope)?.kind === "retire" ? "manualResolution" : error instanceof Error && error.message === "partial_result" ? "partialResult" : "failed");
-      throw error;
+      // Still fenced = submitted with no known outcome; an earlier unknown one blocks this too. Else nothing was applied.
+      const unknown = (!!submittedActionId && unresolved.get(entityScope)?.actionId === submittedActionId) || (error instanceof Error && error.message === "outcome_unknown");
+      throw withUpgradeOutcome(error, unknown ? "unknown" : "refused");
     } finally {
       if (token === generation.current && currentScope.current === scope) { mutating.current = false; setBusy(false); }
     }

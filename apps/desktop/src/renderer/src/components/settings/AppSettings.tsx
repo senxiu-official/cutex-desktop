@@ -25,6 +25,8 @@ import { PERF_MODES, setUiPref, useUiPrefs, type PerfMode } from "../../lib/pref
 import { setMultiWindow, useMultiWindow } from "../../lib/multiWindowPref";
 import { displayKey, shortcutsFor } from "../../lib/shortcuts";
 import { KeybindingsSection } from "./KeybindingsSection";
+import { KeepAliveRows } from "./KeepAliveSettings";
+import { OpenAtLoginRow } from "./OpenAtLoginRow";
 import { GestureGuide } from "./GestureGuide";
 import { useSidebarModel } from "../../lib/sidebarView";
 import { useTargetFeatures, useTargetHostId, useTargetSelect, useTargetSidebar } from "../../lib/targetHost";
@@ -33,19 +35,20 @@ import { refreshRuntimePackages } from "../../lib/runtimePackageStore";
 import { useHostRuntimePackages, useOutdatedAgentCount } from "../../lib/runtimePackagesView";
 import { buildLabel, cutexBuildText, settingsAnchorId } from "../../lib/settingsNav";
 import { INPUT_REFINEMENT_SECTION } from "../../lib/inputRefinementNav";
-import { channelLabel, unsupportedHintKey, updateButtonVisible, updateSummary, useUpdateStatus } from "../../lib/update";
+import { uninstallAvailability } from "../../lib/uninstall";
+import { openUninstallDialog } from "../../lib/uninstallDialog";
+import { channelLabel, unsupportedHint, updateButtonVisible, updateSummary, useUpdateStatus } from "../../lib/update";
 import { formatAbsolute, formatWhen } from "../../lib/time";
 import { BACKEND_UPGRADE_FEATURE } from "../../../../shared/backendUpgrade";
 import { useApp } from "../../store";
 import { confirmDialog } from "../../lib/contextMenu";
-import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { requestSettingsReveal } from "../../lib/settingsSearchView";
-import { useSettingsRisk } from "../../lib/useSettingsRisk";
 import { formatBytes } from "../../../../shared/releases";
 import { effectiveUpdateCheckMinutes, updateCheckChoices } from "../../../../shared/binaryUpdate";
 import { Avatar } from "../Avatar";
 import { UpdateButton } from "../UpdateButton";
 import { AboutDragon } from "./AboutDragon";
+import { GpuStatusRow } from "./GpuStatusRow";
 import { SidebarSettingsCards } from "./regions/SidebarSettings";
 import { OwnerNotifySection } from "./OwnerNotifySettings";
 import { Button, IconButton, useCompactSettings, EmptyState, ErrorNote, HintAction, LinkRow, ListRow, PartHeading, PartNav, Section, Segmented, Select, SettingRow, SubPageRow, TextLink, Toggle, SettingsGroup } from "./Form";
@@ -122,6 +125,8 @@ function PerfSection() {
       <SettingRow agents="none" source="local" label={t("shell.perf.mode")} hint={t(mode === "smooth" ? "shell.perf.smoothHint" : "shell.perf.saveHint")}>
         <Segmented<PerfMode> label={t("shell.perf.mode")} value={mode} options={PERF_MODES.map((m) => ({ value: m, label: t(labels[m]) }))} onChange={(v) => setUiPref("perfMode", v)} />
       </SettingRow>
+      {/* 后台页面保留 (owner 2026-12-06): which hidden Shelf pages stay loaded (./KeepAliveSettings). */}
+      <KeepAliveRows />
     </Section>
   );
 }
@@ -133,6 +138,7 @@ function WindowSection() {
   if (!bridge.shell || !state) return null;
   return (
     <Section id={settingsAnchorId("window")} title={t("shell.general.window")}>
+      <OpenAtLoginRow trayAvailable={state.trayAvailable && !state.trayHostMissing} />
       <CloseBehaviorRow />
       <AllowRemoteCloseRow />
       <MultiWindowRow />
@@ -276,7 +282,7 @@ function useUpdateStatusLine(status: UpdateStatus | null): string | null {
   if (!status) return null;
   switch (status.state) {
     case "unsupported":
-      return t(unsupportedHintKey(status.code));
+      return unsupportedHint(t, status.code);
     case "checking":
       return t("updater.status.checking");
     case "available":
@@ -412,7 +418,7 @@ export function UpdatesPage() {
                 <span className={status.state === "error" ? "text-danger" : updateButtonVisible(status) ? "text-foreground" : undefined} title={status.state === "unsupported" ? (status.reason ?? undefined) : status.state === "error" ? (status.error ?? undefined) : undefined}>
                   {line}
                 </span>
-                <HintAction onClick={() => openSettings("about", { anchor: "about.changelog" })}>{t("updater.whatsNew")}</HintAction>
+                <HintAction onClick={() => openSettings("whats-new")}>{t("updater.whatsNew")}</HintAction>
               </>
             }
           >
@@ -936,24 +942,15 @@ export function ArchiveBehaviour() {
   const { t } = useI18n();
   const supported = useTargetFeatures().has(SESSION_FEATURES.deleteEmpty);
   const { settings, error, patch } = useGlobalSettings();
-  const hostId = useTargetHostId();
-  const host = useApp((s) => s.hosts?.hosts.find((h) => h.id === hostId)?.label) ?? hostId;
   const enabled = settings?.archiveDeleteEmpty ?? true;
-  const [armed, setArmed] = useArmed(`${hostId}:${enabled}`);
-  const risk = useSettingsRisk([supported, enabled]);
-  const [pending, setPending] = useState<{ valid(): boolean } | null>(null);
   if (!supported) return null;
+  // A recoverable setting: switches at once either way (owner 2026-12-05: no confirmation for recoverable settings).
   return (
     <Section>
       {error && <ErrorNote>{error}</ErrorNote>}
       <SettingRow agents="now" source="host" label={t("archive.deleteEmpty")} hint={t("archive.deleteEmptyHint")}>
-        <Toggle disabled={!settings} checked={enabled} onChange={(v) => { if (v) { setPending({ valid: risk.capture() }); setArmed(true); } else { setArmed(false); setPending(null); void patch({ archiveDeleteEmpty: false }); } }} />
+        <Toggle disabled={!settings} checked={enabled} onChange={(v) => void patch({ archiveDeleteEmpty: v })} />
       </SettingRow>
-      {armed && !enabled && pending?.valid() && <div className="flex flex-wrap items-center gap-2 py-2">
-        <p className="w-full text-xs text-danger">{t("settings.ia.emptyConfirm", { host })}</p>
-        <SettingsGroup agents="now" source="host"><button type="button" className={ARMED_FORM_BUTTON} disabled={!settings} onClick={() => { if (!pending.valid()) return; setArmed(false); setPending(null); void patch({ archiveDeleteEmpty: true }); }}>{t("settings.ia.emptyEnable")}</button></SettingsGroup>
-        <Button onClick={() => { setArmed(false); setPending(null); }}>{t("settings.ia.emptyCancel")}</Button>
-      </div>}
     </Section>
   );
 }
@@ -965,6 +962,25 @@ export function ArchiveBehaviour() {
  * ready, → 更新与诊断), the connected host's cutex (→ 主机后端更新) and its runtime (→ 运行时), with the
  * exact builds under 详细信息 — then the about module's cards (已知问题, 更新记录, 项目) and the app icon (AboutDragon).
  */
+/**
+ * 卸载 cutex… (docs/deploy/UNINSTALL.md): quiet but findable at the end of 关于. macOS keeps the manual path for now
+ * (steps in the row); a build without the uninstall bridge says so. The dialog shows main's preview first.
+ */
+function UninstallRow() {
+  const { t } = useI18n();
+  const availability = uninstallAvailability(bridge);
+  const reason = availability === "unsupported" ? t("uninstall.about.unsupported") : availability === "missing" ? t("uninstall.missing") : null;
+  return (
+    <Section>
+      <SettingRow agents="none" source="local" label={t("uninstall.about.label")} hint={t(availability === "unsupported" ? "uninstall.about.manualHint" : "uninstall.about.hint")} info={availability === "unsupported" ? t("uninstall.about.manualSteps") : undefined}>
+        <span data-tip={reason ?? undefined} tabIndex={reason ? 0 : undefined} aria-label={reason ?? undefined}>
+          <Button disabled={!!reason} onClick={openUninstallDialog}>{t("uninstall.about.button")}</Button>
+        </span>
+      </SettingRow>
+    </Section>
+  );
+}
+
 export function AboutPage() {
   const { t } = useI18n();
   const caps = useCapabilities();
@@ -999,6 +1015,7 @@ export function AboutPage() {
           {updateButtonVisible(status) && <UpdateButton />}
           {bridge.shell && <TextLink onClick={() => openSettings("updates")}>{t("shell.about.updatesLink")}</TextLink>}
         </SettingRow>
+        <GpuStatusRow />
         <SettingRow readOnly agents="none" source="host" label="cutex" hint={!connected ? t("shell.about.noHost") : hostLabel ? t("shell.about.cutexHintHost", { host: hostLabel }) : t("shell.about.cutexHint")}>
           <span className="font-mono text-sm tabular-nums select-text">{cutexShort ?? "—"}</span>
           {backendPage && connected && <TextLink onClick={() => openSettings("backend")}>{t("shell.about.backendLink")}</TextLink>}
@@ -1029,6 +1046,7 @@ export function AboutPage() {
       </Section>
       {/* The about module: known issues, changelog, project (repositories, license, notices). */}
       <SettingsSections page="about" />
+      <UninstallRow />
       <AboutDragon />
     </>
   );

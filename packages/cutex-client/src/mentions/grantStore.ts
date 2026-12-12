@@ -215,7 +215,7 @@ export function createMentionGrants({ api, newId = () => crypto.randomUUID(), wi
   function setSendFailure(draft: string, error: MentionGrantError): void {
     const chips = store.getState().drafts[draft] ?? {};
     const key = error.chipId ? Object.keys(chips).find(k => chipIdOf(k) === error.chipId) ?? null : null;
-    if (key) patchDraft(draft, key, { failure: { code: error.code, retryable: error.retryable } });
+    if (key) patchDraft(draft, key, { failure: { code: error.code, retryable: error.retryable, ...(error.cause ? { cause: error.cause } : {}) } });
     store.setState(state => ({ sending: { ...state.sending, [draft]: { phase: "failed", error, key } } }));
   }
 

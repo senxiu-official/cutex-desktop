@@ -126,6 +126,29 @@ export function edgeKeys(header: Pick<EdgeHeader, "top" | "height">, slot: Pick<
   return keys.every((k) => k.y === 0) ? null : keys;
 }
 
+/**
+ * The bottom-stack part of edgeKeys only (owner 2026-12-10): a stacking title's shift while its place is below its
+ * bottom slot (y = s − s1 for s < s1, then 0). The top stack is CSS sticky (styles.css [data-stacked], --stick-slot):
+ * the layout keeps a stuck title at its slot in the same frame as any row above it changes height, which a transform
+ * from the compositor could not (a pixel off in about half the frames at 125%). null = never moves.
+ */
+export function bottomKeys(header: Pick<EdgeHeader, "top" | "height">, slot: Pick<StackSlot, "bottom">, listHeight: number, maxScroll: number): StickKey[] | null {
+  if (maxScroll <= 0) return null;
+  const s1 = header.top + header.height + slot.bottom - listHeight;
+  if (s1 <= 0) return null;
+  const at = [0, maxScroll, ...(s1 < maxScroll ? [s1] : [])].sort((a, b) => a - b);
+  return at.map((s) => ({ offset: s / maxScroll, y: Math.min(0, s - s1) }));
+}
+
+/**
+ * How far a stacking group's box must reach past its end (px) for its title to stay CSS-sticky at its top slot until
+ * the list's last scroll position: a sticky title never leaves its own group's box. Its box then ends at the title's
+ * bottom at that scroll position, inside the list's content (the list's scroll range does not grow).
+ */
+export function stickReach(sectionBottom: number, slotTop: number, height: number, maxScroll: number): number {
+  return Math.max(0, Math.ceil(maxScroll + slotTop + height - sectionBottom));
+}
+
 /** Scroll px over which the band's edge line (and a 项目 title's cover) fades in or out. */
 export const BAND_FADE_PX = 6;
 

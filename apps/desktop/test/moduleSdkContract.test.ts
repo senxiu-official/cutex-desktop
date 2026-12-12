@@ -27,13 +27,13 @@ export const componentRequiresListProbe: AppModule = { id: "probe", titleKey: "j
 export const packEntryProbe: SDK.ModulePackEntry<SlotMap, ModuleServices, MessageKey> = { moduleApi: "^1.16", module: componentRequiresProbe, messages: { en: { "probe.title": "Probe" } } };
 // @ts-expect-error A pack entry must say which MODULE_API_VERSION range it was built for.
 export const packEntryNoRangeProbe: SDK.ModulePackEntry<SlotMap, ModuleServices, MessageKey> = { module: componentRequiresProbe };
-it("v1.16 pack ranges: ^ / ~ / comparator sets, and which side must update (through v1.35: additive, ^1.16 packs still load)", async () => {
+it("v1.16 pack ranges: ^ / ~ / comparator sets, and which side must update (through v1.37: additive, ^1.16 packs still load)", async () => {
   const { moduleApiSatisfies, moduleApiVerdict, MODULE_API_VERSION, MODULE_PACK_HOST_GLOBAL } = await import("@cutex-desktop/plugin-sdk");
-  expect(MODULE_API_VERSION).toBe("1.35");
+  expect(MODULE_API_VERSION).toBe("1.37");
   expect(MODULE_PACK_HOST_GLOBAL).toBe("__CUTEX_MODULE_HOST__");
   expect(moduleApiSatisfies(`^${MODULE_API_VERSION}`, MODULE_API_VERSION)).toBe(true);
   expect(moduleApiSatisfies("^1.16", MODULE_API_VERSION)).toBe(true);
-  expect(moduleApiVerdict("^1.36", MODULE_API_VERSION)).toBe("needsNewerApp");
+  expect(moduleApiVerdict("^1.38", MODULE_API_VERSION)).toBe("needsNewerApp");
   expect(moduleApiVerdict("~1.15", MODULE_API_VERSION)).toBe("needsNewerModule");
 });
 
@@ -269,6 +269,11 @@ it("pins the declared slot defaults and placement choices", () => {
     "identity.menu": { unavailable: "hide" },
     // Renderer-internal (not in the SDK): 在主界面调整 panels.
     "customize.region": { unavailable: "hide" },
+    // Renderer-internal (§28.1): blocks at the top of the sidebar (开始使用's bubble).
+    "sidebar.banner": { unavailable: "hide" },
+    // v1.36 (§33), renderer-internal: a skin for chat bubbles, and module cards on a personal assistant's 设置 tab.
+    "timeline.bubbleSkin": { unavailable: "hide" },
+    "assistant.settingsCard": { unavailable: "hide" },
     "conversation.status": { unavailable: "hide", placement: { values: ["bar", "capsule", "both", "off"], default: "bar" } },
     // v1.2 (§16): status surface providers and the trusted conversation overlay.
     "conversation.statusSurface": { unavailable: "hide" },
@@ -292,6 +297,8 @@ it("pins the declared slot defaults and placement choices", () => {
     // v1.35 (§32): a project's extra pages and 概览 cards.
     "project.page": { unavailable: "hide" },
     "project.overviewCard": { unavailable: "hide" },
+    "delegation.context": { unavailable: "hide" },
+    "approval.routingField": { unavailable: "hide" },
     // v1.13 (§19.3): the session's opening above its first turn.
     "timeline.intro": { unavailable: "hide" },
     // v1.14 (§22): actions in a reply's code-block toolbar.

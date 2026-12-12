@@ -15,7 +15,9 @@ import { attemptRowKey, continuationActor, continuationResultState, delegationRe
 import { nextUpDelegationStatus } from "../src/renderer/src/lib/nextUpDelegation";
 import { needsYouOf, reasonOfKind } from "../src/renderer/src/lib/needItems";
 import { pauseReasonOf, STALL_WAKES } from "../src/renderer/src/lib/continuationWait";
-import { en, zhCN, zhHant } from "../src/renderer/src/lib/continuationWaitMessages";
+import { en, zhCN } from "../src/renderer/src/lib/continuationWaitMessages";
+import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
+const zhHant = Object.fromEntries(Object.keys(zhCN).map((k) => [k, zhHantCN[k as keyof typeof zhHantCN]])) as Record<keyof typeof zhCN, string>;
 
 const wait = (over: Partial<ContinuationWait> = {}): ContinuationWait => ({ state: "paused", kind: "after", since: "2026-11-28T00:00:00Z", nextWakeAt: null, pauseReason: "stall", ...over });
 const row = (over: Partial<AskSummary> = {}): AskSummary => ({

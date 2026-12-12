@@ -380,7 +380,7 @@ describe("search v2: sidebar and page", () => {
     expect($$("[data-old-task] [data-search-hit-sender]").map((x) => x.textContent)).toEqual(["Sent by me", "Sent by agents"]);
     await pick("[data-search-filter-group=history] [data-search-filter=sender]", "agents");
     // Closed panel: the set condition stays as a chip, and the button counts it.
-    await click("[data-search-filters-done]");
+    await click("[data-search-filters-toggle]");
     expect($$("[data-search-chip]").map((x) => x.getAttribute("data-search-chip"))).toEqual(["sender"]);
     expect($("[data-search-filters-count]")!.textContent).toBe("1");
     expect(calls.at(-1)!.query).toEqual({ mode: "tasks", q: "flush", version: 2, order: "newest", sender: "agent" });

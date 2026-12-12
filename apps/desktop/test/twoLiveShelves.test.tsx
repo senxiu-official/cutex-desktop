@@ -454,7 +454,7 @@ describe("drag a page onto the other workspace's Shelf Rail", () => {
     const evaPage = locate(useSide.getState().layout, evaTool)!.page.id;
     const aldenShelfId = shelvesOf(useSide.getState().peers["local|alden"]!.own)[0]!.id;
     const target = peerPageDropTarget("local|alden", evaPage, { at: "newPage", shelfId: aldenShelfId });
-    expect(target).toEqual({ kind: "movePage", pageId: evaPage, shelfId: aldenShelfId, before: null });
+    expect(target).toEqual({ kind: "movePage", pageId: evaPage, shelfId: aldenShelfId, before: null, shared: false });
     const before = shelfDropSnapshot("local|alden");
     act(() => void movePageToPeer("local|alden", target!));
     render({ focused: 0 });

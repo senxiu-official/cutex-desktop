@@ -2,6 +2,7 @@
 // the live progress of the rotation (handoff note → successor → seat → old Director → start), with
 // 取消轮换 (until the successor is being created) and 不等交接，继续 (while cutex waits for the note).
 // The rotation runs in cutex; closing the dialog leaves it running (the project page shows a banner).
+import { sessionCwd } from "../../lib/sessionCwd";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TriangleAlert, Check, Circle, Copy, Hourglass, LoaderCircle, X } from "lucide-react";
 import type { ProjectSummary, SessionResource } from "@cutex-desktop/protocol";
@@ -115,6 +116,8 @@ function Progress({ rotation, onClose }: { rotation: DirectorRotation; onClose()
     setBusy(false);
     if (!r.ok && r.error) setError(refusalText(r.error, t));
   };
+  // owner 2026-12-05 confirm trim: kept. The rotation is under way (the Director was already asked for the handoff note,
+  // the deadline runs); cancelling cannot be undone — starting again asks the Director a second time with a new deadline.
   const cancel = async () => {
     if (!(await confirmDialog(t("projects.rotation.cancelConfirm"), true, { ok: t("projects.rotation.cancel"), cancel: t("projects.rotation.keepWaiting") }))) return;
     await act(() => cancelRotation(rotation.rotationId));
@@ -204,7 +207,7 @@ function StartForm({ project, director, onStarted, onClose }: { project: Project
   const [name, setName] = useState(() => nextSuccessorName(directorName));
   const [profile, setProfile] = useState(directorProfile);
   const [model, setModel] = useState(directorModel);
-  const [cwd, setCwd] = useState(director.cwd ?? "");
+  const [cwd, setCwd] = useState(sessionCwd(director) ?? "");
   const [disposition, setDisposition] = useState<PredecessorDisposition>("member");
   const [minutes, setMinutes] = useState(defaultMinutes);
   const [listed, setProfiles] = useState<ProfileItem[] | null>(null);
@@ -225,7 +228,7 @@ function StartForm({ project, director, onStarted, onClose }: { project: Project
     return [...names].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n === directorProfile ? `${n} · ${t("sidebar.director")}` : n, entity: { kind: "profile" as const, ref: n, profile: profiles?.find((p) => p.name === n) } }));
   }, [profiles, directorProfile, t]);
   const minuteOptions = (HANDOFF_MINUTE_CHOICES as readonly number[]).map((n) => ({ value: String(n), label: minutesLabel(n, t) }));
-  const handoffBase = project.workspace_root || director.cwd || "…";
+  const handoffBase = project.workspace_root || sessionCwd(director) || "…";
   const sep = handoffBase.includes("\\") ? "\\" : "/";
   const ready = !!name.trim() && !busy && !!cwd.trim();
 

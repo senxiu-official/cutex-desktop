@@ -48,15 +48,31 @@ export function toolDetail(item: RawItem): string {
       // Claude agents report their other tools (WebFetch, MCP, …) this way: `claude.WebFetch`.
       const ns = typeof item.namespace === "string" && item.namespace ? item.namespace : null;
       const tool = typeof item.tool === "string" ? item.tool : "";
-      return ns ? `${ns}.${tool}` : tool || item.type;
+      // Claude Code's own tools by their name alone (owner 2026-12-05: 「调用工具 NotebookRun」, not 「claude.NotebookRun」).
+      return ns && ns !== "claude" ? `${ns}.${tool}` : tool || item.type;
     }
     case "collabAgentToolCall":
       return `${String(item.tool ?? "")}${item.prompt ? ` · ${String(item.prompt)}` : ""}`;
     case "webSearch":
       return String((item as { query?: unknown }).query ?? "");
+    case "imageView": {
+      // 看了图片 + the file's name (the whole path is in the details / hover).
+      const path = typeof item.path === "string" ? item.path : "";
+      return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+    }
     default:
       return item.type;
   }
+}
+
+/**
+ * A web search that has said nothing yet (item/started carries no query or action; webSearch has no status): while
+ * its turn runs it reads 「正在搜索网页…」, not an empty 「搜索网页」 row (gallery review 2026-12-05).
+ */
+export function webSearchPending(item: RawItem, turnRunning: boolean): boolean {
+  if (item.type !== "webSearch" || !turnRunning) return false;
+  const action = item.action as Record<string, unknown> | null | undefined;
+  return !toolDetail(item).trim() && !(action && typeof action === "object" && Object.keys(action).length);
 }
 
 /**
@@ -191,7 +207,7 @@ export function segmentEntries(entries: TimelineEntry[], opts: { reasoning?: boo
     group = null;
   };
   for (const entry of entries) {
-    if (entry.kind === "other" && !itemMedia(entry.item).images.length && !itemMedia(entry.item).truncated) continue;
+    if (entry.kind === "other" && !entry.unknown && !itemMedia(entry.item).images.length && !itemMedia(entry.item).truncated) continue;
     if (entry.kind === "interaction" && !showInteractions) continue;
     if (entry.kind === "reasoning") {
       if (showReasoning && reasoningText(entry)) (group ??= []).push(entry);

@@ -1,6 +1,6 @@
 import { BROWSER_CURSOR_MOVE_MS, browserCursorView, DEFAULT_BROWSER_CURSOR_COLOR, type BrowserCursorCue } from "../../shared/browserCursor";
 import type { WebContents } from "electron";
-import { BrowserCdpExecutor, type BrowserSnapshot, type CdpTransport, type CommitTarget, type DispatchResult, type ExecutorOperation, type OperationOptions } from "@cutex-desktop/browser-cdp";
+import { BrowserCdpExecutor, type BrowserSnapshot, type ExecutorKeyboard, type CdpTransport, type CommitTarget, type DispatchResult, type ExecutorOperation, type OperationOptions } from "@cutex-desktop/browser-cdp";
 import { ProtocolError, type BrowserAction, type BrowserFindQuery, type BrowserScreenshotMetadata } from "@cutex-desktop/browser-protocol";
 import { DEFAULT_BROWSER_CONTROL_SETTINGS, isBrowserControlSettings, type BrowserControlSettings, type BrowserControlView, type BrowserOwnerInputKind } from "../../shared/browser";
 import { browserScreenshotDimensions } from "./capture";
@@ -11,7 +11,7 @@ export type BrowserProviderGuest = Pick<WebContents, "isDestroyed" | "debugger">
 /** The native keyboard hook remains internal pending D-G V3; it is not an IPC input kind. */
 export type BrowserOwnerTakeoverSource = BrowserOwnerInputKind | "guest-keyboard" | "owner-pause";
 /** Main-only downward override for automatic owner attachments; never supplied by an agent. */
-export type BrowserProviderOperationOptions = OperationOptions & { hiddenTarget?: "reject" };
+export type BrowserProviderOperationOptions = OperationOptions & { hiddenTarget?: "reject"; checkTarget?: () => void };
 export interface BrowserNavigationPreparation {
   /** Main-only dispatch URL. This may contain a one-use ticket and must never be returned. */
   url: string;
@@ -22,25 +22,39 @@ export interface InAppProviderOptions {
   /** Returns only the currently admitted, same-host-identity guest. Never resolve by renderer id. */
   getGuest(guestId: string): BrowserProviderGuest | undefined;
   nextPageGeneration(guestId: string): number;
-  ensureVisible(guestId: string, settings: BrowserControlSettings, options?: OperationOptions): Promise<BrowserViewportBounds>;
+  ensureVisible(guestId: string, settings: BrowserControlSettings, options?: BrowserProviderOperationOptions): Promise<BrowserViewportBounds>;
   allowUrl(guestId: string, url: string): boolean;
   /** Runs only inside the serialized, visible, granted operation. No renderer-supplied hook. */
   prepareNavigation?(guestId: string, url: string, guard: BrowserNavigationGuard): Promise<BrowserNavigationPreparation>;
   onChanged(guestId: string): void;
   /**
-   * True only while the app document's keyboard focus is this exact guest. Chromium delivers CDP
-   * key / text input (Input.dispatchKeyEvent, Input.insertText) to the app window's focused
-   * element, not to the debugged guest (verified on Electron 44): without guest focus a fill or
-   * press would type into the owner's composer, or hit the owner-input shield and pause the
-   * grant. Control never moves focus, so keyboard actions are refused before dispatch instead.
+   * True only while the app document's keyboard focus is this exact guest. A <webview> guest is an inner WebContents
+   * of the app window: Chromium routes CDP key / text input (Input.dispatchKeyEvent, Input.insertText) to the focused
+   * widget of the outer frame tree, the app's (its composer), not to the debugged guest, and focus emulation does not
+   * change that routing (measured on Electron 44, 2026-12-07). So CDP keys are used only while the guest holds the app's
+   * focus; otherwise fill / press go through hostKeyboard, or the page moves to the background carrier.
    */
   keyboardFocused?(guestId: string): Promise<boolean>;
+  /**
+   * Route B (owner 2026-12-08): the guest's own input path for a page on screen that lacks the app's keyboard focus.
+   * Electron's guest sendInputEvent / insertText reach that guest's widget directly (trusted events; nothing reaches
+   * the composer; the app's focus is never touched). Undefined: not available for this guest (then the carrier).
+   */
+  hostKeyboard?(guestId: string): ExecutorKeyboard | undefined;
   /** After an agent pointer action moved app focus into this guest: hand it back to where the
    * owner had it (composer, address bar). Fixed main-owned app-document script; never the page. */
   restoreFocus?(guestId: string): Promise<void>;
   /** True for a guest that shares no input focus with the app (main's offscreen background carrier
    * of an agent tab): the owner typing in the app's composer cannot collide with it. */
   isolated?(guestId: string): boolean;
+  /** A parked native guest keeps its own viewport and document. CDP recomputes element geometry when it acts. */
+  preserveLayoutRefs?(guestId: string): boolean;
+  /**
+   * Linux (2026-12-09): is the window of this on-screen page being drawn? A window on another virtual desktop passes
+   * the visibility gate but gets no frames, so a screenshot would wait out its deadline. False: the screenshot answers
+   * target_hidden (window_not_drawn) at once. Reads and input do not need frames and are not asked. Undefined: no check.
+   */
+  drawing?(guestId: string): Promise<boolean>;
   /**
    * A write was refused because the page is not on the owner's screen (target_hidden) or does not hold the app's
    * keyboard focus (fill / press): main asks the owner to show this tab (an owner notice with 「显示这个标签」).
@@ -86,6 +100,8 @@ type Entry = {
   /** Co-control: last owner keyboard input in the guest / app, last owner guest input of any kind,
    * and the end of the agent's own dispatch window (input before then is the agent's). */
   typingAt: number; agentInputUntil: number; acting: boolean;
+  /** This operation's keys go through hostKeyboard (route B): the page is on screen without the app's focus. */
+  hostKeys?: boolean;
   operation?: BrowserProviderOperationOptions;
   cue?: BrowserCursorCue;
   cueSequence?: number;
@@ -98,7 +114,9 @@ function checkOperation(options: OperationOptions): void {
   if (options.deadline !== undefined && (!Number.isFinite(options.deadline) || Date.now() >= options.deadline))
     throw new ProtocolError("deadline_exceeded", "Browser operation deadline expired");
 }
-async function waitOperation<T>(promise: Promise<T> | undefined, options: OperationOptions): Promise<T | undefined> {
+export function waitOperation<T>(promise: Promise<T>, options: OperationOptions): Promise<T>;
+export function waitOperation<T>(promise: Promise<T> | undefined, options: OperationOptions): Promise<T | undefined>;
+export async function waitOperation<T>(promise: Promise<T> | undefined, options: OperationOptions): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined, abort = () => {};
   const pending = Promise.resolve(promise);
   void pending.catch(() => {});
@@ -263,7 +281,7 @@ export class InAppProvider {
   find(guestId: string, query: BrowserFindQuery, options?: OperationOptions): Promise<BrowserSnapshot> {
     return this.run(guestId, "find", options, (executor, control) => executor.find(query, control));
   }
-  action(guestId: string, action: BrowserAction, options?: OperationOptions): Promise<DispatchResult> {
+  action(guestId: string, action: BrowserAction, options?: BrowserProviderOperationOptions): Promise<DispatchResult> {
     return this.run(guestId, action.kind, options, (executor, control) => executor.action(action, control));
   }
   /**
@@ -313,6 +331,8 @@ export class InAppProvider {
   }
   screenshot(guestId: string, options?: BrowserProviderOperationOptions & { ref?: string; format?: "png" | "jpeg"; quality?: number }): Promise<BrowserScreenshotMetadata & { mimeType: "image/png" | "image/jpeg"; data: string; pageGeneration: number; width: number; height: number }> {
     return this.run(guestId, "screenshot", options, async (executor, control) => {
+      if (this.options.drawing && !this.options.isolated?.(guestId) && await waitOperation(this.options.drawing(guestId).catch(() => true), control) === false)
+        throw busyError(new ProtocolError("target_hidden", "The app window is not being drawn (another virtual desktop, or a locked or switched-off screen), so a screenshot cannot be taken now. Reading the page, clicking and typing still work; ask the owner to bring the window into view for a screenshot"), "window_not_drawn");
       const result = await executor.screenshot({ ...options, ...control });
       const binding = this.entries.get(guestId)?.binding;
       if (!binding?.alive || binding.executor !== executor) throw closed();
@@ -322,6 +342,9 @@ export class InAppProvider {
     });
   }
 
+  private hostKeyboard(guestId: string): ExecutorKeyboard | undefined {
+    try { return this.options.hostKeyboard?.(guestId); } catch { return undefined; }
+  }
   private async ownerQuiet(entry: Entry, control: OperationOptions): Promise<void> {
     for (;;) {
       const wait = entry.typingAt + BROWSER_OWNER_TYPING_QUIET_MS - this.now();
@@ -358,7 +381,8 @@ export class InAppProvider {
     checkOperation(operation);
     const visibleSettings = operation.hiddenTarget === "reject" ? { ...entry.settings, hiddenTarget: "reject" as const } : entry.settings;
     let bounds: BrowserViewportBounds | undefined;
-    let emulated = this.options.isolated?.(entry.id) === true;
+    const preserveLayoutRefs = this.options.preserveLayoutRefs?.(entry.id) === true;
+    let emulated = !preserveLayoutRefs && this.options.isolated?.(entry.id) === true;
     try { bounds = await waitOperation(this.options.ensureVisible(entry.id, background ? { ...visibleSettings, hiddenTarget: "reject" } : visibleSettings, operation), operation); }
     catch (error) {
       // A minimized / hidden window still answers read and find (DOM only, no input, no reveal).
@@ -391,7 +415,11 @@ export class InAppProvider {
           if (!binding.alive || entry.binding !== binding) throw closed();
         } catch (error) { if (entry.binding === binding) this.detach(entry); throw error; }
       }
-      if (changedMode || resized) { entry.cue = undefined; binding.executor!.expireRefs(); this.changed(entry); }
+      if (changedMode || resized) {
+        entry.cue = undefined;
+        if (!preserveLayoutRefs) binding.executor!.expireRefs();
+        this.changed(entry);
+      }
       binding.bounds = { ...bounds! };
       binding.emulated = emulated;
       return binding.executor!;
@@ -446,11 +474,11 @@ export class InAppProvider {
           if (current.width !== binding.bounds.width || current.height !== binding.bounds.height)
             throw new ProtocolError("target_hidden", "Browser card resized during operation; inspect again before acting");
         },
-        canShowAction: () => binding.alive && entry.binding === binding && !binding.emulated,
+        canShowAction: () => binding.alive && entry.binding === binding && !binding.emulated && !(preserveLayoutRefs && this.options.isolated?.(entry.id)),
         onAction: async feedback => {
           this.authorize(entry); checkOperation(entry.operation ?? {});
           if (!binding.alive || entry.binding !== binding) throw closed();
-          if (binding.emulated) return false;
+          if (binding.emulated || preserveLayoutRefs && this.options.isolated?.(entry.id)) return false;
           const scale = this.options.coordinateScale?.(entry.id) ?? 1;
           if (!Number.isFinite(scale) || scale <= 0 || scale > 10) return false;
           const sx = scale, sy = scale;
@@ -461,7 +489,7 @@ export class InAppProvider {
           if (feedback.phase === "move") entry.acting = false; // real owner input during the animation is never an agent echo
           if (feedback.phase === "dispatch") {
             if (this.ownerTyping(entry.id)) throw busyError(new ProtocolError("busy", "Owner started typing before dispatch; inspect again"), "owner_typing");
-            if (feedback.kind === "type" && this.options.keyboardFocused && !await waitOperation(this.options.keyboardFocused(entry.id), entry.operation ?? {}))
+            if (feedback.kind === "type" && !entry.hostKeys && this.options.keyboardFocused && !await waitOperation(this.options.keyboardFocused(entry.id), entry.operation ?? {}))
               throw new ProtocolError("unsupported_operation", "Keyboard focus changed before input; inspect again");
             this.authorize(entry); checkOperation(entry.operation ?? {});
             if (!binding.alive || entry.binding !== binding) throw closed();
@@ -483,6 +511,8 @@ export class InAppProvider {
           return true;
         },
         allowUrl: url => this.options.allowUrl(entry.id, url),
+        // Route B: the guest's own keyboard for this operation only (decided in run(); never the app's focus).
+        keyboard: () => entry.hostKeys && entry.binding === binding && binding.alive ? this.hostKeyboard(entry.id) : undefined,
         // Deliberately no focusTarget: control never focuses the guest or native window.
       });
       // Visible cards keep their native viewport, zoom and DPR. Only hidden/offscreen targets
@@ -558,7 +588,10 @@ export class InAppProvider {
       if (KEYBOARD_OPERATIONS.has(operation) && this.options.keyboardFocused) {
         const focused = await waitOperation(this.options.keyboardFocused(guestId), control);
         this.authorize(entry);
-        if (focused !== true) throw this.unshown(entry, operation, new ProtocolError("unsupported_operation",
+        // Route B: a page on screen without the app's focus takes the keys through its own input path (hostKeyboard);
+        // a page that is not on screen fails ensureBinding below (target_hidden) and moves to the carrier as before.
+        if (focused !== true && !this.options.isolated?.(guestId) && this.hostKeyboard(guestId)) entry.hostKeys = true;
+        else if (focused !== true) throw this.unshown(entry, operation, new ProtocolError("unsupported_operation",
           "Keyboard input needs this page to hold the app's keyboard focus; the in-app browser never moves focus, so fill/press are unavailable here"));
       } else if (write && this.options.restoreFocus && this.options.keyboardFocused)
         focusedBefore = await waitOperation(this.options.keyboardFocused(guestId), control).catch(() => undefined);
@@ -567,6 +600,11 @@ export class InAppProvider {
       catch (error) { throw write && (error as { code?: unknown })?.code === "target_hidden" ? this.unshown(entry, operation, error as Error) : error; }
       checkOperation(control);
       if (write) await this.ownerQuiet(entry, control); // owner may have started typing meanwhile
+      if (control.checkTarget) {
+        checkOperation(control);
+        this.authorize(entry);
+        control.checkTarget();
+      }
       let result: T;
       entry.acting = write;
       try { result = await body(executor, control); }
@@ -593,6 +631,7 @@ export class InAppProvider {
     } finally {
       entry.busy = false;
       entry.operation = undefined;
+      entry.hostKeys = undefined;
       if (this.entries.get(entry.id) === entry && entry.state === "granted") {
         entry.linger = setTimeout(() => { entry.linger = undefined; entry.operating = false; this.changed(entry); }, 5000);
         entry.linger.unref?.();

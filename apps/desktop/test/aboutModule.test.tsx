@@ -37,11 +37,14 @@ vi.mock("../src/renderer/src/components/settings/AboutDragon", () => ({ AboutDra
 // The page places the module's sections through the slot outlet; here they are rendered directly.
 vi.mock("../src/renderer/src/modules/Outlet", async () => {
   const { AboutLinksSection, ChangelogSection, KnownIssuesSection } = await import("../src/renderer/src/modules/about/AboutSections");
-  return { SettingsSections: ({ page }: { page: string }) => (page === "about" ? h("div", null, h(KnownIssuesSection), h(ChangelogSection), h(AboutLinksSection)) : null) };
+  return { SettingsSections: ({ page }: { page: string }) => (page === "about" ? h("div", null, h(KnownIssuesSection), h(AboutLinksSection)) : page === "whats-new" ? h(ChangelogSection) : null) };
 });
 
 const { AboutPage } = await import("../src/renderer/src/components/settings/AppSettings");
 const { BUNDLED_CHANGELOG } = await import("../src/renderer/src/modules/about/changelog");
+const { ChangelogSection, olderReleases } = await import("../src/renderer/src/modules/about/AboutSections");
+const { featureReleases } = await import("../src/renderer/src/lib/releaseNotes");
+const { RELATED_REPO_URLS } = await import("../src/renderer/src/lib/update");
 const { BUNDLED_KNOWN_ISSUES, ABOUT_LINKS } = await import("../src/renderer/src/modules/about/knownIssues");
 const { parseKnownIssues } = await import("../src/shared/knownIssues");
 const { applyTerms, DEFAULT_TERMS } = await import("../src/renderer/src/lib/terms");
@@ -53,22 +56,30 @@ const en = (s: string) => applyTerms(s, DEFAULT_TERMS.en, "en");
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 
 describe("about module", () => {
-  it("shows the bundled changelog with the installed version open and marked", () => {
-    const newest = BUNDLED_CHANGELOG.releases[0]!.version;
-    fx.version = newest;
-    const page = renderToStaticMarkup(h(AboutPage));
+  it("更早版本 (Settings → 新功能): the bundled changelog before 0.2 only, folded", () => {
+    const older = olderReleases(BUNDLED_CHANGELOG.releases);
+    // Together they are the whole changelog; 0.2 and later are 新功能's own entries.
+    expect(older.length + featureReleases(BUNDLED_CHANGELOG.releases).length).toBe(BUNDLED_CHANGELOG.releases.length);
+    expect(older.every((r) => r.version.startsWith("0.1."))).toBe(true);
     fx.version = "0.1.2";
+    const page = renderToStaticMarkup(h(ChangelogSection));
     expect(page).toContain('data-changelog=""');
     expect(page).toContain('data-release="0.1.3"');
     expect(page).toContain('data-release="0.1.2"');
-    // The newest release is installed (the mocked update status): its entry is expanded and badged.
-    expect(page).toContain(`aria-expanded="true" aria-controls="changelog-${newest}"`);
-    expect(page).toContain("about.changelog.installed");
-    // A build whose version label lags this list (it bundles newer releases): nothing badged, the newest open.
-    const lagging = renderToStaticMarkup(h(AboutPage));
-    expect(lagging).not.toContain("about.changelog.installed");
-    expect(lagging).toContain(`aria-expanded="true" aria-controls="changelog-${newest}"`);
+    expect(page).not.toContain(`data-release="${BUNDLED_CHANGELOG.releases[0]!.version}"`);
+    // 0.1.2 lags the bundled list (it has newer releases): nothing badged, and nothing open (新功能 above is current).
+    expect(page).not.toContain('aria-expanded="true"');
+    expect(page).not.toContain("about.changelog.installed");
+    expect(page).toContain("about.changelog.older");
+    // A 0.2+ build: nothing here is installed, everything folded.
+    fx.version = BUNDLED_CHANGELOG.releases[0]!.version;
+    const newer = renderToStaticMarkup(h(ChangelogSection));
+    fx.version = "0.1.2";
+    expect(newer).not.toContain("about.changelog.installed");
+    expect(newer).not.toContain('aria-expanded="true"');
     expect(page).toContain(`title="https://github.com/senxiu-official/cutex-desktop/blob/release/CHANGELOG.md"`);
+    // 关于 no longer lists it.
+    expect(renderToStaticMarkup(h(AboutPage))).not.toContain('data-changelog=""');
   });
 
   const html = renderToStaticMarkup(h(AboutPage));
@@ -81,10 +92,19 @@ describe("about module", () => {
     expect(html).toContain("0.1.2 · abcdef1");
     expect(html).toContain("Apache-2.0");
     expect(html).toContain("about.thirdParty");
-    // One project card: the three repositories and the star button (no second copy on 更新与诊断).
-    for (const name of ["cutex-desktop", "cutex", "cute-codex"]) expect(html).toContain(`>${name}<`);
-    expect(html).toContain("about.star");
-    for (const link of ABOUT_LINKS) {
+    // One project card: a row per repository (name, what it is, its own Star opening its page), no second copy on 更新与诊断.
+    for (const [name, hint] of [["cutex-desktop", "about.repo.desktop"], ["cutex", "about.repo.cutex"], ["cute-codex", "about.repo.cuteCodex"]]) {
+      expect(html).toContain(`>${name}<`);
+      expect(html).toContain(hint);
+      expect(html).toContain(`data-repo="${name}"`);
+      expect(html).toContain(`title="${RELATED_REPO_URLS.find((r) => r.name === name)!.url}"`);
+    }
+    expect(html.split("about.repo.star").length - 1).toBe(3);
+    // The longer texts sit behind (i): third-party notices, the portrait note.
+    expect(html).toContain("about.thirdPartyShort");
+    expect(html).toContain("about.portraits");
+    // The changelog link sits on 新功能 → 更早版本 (tested above); the rest on 关于.
+    for (const link of ABOUT_LINKS.filter((l) => l.id !== "changelog")) {
       expect(html).toContain(`title="${link.url}"`);
       expect(link.url.startsWith("https://github.com/senxiu-official/cutex-desktop")).toBe(true);
     }
@@ -133,7 +153,8 @@ describe("about module", () => {
 
   it("is a required module placing its sections on the shell's 关于 page", () => {
     expect(about.required).toBe(true);
-    expect(about.contributes?.["settings.section"]?.map((s) => s.page)).toEqual(["about", "about", "about", "about"]);
+    // The changelog (更早版本) sits on Settings → 新功能, the one place for what is new.
+    expect(about.contributes?.["settings.section"]?.map((s) => s.page)).toEqual(["about", "about", "whats-new", "about"]);
     expect(about.contributes?.["settings.section"]?.map((s) => s.id)).toEqual(["about.debug", "about.knownIssues", "about.changelog", "about.links"]);
   });
 });

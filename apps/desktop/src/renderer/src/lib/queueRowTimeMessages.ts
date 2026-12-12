@@ -23,15 +23,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "queue.row.recordedAt": "Recorded {time} (the message's own time is unknown)",
   "queue.row.fullText": "Full text",
 };
-
-// zh-Hant-CN: OpenCC s2t of zhCN (mainland terms kept).
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "queue.row.justNow": "剛剛",
-  "queue.row.minutesAgo": "{n} 分鐘前",
-  "queue.row.hoursAgo": "{n} 小時前",
-  "queue.row.daysAgo": "{n} 天前",
-  "queue.row.sentAt": "{time} 發送",
-  "queue.row.queuedAt": "{time} 加入隊列",
-  "queue.row.recordedAt": "記錄於 {time}（消息本身的時間未知）",
-  "queue.row.fullText": "完整內容",
-};

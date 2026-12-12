@@ -57,6 +57,13 @@ export function watchBrowserIdentities(): () => void {
   return () => { live = false; off(); };
 }
 
+/** Reads the identity list again (after a save whose outcome is unknown: show what main actually holds). */
+export function rereadBrowserIdentities(): void {
+  const ids = identityBridge();
+  if (!ids) return;
+  void ids.state().then((state) => useBrowserIdentities.setState({ supported: true, state }), () => {});
+}
+
 const extra = new Set<(event: BrowserIdentityEvent) => void>();
 /** Other parts of the module (history page, password prompts) follow the same event stream. */
 export function onBrowserIdentityEvent(listener: (event: BrowserIdentityEvent) => void): () => void {

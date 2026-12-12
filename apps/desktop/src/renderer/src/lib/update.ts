@@ -1,6 +1,7 @@
 // Self-update status for the sidebar button (portable installs; see src/main/updater.ts).
 import { useEffect, useState } from "react";
 import type { UpdateStatus } from "../../../shared/ipc";
+import type { MessageKey } from "../i18n";
 import { PROJECT_REPO_URL as SHARED_PROJECT_REPO_URL } from "../../../shared/project";
 import { bridge } from "../bridge";
 
@@ -50,8 +51,12 @@ export function channelLabel(t: (key: ChannelLabelKey) => string, channel: strin
 }
 
 /** Settings hint for an install that cannot update itself (UpdateStatus.code). */
-export function unsupportedHintKey(code: UpdateStatus["code"]): "updater.unsupported.devRun" | "updater.unsupported.noSource" | "updater.unsupported.releasePackage" | "updater.unsupported.noGit" | "updater.unsupported.remoteUnreachable" | "updater.unsupported.channelMissing" | "updater.unsupported.noRelease" | "updater.unsupported.other" {
+export function unsupportedHintKey(code: UpdateStatus["code"]): "updater.unsupported.devRun" | "updater.unsupported.noSource" | "updater.unsupported.releasePackage" | "updater.unsupported.noGit" | "updater.unsupported.remoteUnreachable" | "updater.unsupported.channelMissing" | "updater.unsupported.noRelease" | "updater.unsupported.notPortable" | "updater.unsupported.noReleaseInfo" | "updater.unsupported.other" {
   switch (code) {
+    case "notPortable":
+      return "updater.unsupported.notPortable";
+    case "noReleaseInfo":
+      return "updater.unsupported.noReleaseInfo";
     case "noRelease":
       return "updater.unsupported.noRelease";
     case "channelMissing":
@@ -69,4 +74,10 @@ export function unsupportedHintKey(code: UpdateStatus["code"]): "updater.unsuppo
     default:
       return "updater.unsupported.other";
   }
+}
+
+/** The unsupported line: a code without words of its own is named in it (bugs §19), never only in a tooltip. */
+export function unsupportedHint(t: (key: MessageKey, vars?: Record<string, string>) => string, code: unknown): string {
+  const key = unsupportedHintKey(code as UpdateStatus["code"]);
+  return key === "updater.unsupported.other" && typeof code === "string" && code ? t("updater.unsupported.otherCode", { code }) : t(key);
 }

@@ -7,7 +7,8 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { GlobalSettings } from "../../../../shared/ipc";
-import { ErrorNote, IconButton, Loading, Notice, NumberField, ResetButton, Section, SettingRow, Toggle } from "../../components/settings/Form";
+import { Checkbox, ErrorNote, IconButton, Loading, Notice, NumberField, ResetButton, Section, SettingRow, Toggle } from "../../components/settings/Form";
+import { readWakeChainLimit, WAKE_CHAIN_LIMIT_FEATURE, WAKE_CHAIN_LIMIT_RANGE, wakeChainLimitDefault } from "../../lib/wakeChainLimit";
 import { useI18n } from "../../i18n";
 import { useGlobalSettings } from "../../lib/globalSettings";
 import { settingsAnchorId } from "../../lib/settingsNav";
@@ -21,17 +22,61 @@ import { CleanupSection } from "./CleanupSection";
 /** The `settings.section` item id of the 高级 card (its anchor, set by `<SettingsSections>`). */
 export const ADVANCED_SECTION = "agent-bus.advanced";
 
-/** 消息投递: cutex `wake-busy-wait` (seconds; empty = wait for the turn end). Applies at once. */
+/**
+ * 消息投递: cutex `wake-busy-wait` (seconds; empty = wait for the turn end) and the 连续互相唤醒上限 (cutex
+ * `agent-wake-chain-limit-v1`; owner 2026-12-11). Both apply at once. A host without the chain limit shows that row
+ * disabled, the hover saying cutex is too old.
+ */
 export function DeliverySection() {
   const { t } = useI18n();
   const { settings, error, patch } = useGlobalSettings();
-  const supported = useTargetFeatures().has(WAKE_BUSY_WAIT_FEATURE);
-  if (!supported || (settings && !settings.agentBus)) return null;
+  const features = useTargetFeatures();
+  const busyWait = features.has(WAKE_BUSY_WAIT_FEATURE) && !!settings?.agentBus && "wakeBusyWaitSecs" in settings.agentBus;
+  const chain = features.has(WAKE_CHAIN_LIMIT_FEATURE);
   return (
-    <Section title={t("agent-bus.delivery")} hint={t("agent-bus.deliveryHint")}>
+    <Section id={settingsAnchorId("agent-bus-delivery")} title={t("agent-bus.delivery")} hint={t("agent-bus.deliveryHint")}>
       {error && <ErrorNote>{error}</ErrorNote>}
-      {settings ? <WakeBusyWaitRow settings={settings} patch={patch} /> : !error && <Loading rows={1} />}
+      {settings ? (
+        <>
+          {busyWait && <WakeBusyWaitRow settings={settings} patch={patch} />}
+          <WakeChainLimitRow settings={settings} patch={patch} supported={chain} />
+        </>
+      ) : !error && <Loading rows={2} />}
     </Section>
+  );
+}
+
+/** 连续互相唤醒上限: 1-20 or 不限 (null). 不限 shows the risk cutex documents (no confirmation: it is undone the same way). */
+function WakeChainLimitRow({ settings, patch, supported }: { settings: GlobalSettings; patch(p: Partial<GlobalSettings>): Promise<void>; supported: boolean }) {
+  const { t } = useI18n();
+  const read = readWakeChainLimit(settings);
+  const def = wakeChainLimitDefault(settings);
+  const range = settings.agentBusRange?.wakeChainLimit ?? WAKE_CHAIN_LIMIT_RANGE;
+  const unlimited = supported && read === null;
+  // The last number, so unticking 不限 goes back to it (the default when there was none).
+  const [last, setLast] = useState<number>(typeof read === "number" ? read : (def ?? range[0]));
+  useEffect(() => { if (typeof read === "number") setLast(read); }, [read]);
+  const save = (limit: number | null) => void patch({ agentBus: { wakeChainLimit: limit } });
+  const old = supported ? undefined : t("agent-bus.wakeChainLimitOld");
+  return (
+    <>
+      <SettingRow
+        agents="now"
+        source="host"
+        label={t("agent-bus.wakeChainLimit")}
+        info={t("agent-bus.wakeChainLimitInfo")}
+        reset={supported ? <ResetButton disabled={read === def} onClick={() => save(def)} /> : undefined}
+      >
+        <span className="flex items-center gap-3" data-wake-chain-limit={!supported ? "unsupported" : unlimited ? "unlimited" : String(read ?? "")} data-tip={old}>
+          <NumberField value={unlimited ? null : supported ? (read ?? null) : null} range={range} unit={t("agent-bus.wakeChainLimitUnit")} placeholder={unlimited ? t("agent-bus.wakeChainLimitNone") : undefined} disabled={!supported || unlimited} label={t("agent-bus.wakeChainLimit")} onCommit={(v) => v !== null && save(v)} />
+          <span className="flex items-center gap-1.5 text-xs text-muted">
+            <Checkbox checked={unlimited} disabled={!supported} label={t("agent-bus.wakeChainLimitNone")} onChange={(on) => save(on ? null : last)} />
+            <span aria-hidden>{t("agent-bus.wakeChainLimitNone")}</span>
+          </span>
+        </span>
+      </SettingRow>
+      {unlimited && <div data-wake-chain-unlimited-risk=""><Notice>{t("agent-bus.wakeChainLimitRisk")}</Notice></div>}
+    </>
   );
 }
 

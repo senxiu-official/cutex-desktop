@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => ({ filesRevert: vi.fn() }));
 vi.mock("../src/renderer/src/store", () => ({ hostApi: (host: string) => ({ filesRevert: (...args: unknown[]) => fx.filesRevert(host, ...args) }) }));
-vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars && "n" in vars ? `${key}:${vars.n}` : key) }) }));
+vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (key === "unknownCode.with" ? `${vars!.words}（${vars!.code}）` : vars && "n" in vars ? `${key}:${vars.n}` : vars && "message" in vars ? `${key}:${vars.message}` : key) }) }));
 import { filesRevertFailure, filesRevertPlan, SESSION_FILES_REVERT_FEATURE, type FilesRevertPlan } from "../src/shared/filesRevert";
 import { canRevertTurnFiles, filesRevertKey, useFilesRevert } from "../src/renderer/src/lib/filesRevert";
 import { FilesRevertButton, FilesRevertPanel } from "../src/renderer/src/components/TurnFilesRevert";
@@ -142,6 +142,27 @@ describe("files revert panel", () => {
     fx.filesRevert.mockResolvedValueOnce({ ok: false, code: "weird_code", message: "boom", plan: null, journalPath: null });
     await click(button("conversation.filesRevert.close"));
     await click(byTest("files-revert-start"));
-    expect(div.textContent).toContain("conversation.filesRevert.error.other");
+    // An unknown code from the dry run: nothing changed, and the host's code stays beside its message (bugs §17).
+    expect(div.textContent).toContain("conversation.filesRevert.error.otherPreview:boom（weird_code）");
+  });
+
+  it("an unknown code from the execution says the result is unconfirmed and keeps the code", async () => {
+    fx.filesRevert.mockResolvedValueOnce(ok(plan()));
+    await click(byTest("files-revert-start"));
+    fx.filesRevert.mockResolvedValueOnce({ ok: false, code: "io_eacces", message: "", plan: null, journalPath: null });
+    await click(byTest("files-revert-apply"));
+    expect(div.textContent).toContain("conversation.filesRevert.error.other:io_eacces");
+    expect(div.textContent).not.toContain("otherPreview");
+  });
+});
+
+describe("messageWithCode", () => {
+  it("adds the code once, or stands alone", async () => {
+    const { messageWithCode } = await import("../src/renderer/src/lib/unknownCode");
+    const t = ((key: string, vars?: Record<string, unknown>) => key === "unknownCode.with" ? `${vars!.words}（${vars!.code}）` : key) as never;
+    expect(messageWithCode(t, "boom", "x_code")).toBe("boom（x_code）");
+    expect(messageWithCode(t, "x_code: boom", "x_code")).toBe("x_code: boom");
+    expect(messageWithCode(t, "", "x_code")).toBe("x_code");
+    expect(messageWithCode(t, "boom", null)).toBe("boom");
   });
 });

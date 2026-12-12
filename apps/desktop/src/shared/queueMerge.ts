@@ -124,6 +124,18 @@ export function planQueueMerge<T extends MergeItem>(items: readonly T[], maxByte
   return input.length > 0 ? { items: taken, input } : null;
 }
 
+/**
+ * Whether the merge's first message (the carrier: the merged message keeps its id) has an image. cutex r327 keeps an
+ * owner image's snapshot under its message id with a digest of that message's input (owner_images.rs existing():
+ * attachmentMessageConflict); a merge keeps the id and changes the input, so every send of the merged message is
+ * refused (event_persistence_unavailable) and resends fail the same way (owner 2026-12-10, Griffin). Until cutex
+ * re-stages the snapshot on queue/merge, input-ledger hosts are not offered such a merge.
+ */
+export function carrierHasImages(items: readonly MergeItem[]): boolean {
+  const first = items.find(mergeableOwnerItem);
+  return !!first && (first.input as Part[]).some((part) => part?.type === "image" || part?.type === "localImage");
+}
+
 // ---------- refusals (main → renderer) ----------
 
 export const QUEUE_MERGE_ERROR_PREFIX = "queue_merge_failed";

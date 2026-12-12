@@ -1,6 +1,6 @@
 /** Additive cutex session-fork-profile contract. */
 export const FORK_PROFILE_FEATURE = "session-fork-profile";
-export interface SessionForkRequest { afterTurnId?: string | null; name?: string; profile?: string }
+export interface SessionForkRequest { afterTurnId?: string | null; name?: string; profile?: string; /** managed-worktrees-create-v1: the fork in a new linked worktree at this committed base. */ worktree?: { baseSha: string }; /** Kept across retries of the same payload (the cutex request envelope's ID). */ requestId?: string }
 export interface SessionForkWarning {
   code: string;
   message: string;

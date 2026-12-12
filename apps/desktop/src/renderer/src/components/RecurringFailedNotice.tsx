@@ -5,6 +5,7 @@
 // (项目状态 …) or the first line of the assistant's own schedule's message (read once per assistant); unknown: a short
 // id. Nothing here decides anything about the run.
 import { useEffect, useState } from "react";
+import { recurringCauseWords } from "../lib/unknownCode";
 import { Icon as UiIcon } from "@cutex-desktop/ui-icons";
 import type { OwnerNotification, RecurringHealth } from "@cutex-desktop/protocol";
 import { useI18n, type MessageKey } from "../i18n";
@@ -89,7 +90,7 @@ export function RecurringFailedBody({ record, health, hostId, assistantName, fea
         <Icon size={card ? 16 : 14} aria-hidden className="mt-[0.2em] shrink-0 text-warn" />
         <span className="min-w-0">{t("personal-assistants.recurringFailed.title", { assistant: assistantName, task })}</span>
       </p>
-      <p className="mt-0.5 text-ui/[inherit] text-muted" data-recurring-cause={recurringCause(health.cause)}>{t(`personal-assistants.recurringFailed.cause.${recurringCause(health.cause)}` as MessageKey)}</p>
+      <p className="mt-0.5 text-ui/[inherit] text-muted" data-recurring-cause={recurringCause(health.cause)}>{recurringCauseWords(t, health.cause)}</p>
       <p className="mt-0.5 text-meta/[inherit] text-subtle">{t("personal-assistants.recurringFailed.next")}</p>
       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
         {assistant && scheduleId && recurring && (

@@ -1,6 +1,6 @@
 // browser_claim policy (Profile setting, browser settings, toasts, banner). New keys only.
 export const browserClaimZhCN = {
-  "browser.claim.mode": "浏览器控制",
+  "browser.claim.mode": "标签控制请求",
   "browser.claim.modeHint": "此 Profile 的{{agent}}请求控制你的标签页（browser_claim）时怎么处理。保存在桌面应用里，按主机和 Profile 区分",
   "browser.claim.mode.ask": "每次询问",
   "browser.claim.mode.local": "本机页面免问",
@@ -20,12 +20,12 @@ export const browserClaimZhCN = {
   "browser.claim.reason.profile": "Profile 设为总是允许",
   "browser.claim.toast": "已把「{tab}」交给 {name}（{reason}）",
   "browser.claim.auto": "自动授予 · {reason}",
-  "browser.host.approvalHint2": "立即保存到此主机。只影响{{agent}}自己新开的页面；{{agent}}请求控制你的标签页按 Profile 的“浏览器控制”处理。独立网页登录池不沿用你的登录态。",
-  "browser.host.approvalHint3": "立即保存到此主机。只影响{{agent}}自己新开的页面；以「完全访问」运行的{{agent}}打开页面始终无需审批。{{agent}}请求控制你的标签页按 Profile 的“浏览器控制”处理。独立网页登录池不沿用你的登录态。",
+  "browser.host.approvalHint2": "立即保存到此主机。此设置只决定{{agent}}自己打开新页面时是否需要审批。请求控制现有标签使用单独的规则。{{agent}}新开页面的登录环境与你的登录信息分开。",
+  "browser.host.approvalHint3": "立即保存到此主机。此设置只决定{{agent}}自己打开新页面时是否需要审批。以「完全访问」运行的{{agent}}打开新页面无需审批。请求控制现有标签使用单独的规则。{{agent}}新开页面的登录环境与你的登录信息分开。",
   "browser.host.askFull": "每次审批（完全访问除外）",
 } as const;
 export const browserClaimEn: Record<keyof typeof browserClaimZhCN, string> = {
-  "browser.claim.mode": "Browser control",
+  "browser.claim.mode": "Tab control requests",
   "browser.claim.modeHint": "What happens when an {{agent}} on this profile asks to control one of your tabs (browser_claim). Stored in the desktop app, per host and profile.",
   "browser.claim.mode.ask": "Ask every time",
   "browser.claim.mode.local": "Local pages without asking",
@@ -45,7 +45,7 @@ export const browserClaimEn: Record<keyof typeof browserClaimZhCN, string> = {
   "browser.claim.reason.profile": "profile set to always allow",
   "browser.claim.toast": "Handed “{tab}” to {name} ({reason})",
   "browser.claim.auto": "Granted automatically · {reason}",
-  "browser.host.approvalHint2": "Saved immediately on this host. Affects pages the {{agent}} opens itself; requests to control your tabs follow the profile's Browser control setting. The separate login pool does not reuse your website logins.",
-  "browser.host.approvalHint3": "Saved immediately on this host. Affects pages the {{agent}} opens itself; while it runs with Full access, those pages open without approval either way. Requests to control your tabs follow the profile's Browser control setting. The separate login pool does not reuse your website logins.",
+  "browser.host.approvalHint2": "Saved immediately on this host. This setting controls approval for pages the {{agent}} opens. Requests to control existing tabs follow separate rules. Newly opened pages use separate website logins.",
+  "browser.host.approvalHint3": "Saved immediately on this host. This setting controls approval for pages the {{agent}} opens. Full access allows new pages to open without approval. Requests to control existing tabs follow separate rules. Newly opened pages use separate website logins.",
   "browser.host.askFull": "Ask every time (except Full access)",
 };

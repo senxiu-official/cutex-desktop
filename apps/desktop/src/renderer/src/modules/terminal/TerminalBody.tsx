@@ -7,7 +7,8 @@ import { Plus } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useModuleHostGate } from "../../lib/hostGatingView";
 import type { SideBodyProps } from "../slots";
-import { adoptTerminals, createTerminal, refreshList, scopeOfBinding, useTerminals } from "./terminals";
+import { adoptTerminals, createTerminal, refreshList, scopeOfBinding, terminalApi, useTerminals } from "./terminals";
+import { terminalInputOf } from "./codeRun";
 import { TERMINAL, type TerminalState } from "./terminalState";
 import { btn } from "../../components/Button";
 
@@ -64,7 +65,7 @@ function PtyBody({ props, terminalId }: { props: SideBodyProps<TerminalState>; t
 // Placeholders run once per id (StrictMode mounts effects twice; the run outlives a remount).
 const runs = new Map<string, Promise<void>>();
 
-function PendingBody({ props, pending, adopt }: { props: SideBodyProps<TerminalState>; pending: string; adopt: boolean }) {
+function PendingBody({ props, pending, adopt, line }: { props: SideBodyProps<TerminalState>; pending: string; adopt: boolean; line?: string }) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(props);
@@ -79,6 +80,8 @@ function PendingBody({ props, pending, adopt }: { props: SideBodyProps<TerminalS
       if (adopt && (await adoptTerminals(hostId, scope, openOne)) > 0) return;
       const created = await createTerminal(hostId, scope);
       openOne(created.terminalId);
+      // A script run from its preview: the confirmed line, as ▶ 运行 types a code block (codeRun terminalInputOf).
+      if (line) await terminalApi(hostId).terminalInput(created.terminalId, terminalInputOf(line));
     })().then(
       () => latest.current.close(),
       (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
@@ -114,7 +117,7 @@ export function TerminalBody(props: SideBodyProps<TerminalState>) {
       </p>
     );
   const state = props.instance.state;
-  if ("pending" in state) return <PendingBody props={props} pending={state.pending} adopt={state.adopt} />;
+  if ("pending" in state) return <PendingBody props={props} pending={state.pending} adopt={state.adopt} line={state.run} />;
   return <PtyBody props={props} terminalId={state.terminalId} />;
 }
 

@@ -183,15 +183,14 @@ describe("the page", () => {
     expect(node.querySelector("[data-archived-batch]")!.textContent).toContain("已选 2 个");
   });
 
-  it("batch restore: a second click in place, then every agent (three at a time); failures listed and kept selected", async () => {
+  it("batch restore: the first click restores every agent (three at a time, no click-twice); failures listed and kept selected", async () => {
     fx.restore.mockImplementation(async (s: SessionResource) => { if (s.cutexSessionId === "d4") throw new Error("project_restore_conflict"); });
     await mount();
     check("a1"); check("d4");
-    act(() => button(zhCN["archive.manage.restore"]).click());
-    expect(fx.restore).not.toHaveBeenCalled();
-    const armed = node.querySelector<HTMLButtonElement>("[data-archived-restore-armed]")!;
-    expect(armed.textContent).toBe("再左键点击一次恢复 2 个");
-    await act(async () => armed.click());
+    const restore = button(zhCN["archive.manage.restore"]);
+    expect(restore.title).toContain("项目也已归档的会连同项目一起恢复");
+    await act(async () => restore.click());
+    expect(node.querySelector("[data-archived-restore-armed]")).toBeNull();
     await flush();
     expect(fx.restore.mock.calls.map(([s, withProject, host]) => [s.cutexSessionId, withProject, host])).toEqual([["a1", true, "local"], ["d4", true, "local"]]);
     const progress = node.querySelector("[data-archived-progress]")!;

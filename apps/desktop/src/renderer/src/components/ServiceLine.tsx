@@ -6,6 +6,7 @@ import type { ServiceView } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { contextMenu, openMenuFrom } from "../lib/contextMenu";
 import { openService, serviceHealthTitle, serviceMenu } from "../lib/services";
+import { forcesNewTab } from "../lib/serviceTabReuse";
 import { serviceStatus } from "../lib/status";
 import { useTargetHostId } from "../lib/targetHost";
 import { ServiceOwnerFlyout } from "./ServiceOwnerFlyout";
@@ -29,7 +30,7 @@ export function ServiceLine({ s, onError, hostId }: { s: ServiceView; onError(e:
           <StatusIcon kind={serviceStatus(s)} size={13} />
         </span>
         {/* A background service has no page: its name shows the logs. */}
-        <button onClick={() => isWorker(s) ? setLogs((v) => !v) : void openService(s, host).catch((e: unknown) => onError(String(e)))} className="min-w-0 flex-1 truncate text-left hover:underline" title={isWorker(s) ? t("services.worker.nameHint") : (s.url ?? undefined)}>
+        <button onClick={(e) => isWorker(s) ? setLogs((v) => !v) : void openService(s, host, "/", { newTab: forcesNewTab(e) }).catch((err: unknown) => onError(String(err)))} onAuxClick={(e) => { if (e.button !== 1 || isWorker(s)) return; e.preventDefault(); void openService(s, host, "/", { newTab: true }).catch((err: unknown) => onError(String(err))); }} className="min-w-0 flex-1 truncate text-left hover:underline" title={isWorker(s) ? t("services.worker.nameHint") : (s.url ?? undefined)}>
           {s.displayName || s.slug}
         </button>
         {isWorker(s) ? <WorkerBadge /> : s.port ? <span className="shrink-0 font-mono text-caption/[inherit] text-subtle">:{s.port}</span> : null}

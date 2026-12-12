@@ -1,13 +1,13 @@
 // Browser preview of signed module packs (shared/modulePacks.ts, docs/desktop-modules.md §23): plays
-// main's ModulePackService. The index offers a newer claude-science (the pilot), an older one (the
+// main's ModulePackService. The index offers a newer nci (an upgrade pack of a bundled module), an older one (the
 // "install older version" path), one that needs a newer app, and a pack-only module whose download fails
-// verification (error + retry). Installing claude-science imports the REAL pilot pack: the preview server
+// verification (error + retry). Installing nci imports the REAL pack: the preview server
 // (vite.preview.config.ts, plugin `mock-module-packs`) builds it with scripts/module-packs/build.mjs and
 // serves its index.js, so the host object / swap / fallback run as in the app.
 // localStorage "cutex-mock-packs" = "none" (no index published yet) | "offline" (check fails) | "broken"
 // (an installed pack failed its start-up verification) | "mixed" (Settings → 模块 tags: the desk pet installed from a
 // file, v1.2.0, reading app internals, with v1.2.2 in the index: 本地安装 + version + 未验证 + 内部接口 + an update).
-// localStorage "cutex-mock-science" = "migrated" (start-up moved the enabled bundled Claude Science to its signed pack
+// localStorage "cutex-mock-migration" = "migrated" (start-up moved the enabled bundled NCI module to its signed pack
 // v1.1.0) | "bundled" (no usable payload: the bundled copy keeps serving) | "busy" (main was busy, next start).
 import type { ModuleDevBridge, ModuleDevView } from "../../../shared/moduleDev";
 import type { PackMigration, InstalledPackView, ModulePacksBridge, ModulePacksView, PackStep } from "../../../shared/modulePacks";
@@ -24,9 +24,9 @@ function scenario(key = "cutex-mock-packs"): string {
 }
 
 const INDEX_PACKS: NonNullable<ModulePacksView["index"]>["packs"] = [
-  { id: "claude-science", version: "1.1.0", moduleApi: "^1.16", compat: "ok", size: 22746, title: { en: "Claude Science", "zh-CN": "Claude Science" } },
-  { id: "claude-science", version: "1.0.1", moduleApi: "^1.16", compat: "ok", size: 22701, title: { en: "Claude Science", "zh-CN": "Claude Science" } },
-  { id: "claude-science", version: "2.0.0", moduleApi: "^1.21", compat: "needsNewerApp", size: 23950, title: { en: "Claude Science", "zh-CN": "Claude Science" } },
+  { id: "nci", version: "1.1.0", moduleApi: "^1.16", compat: "ok", size: 22746, title: { en: "NCI", "zh-CN": "NCI" } },
+  { id: "nci", version: "1.0.1", moduleApi: "^1.16", compat: "ok", size: 22701, title: { en: "NCI", "zh-CN": "NCI" } },
+  { id: "nci", version: "2.0.0", moduleApi: "^1.21", compat: "needsNewerApp", size: 23950, title: { en: "NCI", "zh-CN": "NCI" } },
   { id: "desk-pet", version: "1.2.2", moduleApi: "^1.30", compat: "ok", size: 21000, title: { en: "Desk pet", "zh-CN": "桌宠" }, description: { en: "A little character that types while your agents use tokens", "zh-CN": "一个小角色：智能体用 token 时它敲得起劲" } },
   {
     id: "lab-notes",
@@ -64,13 +64,13 @@ export function mockModuleDev(): ModuleDevBridge {
 export function mockModulePacks(): ModulePacksBridge {
   const listeners = new Set<(v: ModulePacksView) => void>();
   const mode = scenario();
-  const science = scenario("cutex-mock-science");
-  const migration: PackMigration | undefined = science === "migrated" ? "installed" : science === "bundled" ? "seed_missing" : science === "busy" ? "busy" : undefined;
+  const seeded = scenario("cutex-mock-migration");
+  const migration: PackMigration | undefined = seeded === "migrated" ? "installed" : seeded === "bundled" ? "seed_missing" : seeded === "busy" ? "busy" : undefined;
   let view: ModulePacksView = {
     appModuleApi: "1.16",
     testKey: true,
     installed: mode === "mixed" ? [{ id: "desk-pet", version: "1.2.0", moduleApi: "^1.30", compat: "ok", entry: "/__mock-pack/desk-pet/1.2.0/index.js", styles: [], host: { "@cutex-desktop/app/lib/agentLook": ["useAgentLook"] }, title: { en: "Desk pet", "zh-CN": "桌宠" }, local: true }] : [],
-    broken: mode === "broken" ? [{ id: "claude-science", version: "1.0.1", error: "index.js does not match its signed hash" }] : [],
+    broken: mode === "broken" ? [{ id: "nci", version: "1.0.1", error: "index.js does not match its signed hash" }] : [],
     index: null,
     checking: false,
     check: null,
@@ -95,8 +95,8 @@ export function mockModulePacks(): ModulePacksBridge {
   });
   let busy = false;
   if (migration) {
-    view = { ...view, migrations: { "claude-science": migration } };
-    if (migration === "installed") view = { ...view, installed: [...view.installed, entry("claude-science", "1.1.0")] };
+    view = { ...view, migrations: { "nci": migration } };
+    if (migration === "installed") view = { ...view, installed: [...view.installed, entry("nci", "1.1.0")] };
   }
 
   return {

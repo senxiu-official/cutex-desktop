@@ -90,6 +90,7 @@ export function AgentInfoDialog({ name, color, seed, initial, options, resolve }
   const [note, setNote] = useState(initial.note ?? "");
   // cutex agent-memory-injection: shown when the caller passes the current value.
   const [memoryOn, setMemoryOn] = useState(initial.memoryInjection ?? true);
+  const [autoOnline, setAutoOnline] = useState(initial.autoOnlineOnBoot ?? false);
   const keptCutexPicture = icon?.kind === "picture" && (combineColor ? face : kind) === "picture" ? icon : null;
   const avatar: SessionAvatar | null = kind === "inherit" ? null : keptCutexPicture ? keptCutexPicture : combineColor ? combinedAvatar(face, emoji, face === "portrait" ? portrait : icon, tint) :
     kind === "emoji" ? cleanAvatar({ kind: "emoji", value: emoji }) : kind === "color" ? { kind: "color", value: swatch } : kind === "picture" && icon ? { kind: "icon", value: icon.value } :
@@ -115,7 +116,7 @@ export function AgentInfoDialog({ name, color, seed, initial, options, resolve }
     }
     const baseAvatar = shown === "default" && resetStyle && look?.hostId ? shownStyleAvatar(seed, look.hostId) : avatar;
     const savedAvatar = baseAvatar && shown === "default" && resetStyle && combineColor && isHexColor(tint) ? { ...baseAvatar, color: tint.toLowerCase() } : baseAvatar;
-    done({ avatar: avatarMode === "inherit" && options.editAvatarMode ? null : savedAvatar, ...(options.editAvatarMode ? { avatarMode } : {}), note, ...(options.editBadge ? { badge } : {}), ...(editName ? { displayName: alias } : {}), ...(initial.memoryInjection !== undefined ? { memoryInjection: memoryOn } : {}) });
+    done({ avatar: avatarMode === "inherit" && options.editAvatarMode ? null : savedAvatar, ...(options.editAvatarMode ? { avatarMode } : {}), note, ...(options.editBadge ? { badge } : {}), ...(editName ? { displayName: alias } : {}), ...(initial.memoryInjection !== undefined ? { memoryInjection: memoryOn } : {}), ...(initial.autoOnlineOnBoot !== undefined ? { autoOnlineOnBoot: autoOnline } : {}) });
   };
   const shownName = (editName ? alias.trim() : "") || (editName ? realName : name);
   const resetPreview = shown === "default" && resetStyle && look?.hostId ? shownStyleAvatar(seed, look.hostId) : avatar;
@@ -168,7 +169,7 @@ export function AgentInfoDialog({ name, color, seed, initial, options, resolve }
         <div className={`grid items-center gap-3 ${options.badgeTintHex ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
           <BadgeTextInput id="agent-info-badge" value={badgeText} onChange={setBadgeText} onCompositionChange={setBadgeComposing} className={FIELD} placeholder={t("info.badgePlaceholder")} />
           {!options.badgeTintHex && <BadgeTintPicker value={badgeTint} onChange={setBadgeTint} />}
-          {badge && <ProjectBadge badge={badge.text} color={badgeColor(badgeTint)} />}
+          {badge && <ProjectBadge badge={badge.text} color={badgeColor(badgeTint)} fit />}
         </div>
         {/* r318 agent-badge-tint-hex: the shared colour picker on its own row (it wraps). */}
         {options.badgeTintHex && <BadgeTintPicker hex value={badgeTint} onChange={setBadgeTint} />}
@@ -281,6 +282,15 @@ export function AgentInfoDialog({ name, color, seed, initial, options, resolve }
             <span className="text-foreground">{t("agent-config.memoryInjection.label")}</span>
             {memoryOn !== initial.memoryInjection && <span className="ml-1.5 rounded bg-attention-soft px-1 text-caption text-warn-text" data-testid="agent-info-memory-pending">{t("agent-config.memoryInjection.nextLaunch")}</span>}
             <span className="block text-xs text-subtle">{t("agent-config.memoryInjection.infoHint")}</span>
+          </span>
+        </label>
+      )}
+      {initial.autoOnlineOnBoot !== undefined && (
+        <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm">
+          <input type="checkbox" data-testid="agent-info-auto-online" checked={autoOnline} onChange={(e) => setAutoOnline(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]" />
+          <span className="min-w-0">
+            <span className="text-foreground">{t("agent-config.autoOnline.label")}</span>
+            <span className="block text-xs text-subtle">{t("agent-config.autoOnline.hint")}</span>
           </span>
         </label>
       )}

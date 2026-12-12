@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ArrowUpRight, Boxes, FolderOpen, Globe, Hourglass, Server, ShieldAlert, Workflow } from "lucide-react";
 import type { ApprovalDecision, ApprovalDecisionOrigin, ApprovalRecord, ServiceView, SidebarSnapshot } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
-import { approvalDecisionTrace, approvalFacts, approvalPeer, APPROVAL_DECIDED_BY_FEATURE, APPROVAL_NOTICE_FEATURE, decisionInput, formatHold, grantKind, holdLeftMs, RETRYING_KINDS } from "../../lib/approvals";
+import { approvalDecisionTrace, approvalFacts, approvalPeer, APPROVAL_DECIDED_BY_FEATURE, KNOWN_GRANTS, APPROVAL_NOTICE_FEATURE, decisionInput, formatHold, grantKind, holdLeftMs, RETRYING_KINDS } from "../../lib/approvals";
 import { peerPartyText } from "../../lib/delegations";
 import { approvalHeading, titleAgent } from "../../lib/approvalTitle";
 import { ClaimedCaps, PeerParty } from "../../components/PeerParty";
@@ -22,13 +22,15 @@ import { UnconfirmedSteps } from "./UnconfirmedSteps";
 import { unconfirmedRetryRun } from "./workflowRetry";
 import { ApprovalDifferences } from "./ApprovalDifferences";
 import { BrowserClaimPanel } from "./BrowserClaimPanel";
-import { browserOwnerErrorKey as browserErrorKey } from "../../../../shared/browser";
+import { browserErrorText } from "../../lib/browserErrorText";
 import { Tag } from "../../components/Tag";
 import { ProjectCreationCard } from "../../components/ProjectCreationCard";
 import { isProjectCreation, readCreationCard } from "../../lib/paProjectCreation";
 import { Icon } from "@cutex-desktop/ui-icons";
 import { projectRolesCard } from "../../lib/paProjectRoles";
 import { ProjectRolesTitle } from "./ProjectRolesTitle";
+import { workflowProposal } from "../../lib/workflowProposal";
+import { WorkflowProposalLine } from "../../components/WorkflowProposalLine";
 
 export function When({ iso }: { iso: string | null | undefined }) {
   const { locale } = useI18n();
@@ -107,7 +109,7 @@ export function Facts({ record, hostId }: { record: ApprovalRecord; hostId: stri
             {target && f.key === "target" ? (
               <dd data-approval-target="" className="flex min-w-0"><Who id={target} name={targetName} hostId={hostId} /></dd>
             ) : (
-              <dd className={`min-w-0 break-words ${f.mono ? "font-mono text-caption/[inherit]" : ""}`}>{f.checked ? <Icon name="checked" size="sm" inline /> : f.value}</dd>
+              <dd className={`min-w-0 break-words ${f.mono ? "font-mono text-caption/[inherit]" : ""}`}>{f.checked ? <Icon name="checked" size="sm" inline /> : f.key === "grants" && KNOWN_GRANTS[f.value] ? t(KNOWN_GRANTS[f.value]!) : f.value}</dd>
             )}
           </div>
         );
@@ -199,9 +201,9 @@ function GenericPendingCard({ record, origin, variant }: { record: ApprovalRecor
     setError(null);
     try {
       const r = await decide(decision, how);
-      if (!r.ok) setError(r.error.code === "approval_not_pending" ? t("approvals.alreadyDecided") : (record.kind === "browser_claim" || record.kind === "browser_open") ? t(browserErrorKey(r.error.code)) : refusalText(r.error, t));
+      if (!r.ok) setError(r.error.code === "approval_not_pending" ? t("approvals.alreadyDecided") : (record.kind === "browser_claim" || record.kind === "browser_open") ? browserErrorText(t, r.error.code) : refusalText(r.error, t));
     } catch (e) {
-      setError((record.kind === "browser_claim" || record.kind === "browser_open") ? t(browserErrorKey(e)) : e instanceof Error ? e.message : String(e));
+      setError((record.kind === "browser_claim" || record.kind === "browser_open") ? browserErrorText(t, e) : e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
@@ -220,6 +222,8 @@ function GenericPendingCard({ record, origin, variant }: { record: ApprovalRecor
       </div>
       <h3 data-approval-title className="mt-1.5 text-sm font-medium break-words">{roles ? <ProjectRolesTitle card={roles} record={record} hostId={origin.hostId} /> : <TitleText title={heading.title} record={record} hostId={origin.hostId} />}</h3>
       {(roles ? rolesDetail : heading.detail) && <p data-approval-summary className="mt-0.5 text-xs text-subtle break-words">{roles ? rolesDetail : heading.detail}</p>}
+      {/* A workflow run plan: why it was asked for (cutex workflow-agent-proposal; nothing from an older host). */}
+      {record.kind === "workflow_run" && <WorkflowProposalLine proposal={workflowProposal(record.details)} className="mt-1" />}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
         {variant === "page" ? <Requester record={record} hostId={origin.hostId} sidebar={origin.sidebar} /> : holdLeft === null && <span className="text-xs text-muted">{t("approvals.inline.asks")}</span>}
         {holdLeft !== null && (

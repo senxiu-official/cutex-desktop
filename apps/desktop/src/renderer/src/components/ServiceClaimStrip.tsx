@@ -1,7 +1,7 @@
 // 认领候选 of a project (cutex `services-project-scope`, owner; lib/projectServices claimCandidates): the
 // project's session services whose registrant is a former Director, archived, gone or no longer a
-// member — one click (armed: medium risk) turns one, or all, into a project service the current Director
-// manages. Shown in the Shelf project view and on the project page's 服务 tab; nothing on older hosts or
+// member — one click turns one, or all, into a project service the current Director manages, at once with
+// 撤销 (lib/undoToast; owner 2026-12-05). Shown in the Shelf project view and on the project page's 服务 tab; nothing on older hosts or
 // when there is nothing to claim. Its keys live in the services module's catalog like the service menu's.
 import { useMemo, useState } from "react";
 import { useArchivedAgents } from "../lib/useArchivedAgents";
@@ -9,9 +9,9 @@ import { Globe } from "lucide-react";
 import { apiFor } from "../bridge";
 import { useI18n, type MessageKey } from "../i18n";
 import { SERVICES_PROJECT_SCOPE_FEATURE } from "../../../shared/servicesSettings";
-import { claimCandidates, scopePatch, type ClaimCandidate } from "../lib/projectServices";
+import { claimCandidates, scopePatch, serviceScope, type ClaimCandidate } from "../lib/projectServices";
 import { useHostData } from "../lib/useHostScope";
-import { ArmedButton } from "./ArmedButton";
+import { offerUndo } from "../lib/undoToast";
 import { EntityMention } from "./EntityIcon";
 import { tNodes } from "../lib/textNodes";
 
@@ -31,10 +31,22 @@ export function ServiceClaimStrip({ hostId, projectId, formerDirectors, classNam
   const claim = async (items: readonly ClaimCandidate[]) => {
     setBusy(true);
     setError("");
+    // Each service's scope before the claim: 撤销 turns the claimed ones back (lib/projectServices scopePatch).
+    const before = items.map(({ service }) => ({ slug: service.slug, projectId: service.projectId, scope: serviceScope(service) }));
     const results = await Promise.allSettled(items.map(({ service }) => apiFor(hostId).patchService(service.slug, scopePatch(service, "project")!)));
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
     if (failed) setError(failed.reason instanceof Error ? failed.reason.message : String(failed.reason));
     setBusy(false);
+    const claimed = before.filter((_, i) => results[i]!.status === "fulfilled");
+    if (!claimed.length) return;
+    offerUndo(t("undoToast.claimedN", { n: claimed.length }), async () => {
+      const undone = await Promise.allSettled(claimed.flatMap(({ slug, projectId, scope }) => {
+        const inverse = scopePatch({ ownerScope: "project", projectId }, scope);
+        return inverse ? [apiFor(hostId).patchService(slug, inverse)] : [];
+      }));
+      const refused = undone.find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (refused) throw refused.reason;
+    });
   };
   return (
     <section data-testid="service-claims" aria-label={t("services.claim.title")} className={`rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-meta/[inherit] ${className}`}>
@@ -42,9 +54,9 @@ export function ServiceClaimStrip({ hostId, projectId, formerDirectors, classNam
         <Globe size={13} className="shrink-0 text-warn-text" aria-hidden />
         <b className="min-w-0 flex-1 truncate">{t("services.claim.title")} · {candidates.length}</b>
         {candidates.length > 1 && (
-          <ArmedButton shape={SHAPE} idle={IDLE} disabled={busy} testId="service-claim-all" hint={t("services.claim.allArmed", { n: candidates.length })} onConfirm={() => void claim(candidates)}>
+          <button type="button" className={`${SHAPE} ${IDLE}`} disabled={busy} data-testid="service-claim-all" onClick={(e) => { e.stopPropagation(); void claim(candidates); }}>
             {t("services.claim.all")}
-          </ArmedButton>
+          </button>
         )}
       </div>
       <p className="mt-0.5 text-caption/[inherit] text-subtle">{t("services.claim.hint")}</p>
@@ -58,9 +70,9 @@ export function ServiceClaimStrip({ hostId, projectId, formerDirectors, classNam
                 {t(`services.claim.reason.${c.reason}` as MessageKey)}
               </span>
             </span>
-            <ArmedButton shape={SHAPE} idle={IDLE} disabled={busy} testId={`service-claim-${c.service.slug}`} hint={t("services.claim.armed")} onConfirm={() => void claim([c])}>
+            <button type="button" className={`${SHAPE} ${IDLE}`} disabled={busy} data-testid={`service-claim-${c.service.slug}`} onClick={(e) => { e.stopPropagation(); void claim([c]); }}>
               {t("services.claim.one")}
-            </ArmedButton>
+            </button>
           </li>
         ))}
       </ul>

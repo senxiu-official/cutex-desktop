@@ -133,7 +133,7 @@ it("lists a required module only in 核心: a 必需 one first, with a lock, why
 });
 
 it("asks before turning off a module that modules on need, and turns on what a module needs", async () => {
-  fx.modules = [...fx.modules, def("browser"), def("claude-science", { defaultEnabled: false, requires: { modules: ["browser"] } })];
+  fx.modules = [...fx.modules, def("browser"), def("lab-notes", { defaultEnabled: false, requires: { modules: ["browser"] } })];
   fx.modules = fx.modules.map((m) => (m.id === "whatsapp" ? { ...m, requires: { modules: ["browser"] } } : m));
   fx.on.add("browser");
   await render();
@@ -147,9 +147,9 @@ it("asks before turning off a module that modules on need, and turns on what a m
   expect(fx.enable.mock.calls.sort()).toEqual([["browser", false], ["whatsapp", false]]);
   fx.enable.mockClear();
   await render();
-  click(host.querySelector('[id="settings-module-claude-science"] [role=switch]'));
-  expect(fx.enable.mock.calls.sort()).toEqual([["browser", true], ["claude-science", true]]);
-  expect(host.querySelector('[id="settings-module-claude-science"] [data-module-switch-note=turnedOn]')).not.toBeNull();
+  click(host.querySelector('[id="settings-module-lab-notes"] [role=switch]'));
+  expect(fx.enable.mock.calls.sort()).toEqual([["browser", true], ["lab-notes", true]]);
+  expect(host.querySelector('[id="settings-module-lab-notes"] [data-module-switch-note=turnedOn]')).not.toBeNull();
 });
 
 describe("child modules (owner 2026-11-26)", () => {
@@ -200,4 +200,14 @@ describe("child modules (owner 2026-11-26)", () => {
     click([...ask.querySelectorAll("button")].find((b) => /一起关掉|Turn all off/.test(b.textContent ?? "")) ?? null);
     expect(fx.enable.mock.calls.sort()).toEqual([["home", false], ["running-agents", false], ["world-clock", false]]);
   });
+});
+
+it("shows a module switched per project on its host (项目议程, contract 1.37 §34) as 按项目, without this desktop's switch", async () => {
+  fx.modules = [...fx.modules, def("agenda")];
+  fx.on.add("agenda");
+  await render();
+  const row = host.querySelector<HTMLElement>('[id="settings-module-agenda"]')!;
+  expect(row.querySelector("[role=switch]")).toBeNull();
+  expect(row.querySelector("[data-module-per-project]")?.textContent).toMatch(/按项目|Per project/);
+  expect(row.textContent).not.toMatch(/你改过|You changed/);
 });

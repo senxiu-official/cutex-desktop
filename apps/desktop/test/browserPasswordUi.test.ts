@@ -35,8 +35,8 @@ describe("password prompts and offers", () => {
     expect(passwordErrorKey("weird")).toBe("browser.password.error.failed");
   });
 
-  it("tells the owner that lost keys cannot be recovered", () => {
-    expect(browserIdentityZhCN["browser.password.status.keyLost"]).toContain("找不回来");
-    expect(browserIdentityZhCN["browser.password.status.unreadable"]).toContain("找不回来");
+  it("distinguishes inaccessible saved passwords from entries unreadable with the current key", () => {
+    expect(browserIdentityZhCN["browser.password.status.keyLost"]).toBe("当前无法读取已保存的密码。");
+    expect(browserIdentityZhCN["browser.password.status.unreadable"]).toBe("有 {n} 个已保存密码无法用当前密钥读取。");
   });
 });

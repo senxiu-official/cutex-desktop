@@ -27,6 +27,8 @@ export default defineModule({
   id: "backend-upgrade",
   titleKey: "backend-upgrade.title",
   descriptionKey: "backend-upgrade.description",
+  // Required (owner 2026-12-09, with 已安装的运行时): the only way to update or roll back a host's cutex.
+  required: true,
   activate: (ctx) => startUpgradeSync(ctx),
   contributes: {
     "settings.page": [

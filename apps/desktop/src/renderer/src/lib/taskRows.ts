@@ -1,10 +1,12 @@
 // Task rows in the conversation (DESIGN §4.18): cutex task-service tool calls, delegation (委托)
 // tool calls and task deliveries rendered as one mechanical line — verb, [avatar] counterpart,
 // colored #N, title.
+import { taskDeliveryText, tellDelivery, toolArgs as sharedToolArgs, toolResult as sharedToolResult } from "@cutex-desktop/cutex-client/toolRows";
 import { ATTACHMENT_FORWARD_DENIED, toolAttachmentRefs } from "@cutex-desktop/cutex-client/attachmentRefs";
 import { onHostSwitch } from "./hostSwitch";
 import { findById, isSessionRef } from "./shortIds";
 import type { ExternalMessage, RawItem } from "./timeline";
+import { cutexToolCall, hasCutexToolRow, type CutexToolCall } from "./cutexToolRows";
 
 /** Removed task-service tools; still rendered for old transcripts. */
 export const TASK_TOOLS = {
@@ -47,6 +49,9 @@ const AGENT_TOOL_VERB: Record<string, TaskVerb | "close" | "management"> = {
   cutex_agent_management: "management",
 };
 
+/** The cutex agent tools drawn as task rows, and their verbs (dev/timelineGallery coverage). */
+export const agentToolVerbs = (): Readonly<Record<string, string>> => AGENT_TOOL_VERB;
+
 /** i18n key suffix under `taskrow.` for each operation. */
 export type TaskVerb =
   | "assign"
@@ -83,10 +88,14 @@ export type TaskVerb =
   | "delegationProgress"
   | "questionAnswer"
   | "tell"
+  /** agent_tell sent as a revision of a delegation: 给 X · 补充委托「title」 (owner 2026-12-05: not the delegation id). */
+  | "tellRevision"
   | "alarmSet"
   | "ownerNotify"
   | "agentCreate"
-  | "agentArchive";
+  | "agentArchive"
+  /** Every other cutex tool (lib/cutexToolRows: one table of words, targets and result summaries). */
+  | "cutex";
 
 export interface TaskRowModel {
   verb: TaskVerb;
@@ -112,6 +121,19 @@ export interface TaskRowModel {
    * stays in the tooltip. `label`: the line shows it (false where the row already says it, e.g. agent_delegate).
    */
   delegation?: TaskRowDelegation | null;
+  /**
+   * agent_tell: whether it wakes the recipient (`wake: true`). The row reads like a received one (owner 2026-12-05): an
+   * empty bubble for a 留言 that does not wake, the text bubble and 唤醒 for one that does.
+   */
+  wake?: boolean;
+  /**
+   * agent_tell asked to wake but cutex delivered a note (owner 2026-12-11: the sender's row said 唤醒): `loop` = this host's
+   * loop guard (two agents woke each other more than WAKE_CHAIN_LIMIT times with no other input), `rateLimited` = the
+   * other host's hourly limit of wakes from this host. The row shows 「已降级」 as the received one does.
+   */
+  wakeDowngraded?: "loop" | "rateLimited" | null;
+  /** verb "cutex": the tool's words, targets and short result (lib/cutexToolRows). */
+  cutex?: CutexToolCall;
 }
 
 export interface TaskRowDelegation {
@@ -120,6 +142,8 @@ export interface TaskRowDelegation {
   /** The handler: a session reference or a name, as the transcript gave it. */
   target: string | null;
   label: boolean;
+  /** An agent_tell revision of it: the link reads 补充委托「title」 (or 补充委托), never the id or the handler. */
+  revision?: boolean;
 }
 
 /**
@@ -158,11 +182,29 @@ const assignmentTasks = new Map<string, string>();
 const assignmentAssignees = new Map<string, string>();
 /** delegation id → its title (or brief) and handler, learned from the delegate call. */
 const delegations = new Map<string, { title: string; target: string | null }>();
+/** action_id → what that agent_delegate / agent_create call was, so a later action_status row names it (owner 2026-12-05). */
+const actions = new Map<string, ActionRecord>();
 onHostSwitch(() => {
   assignmentTasks.clear();
   assignmentAssignees.clear();
   delegations.clear();
+  actions.clear();
 });
+
+/** An agent_delegate / agent_create call this transcript showed, by its action_id (lib/operationToolRows actionStatus). */
+export interface ActionRecord {
+  tool: "agent_delegate" | "agent_create";
+  /** agent_delegate: the delegation (when the call returned its id), its title and handler. */
+  delegationId: string | null;
+  title: string | null;
+  target: string | null;
+  /** agent_create: the new agent's name. */
+  name: string | null;
+}
+
+export function actionRecord(actionId: string | null): ActionRecord | null {
+  return actionId ? (actions.get(actionId) ?? null) : null;
+}
 
 /** Remember assignment → task so worker rows (which only carry assignment_id) get the task's #N. */
 export function rememberAssignment(assignmentId: string | null | undefined, taskId: string | null | undefined): void {
@@ -177,19 +219,8 @@ function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
-function args(item: RawItem): Record<string, unknown> {
-  const raw = item.arguments;
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
-  if (typeof raw === "string") {
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === "object") return parsed as Record<string, unknown>;
-    } catch {
-      // not JSON
-    }
-  }
-  return {};
-}
+/** A tool call's arguments (shared with the phone: cutex-client toolRows). */
+const args = (item: RawItem): Record<string, unknown> => sharedToolArgs(item);
 
 function obj(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -197,19 +228,9 @@ function obj(value: unknown): Record<string, unknown> | null {
 
 /** The tool's JSON result object (structuredContent, else the single text block), if any. */
 export function toolResultObject(item: RawItem): Record<string, unknown> | null { return result(item); }
-function result(item: RawItem): Record<string, unknown> | null {
-  const r = obj(item.result);
-  if (!r) return null;
-  const structured = obj(r.structuredContent);
-  if (structured) return structured;
-  const first = Array.isArray(r.content) ? obj(r.content[0]) : null;
-  if (typeof first?.text !== "string") return null;
-  try {
-    return obj(JSON.parse(first.text));
-  } catch {
-    return null;
-  }
-}
+const result = (item: RawItem): Record<string, unknown> | null => sharedToolResult(item);
+
+// tellDelivery (what an agent_tell delivered: a wake, or a wake downgraded to a note) is shared with the phone: cutex-client toolRows.
 
 /**
  * An agent reference is a cutex session id or a unique name. The id may be the short form tool
@@ -269,6 +290,8 @@ function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): 
       const id = resultDelegationId(r);
       const label = title ?? brief;
       if (id && label) delegations.set(id, { title: label, target: who.name ?? who.id });
+      const action = str(a.action_id) ?? str(r?.action_id);
+      if (action) actions.set(action, { tool: "agent_delegate", delegationId: id, title: label, target: who.name ?? who.id, name: null });
       return { ...row("delegate", who, [title, brief].filter(Boolean).join("\n\n") || null), delegation: delegationRef(id, r, false) };
     }
     case "delegationWait": {
@@ -318,7 +341,8 @@ function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): 
       const sent = party(str(r?.to));
       // A revision of a delegation goes to its handler: name the delegation too.
       const revision = str(a.delegation);
-      return { ...row(kind, { id: sent.id ?? to.id, name: str(r?.name) ?? to.name }, str(a.text)), delegation: revision ? delegationRef(revision, null) : null };
+      const ref = revision ? delegationRef(revision, r) : null;
+      return { ...row(ref ? "tellRevision" : kind, { id: sent.id ?? to.id, name: str(r?.name) ?? to.name }, str(a.text)), delegation: ref ? { ...ref, revision: true } : null, ...tellDelivery(a, r) };
     }
     case "alarmSet": {
       const at = str(a.at);
@@ -338,6 +362,8 @@ function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): 
       const task = str(a.task);
       const delegation = str(obj(created?.delegation)?.delegation);
       if (delegation && task) delegations.set(delegation, { title: task, target: name });
+      const action = str(a.action_id) ?? str(r?.action_id);
+      if (action) actions.set(action, { tool: "agent_create", delegationId: null, title: null, target: null, name });
       return { ...row(kind, { id: str(agent?.cutex_session_id) ?? str(r?.cutex_session_id), name }, task), counterpartHint: createHint(a, r) };
     }
     case "agentArchive":
@@ -444,7 +470,7 @@ export function forwardedRefsOf(item: RawItem): string[] {
 }
 
 export function isAgentTaskTool(item: RawItem): boolean {
-  return item.type === "mcpToolCall" && item.server === "cutex" && typeof item.tool === "string" && Object.prototype.hasOwnProperty.call(AGENT_TOOL_VERB, item.tool);
+  return item.type === "mcpToolCall" && item.server === "cutex" && typeof item.tool === "string" && (Object.prototype.hasOwnProperty.call(AGENT_TOOL_VERB, item.tool) || hasCutexToolRow(item.tool));
 }
 
 /** A cutex task-service or delegation tool call, or null for any other item. */
@@ -458,6 +484,8 @@ function taskToolRowBase(item: RawItem): TaskRowModel | null {
   const tool = String(item.tool ?? "");
   const a = args(item);
   if (Object.prototype.hasOwnProperty.call(AGENT_TOOL_VERB, tool)) return agentToolRow(item, tool, a);
+  const call = cutexToolCall(tool, a, result(item));
+  if (call) return { verb: "cutex", counterpartId: call.who?.id ?? null, counterpartName: call.who?.name ?? null, taskId: null, assignmentId: null, text: null, cutex: call };
   const op = str(a.operation) ?? "";
   const assignmentId = str(a.assignment_id) ?? str((a.selector as Record<string, unknown> | undefined)?.assignment_id);
   let verb: TaskVerb | undefined;
@@ -498,4 +526,14 @@ export function taskDeliveryRow(message: ExternalMessage): TaskRowModel | null {
     assignmentId,
     text: str(d.title) ?? str(d.decisionReference),
   };
+}
+
+/**
+ * What a task delivery's bubble shows (owner 2026-12-05, gallery P6): the words the coordinator wrote, not the
+ * model-facing protocol around them. cutex's task service (removed in r219) wrapped them as
+ * 「Message Type: TASK_SERVICE_ASSIGNMENT … Summary:\n<words>\nOpaque Contract: …」 (`Payload:` / `Decision Reference:` in
+ * other versions); a 「[task … · assignment …] from …」 first line is dropped too. Nothing left: the view's title.
+ */
+export function taskDeliveryBody(message: ExternalMessage): string {
+  return taskDeliveryText(message.text ?? "", message.data);
 }

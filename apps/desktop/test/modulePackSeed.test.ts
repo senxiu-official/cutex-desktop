@@ -37,7 +37,7 @@ function fixture(id: UpgradePackId) {
   return { temp, root, payload, archive, setup, service, clean: () => rmSync(temp, { recursive: true, force: true }) };
 }
 
-const ids = ["claude-science", "nci", "baidu-pan"] as const;
+const ids = ["nci", "baidu-pan"] as const;
 
 it.each(ids)("%s direct old-release skip and manual replacement seed a signed pack with no network", async id => {
   const f = fixture(id);

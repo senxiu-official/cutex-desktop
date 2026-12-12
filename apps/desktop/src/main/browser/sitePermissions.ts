@@ -111,7 +111,10 @@ export class BrowserSitePermissionStore {
   }
 }
 
-export interface BrowserPermissionGuest { guestId: string; pool: BrowserPool; url: string; agentName?: string; identityId?: string }
+export interface BrowserPermissionGuest { guestId: string; pool: BrowserPool; url: string; agentName?: string; identityId?: string;
+  /** False: the page has no surface the owner can see right now (a native tab not shown, route C). Every permission is
+   * denied then, remembered grants and automatic ones included; the normal prompt returns once it is shown. */
+  surface?: boolean }
 export interface BrowserPermissionPrompt { guestId: string; origin: string; permissions: BrowserSitePermission[]; pool: BrowserPool; agentName?: string; agentActing: boolean;
   /** Aborted when the asking page is gone (navigated to another origin, closed): the prompt closes as a deny. */
   signal?: AbortSignal;
@@ -156,13 +159,13 @@ export function createBrowserSitePermissions(deps: BrowserSitePermissionsDeps): 
   return {
     check(webContentsId, permission, requestingOrigin, details) {
       const found = resolve(webContentsId, permission, details, requestingOrigin);
-      if (!found) return false;
+      if (!found || found.guest.surface === false) return false;
       if (found.keys === "auto") return !deps.agentInput(found.guest.guestId);
       return found.keys.every(permission => deps.store.get(found.guest.pool, found.origin, permission, found.guest.identityId) === true);
     },
     request(webContentsId, permission, details) {
       const found = resolve(webContentsId, permission, details);
-      if (!found) return false;
+      if (!found || found.guest.surface === false) return false;
       const { guest, keys, origin } = found;
       if (keys === "auto") return !deps.agentInput(guest.guestId);
       const stored = keys.map(permission => deps.store.get(guest.pool, origin, permission, guest.identityId));
@@ -191,8 +194,8 @@ export function createBrowserSitePermissions(deps: BrowserSitePermissionsDeps): 
           } };
           const answer = await deps.prompt({ guestId: guest.guestId, origin, permissions: keys, pool: guest.pool, agentActing, ...(guest.agentName ? { agentName: guest.agentName } : {}),
             ...(deps.watch ? { signal: abort.signal } : {}), queue });
-          // The page may have navigated (or the tab closed) while the dialog was open.
-          if (!answer || abort.signal.aborted || !same()) return false;
+          // The page may have navigated (or the tab closed, or stopped being shown) while the dialog was open.
+          if (!answer || abort.signal.aborted || !same() || deps.guest(webContentsId)?.surface === false) return false;
           if (answer.remember) for (const permission of keys) deps.store.set(guest.pool, origin, permission, answer.allow, guest.identityId);
           return answer.allow;
         } finally { finished = true; stop?.(); unlock(); }

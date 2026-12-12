@@ -36,22 +36,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "mention.projectDirector": "{{Director}} {name}",
   "mention.projectNoDirector": "No {{director}}",
 };
-
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "mention.categories": "分類",
-  "mention.cat.all": "全部",
-  "mention.cat.agents": "{{agents}}",
-  "mention.cat.profiles": "Profile",
-  "mention.cat.projects": "項目",
-  "mention.cat.files": "文件",
-  "mention.catAnnounce": "{category}，{n} 項",
-  "mention.catFooter": "Ctrl+← → 切換分類",
-  "mention.catFooterMac": "⌘⌥← → 切換分類",
-  "mention.projects": "項目",
-  "mention.noProjects": "沒有匹配的項目",
-  "mention.currentProject": "當前項目",
-  "mention.projectMention": "提及項目 {name}",
-  "mention.projectChip": "項目 {name}",
-  "mention.projectDirector": "{{director}} {name}",
-  "mention.projectNoDirector": "沒有{{director}}",
-};

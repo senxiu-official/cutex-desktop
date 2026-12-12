@@ -241,13 +241,59 @@ describe("sidebar session search", () => {
     expect($("[data-search-filters-count]")).toBeNull();
     await toggleArchived();
     expect($$("[data-search-filter-group]").map((x) => x.getAttribute("data-search-filter-group"))).toEqual(["dir", "history"]);
-    await click("[data-search-filters-done]");
+    // Compact panel (owner 2026-12-05): no 完成; the 筛选 button closes it again.
+    expect($("[data-search-filters-done]")).toBeNull();
+    await click("[data-search-filters-toggle]");
     expect($("[data-search-filters]")).toBeNull();
     expect($("[data-search-filters-count]")!.textContent).toBe("1");
     expect($$("[data-search-chip]").map((x) => x.getAttribute("data-search-chip"))).toEqual(["archived"]);
     await click('[data-search-chip="archived"] button');
     expect($("[data-search-chips]")).toBeNull();
     expect($("[data-search-filters-count]")).toBeNull();
+  });
+
+  it("筛选 panel (owner 2026-12-05): host is the path field's prefix, explanations in ⓘ, chips; a press outside or Esc closes it", async () => {
+    setup({ localSearch: true, alphaSearch: true });
+    await render();
+    await type("[data-sidebar-search]", "flush");
+    await click("[data-search-filters-toggle]");
+    // One field: the host picker, the path and (once set) × sit in the same box.
+    const field = $("[data-sidebar-dir-field]")!;
+    expect(field.querySelector("select[data-sidebar-dir-host]")).not.toBeNull();
+    expect(field.querySelector("[data-sidebar-dir-path]")).not.toBeNull();
+    expect(($("[data-sidebar-dir-path]") as HTMLInputElement).placeholder).toBe("Absolute path");
+    // Each group's explanation is its title's ⓘ, not a line of text.
+    const marks = $$("[data-search-filter-group] [data-info-mark]").map((x) => x.getAttribute("data-tip"));
+    expect(marks).toEqual(["narrows names and message history", "only affects message-history results"]);
+    expect($("[data-search-filters]")!.textContent).not.toContain("narrows names");
+    // 含已归档 is a chip (the checkbox inside it), pressed while set.
+    expect($("[data-search-filter-archived]")!.textContent).toBe("Include archived");
+    await click("[data-search-filter-archived] input");
+    expect($("[data-search-filter-archived] [data-icon=checked]")).not.toBeNull();
+    expect($("[data-search-filter-archived]")!.className).toContain("text-accent");
+    // Pressing inside the panel, the search field or the button does not close it (the button toggles on click).
+    const down = async (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+    await down($("[data-sidebar-dir-path]")!);
+    await down($("[data-sidebar-search]")!);
+    await down($("[data-search-filters-toggle]")!);
+    expect($("[data-search-filters]")).not.toBeNull();
+    // A press anywhere else closes it; the set condition stays as a chip.
+    await down(document.body);
+    await settle();
+    expect($("[data-search-filters]")).toBeNull();
+    expect($$("[data-search-chip]").map((x) => x.getAttribute("data-search-chip"))).toEqual(["archived"]);
+    // Esc inside the panel closes it and gives the button its focus back; Esc in a typed path clears the path first.
+    await click("[data-search-filters-toggle]");
+    const path = $("[data-sidebar-dir-path]") as HTMLInputElement;
+    await act(async () => path.focus());
+    await type("[data-sidebar-dir-path]", "/srv");
+    await act(async () => { path.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect($("[data-search-filters]")).not.toBeNull();
+    expect(($("[data-sidebar-dir-path]") as HTMLInputElement).value).toBe("");
+    await act(async () => { ($("[data-sidebar-dir-path]") as HTMLInputElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await settle();
+    expect($("[data-search-filters]")).toBeNull();
+    expect(document.activeElement).toBe($("[data-search-filters-toggle]"));
   });
 
   const hit = (sessionId: string, turnId: string) => ({ hostId: "HOST-A", cutexSessionId: sessionId, displayName: sessionId, cwd: "", lifecycle: "active" as const, updatedAt: "", turnId, title: turnId, snippet: "", turnStatus: "completed" as const });

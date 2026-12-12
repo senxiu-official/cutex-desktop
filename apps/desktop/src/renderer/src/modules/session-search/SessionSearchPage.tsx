@@ -26,6 +26,7 @@ import { GreyedFilter, HitBadges, HitTime, Marked, SearchFilterSelects, SenderFi
 import { SearchableSelect, type SearchablePickerOption } from "../../components/SearchablePicker";
 import { Segmented } from "../../components/settings/Form";
 import type { PageParams } from "../slots";
+import { AgentLink } from "../../components/AgentLink";
 
 type Preview = { state: "loading" } | { state: "ok"; turn: SearchTurnPreview } | { state: "missing" } | { state: "unsupported" } | { state: "error"; error: string };
 
@@ -310,7 +311,7 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
                   return (
                     <div key={g.key} role="group" aria-label={first.displayName} data-search-group={g.key} className="mb-1">
                       <div className="flex items-center gap-1.5 px-2 pt-1.5 pb-0.5 text-caption font-semibold text-muted">
-                        <span className="truncate">{first.displayName}</span>
+                        <span className="truncate"><AgentLink id={first.cutexSessionId} name={first.displayName}>{first.displayName}</AgentLink></span>
                         <span className="tabular-nums text-subtle">{g.hits.length}</span>
                       </div>
                       {g.hits.map(row)}
@@ -355,7 +356,7 @@ function SearchPreview({ hit, q, preview, hostLabel, onOpen }: { hit: TaskHit | 
     <section data-search-preview={hit.key} className="flex min-h-0 flex-col rounded-md border border-border">
       <header className="flex items-center gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-ui font-semibold">{hit.displayName}</span>
+          <span className="truncate text-ui font-semibold"><AgentLink id={hit.cutexSessionId} name={hit.displayName}>{hit.displayName}</AgentLink></span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-caption text-subtle [&>span]:whitespace-nowrap">
             {hostLabel && <span className="truncate">{hostLabel}</span>}
             {hostLabel && ms !== null && <span aria-hidden>·</span>}

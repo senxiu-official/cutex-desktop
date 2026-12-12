@@ -61,7 +61,7 @@ vi.mock("@cutex-desktop/cutex-client", () => {
 });
 import { CutexApiError } from "@cutex-desktop/cutex-client";
 import { DaemonService } from "../src/main/daemon";
-import { mergeQueueInputs, mergedText, parseQueueMergeError, planQueueMerge, QUEUE_MERGE_SEPARATOR } from "../src/shared/queueMerge";
+import { mergeQueueInputs, mergedText, parseQueueMergeError, planQueueMerge, QUEUE_MERGE_SEPARATOR, carrierHasImages } from "../src/shared/queueMerge";
 import { mergeInsertShown } from "../src/renderer/src/lib/insertTarget";
 import { queueMergeNotice } from "../src/renderer/src/lib/queueSteer";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
@@ -322,5 +322,21 @@ describe("queueMergeNotice", () => {
     // Anything else is never shown raw (a toast has no 详情).
     expect(queueMergeNotice("plain", zh)).toBe(zh("queue.merge.failed"));
     expect(queueMergeNotice(wrap("queue_merge_failed:kept revision_conflict: stale"), zh)).toBe(zh("queue.merge.kept"));
+  });
+});
+
+// Owner 2026-12-10 (Griffin): a merge whose first message carried an image could never be sent on cutex r327 (the image
+// snapshot's digest is the carrier's pre-merge input: attachmentMessageConflict → event_persistence_unavailable).
+describe("carrierHasImages", () => {
+  const msg = (input: unknown[], origin: string | null = null) => ({ input, origin: origin ? { kind: origin } : null });
+  const text = (s: string) => ({ type: "text", text: s, text_elements: [] });
+  it("is true when the first owner message has an image or a local image", () => {
+    expect(carrierHasImages([msg([text("a"), { type: "image", url: "data:image/png;base64,AA" }]), msg([text("b")])])).toBe(true);
+    expect(carrierHasImages([msg([{ type: "localImage", path: "C:/x.png" }, text("a")]), msg([text("b")])])).toBe(true);
+  });
+  it("is false when only a later message has one, and skips non-owner items when finding the first", () => {
+    expect(carrierHasImages([msg([text("a")]), msg([text("b"), { type: "localImage", path: "C:/x.png" }])])).toBe(false);
+    expect(carrierHasImages([msg([{ type: "localImage", path: "C:/x.png" }], "agent_bus"), msg([text("a")])])).toBe(false);
+    expect(carrierHasImages([])).toBe(false);
   });
 });

@@ -61,6 +61,7 @@ import { nextAfterClose } from "./trayNext";
 import { AGENT_NOTE_MAX, APP_NOTE_MAX, noteLine, noteText, openNoteEdit, pinNote, withPinNote } from "./trayNotes";
 import { TrayNoteEditor } from "./TrayNoteEditor";
 import { setAgentNote } from "../../lib/menus";
+import { openInZoneEntry } from "../../lib/publicZone";
 import { operatorMenuItem } from "../../lib/operatorMenu";
 
 const ICON = 32;
@@ -578,6 +579,8 @@ function AppItem({ pin, name, icon, badge, onUsed }: AppProps) {
       click={(beside) => (effect ? effect(beside).run() : void openPinAs(pin, mode, explain))}
       drag={ref ? (e) => startWorkspaceDrag({ ...ref, title: name }, e) : undefined}
       menu={(item) => [
+        // 公共区 (owner 2026-12-05): the service / 成果 / page in the current Shelf's 公共区.
+        ...(effect ? [openInZoneEntry(() => effect(false).run())] : []),
         ...openWithEntries(t, pin, mode),
         ...(pin.kind === "page" ? [] : (["separator"] as MenuEntry[])),
         noteEntry(t, item, name, note, APP_NOTE_MAX, saveNote),

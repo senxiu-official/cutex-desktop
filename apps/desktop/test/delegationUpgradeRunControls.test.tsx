@@ -14,6 +14,10 @@ const catalogs: Record<string, Record<string, string>> = { "zh-CN": zhCN, en };
 const t = (key: string, params: Record<string, string | number> = {}) => (catalogs[locale.value]?.[key] ?? key)
   .replace(/\{(\w+)\}/g, (placeholder, name: string) => String(params[name] ?? placeholder));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t, locale: locale.value }), translate: (key: string) => t(key) }));
+// 回合结束后暂停 is one click with 撤销 (owner 2026-12-05): the intent is sent when the toast goes (`commit`).
+const deferred = vi.hoisted(() => [] as { text: string; commit: () => unknown; cancelled?: () => void }[]);
+vi.mock("../src/renderer/src/lib/undoToast", () => ({ offerUndo: () => {}, deferWithUndo: (text: string, commit: () => unknown, cancelled?: () => void) => { deferred.push({ text, commit, cancelled }); } }));
+async function commitPause() { await act(async () => { await deferred.at(-1)!.commit(); }); }
 
 function snapshot(): UpgradeSnapshot {
   return {
@@ -71,6 +75,7 @@ beforeEach(() => {
   root = createRoot(host);
   locale.value = "zh-CN";
   onAction.mockReset().mockResolvedValue(undefined);
+  deferred.length = 0;
   props = { snapshot: snapshot(), busy: false, onAction };
 });
 afterEach(async () => {
@@ -81,29 +86,43 @@ afterEach(async () => {
 });
 
 describe("project run controls", () => {
-  it("defaults to afterTurn / members and confirms in place before sending an intent", async () => {
+  it("defaults to afterTurn / members: one click, sent when the toast goes", async () => {
     mount();
     expect(checkbox().checked).toBe(false);
     click(button("delegations.upgrade.run.pause"));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(onAction).not.toHaveBeenCalled();
-    click(button("delegations.upgrade.run.confirmPause"));
-    await settle();
+    expect(deferred.map((d) => d.text)).toEqual(["undoToast.pauseAfterTurn"]);
+    // Meanwhile the controls wait for it.
+    expect(button("delegations.upgrade.run.pause").disabled).toBe(true);
+    expect(button("delegations.upgrade.run.interrupt").disabled).toBe(true);
+    await commitPause();
     expect(onAction).toHaveBeenCalledExactlyOnceWith({ kind: "pause", mode: "afterTurn", scope: "members", expectedEpoch: 7 });
     expect(node('[role="status"]').textContent).toBe(t("delegations.upgrade.run.phase.running"));
   });
 
-  it("requires another confirmation when the scope changes; cancel does nothing", () => {
+  it("撤销 sends nothing and frees the controls; the scope at the click is what goes", async () => {
     mount();
     click(button("delegations.upgrade.run.pause"));
-    click(checkbox());
-    expect((Array.from(host.querySelectorAll("button")).find((el) => el.textContent === t("delegations.upgrade.run.confirmPause")) ?? null)).toBeNull();
-    click(button("delegations.upgrade.run.pause"));
-    click(button("delegations.upgrade.run.cancel"));
+    act(() => deferred[0]!.cancelled!());
     expect(onAction).not.toHaveBeenCalled();
+    expect(button("delegations.upgrade.run.pause").disabled).toBe(false);
+    click(checkbox());
     click(button("delegations.upgrade.run.pause"));
-    click(button("delegations.upgrade.run.confirmPause"));
+    await commitPause();
     expect(onAction).toHaveBeenCalledExactlyOnceWith({ kind: "pause", mode: "afterTurn", scope: "all", expectedEpoch: 7 });
+  });
+
+  it("left before the toast went: nothing is sent and it says so", async () => {
+    const { useApp } = await import("../src/renderer/src/store");
+    const notify = vi.spyOn(useApp.getState(), "notify").mockImplementation(() => {});
+    mount();
+    click(button("delegations.upgrade.run.pause"));
+    act(() => root.render(h("div")));
+    await commitPause();
+    expect(onAction).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(t("delegations.upgrade.run.failed"), "error");
+    notify.mockRestore();
   });
 
   it.each([false, true])("uses the real project dialog for interrupt; director included: %s", async (director) => {
@@ -175,23 +194,34 @@ describe("project run controls", () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 
-  it("resets the director default and inline confirmation when switching projects", () => {
+  it("resets the director default when switching projects; a pending pause of the old project is not sent", async () => {
     mount();
     click(checkbox());
     click(button("delegations.upgrade.run.pause"));
     props = { ...props, snapshot: { ...props.snapshot, projectId: "project-b" } };
     mount();
     expect(checkbox().checked).toBe(false);
-    expect(button("delegations.upgrade.run.pause").disabled).toBe(false);
+    await commitPause();
     expect(onAction).not.toHaveBeenCalled();
+    expect(button("delegations.upgrade.run.pause").disabled).toBe(false);
   });
 
-  it("disarms inline confirmation when pause permission is revoked", () => {
+  it("a pending pause is not sent once pause permission is revoked", async () => {
     mount();
     click(button("delegations.upgrade.run.pause"));
     props = { ...props, snapshot: { ...props.snapshot, runControl: { ...props.snapshot.runControl, allowedActions: { pause: false, pauseAll: true, resume: false } } } };
     mount();
+    await commitPause();
     expect(button("delegations.upgrade.run.pause").disabled).toBe(true);
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it("a pending pause is not sent once the epoch moved", async () => {
+    mount();
+    click(button("delegations.upgrade.run.pause"));
+    props = { ...props, snapshot: { ...props.snapshot, runControl: { ...props.snapshot.runControl, epoch: 8 } } };
+    mount();
+    await commitPause();
     expect(onAction).not.toHaveBeenCalled();
   });
 
@@ -205,7 +235,7 @@ describe("project run controls", () => {
     expect(button("delegations.upgrade.run.interrupt").disabled).toBe(false);
     if (mode === "afterTurn") {
       click(button("delegations.upgrade.run.pause"));
-      click(button("delegations.upgrade.run.confirmPause"));
+      await commitPause();
     } else {
       click(button("delegations.upgrade.run.interrupt"));
       click(button("delegations.upgrade.run.confirmInterrupt", node('[role="dialog"]')));
@@ -227,7 +257,7 @@ describe("project run controls", () => {
     expect(button("delegations.upgrade.run.interrupt").disabled).toBe(false);
     if (mode === "afterTurn") {
       click(button("delegations.upgrade.run.pause"));
-      click(button("delegations.upgrade.run.confirmPause"));
+      await commitPause();
     } else {
       click(button("delegations.upgrade.run.interrupt"));
       click(button("delegations.upgrade.run.confirmInterrupt", node('[role="dialog"]')));
@@ -236,24 +266,25 @@ describe("project run controls", () => {
     expect(onAction).toHaveBeenCalledExactlyOnceWith({ kind: "pause", mode, scope: "all", expectedEpoch: 7 });
   });
 
-  it("disarms all-scope inline confirmation on pauseAll revocation even while pause remains true", () => {
+  it("a pending all-scope pause is not sent on pauseAll revocation even while pause remains true", async () => {
     mount();
     click(checkbox());
     click(button("delegations.upgrade.run.pause"));
-    expect(button("delegations.upgrade.run.confirmPause").disabled).toBe(false);
     props = { ...props, snapshot: { ...props.snapshot, runControl: { ...props.snapshot.runControl, allowedActions: { pause: true, pauseAll: false, resume: false } } } };
     mount();
+    await commitPause();
+    expect(onAction).not.toHaveBeenCalled();
     expect(checkbox().checked).toBe(true);
     expect(checkbox().disabled).toBe(false);
     expect(button("delegations.upgrade.run.pause").disabled).toBe(true);
     expect(button("delegations.upgrade.run.interrupt").disabled).toBe(true);
     click(button("delegations.upgrade.run.pause"));
-    expect(onAction).not.toHaveBeenCalled();
+    expect(deferred).toHaveLength(1);
     props = { ...props, snapshot: { ...props.snapshot, runControl: { ...props.snapshot.runControl, allowedActions: { pause: true, pauseAll: true, resume: false } } } };
     mount();
     click(button("delegations.upgrade.run.pause"));
-    expect(button("delegations.upgrade.run.confirmPause").disabled).toBe(false);
-    expect(onAction).not.toHaveBeenCalled();
+    await commitPause();
+    expect(onAction).toHaveBeenCalledExactlyOnceWith({ kind: "pause", mode: "afterTurn", scope: "all", expectedEpoch: 7 });
   });
 
   it.each(["afterTurn", "interrupt"] as const)("can leave stale all scope after revocation and freshly confirm members in %s mode", async (mode) => {
@@ -267,6 +298,7 @@ describe("project run controls", () => {
       click(button("delegations.upgrade.run.confirmInterrupt", node('[role="dialog"]')));
       await settle();
     } else {
+      await commitPause();
       expect(button("delegations.upgrade.run.pause").disabled).toBe(true);
       click(button("delegations.upgrade.run.pause"));
     }
@@ -283,7 +315,7 @@ describe("project run controls", () => {
     if (mode === "afterTurn") {
       click(button("delegations.upgrade.run.pause"));
       expect(onAction).not.toHaveBeenCalled();
-      click(button("delegations.upgrade.run.confirmPause"));
+      await commitPause();
     } else {
       click(button("delegations.upgrade.run.interrupt"));
       expect(onAction).not.toHaveBeenCalled();
@@ -358,11 +390,24 @@ describe("project run controls", () => {
     onAction.mockImplementation(() => new Promise<void>((_resolve, reject) => { rejectAction = reject; }));
     mount();
     click(button("delegations.upgrade.run.pause"));
-    click(button("delegations.upgrade.run.confirmPause"));
+    // The action never settles here: the toast's commit is started, not awaited.
+    act(() => { void deferred[0]!.commit(); });
+    await settle();
     expect(button("delegations.upgrade.run.pause").disabled).toBe(true);
     click(button("delegations.upgrade.run.interrupt"));
     expect(onAction).toHaveBeenCalledTimes(1);
     rejectAction(new Error("callback failed"));
+    await settle();
+    // An unmarked failure after submission: the outcome is unknown (bugs §22).
+    expect(node('[role="alert"]').textContent).toBe(t("delegations.upgrade.run.unconfirmed"));
+  });
+
+  it("a refusal before the write says the action was not applied (bugs §22)", async () => {
+    const { withUpgradeOutcome } = await import("../src/renderer/src/lib/delegationOperations");
+    onAction.mockRejectedValue(withUpgradeOutcome(new Error("pause_not_allowed"), "refused"));
+    mount();
+    click(button("delegations.upgrade.run.pause"));
+    act(() => { void deferred[0]!.commit(); });
     await settle();
     expect(node('[role="alert"]').textContent).toBe(t("delegations.upgrade.run.failed"));
   });

@@ -1,8 +1,12 @@
+import { effectiveModelOf, modalitiesAllowImages } from "../lib/modelModalities";
+import { sessionCwd } from "../lib/sessionCwd";
 import { usesInputLedger } from "../lib/deliveryMode";
+import { knownOr } from "../lib/unknownCode";
 import { deliveryBusy } from "../lib/inputLedger/nextUp";
 import { effortAppliesNextTurn, isEffortChange, turnRunning } from "../lib/effortNextTurn";
 import { ConversationModelControls } from "./ConversationModelControls";
 import { ProfileSwitch } from "./ProfileSwitch";
+import { ComposerNotice } from "./ComposerNotice";
 import { cachedProfileList, loadProfileList } from "../lib/profileSnapshot";
 export { ConversationModelControls, EffortPicker, type FastModeControl } from "./ConversationModelControls";
 export { ProfileSwitch } from "./ProfileSwitch";
@@ -21,7 +25,7 @@ import { useAgentPause } from "../lib/agentPause";
 import { mentionText, parseDraggedPaths, WORKSPACE_PATHS_MIME } from "../lib/workspaceDrag";
 import { DROP_TINT, dropTint } from "../lib/dropTint";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useId, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUp, CircleAlert, Clock, Eye, EyeOff, FileText, FolderKanban, Info, Square, SquarePen, X } from "lucide-react";
+import { ArrowUp, Clock, Eye, EyeOff, FileText, FolderKanban, Square, SquarePen, X } from "lucide-react";
 import type { AdmissionNextStep, QueueItem } from "@cutex-desktop/protocol";
 import type { SkillMetadata, SkillsListResponse } from "@cutex-desktop/protocol/codex/v2";
 import type { ExtraInput, ModelOption, ProfileItem } from "../../../shared/ipc";
@@ -38,6 +42,10 @@ import { useComposerDraft } from "../lib/composerDrafts";
 import { changedEnd, undoKeyOf, useHistoryBeforeInput } from "../lib/draftUndo";
 import { candidateIndex, composerCandidateKey, mentionPathsFor, startMentionSearch, type MentionResults, agentMentionCandidates, agentMentionInsert, mentionRecentKey, composerMentionTokens, atCategories, atCategoryStep, atEntries, atStripEnter, stepCategory, type AtCategory, PROJECT_RECENT_CONTEXT, projectMentionCandidates, projectMentionInsert, projectRecentKey, mentionGrantFailureOf, isQuickChat, insertMention, mentionAt } from "@cutex-desktop/cutex-client/mentions";
 import { recentAgentPicks, rememberAgentPick } from "../lib/agentPickerOptions";
+import { isPeerMention, peerMentionCandidates } from "../lib/peerMentions";
+import { AgentProfileChip } from "./AgentProfileChip";
+import { usePeerDirectories } from "../lib/usePeerDirectories";
+import { peerHostIn } from "../lib/crossHost";
 import { useProfileMentions } from "../lib/useProfileMentions";
 import { paHostKeys, usePaAgentsVersion } from "../lib/paNames";
 import { isMacPlatform } from "../lib/keybindingCore";
@@ -56,6 +64,9 @@ import { claudeModeOf, claudeModePatch, claudeModesOf, claudeToolSwitches, type 
 import { RulesChip } from "./ClaudeRulesChip";
 import { useSizeFlags, widthBelow } from "../lib/sizeFlags";
 import { ComposerToolbarRow } from "./ComposerToolbarRow";
+import { DraftFiles } from "./DraftFiles";
+import { addFiles, discardUpload, draftFilesReady, useFileUsage, fileInputItems, FILE_ATTACHMENTS_PER_MESSAGE, hostTakesFiles, markFilesSent, pickFiles, useDraftFiles } from "../lib/fileUploads";
+import type { FileUploadView } from "../../../shared/fileUploads";
 import { ClaudeSkillsImportDialog } from "./ClaudeSkillsImportDialog";
 import { CLAUDE_SKILLS_IMPORT_FEATURE } from "../lib/claudeSkillsImport";
 import { CLAUDE_PERMISSION_RULES_FEATURE } from "../../../shared/ipc";
@@ -69,7 +80,9 @@ import { appendToken } from "../lib/composerTools";
 import { useModelName } from "../lib/modelDisplay";
 import { setUiPref, useUiPrefs } from "../lib/prefs";
 import { agentFeaturesOf, changesSettingsLive, CLAUDE_SESSION_SKILLS_CAPABILITY, claudeFastMode, isAcpAgent, lacks, maxImageBytes, skillSource, steerAction, type AgentFeatures } from "../lib/agentFeatures";
-import { useObservedModel } from "../lib/observedModelView";
+import { useClaudeModelStatus } from "../lib/observedModelView";
+import { observedModelOf } from "../lib/observedModel";
+import { shownPending } from "../lib/pendingSettings";
 import { answeringModelShown, shownContext, shownEffort, shownModelName } from "../lib/composerShown";
 import { structuralErrorText } from "../lib/structuralGateView";
 import { boundSkills, skillToken, paletteQuery, parseSlash, rankEntries, runSlash, SLASH_COMMANDS, slashSpec, slashUnavailable, type PaletteEntry, type SlashContext } from "../lib/slashCommands";
@@ -112,6 +125,11 @@ import { InfoTip, Segmented } from "./settings/Form";
 import { usePending } from "../lib/usePending";
 import { Ring } from "./Ring";
 import { Menu, Popover } from "./Menu";
+import { AcpPermissionMenu, acpPermissionLabelKey, GeminiApprovalMenu } from "./AcpPermissionMenu";
+import { GeminiAuthorityPanel, GeminiAuthorityPrompt } from "./GeminiAuthority";
+import { geminiApprovalOf, geminiAuthorityPromptDue, geminiAuthorityShown, geminiChoiceWaiting, geminiEffective, nativeChipText } from "../lib/geminiAuthority";
+import { useAuthorityNow, useNativeModeLabel } from "../lib/geminiAuthorityWords";
+import { acpPermissionFields, acpPresetOf, acpSessionPair, acpSessionPermissionsEditable } from "../lib/acpPermissions";
 import { WindowsSandboxMenuNote } from "./WindowsSandboxNotice";
 import { useSessionWindowsSandbox } from "../lib/windowsSandboxView";
 import { useHostPlatform } from "../lib/codeBlockActions";
@@ -122,6 +140,7 @@ import { ImageEditor } from "./ImageEditor";
 import { ComposerActionLayer } from "./ComposerActionLayer";
 import { applyEdit, editableSrc, restoreOriginal } from "../lib/imageEdit";
 import { PendingMessagesSection } from "./PendingMessagesSection";
+import { useSettled } from "../lib/steadyTray";
 import { usePendingMessages } from "../lib/agentMessageStore";
 import { lastFinishedTurnStart } from "../lib/legacyDelivery/agentMessages";
 import { AsksPausedSection, DelegationQueueSection, PauseAsksButton } from "./DelegationQueue";
@@ -133,7 +152,7 @@ import { useUnreadNextStep } from "../lib/legacyDelivery/readInRideAlongs";
 import { reloadOwnerMayPassAsks, useOwnerMayPassAsks } from "../lib/admissionOrderView";
 import { useHostRecords } from "../lib/delegationStore";
 import { useAwaitingDelegation, useDelegationTurn, usePendingDelegations } from "../lib/delegationsView";
-import { delegationJoinIntent, OWNER_JOIN_FEATURE, delegationKeyAction, delegationSendChoices, queueSendNowMode, sendHowFor } from "../lib/delegationTurn";
+import { delegationJoinIntent, deliveryTurnIsAsk, OWNER_JOIN_FEATURE, delegationKeyAction, delegationSendChoices, queueSendNowMode, sendHowFor } from "../lib/delegationTurn";
 import { confirmDialog, contextMenu } from "../lib/contextMenu";
 import { fileActions } from "../lib/fileActions";
 import { LOCAL_HOST_ID } from "../../../shared/hosts";
@@ -157,7 +176,8 @@ import { DelegationAwaitLine, DelegationSendMenu, DelegationTurnHint, Delegation
 import { SlashPalette, type PaletteRow } from "./SlashPalette";
 import { unlistedModel, composerEfforts } from "../lib/models";
 import { catalogRowFor, claudeIdInfo, claudePickerItems, claudeShortName, observedVersionFor, pinnedName, aliasFieldsOf, aliasResolutionOf, sessionAliasFields, sessionReasoningResolution, withSessionAlias } from "@cutex-desktop/cutex-client/models";
-import { effortText } from "../lib/effortDisplay";
+import { effortName, effortText } from "../lib/effortDisplay";
+import { NextTurnSettings } from "./NextTurnSettings";
 import { sharedResizeObserver } from "../lib/resizeHub";
 import { NoSteerSendHint } from "./NoSteerSendHint";
 import { noSteerHintShown } from "../lib/noSteerHint";
@@ -374,7 +394,7 @@ export function ProfileQuota({ profile, rateLimits, rateLimitsAt, sessionId, bus
                     )}
                     {fill !== null && (
                       <div className="col-span-4">
-                        <Bar ratio={fill} view={view} />
+                        <Bar ratio={fill} view={view} gauge={g} />
                       </div>
                     )}
                     {forecast && <ForecastLine forecast={forecast} id={g.id} />}
@@ -423,6 +443,7 @@ function WhoUsesFor({ hostId, profile, gauge, refreshKey, close }: { hostId: str
   return (
     <WhoUses
       attribution={attribution}
+      hostId={hostId}
       onOpenAgent={(sessionId) => {
         close();
         void openAgent(sessionId, hostId);
@@ -587,7 +608,7 @@ export function Composer({
   const runningDelegation = useDelegationTurn(timeline);
   // Idle on purpose: the handler ended its turn with delegation_await (say so, never a plain idle or working look).
   const awaitingAsk = useAwaitingDelegation(sessionId);
-  const delegation = busy && (!ledgerMode || (ledger?.delivery?.turn?.kind === "ask" && ledger.delivery.turn.askId === runningDelegation?.askId)) ? runningDelegation : null;
+  const delegation = busy && (!ledgerMode || deliveryTurnIsAsk(ledger?.delivery?.turn, runningDelegation?.askId)) ? runningDelegation : null;
   const guardKeys = { delegation: !!delegation, allowSteerKeys: delegationSteerKeys };
   // 「多行时 Enter 换行」 (lib/sendKeys): on, and the draft already has a line break.
   const multilineNewline = multilineEnterNewline && isMultilineDraft(text);
@@ -647,7 +668,14 @@ export function Composer({
   });
   const pendingMessages = usePendingMessages(sessionId, (id) => !!timeline?.entries.has(id), timeline?.entries.size ?? 0, timeline?.turns, claudeRecipient);
   // The 待读留言 section's rows: with admission-order those the turn frame (nextStep) does not list (notes).
-  const sectionMessages = useMemo(() => pendingSectionMessages(features, pendingMessages, admission?.nextStep), [features, pendingMessages, admission]);
+  const allSectionMessages = useMemo(() => pendingSectionMessages(features, pendingMessages, admission?.nextStep), [features, pendingMessages, admission]);
+  // 待读留言 the agent reads at its next step usually go within a moment: they show once they have stayed, so a quick one
+  // never moves the conversation (lib/steadyTray); a failure shows at once.
+  const settledMessages = useSettled(allSectionMessages.map((m) => m.messageId), undefined, (id) => {
+    const sentAt = allSectionMessages.find((m) => m.messageId === id)?.sentAt;
+    return typeof sentAt === "number" ? sentAt * 1000 : null;
+  });
+  const sectionMessages = useMemo(() => allSectionMessages.filter((m) => m.state === "failed" || settledMessages.has(m.messageId)), [allSectionMessages, settledMessages]);
   // A stop's hold (origin ownerStop) only matters while something waits behind it: with nothing held the
   // 「委托已随停止暂停」 strip stays out of the way (the owner's own 暂停委托 always shows).
   const pauseOrigin = useApp((s) => viewOf(s, hostId, sessionId)?.asksPaused?.origin ?? null);
@@ -733,6 +761,8 @@ export function Composer({
   // Notices from commands / store actions: visible for a few seconds — those about this agent, and
   // those about none in particular while this conversation has the focus (lib/uiSignal meantHere).
   const focused = scope?.focused ?? true;
+  const noticeHere = !!shownNotice && meantHere(shownNotice.agent, here, focused);
+  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!notice || Date.now() - notice.nonce > 5000) return; // nonce is a timestamp; skip stale ones on remount
     if (!meantHere(notice.agent, here, focused)) return;
@@ -759,17 +789,50 @@ export function Composer({
   const collabMode = settings?.collaborationMode?.mode ?? "default";
   const session = useApp((s) => [...(sidebarOf(s, hostId)?.active ?? []), ...(sidebarOf(s, hostId)?.retired ?? [])].find((r) => r.cutexSessionId === sessionId));
   const { serviceTier: agentServiceTier } = useAgentServiceTier(hostId, session);
+  // Claude agents (claude-runtime-features): hide what the adapter reports as unsupported.
+  const agent = useMemo(() => agentFeaturesOf(session), [session]);
+  // The Claude adapter's model status: the answering model, and a model / effort switch pending for the next turn.
+  const modelStatus = useClaudeModelStatus(sessionId, agent, online, timeline);
+  // A switch the runtime deferred to the next turn (lib/pendingSettings): the pickers keep the pair the running turn
+  // uses — the effective fields the status reports, else the thread settings (kept at the effective pair on a
+  // nextTurn answer) — and the pending pair shows beside them.
+  const pendingShown = shownPending(timeline?.pendingSettings, modelStatus);
+  const liveSettings = pendingShown?.effective ? { ...(settings ?? {}), ...(pendingShown.effective.model ? { model: pendingShown.effective.model } : {}), ...(pendingShown.effective.effort ? { effort: pendingShown.effective.effort } : {}) } : settings;
   // The chat's live model (threadSettings). DSH: else the session's model default (cutex model_defaults, where a
   // change on the chat lands too) — never the creation value of its launch binding.
-  const { model: currentModel, effort: currentEffort } = chatModelAndEffort(settings, session ? runtimeOf(session) : null, session?.runtimeDefaults);
+  const { model: currentModel, effort: currentEffort } = chatModelAndEffort(liveSettings, session ? runtimeOf(session) : null, session?.runtimeDefaults);
   const modelUnavailable = !runtimeDown && unlistedModel(models, currentModel, modelsReady === runtimeGeneration);
   const modelInfo = models?.find((m) => m.model === currentModel || m.id === currentModel);
   // Claude (docs/design/024-model-list.md): one row per real model, aliases folded in.
   const claudeList = !!session && runtimeOf(session) === "claude";
-  // Claude agents (claude-runtime-features): hide what the adapter reports as unsupported.
-  const agent = useMemo(() => agentFeaturesOf(session), [session]);
+  // Kimi / DSH: the session's own sandbox / approval, used from its next start (lib/acpPermissions).
+  const acpPermissionsEditable = isAcpAgent(agent) && acpSessionPermissionsEditable(agent.runtime === "kimi" || agent.runtime === "dsh" ? agent.runtime : null, features);
+  // Gemini's session approval (cutex runtime-create-permissions-v1: the session's approvalPolicy reaches its adapter).
+  const geminiApprovalEditable = agent?.runtime === "antigravity" && !!acpPermissionFields("antigravity", features)?.approval;
+  // Who approves Gemini's own tools (owner 2026-12-10, lib/geminiAuthority): only on a host that offers the choice.
+  const geminiState = geminiApprovalOf(session);
+  const geminiAuthority = geminiAuthorityShown(agent?.runtime, features, geminiState) ? geminiState : null;
+  // The chip names what the running agy applied; a saved change waiting for the turn's end is said in its hover.
+  const geminiNative = geminiAuthority && geminiEffective(geminiAuthority).authority === "native" ? geminiAuthority : null;
+  const authorityNow = useAuthorityNow();
+  const nativeModeLabel = useNativeModeLabel();
+  const geminiChipTip = geminiNative ? [
+    t("antigravity.authority.chipTip", { mode: nativeModeLabel(geminiEffective(geminiNative).nativeMode, geminiNative.nativeModeNames) }),
+    ...(geminiChoiceWaiting(geminiNative) === "turn" ? [t("antigravity.authority.chipNext", { next: authorityNow(geminiNative, { authority: geminiNative.authority, nativeMode: geminiNative.nativeMode ?? "default" }) })] : []),
+  ].join("\n") : undefined;
+  const ownerHasWritten = useMemo(() => !!geminiAuthority && !geminiAuthority.authorityChosen && !!timeline && [...timeline.entries.values()].some((e) => e.kind === "user"),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [geminiAuthority?.authorityChosen, !!geminiAuthority, timeline, entryCount]);
+  const geminiPromptDue = geminiAuthorityPromptDue(geminiAuthority, ownerHasWritten);
+  const [rulesOpen, setRulesOpen] = useState(0);
+  /** /status: 「Gemini 工具许可 · 询问」, the raw value when unknown. */
+  const geminiApprovalStatus = () => {
+    const raw = (session?.runtimeDefaults as Record<string, unknown> | null | undefined)?.approvalPolicy;
+    const value = raw === "never" ? t("antigravity.approval.never") : raw === "on-request" ? t("antigravity.approval.onRequest") : typeof raw === "string" && raw ? raw : null;
+    return geminiApprovalEditable && value ? `${t("antigravity.permission.chip")} · ${value}` : t("antigravity.permission.chip");
+  };
   // The model that actually answered (Claude adapters with modelObservation).
-  const observedModel = useObservedModel(sessionId, agent, online, timeline, currentModel);
+  const observedModel = modelStatus ? observedModelOf(modelStatus, currentModel) : null;
   // Alias names (owner 2026-11-23: 「Opus 5.5」): the version from the SDK handshake — the session's own evidence for its
   // current model (replacing the row's alias fields as a whole), else the model/list row's (cutex-client models/modelResolution) —
   // else from the catalog name of the model that last answered, else 「Opus」.
@@ -808,6 +871,16 @@ export function Composer({
   // the last one seen, else 「—」 with 未上报 / 不支持 (lib/composerShown).
   const effortShown = shownEffort(hostId, sessionId, currentModel, currentEffort, effortsEmpty === "unlisted" ? null : modelInfo, { resolution: sessionReasoningResolution(session?.runtimeDefaults), claude: claudeList });
   const modelLabel = shownModelName(hostId, sessionId, modelShown, models?.find((m) => m.isDefault));
+  // A switch the runtime deferred to the next turn (lib/pendingSettings): the pickers keep the running turn's pair, the
+  // pending one shows beside them (only the fields that change).
+  const pendingSettings = pendingShown?.pending ?? null;
+  const pendingModelName = (id: string | null | undefined) => (id ? modelName(id, (claudeList && claudeIds ? claudeShortName(claudeIds, id, t) : null) ?? models?.find((m) => m.model === id || m.id === id)?.displayName, profile) || id : t("composer.model.default"));
+  const pendingEffortName = (e: string | null | undefined) => (e && !(claudeAgent && e === "none") ? effortName(t, e) : "—");
+  const pendingPair = pendingSettings ? {
+    pending: [...("model" in pendingSettings ? [pendingModelName(pendingSettings.model)] : []), ...("effort" in pendingSettings ? [pendingEffortName(pendingSettings.effort)] : [])].join(" · "),
+    current: [...("model" in pendingSettings ? [modelLabel || "—"] : []), ...("effort" in pendingSettings ? [effortShown.level ? effortName(t, effortShown.level) : "—"] : [])].join(" · "),
+  } : null;
+  const pendingLine = pendingPair ? t("composer.settings.nextTurnLabel", { pair: pendingPair.pending }) : undefined;
   // 额度用完 · HH:MM 自动继续 · 取消 (claude-quota-auto-continue, lib/quotaContinue).
   const quotaApplies = useApp((s) => featuresOf(s, hostId).has(QUOTA_CONTINUE_FEATURE)) && !!session && runtimeOf(session) === "claude";
   const quotaView = useQuotaContinue(hostId, sessionId, quotaApplies);
@@ -845,9 +918,12 @@ export function Composer({
   const noSkills = skillsFrom === null;
   const skillsImport = useApp((s) => featuresOf(s, hostId).has(CLAUDE_SKILLS_IMPORT_FEATURE)) && skillsFrom === "claude";
   const unsupportedHint = t("composer.tools.agentUnsupported");
-  // A model missing from the list (stale catalog, list not loaded) is unknown, not text-only:
-  // allow images and let the native refuse them.
-  const canImages = (modelInfo ? !!modelInfo.inputModalities?.includes("image") : true) && !lacks(agent, "imageInput");
+  // A model missing from the list, or listed without its modalities, is unknown, not text-only: allow images and
+  // let the native refuse them (lib/modelModalities). Only an explicit list without "image" blocks. The model is the
+  // one the Native reported running (r331 runtime.effectiveModel), else the chat's.
+  const imageModel = effectiveModelOf(session) ?? currentModel;
+  const imageModelInfo = imageModel === currentModel ? modelInfo : models?.find((m) => m.model === imageModel || m.id === imageModel);
+  const canImages = modalitiesAllowImages(imageModelInfo?.inputModalities) && !lacks(agent, "imageInput");
   // The images go to the composer's host (the open agent's), not the focus host.
   const imagePickBlocked = useImagePickBlocked(hostId);
   // users-p2-access: a non-owner attaches images only with send (main uploads them, cutex refuses any
@@ -886,7 +962,7 @@ export function Composer({
   const query = paletteDismissed === text ? null : paletteQuery(text);
   const paletteOpen = query !== null;
   const loadSkills = () => {
-    const cwd = session?.cwd;
+    const cwd = sessionCwd(session);
     const request = skillsFrom === "claude" ? hostApi(hostId).sessionSkills(sessionId) : hostApi(hostId).codexRequest("skills/list", cwd ? { cwds: [cwd] } : {});
     request.then(
       (r) => {
@@ -903,7 +979,7 @@ export function Composer({
     if (!paletteOpen || allSkills) return;
     loadSkills();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paletteOpen, allSkills, session?.cwd]);
+  }, [paletteOpen, allSkills, sessionCwd(session)]);
   const skills = useMemo(() => allSkills?.filter((s) => s.enabled) ?? null, [allSkills]);
   // English keywords: the en catalog loads when the palette first opens (i18n); the list ranks again when it arrives.
   const enCatalog = useEnglishCatalog(paletteOpen);
@@ -936,7 +1012,9 @@ export function Composer({
   const mentionHosts = useApp(s => s.hosts);
   const mentionDaemon = useApp(s => s.daemon);
   const mentionNameOrder = useNameOrderKey();
-  const mentionAgents = useMemo(() => {
+  // Agents of hosts this desktop is not connected to, from this host's peer directory (lib/peerMentions): searched only.
+  const peerDirs = usePeerDirectories(hostId, mentionOpen && !!mention?.query, (instanceId) => !!peerHostIn(useApp.getState(), instanceId));
+  const connectedAgents = useMemo(() => {
     if (!mentionOpen) return [];
     const focus = mentionHosts?.active ?? "local";
     const ids = new Set([focus, ...(mentionHosts?.hosts?.map(host => host.id) ?? Object.keys(mentionByHost ?? {}))]);
@@ -945,6 +1023,12 @@ export function Composer({
       sidebar: id === focus ? mentionSidebar : mentionByHost?.[id]?.sidebar ?? null,
     })), hostId, sessionId, mention?.query ?? "", 50, recentAgentPicks("mention", "*"), compareNames);
   }, [mentionOpen, mention?.query, mentionSidebar, mentionByHost, mentionHosts, mentionDaemon, hostId, sessionId, mentionNameOrder]);
+  const mentionAgents = useMemo(() => {
+    if (!mentionOpen || !mention?.query || !peerDirs.length) return connectedAgents;
+    // Every agent a connected host lists (also the ones the query or the quick-chat rule left out) stays its own.
+    const known = new Set<string>([sessionId, ...(mentionSidebar?.active ?? []).map(s => s.cutexSessionId), ...Object.values(mentionByHost ?? {}).flatMap(slice => slice?.sidebar?.active ?? []).map(s => s.cutexSessionId)]);
+    return [...connectedAgents, ...peerMentionCandidates(peerDirs, mention.query, known, recentAgentPicks("mention", "*"), compareNames)];
+  }, [connectedAgents, peerDirs, mentionOpen, mention?.query, mentionSidebar, mentionByHost, sessionId, mentionNameOrder]);
   useEffect(() => {
     setMentionResults(null);
     if (!mentionOpen || !mention?.query || !features.has("workspace-fs")) return;
@@ -1171,7 +1255,8 @@ export function Composer({
       profileMentionFocus.current = caretAt;
       return;
     }
-    if (entry.kind === "agent") grants.pickedAgent(entry.agent);
+    // A peer-directory agent is a reference only: sharing needs its own host, which this desktop does not reach.
+    if (entry.kind === "agent" && !isPeerMention(entry.agent)) grants.pickedAgent(entry.agent);
     const atom = entry.kind === "agent" ? (() => {
       rememberAgentPick("mention", "*", mentionRecentKey(entry.agent.hostId, entry.agent.id));
       return agentMentionInsert(entry.agent, hostId);
@@ -1193,6 +1278,34 @@ export function Composer({
   };
 
   // ---------- images ----------
+  // 上传文件 (shared file transfer 1C): plain files go to the agent's host as they are added; the message carries them.
+  const draftFiles = useDraftFiles(hostId, sessionId);
+  const takesFiles = hostTakesFiles(features);
+  const fileUsage = useFileUsage(hostId, sessionId, draftFiles, takesFiles && draftFiles.length > 0);
+  const reportAdded = async (added: FileUploadView[], room: number) => {
+    for (const f of added) {
+      if (f.errorCode === "tooLarge") notifyHere(t("fileUpload.tooLarge", { name: f.name }), "error");
+      else if (f.errorCode === "unreadable") notifyHere(t("fileUpload.unreadableNamed", { name: f.name }), "error");
+    }
+    // More than a message takes: the extra ones leave the draft again.
+    const kept = added.filter((f) => f.state !== "failed" || (f.errorCode !== "tooLarge" && f.errorCode !== "unreadable"));
+    if (kept.length > room) {
+      for (const f of kept.slice(room)) void discardUpload(f.id);
+      notifyHere(t("fileUpload.tooMany", { n: FILE_ATTACHMENTS_PER_MESSAGE }), "error");
+    }
+  };
+  const uploadFiles = async (files?: File[]) => {
+    if (!takesFiles) { notifyHere(t("fileUpload.unsupportedHost"), "error"); return; }
+    const room = FILE_ATTACHMENTS_PER_MESSAGE - draftFiles.length;
+    if (room <= 0) { notifyHere(t("fileUpload.tooMany", { n: FILE_ATTACHMENTS_PER_MESSAGE }), "error"); return; }
+    try {
+      const added = files ? await addFiles(hostId, sessionId, files) : await pickFiles(hostId, sessionId);
+      if (files && added.length < files.length) notifyHere(t("fileUpload.noPath"), "error");
+      await reportAdded(added, room);
+    } catch (e) {
+      notifyHere(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
   const addImageFiles = async (files: File[]) => {
     const target = captureDraft();
     const imgs = files.filter((f) => f.type.startsWith("image/"));
@@ -1244,6 +1357,13 @@ export function Composer({
   };
   const onPaste = (e: ClipboardEvent<HTMLElement>) => {
     const files = [...e.clipboardData.files];
+    const others = files.filter((f) => !f.type.startsWith("image/"));
+    if (others.length) {
+      e.preventDefault();
+      void uploadFiles(others);
+      if (others.length < files.length) void addImageFiles(files);
+      return;
+    }
     if (files.some((f) => f.type.startsWith("image/"))) {
       e.preventDefault();
       void addImageFiles(files);
@@ -1285,7 +1405,10 @@ export function Composer({
     const files = [...e.dataTransfer.files];
     if (files.length === 0) return;
     e.preventDefault();
-    void addImageFiles(files);
+    // Images keep the image path (the model sees them); other files are uploaded as plain attachments.
+    const others = files.filter((f) => !f.type.startsWith("image/"));
+    if (others.length) void uploadFiles(others);
+    if (others.length < files.length) void addImageFiles(files);
   };
 
   // ---------- send ----------
@@ -1361,9 +1484,15 @@ export function Composer({
   /** `explicit`: an explicit 插话 (Ctrl+Enter), not the 插话优先 preset's plain Enter (lib/imageSteer draftSteerPlan). */
   const send = async (how: "send" | "steer" | "join" | "queue" | "interruptSend", enterDecision?: (decision: EnterDecision) => void, explicit = false) => {
     const trimmed = text.trim();
-    if (!trimmed && images.length === 0) { enterDecision?.("no-content"); return; }
+    if (!trimmed && images.length === 0 && draftFiles.length === 0) { enterDecision?.("no-content"); return; }
+    // Files still on their way (or failed) hold the message: it goes once every file is on the host.
+    if (!draftFilesReady(draftFiles)) {
+      notifyHere(t(draftFiles.some((f) => f.state === "failed") ? "fileUpload.failedHoldsSend" : "fileUpload.waitForUploads"), "error");
+      enterDecision?.("unhandled");
+      return;
+    }
     if (sending) { enterDecision?.("interrupt-busy"); return; }
-    const command = images.length === 0 ? parseSlash(trimmed) : null;
+    const command = images.length === 0 && draftFiles.length === 0 ? parseSlash(trimmed) : null;
     if (command) {
       enterDecision?.("command");
       setText("", { history: "none" });
@@ -1389,7 +1518,8 @@ export function Composer({
     noteSent(sessionId);
     // The timeline goes to the bottom and follows the new bubble / queue entry (lib/stickToBottom).
     followAfterSend(sessionId);
-    const extra: ExtraInput[] = [...imageInputItems(images), ...(noSkills ? [] : boundSkills(text, pickedSkills)).map((s) => ({ type: "skill" as const, name: s.name, path: s.path }))];
+    const extra: ExtraInput[] = [...imageInputItems(images), ...fileInputItems(draftFiles), ...(noSkills ? [] : boundSkills(text, pickedSkills)).map((s) => ({ type: "skill" as const, name: s.name, path: s.path }))];
+    markFilesSent(draftFiles.map((f) => f.id));
     // No same-turn steering (Claude): a steer waits in the queue instead (cutex would queue it too).
     const wantsJoin = how === "join" || (how === "steer" && !!delegation);
     const joinDelegation = wantsJoin && canJoin && !noSteer ? joinIntent : undefined;
@@ -1550,14 +1680,17 @@ export function Composer({
   const profileGroup = groupLabel(t("mention.profileGroup"), { shown: atList.profiles, total: profileTotal, cut: profileTotal > atList.profiles.length });
   const projectGroup = groupLabel(t("mention.projects"), atList.projects);
   // 提及共享: an agent outside this project or host is reached only through a grant (the chip offers one).
-  const unreachable = (agent: { sameProject: boolean; hostId: string }) => grants.on && (!agent.sameProject || agent.hostId !== hostId);
+  const unreachable = (agent: { sameProject: boolean; hostId: string }) => grants.on && !isPeerMention(agent) && (!agent.sameProject || agent.hostId !== hostId);
   const mentionRows: PaletteRow[] = atList.entries.map((e): PaletteRow => {
     if (e.kind === "agent") {
       const agent = e.agent;
+      const presence = t(`mention.${agent.presence}`);
       return { key: atEntryKey(e), label: agent.label, group: agentGroupLabel,
-        description: `${agent.sameProject ? t("mention.sameProject") + " · " : ""}${t(`mention.${agent.presence}`)}`,
+        description: isPeerMention(agent) ? t("mention.peerDirectory", { host: mentionHosts?.hosts.find(h => h.id === hostId)?.label ?? hostId, presence }) : `${agent.sameProject ? t("mention.sameProject") + " · " : ""}${presence}`,
         tag: unreachable(agent) ? t("mention-grants.at.unreachable") : undefined,
-        ariaLabel: (unreachable(agent) ? t("mention-grants.at.unreachableLabel", { name: agent.label }) : t("mention.agentMention", { name: agent.label })) + ` · ${t(`mention.${agent.presence}`)}`,
+        ariaLabel: (unreachable(agent) ? t("mention-grants.at.unreachableLabel", { name: agent.label }) : t("mention.agentMention", { name: agent.label })) + ` · ${presence}`,
+        // Its profile as its own chip (owner 2026-12-11): an agent and a profile with the same name never read alike.
+        meta: agent.session.profile && !isPeerMention(agent) ? <AgentProfileChip profile={agent.session.profile} hostId={agent.hostId} /> : undefined,
         icon: <Avatar name={agent.name} seed={agent.id} avatar={agent.session.avatar} size={20} status={{presence:agent.presence}} /> };
     }
     if (e.kind === "profile") {
@@ -1623,12 +1756,14 @@ export function Composer({
     return [
       { label: t("slash.status.model"), value: modelShown ? (currentModel && modelShown !== currentModel ? `${modelShown} (${currentModel})` : modelShown) : "—" },
       { label: t("slash.status.effort"), value: effortText(t, effortShown) },
-      { label: t("slash.status.permissions"), value: agent.runtime === "kimi" ? t("kimi.permission.chip") : agent.runtime === "antigravity" ? t("antigravity.permission.chip") : mode ? t(`composer.mode.${mode}` as MessageKey) : "—", tone: agent.runtime !== "kimi" && agent.runtime !== "antigravity" && mode === "full" ? "warn" : undefined },
+      acpPermissionsEditable
+        ? { label: t("slash.status.permissions"), value: t(acpPermissionLabelKey(acpPresetOf(acpSessionPair(session?.runtimeDefaults as Record<string, unknown> | null | undefined)))) }
+        : { label: t("slash.status.permissions"), value: agent.runtime === "kimi" ? t("kimi.permission.chip") : agent.runtime === "antigravity" ? geminiApprovalStatus() : mode ? t(`composer.mode.${mode}` as MessageKey) : "—", tone: agent.runtime !== "kimi" && agent.runtime !== "antigravity" && mode === "full" ? "warn" : undefined },
       { label: t("slash.status.collab"), value: t(collabMode === "plan" ? "composer.collab.plan" : "composer.collab.default"), tone: collabMode === "plan" ? "accent" : undefined },
       { label: t("slash.status.profile"), value: profile ?? t("composer.quota.noProfile") },
-      { label: t("slash.status.cwd"), value: settings?.cwd ?? session?.cwd ?? "—" },
+      { label: t("slash.status.cwd"), value: settings?.cwd ?? sessionCwd(session) ?? "—" },
       { label: t("slash.status.context"), value: usage?.window ? `${k(usage.used)} / ${k(usage.window)} (${Math.round((usage.used / usage.window) * 100)}%)` : "—" },
-      { label: t("slash.status.goal"), value: timeline?.goal ? `${timeline.goal.objective} · ${t(`goal.status.${timeline.goal.status}` as MessageKey)}` : "—" },
+      { label: t("slash.status.goal"), value: timeline?.goal ? `${timeline.goal.objective} · ${knownOr(t, "goal.status", timeline.goal.status, "goal.status.other")}` : "—" },
       { label: t("slash.status.runtime"), value: session ? `${session.runtime.status}${busy ? ` · ${t("slash.status.busy")}` : ""}` : "—" },
       { label: t("slash.status.thread"), value: timeline?.threadId ?? "—" },
     ];
@@ -1645,14 +1780,14 @@ export function Composer({
   };
 
   const sig = (kind: PopoverKind) => (popoverSignal?.kind === kind ? popoverSignal.nonce : 0);
-  const hasContent = !!text.trim() || images.length > 0;
+  const hasContent = !!text.trim() || images.length > 0 || draftFiles.length > 0;
   // 暂停智能体 (agent-pause): a send queues; 继续并发送 resumes first.
   const agentPause = useAgentPause(hostId, sessionId);
   // A project pause holds the member too (lib/projectPause): its row with 恢复项目, and the queue's resume says why it can't help.
   const projectPause = useProjectPause(hostId, sessionId);
   const projectBlock = projectPause ? t("projectPause.blocked", { project: projectPause.name }) : null;
   return (
-    <div className="side-col side-col-composer flex min-h-0 w-full flex-col px-4 pb-3">
+    <div ref={rootRef} className="side-col side-col-composer relative flex min-h-0 w-full flex-col px-4 pb-3">
       {importingSkills && <ClaudeSkillsImportDialog hostId={hostId} onClose={() => setImportingSkills(false)} onImported={loadSkills} />}
       {/* 在主界面调整: the input card is the 输入区 region (its panel opens above it, components/CustomizeHost). */}
       <div className="group/inputcard relative flex min-h-0 flex-col rounded-inner" data-customize-region="composer">
@@ -1689,6 +1824,8 @@ export function Composer({
         {panel === "memories" && timeline?.threadId && <MemoriesPanel sessionId={sessionId} threadId={timeline.threadId} onClose={() => setPanel(null)} />}
         {panel === "projectMemory" && project && <ProjectMemoryPanel projectId={project.id} projectName={project.name} onClose={() => setPanel(null)} />}
         {panel === "experimental" &&<ExperimentalPanel sessionId={sessionId} threadId={timeline?.threadId ?? null} onClose={() => setPanel(null)} />}
+        {/* Once, after the owner's first message to a Gemini agent that has no choice recorded (owner 2026-12-10). */}
+        {geminiPromptDue && <GeminiAuthorityPrompt hostId={hostId} sessionId={sessionId} onOpenPanel={() => setRulesOpen((n) => n + 1)} />}
         {/* Queue tray: a card stacked on the input box (the box overlaps its bottom edge), outside the input. */}
         <QueuePanel
           sessionId={sessionId}
@@ -1786,6 +1923,7 @@ export function Composer({
           className={`relative rounded-inner border bg-surface px-3 py-2 focus-within:border-accent/60 ${INPUT_IN_CARD} ${dragOver ? `border-accent ${DROP_TINT}` : "border-border"}`}
           style={dragOver ? INPUT_DROP_TINT : undefined}
         >
+          <DraftFiles files={draftFiles} usage={fileUsage} />
           {images.length > 0 && (
             <div className="flex flex-wrap gap-2 pt-1 pb-1.5">
               {images.map((img) => {
@@ -1947,6 +2085,7 @@ export function Composer({
           imagePickBlocked={!imagesAllowed ? t("users.access.noImages") : imagePickBlocked ? t("remote.noAttachments") : null}
           canFiles={features.has("workspace-fs")}
           onPickImages={() => void pickImages()}
+          uploadFiles={{ disabledReason: takesFiles ? null : t("fileUpload.unsupportedHost"), onClick: () => void uploadFiles() }}
           onMention={() => {
             setText((prev) => appendToken(prev, "@"));
             focusEnd();
@@ -1960,7 +2099,7 @@ export function Composer({
           onInsertSkill={(s) => pickSkill(s, "append")}
           plan={{ available: planAvailable, on: collabMode === "plan", disabledReason: online ? null : t("composer.tools.needsOnline"), set: (on) => void setPlan(on) }}
           goal={{
-            label: timeline?.goal ? t(`goal.status.${timeline.goal.status}` as MessageKey) : t("composer.tools.goal.unset"),
+            label: timeline?.goal ? knownOr(t, "goal.status", timeline.goal.status, "goal.status.other") : t("composer.tools.goal.unset"),
             disabledReason: lacks(agent, "goals") ? unsupportedHint : online ? null : t("composer.tools.needsOnline"),
             onClick: () => {
               if (timeline?.goal) return signalHere("goal");
@@ -1985,9 +2124,18 @@ export function Composer({
         />
         <span ref={setActionButtons} className="contents" data-composer-action-buttons="" />
         {isAcpAgent(agent) ? (
-          // Kimi / Gemini: no permission modes — the runtime's own tool approval decides (no OS sandbox); say so here.
+          acpPermissionsEditable && (agent.runtime === "kimi" || agent.runtime === "dsh") ? (
+            <AcpPermissionMenu hostId={hostId} sessionId={sessionId} session={session} runtime={agent.runtime} openSignal={sig("permissions")} />
+          ) : agent.runtime === "antigravity" && geminiNative ? (
+            // agy native: agy's own mode decides; the chip names it (「agy · auto」) and 规则 changes it.
+            <span data-acp-permission="antigravity" data-gemini-native-chip="" data-guide-target="composer-mode" data-tip={geminiChipTip} className="trim-cap whitespace-nowrap">{nativeChipText(geminiNative)}</span>
+          ) : agent.runtime === "antigravity" && geminiApprovalEditable ? (
+            // Gemini: only its tool approval (no workspace sandbox), from its next start (owner 2026-12-10).
+            <GeminiApprovalMenu hostId={hostId} sessionId={sessionId} session={session} noSandbox={agent.map?.osSandbox === false} openSignal={sig("permissions")} />
+          ) : // Gemini (and Kimi / DSH on a host that cannot change them): the runtime's own tool approval decides; say so here.
           agent.runtime === "kimi" || agent.runtime === "antigravity" ? (
-            <span data-acp-permission={agent.runtime} className="trim-cap inline-flex items-center gap-1 whitespace-nowrap text-subtle">
+            // runtime-create-permissions-v1: no OS / workspace sandbox is said in the hover, not as an orange suffix (owner 2026-12-10).
+            <span data-acp-permission={agent.runtime} data-acp-no-sandbox={agent.map?.osSandbox === false ? "" : undefined} data-tip={agent.map?.osSandbox === false ? t("acpPermission.noWorkspaceSandbox") : undefined} className="trim-cap inline-flex items-center gap-1 whitespace-nowrap text-subtle">
               {t(agent.runtime === "kimi" ? "kimi.permission.chip" : "antigravity.permission.chip")}
               <InfoTip id={`composer-${agent.runtime}-permission`}>{t(agent.runtime === "kimi" ? "kimi.permission.info" : "antigravity.permission.info")}</InfoTip>
             </span>
@@ -2033,7 +2181,7 @@ export function Composer({
         />
         )}
         {/* One rules entry: Claude permissions beside Cutex rules, or Cutex alone for Codex. */}
-        {(claudeAgent || approvalRulesFeature) && (
+        {(claudeAgent || approvalRulesFeature || !!geminiAuthority) && (
           <RulesChip
             hostId={hostId}
             sessionId={sessionId}
@@ -2042,6 +2190,8 @@ export function Composer({
             rulesFeature={claudeRulesFeature}
             cutex={cutexRulesProps}
             iconOnly={toolbarFlags.narrow}
+            extra={geminiAuthority ? <GeminiAuthorityPanel hostId={hostId} sessionId={sessionId} state={geminiAuthority} /> : undefined}
+            openSignal={rulesOpen}
           />
         )}
         {!isAcpAgent(agent) && collabMode === "plan" && (
@@ -2066,7 +2216,7 @@ export function Composer({
               </span>,
               // No alias / model id lines (owner 2026-11-18); a different answering model is the one exception.
               triggerTitle: [runtimeDown ? `${t("composer.modelTitle")} · ${t("composer.model.offline")}` : t("composer.modelTitle"), observedShown ? t("composer.model.observed", { model: observedShown }) : null].filter(Boolean).join("\n"),
-              note: runtimeDown ? t("composer.model.offline") : [observedShown ? t("composer.model.observed", { model: observedShown }) : null, effortNextTurn].filter(Boolean).join(" · ") || undefined,
+              note: runtimeDown ? t("composer.model.offline") : [observedShown ? t("composer.model.observed", { model: observedShown }) : null, pendingLine ?? effortNextTurn].filter(Boolean).join(" · ") || undefined,
               onOpen: () => void loadModels(true, sessionId, hostId),
               onSelect: model => void updateSettings({ model }, sessionId, hostId),
               openSignal: sig("model"),
@@ -2075,32 +2225,19 @@ export function Composer({
               effort: effortShown.level, none: effortShown.none, skipped: effortShown.skipped, efforts, claude: claudeAgent,
               // A running Claude turn keeps its effort: said in the panel and once more after the change.
               onChange: effort => { if (isEffortChange(effort, currentEffort)) void updateSettings({ effort }, sessionId, hostId).then(ok => { if (ok && effortNextTurn) notifyHere(effortNextTurn, "info"); }); },
-              nextTurn: effortNextTurn,
+              nextTurn: pendingLine ?? effortNextTurn,
               offline: runtimeDown ? t("composer.model.offline") : undefined,
               empty: effortsEmpty === "none" ? t("composer.effort.noneOffered") : effortsEmpty === "unlisted" ? t("composer.effort.unlisted") : undefined,
               onOpen: effortsEmpty === "unlisted" && !runtimeDown ? () => void loadModels(true, sessionId, hostId) : undefined,
               speed: speedTiers && session ? { tiers: speedTiers, current: currentSpeedTier(agentServiceTier, speedTiers), onSelect: tier => void updateSettings(speedPatch(tier), sessionId, hostId) } : undefined,
               fast: fastTier && session ? { on: isFastTier(settings?.serviceTier, fastTier), onToggle: on => void updateSettings(fastModePatch(on, fastTier), sessionId, hostId) } : undefined,
             }} />
+          {pendingPair && !runtimeDown && <NextTurnSettings pending={pendingPair.pending} current={pendingPair.current} compact={toolbarFlags.narrow} />}
           <ContextMeter usage={shownContext(hostId, sessionId, timeline?.contextUsage ?? null)} billingUnavailable={lacks(agent, "billingUsage")} canCompact={!lacks(agent, "compact")} onCompact={() => void compact(sessionId, hostId)} />
       </>} tail={<ComposerTriggers hostId={hostId} sessionId={sessionId} side="right" />} />
-      {/* A reserved status line outside the input and toolbar. Notices neither cover other
-          conversation controls nor change the input's geometry when they appear or disappear. */}
-      <div className="flex h-5 min-w-0 items-center justify-end" data-testid="composer-notice-slot">
-        {/* 「多行时 Enter 换行」 in effect: what Ctrl/Cmd+Enter does now and how to queue (a notice takes the line first). */}
-        {multilineNewline && !(shownNotice && meantHere(shownNotice.agent, here, focused)) && (
-          <span className="min-w-0 truncate text-xs text-subtle" data-testid="composer-multiline-hint">{multilineHintText}</span>
-        )}
-        {shownNotice && meantHere(shownNotice.agent, here, focused) && (
-          // The one toast face (040 §2.1), sized to the reserved line: an error leads with a danger icon, not a red box.
-          <div role="status" data-tip={shownNotice.text} data-tip-overflow="" data-tone={shownNotice.tone === "error" ? "error" : undefined}
-            className="float float-toast h-5 max-w-full gap-1.5 py-0 pr-2 pl-1.5 text-xs"
-            data-testid="composer-notice">
-            {shownNotice.tone === "error" ? <CircleAlert size={12} aria-hidden data-toast-icon="" /> : <Info size={12} aria-hidden data-toast-icon="" />}
-            <span className="min-w-0 truncate">{shownNotice.text}</span>
-          </div>
-        )}
-      </div>
+      {/* A notice (已中断, 已复制, an error) or, in 「多行时 Enter 换行」, what Ctrl/Cmd+Enter does now: a float above the
+          composer that takes no room (components/ComposerNotice; owner 2026-12-04: no blank row, no jump). */}
+      <ComposerNotice anchor={rootRef} notice={noticeHere ? shownNotice : null} hint={multilineNewline ? multilineHintText : null} />
     </div>
   );
 }

@@ -5,11 +5,13 @@ import type { StorageApi, StorageItemsPage, StorageOverview } from "../../../../
 import { StorageController } from "./controller";
 import { zhCN } from "./i18n";
 import { en } from "./i18n.en";
-import { zhHantCN } from "./i18n.locales";
 import { storageFixture as mockStorageView } from "./testFixtures";
 import { formatBytes, measuredAgo, needsRefresh, retentionText } from "./model";
 
-const t = (key: string, vars: Record<string, string | number> = {}) => (en as Record<string,string>)[key]!.replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key] ?? `{${key}}`));
+// A lazy catalog: renderer sources may not import it statically (i18nLazyLocales.test.ts).
+const { zhHantCN } = await import("../../i18n/zh-Hant-CN");
+
+const t = (key: string, vars: Record<string, string | number> = {}) => ((en as Record<string,string>)[key] ?? (key === "unknownCode.with" ? "{words} ({code})" : key)).replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key] ?? `{${key}}`));
 function deferred<T>() { let resolve!: (value: T) => void, reject!: (error: unknown) => void; const promise = new Promise<T>((yes,no) => { resolve=yes; reject=no; }); return { promise, resolve, reject }; }
 function api(overrides: Partial<StorageApi> = {}): StorageApi { return { storage: vi.fn(async () => mockStorageView()), storageRefresh: vi.fn(async () => ({ state: "running" as const, startedAt: new Date().toISOString() })), storageItems: vi.fn(async (store) => ({ store, items: [], nextCursor: null })), ...overrides }; }
 
@@ -36,9 +38,9 @@ describe("storage presentation", () => {
     expect(retentionText({...base,rule:"archive",days:30},t)).toBe("Archived 30 days after closing");
     expect(retentionText({...base,rule:"rotate",minHours:24},t)).toContain("24 hours");
     expect(retentionText({...base,rule:"size",maxBytes:1024},t)).toContain("1 KiB");
-    expect(retentionText({...base,rule:"future"},t)).toBe("Retention rule not recognized");
+    expect(retentionText({...base,rule:"future"},t)).toBe("Retention rule not recognized (future)");
   });
-  it("ships complete English and Traditional Chinese keys", () => { expect(Object.keys(en)).toEqual(Object.keys(zhCN)); expect(Object.keys(zhHantCN)).toEqual(Object.keys(zhCN)); });
+  it("ships complete English and Traditional Chinese keys", () => { expect(Object.keys(en)).toEqual(Object.keys(zhCN)); for (const key of Object.keys(zhCN)) expect(zhHantCN[key as keyof typeof zhHantCN], key).toBeTruthy(); });
 });
 
 describe("host-bound request lifecycle", () => {

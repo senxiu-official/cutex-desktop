@@ -29,6 +29,8 @@ import { DelegationReviewActions } from "./DelegationReview";
 import { Who } from "./Parties";
 import { PeerParty } from "./PeerParty";
 import { useProjectPauseBlock } from "../lib/projectPause";
+import { requestPrefetch } from "../lib/conversationPrefetch";
+import { useEffect } from "react";
 
 export function DelegationRow({ d, sessionId, dense = false, children }: { d: AskSummary; sessionId: string; /** 24px row (turn cards). */ dense?: boolean; /** Extra parts before the status mark (e.g. the included-tells chip). */ children?: React.ReactNode }) {
   const { t } = useI18n();
@@ -44,6 +46,8 @@ export function DelegationRow({ d, sessionId, dense = false, children }: { d: As
   const time = useRowTime(d.createdAt);
   // Registry 2.10: the host's next step when it leads elsewhere (查看结果 / 查看审批 without review buttons here).
   const step = ownStepOf(d);
+  // 「委托 N」 open: the requesting agent's conversation is read ahead of its open (lib/conversationPrefetch).
+  useEffect(() => { if (requester && !peer) requestPrefetch(host, requester, "link"); }, [host, requester, !!peer]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={`flex ${dense ? "h-6 pr-1 pl-0.5" : "h-7 px-2"} min-w-0 flex-1 items-center gap-1.5 rounded-lg text-xs text-muted hover:bg-surface-2/60`} onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host, here: sessionId, views }))} data-testid="queue-delegation">
       <EVENT_ICONS.delegation size={13} className="shrink-0 text-accent" data-event-icon="delegation" />

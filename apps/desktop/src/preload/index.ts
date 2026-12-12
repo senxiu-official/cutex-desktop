@@ -1,18 +1,20 @@
 import { installDebugReactHook } from "../shared/debugReactHook";
 import { DEBUG_CHANNEL, debugError, type DebugRequest } from "../shared/debug";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { browserBridge } from "./browser";
+import { BROWSER_NATIVE_CHANNEL } from "../shared/browserNativeTabs";
 import { FRAMES_CHANNEL, type FrameRequest } from "../shared/frames";
 import { MODULE_PACKS_CHANNEL, type ModulePacksRequest } from "../shared/modulePacks";
 import { MODULE_DEV_CHANNEL, type ModuleDevRequest } from "../shared/moduleDev";
 import { MODULE_DATA_CHANNEL, type ModuleDataRequest } from "../shared/moduleData";
 import { DESK_PET_CHANNEL, type DeskPetRequest } from "../shared/deskPet";
 import { KNOWN_ISSUES_CHANNEL, type KnownIssuesRequest } from "../shared/knownIssues";
-import { LAUNCH_ART_CHANNEL, type LaunchArtRequest } from "../shared/launchArt";
+import { GPU_STATUS_CHANNEL, type GpuStatusRequest } from "../shared/gpuStatus";
 import { FONT_PACK_CHANNEL, type FontPackRequest } from "../shared/fontCatalog";
 import { DIRECTOR_AVATARS_CHANNEL, type DirectorAvatarsRequest } from "../shared/directorAvatars";
 import { PORTRAIT_COLLECTIONS_CHANNEL, type PortraitCollectionsRequest } from "../shared/portraitCollections";
 import { PORTRAIT_PACKS_CHANNEL, type PortraitPacksRequest } from "../shared/portraitPacks";
+import { UNINSTALL_CHANNEL, type UninstallRequest } from "../shared/uninstall";
 import {
   EVENT_CHANNEL,
   HOST_METHOD_NAMES,
@@ -90,6 +92,27 @@ const METHODS: InvokeMethod[] = [
   "storageCleanupExecute",
   "storageCleanupHistory",
   "storageCleanupRun",
+  "storageDefaultDirectories",
+  "setStorageDefaultDirectories",
+  "archiveLocation",
+  "setArchiveLocation",
+  "archivePreview",
+  "archiveStart",
+  "archiveJobs",
+  "archiveJob",
+  "workspaceMigrationPreview",
+  "workspaceMigrationStart",
+  "workspaceMigrationJob",
+  "workspaceMigrationCancel",
+  "storageTempRoot",
+  "storageTempRootRebind",
+  "storageTempRootResetSessions",
+  "storageDirectoryRoot",
+  "storageDirectoryRootRebind",
+  "archivedWorkspaces",
+  "archivedWorkspace",
+  "archivedWorkspaceScan",
+  "archivedWorkspaceCancelScan",
   "runtimePackages",
   "runtimePackageRun",
   "startRuntimePackageRun",
@@ -164,6 +187,8 @@ const METHODS: InvokeMethod[] = [
   "createHumanSession",
   "renameFormalAgent",
   "promoteQuickChat",
+  "worktrees",
+  "registerExternalWorktree",
   "formalNameHistory",
   "patchNewThreadDefaults",
   "services",
@@ -228,6 +253,7 @@ const METHODS: InvokeMethod[] = [
   "capabilities",
   "usage",
   "usagePrices",
+  "usagePricePeriods",
   "quotaHistory",
   "quotaAttribution",
   "putUsagePrices",
@@ -265,6 +291,7 @@ const METHODS: InvokeMethod[] = [
   "sessionAction",
   "reapproveSessionPaths",
   "openExternal",
+  "openServiceExternal",
   "pickFolder",
   "revealPath",
   "revertHistory",
@@ -276,11 +303,16 @@ const METHODS: InvokeMethod[] = [
   "operatorAction",
   "operatorRuntimeNotice",
   "projectMutation",
+  "projectDeletePreview",
+  "projectDeleteAction",
+  "projectDelete",
   "projectLifecycle",
   "projectBatchRunControl",
   "projectBatchControl",
   "projectBatchLease",
   "projectPresentation",
+  "memberScopes",
+  "memberScopeSet",
   "projectMemory",
   "projectMemoryFile",
   "projectMemoryWrite",
@@ -304,6 +336,8 @@ const METHODS: InvokeMethod[] = [
   "artifactStoreGet",
   "artifactStoreContent",
   "artifactStoreDiff",
+  "artifactStoreReaders",
+  "artifactStoreNotifyReaders",
   "artifactStoreResolve",
   "artifactStoreUsage",
   "artifactStorePublish",
@@ -376,6 +410,12 @@ const METHODS: InvokeMethod[] = [
   "componentAction",
   "componentConfigure",
   "componentIndexCheck",
+  "hostMaintenance",
+  "hostMaintenanceStart",
+  "hostMaintenanceCommand",
+  "hostMaintenanceGrant",
+  "runtimeSetup",
+  "runtimeSetupAction",
   "askCommand",
   "askDispose",
   "ownerDispositionSupport",
@@ -395,6 +435,23 @@ const METHODS: InvokeMethod[] = [
   "generateNciKey",
   "nciHelper",
   "saveNciHelper",
+  "agendaSettings",
+  "setAgendaSettings",
+  "agendas",
+  "agenda",
+  "agendaEvents",
+  "agendaAction",
+  "agendaLookup",
+  "chatBubbles",
+  "chatBubbleBytes",
+  "importChatBubble",
+  "pickChatBubbleFiles",
+  "importChatBubbleFile",
+  "deleteChatBubble",
+  "userAppearance",
+  "setUserAppearance",
+  "bubbleColors",
+  "setBubbleColors",
   "subAgentThread",
   "searchThread",
   "backgroundTerminals",
@@ -431,6 +488,8 @@ const METHODS: InvokeMethod[] = [
   "claudeCodeSources",
   "claudeRuntime",
   "repinClaudeRuntime",
+  "acpRuntime",
+  "repinAcpRuntime",
   "sessionSkills",
   "claudeModelStatus",
   "sessionSandboxExtras",
@@ -441,6 +500,8 @@ const METHODS: InvokeMethod[] = [
   "importClaudeSkills",
   "patchSettings",
   "patchProxySettings",
+  "projectWorkspaceRoot",
+  "setProjectWorkspaceRoot",
   "getSettings",
   "createPairingCode",
   "pairingInvites",
@@ -476,7 +537,7 @@ const METHODS: InvokeMethod[] = [
   "putProfileImage",
   "getProfile",
   "listProfiles",
-  "inputGet", "inputList", "inputHold", "inputRetry", "inputInterruptSend", "inputDismiss", "inputDispose", "inputLeaseRelease", "queueMerge",
+  "inputGet", "inputList", "inputHold", "inputSkipWait", "inputRetry", "inputInterruptSend", "inputDismiss", "inputDispose", "inputLeaseRelease", "queueMerge",
   "queueList",
   "queueUpdate",
   "queueRemove",
@@ -507,6 +568,8 @@ const METHODS: InvokeMethod[] = [
   "ownerNotifyAction",
   "safetyCheckDecide",
   "patchOwnerNotify",
+  "ownerNotifyAgent",
+  "patchOwnerNotifyAgent",
   "notificationLevels",
   "patchNotificationLevels",
   "evaluateNotification",
@@ -631,7 +694,7 @@ const bridge: PreloadBridge = {
     devtools: () => invoke(DEBUG_CHANNEL, { op: "devtools" } satisfies DebugRequest),
     report: entries => invoke(DEBUG_CHANNEL, { op: "report", entries } satisfies DebugRequest),
   },
-  browser: browserBridge({ invoke: (channel, request, binding) => invoke(channel, request, binding), binding: hostId => deliveringHosts ? null : bindings.get(hostId) ?? null, subscribe: listener => bridge.on("browserEvent", listener), subscribeIdentities: listener => bridge.on("browserIdentityEvent", listener) }),
+  browser: browserBridge({ invoke: (channel, request, binding) => invoke(channel, request, binding), invokeNative: request => invoke(BROWSER_NATIVE_CHANNEL, request), binding: hostId => deliveringHosts ? null : bindings.get(hostId) ?? null, subscribe: listener => bridge.on("browserEvent", listener), subscribeIdentities: listener => bridge.on("browserIdentityEvent", listener) }),
   api,
   apiFor,
   frames: {
@@ -688,10 +751,10 @@ const bridge: PreloadBridge = {
   knownIssues: {
     get: (refresh) => invoke(KNOWN_ISSUES_CHANNEL, { op: "get", refresh: refresh === true } satisfies KnownIssuesRequest),
   },
-  launchArt: {
-    state: () => invoke(LAUNCH_ART_CHANNEL, { op: "state" } satisfies LaunchArtRequest),
-    import: () => invoke(LAUNCH_ART_CHANNEL, { op: "import" } satisfies LaunchArtRequest),
-    clear: () => invoke(LAUNCH_ART_CHANNEL, { op: "clear" } satisfies LaunchArtRequest),
+  gpuStatus: {
+    get: () => invoke(GPU_STATUS_CHANNEL, { op: "get" } satisfies GpuStatusRequest),
+    claimNotice: () => invoke(GPU_STATUS_CHANNEL, { op: "claimNotice" } satisfies GpuStatusRequest),
+    onChange: (listener) => bridge.on("gpuStatus", listener),
   },
   fontPack: {
     state: () => invoke(FONT_PACK_CHANNEL, { op: "state" } satisfies FontPackRequest),
@@ -728,6 +791,7 @@ const bridge: PreloadBridge = {
     control: (action, deskId) => invoke(WINDOW_CHANNEL, "control", deskId === undefined ? action : { action, deskId }),
     desk: {
       ticket: (deskId) => invoke(WINDOW_CHANNEL, "desk", { op: "ticket", ...(deskId === undefined ? {} : { deskId }) }),
+      popoutTicket: () => invoke(WINDOW_CHANNEL, "desk", { op: "popoutTicket" }),
       focus: (deskId) => invoke(WINDOW_CHANNEL, "desk", { op: "focus", deskId }),
       close: (deskId) => invoke(WINDOW_CHANNEL, "desk", { op: "close", deskId }),
     },
@@ -740,10 +804,24 @@ const bridge: PreloadBridge = {
   },
   shell: {
     remoteCopies: (request) => shellInvoke({ op: "remoteCopies", request }),
+    // Never `addPaths` from the page: a path reaches main only from a File the owner dropped / pasted (addFiles).
+    fileUploads: (request) => {
+      if (!request || typeof request !== "object" || (request as { kind?: unknown }).kind === "addPaths") return Promise.reject(new Error("invalid file upload request"));
+      return shellInvoke({ op: "fileUploads", request });
+    },
+    addFiles: (hostId, sessionId, files) => {
+      const paths = (Array.isArray(files) ? files : []).slice(0, 64).flatMap((file) => {
+        try { const p = file instanceof File ? webUtils.getPathForFile(file) : ""; return p ? [p] : []; } catch { return []; }
+      });
+      return shellInvoke({ op: "fileUploads", request: { kind: "addPaths", hostId, sessionId, paths } });
+    },
     filePathInfo: (hostId, path) => shellInvoke({ op: "filePathInfo", hostId, path }),
     filePath: (hostId, path, action) => shellInvoke({ op: "filePath", hostId, path, action }),
     state: () => shellInvoke({ op: "state" }),
+    keepAliveSignals: () => shellInvoke({ op: "keepAliveSignals" }),
     setCloseBehavior: (value) => shellInvoke({ op: "setCloseBehavior", value }),
+    loginItem: () => shellInvoke({ op: "loginItem" }),
+    setLoginItem: (enabled, startHidden) => shellInvoke({ op: "setLoginItem", enabled, startHidden }),
     setAppIcon: (id) => shellInvoke({ op: "setAppIcon", id }),
     setLocale: (value) => shellInvoke({ op: "setLocale", value }),
     setTerms: (value) => shellInvoke({ op: "setTerms", value }),
@@ -757,6 +835,10 @@ const bridge: PreloadBridge = {
     rendererReady: () => shellInvoke({ op: "rendererReady" }),
     setZoom: (factor) => shellInvoke({ op: "setZoom", factor }),
     setNotifyOff: (value) => shellInvoke({ op: "setNotifyOff", value }),
+    alertDisplays: () => shellInvoke({ op: "alertDisplays" }),
+    setAlertDisplay: (value) => shellInvoke({ op: "setAlertDisplay", value }),
+    popoutDisplays: () => shellInvoke({ op: "popoutDisplays" }),
+    setPopoutDisplay: (value) => shellInvoke({ op: "setPopoutDisplay", value }),
     notify: (notification) => shellInvoke({ op: "notify", notification }),
     eventAlert: (alert) => shellInvoke({ op: "eventAlert", alert }),
     retractAlerts: (retract) => shellInvoke({ op: "retractAlerts", retract }),
@@ -776,6 +858,10 @@ const bridge: PreloadBridge = {
     apply: () => invoke(UPDATE_CHANNEL, { op: "apply" } satisfies UpdateRequest),
     setChannel: (channel: string) => invoke(UPDATE_CHANNEL, { op: "setChannel", channel } satisfies UpdateRequest),
     deleteOldReleases: () => invoke(UPDATE_CHANNEL, { op: "deleteOldReleases" } satisfies UpdateRequest),
+  },
+  uninstall: {
+    preview: () => invoke(UNINSTALL_CHANNEL, { op: "preview" } satisfies UninstallRequest),
+    execute: (selection) => invoke(UNINSTALL_CHANNEL, { op: "execute", selection } satisfies UninstallRequest),
   },
 };
 

@@ -7,7 +7,6 @@ import { Check, ChevronDown, ChevronRight, CircleDashed, Copy, LoaderCircle, Min
 import type { UpgradeRun } from "../../../../shared/backendUpgrade";
 import { Button, EmptyState, ErrorNote, IconButton, Loading, RefreshButton, Section } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
-import { confirmDialog } from "../../lib/contextMenu";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { formatAbsolute, formatWhen, useClock, useNow } from "../../lib/time";
 import { useTargetApi } from "../../lib/targetHost";
@@ -227,12 +226,9 @@ export function RunSection({ hostId, run, native = null, onHandled }: { hostId: 
       hint={t(runModeKeys(runRuntime(run, native)).mode)}
       actions={
         active && cancellable ? (
-          <Button
-            disabled={action.busy}
-            onClick={() => void confirmDialog(t("backend-upgrade.cancelConfirm"), true, { ok: t("backend-upgrade.cancelConfirmOk"), cancel: t("backend-upgrade.cancelConfirmBack") }).then((yes) => {
-              if (yes) void cancel();
-            })}
-          >
+          // owner 2026-12-05 (「二次确认太过分」): one click. Cancel exists only while nothing has changed yet (queued /
+          // waiting-idle / quiescing: cutex `Phase::cancellable`), and the same update can be started again.
+          <Button disabled={action.busy} onClick={() => void cancel()}>
             {t("backend-upgrade.cancel")}
           </Button>
         ) : run.phase === "needs-owner" && onHandled ? (

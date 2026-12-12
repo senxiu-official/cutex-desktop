@@ -61,7 +61,7 @@ export function StatusBar({ sessionId }: { sessionId: string }) {
     <div ref={ref} {...dataFlags(flags)} data-status-row="" className="group/status side-col side-col-composer relative flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-6">
       {/* Outside the start part, so it shares the first line however the start part wraps. */}
       <NeedsYouBell />
-      <div data-status-start="" className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+      <div data-status-start="" className="flex max-w-full flex-1 flex-wrap items-center gap-x-4 gap-y-1">
         {/* The open agent's notices waiting for the owner (等你回复 / 需要你): first, before the items. */}
         <PendingOwnerNotes sessionId={sessionId} hostId={hostId} />
         {side("start")}

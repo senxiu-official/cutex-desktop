@@ -3,6 +3,7 @@
 // with this machine, relay only there, a model unpriced on both), its own price table, no extra
 // directories, and a fresher gamma quota. `?usagenorate`: no exchange rates anywhere (the AUD host's
 // API value cannot be converted).
+import type { PricePeriods } from "../../../../shared/pricePeriods";
 import type { MockCore, ModuleMock } from "../../dev/mockTypes";
 import type { DesktopApi, QuotaGauge, UsageReport, UsagePrices } from "../../../../shared/ipc";
 import { USAGE_SOURCE_KIND_DEFAULTS, type UsageSource, type UsageSourceResult } from "../../../../shared/usageSources";
@@ -23,7 +24,7 @@ const NO_RATES = typeof location !== "undefined" && new URLSearchParams(location
 const pricing = (displayCurrency: string): UsageReport["pricing"] => ({ priceSource: "litellm", displayCurrency, exchangeRates: NO_RATES ? {} : { USD: 1, AUD: 1.52, CNY: 7.12 }, catalog: { source: "litellm", url: "https://example.invalid/prices.json", fetchedAt: "2026-10-14T21:00:00Z", checkedAt: "2026-10-15T03:00:00Z", lastError: null, modelCount: 2140 } });
 
 /** One agent of a mock ledger (`source`: an extra usage source's run). */
-type MockAgent = { agent: string; agentName: string; profile: string; model: string; project: string; projectName: string; source?: UsageSource };
+type MockAgent = { agent: string; agentName: string; profile: string; model: string; project: string; projectName: string; source?: UsageSource; billingMode?: "subscription" | "api" };
 
 // usage-external-sources: a Claude Code directory and ZCode (usage-source-zcode) already imported; ~/.codex offered for a new one.
 const HOME = "C:\\Users\\owner";
@@ -80,7 +81,22 @@ const WORKSTATION_AGENTS: MockAgent[] = [
 let remotePrices: UsagePrices = { currency: "AUD", models: { "gpt-5.5": { input: 1.9, cachedInput: 0.19, output: 15.2 } }, modelMap: {} };
 
 /** A synthetic ledger: agents across profiles, deterministic per day; `factor` scales the API value (currency). */
-async function ledger({ from, to, groupBy, source }: Parameters<DesktopApi["usage"]>[0], world: { agents: MockAgent[]; table: UsagePrices; currency: string; factor: number; since?: string }): Promise<UsageReport> {
+/**
+ * `?origcur` (美元 + 原币, owner 2026-12-11): DeepSeek models are priced in CNY (rate 7.20, today's), so rows priced
+ * only by them carry cutex's `originalCost`; mixed rows, USD rows and totals do not. Adds a DeepSeek agent with an
+ * unpriced model too (a CNY row with 「*」). The omega balance (mockBridge) says its currency and USD value.
+ */
+export const ORIGINAL_CURRENCY = typeof location !== "undefined" && new URLSearchParams(location.search).has("origcur");
+const CNY_RATE = 7.2;
+const cnyPriced = (model: string) => model.toLowerCase().startsWith("deepseek-");
+const ORIGINAL_AGENTS: MockAgent[] = ORIGINAL_CURRENCY
+  ? [
+      { agent: "dsk-mix", agentName: "DeepSeek-Mix", profile: "omega", model: "deepseek-v4-flash", project: "waveline", projectName: "waveline" },
+      { agent: "dsk-mix", agentName: "DeepSeek-Mix", profile: "omega", model: "deepseek-v4-preview", project: "waveline", projectName: "waveline" },
+    ]
+  : [];
+
+async function ledger({ from, to, groupBy, source }: Parameters<DesktopApi["usage"]>[0], world: { agents: MockAgent[]; table: UsagePrices; currency: string; factor: number; since?: string; /** cutex r331: billingMode, no estimatedCost on rows without any price */ r331?: boolean; /** an older cutex: 0 beside unpricedTokens */ zeroUnpriced?: boolean }): Promise<UsageReport> {
   // Synthetic ledger: a few agents across three profiles, deterministic per day.
   const days: string[] = [];
   for (let d = new Date(`${from}T00:00:00`); d <= new Date(`${to}T00:00:00`); d.setDate(d.getDate() + 1)) {
@@ -90,7 +106,7 @@ async function ledger({ from, to, groupBy, source }: Parameters<DesktopApi["usag
     const ext = a.source ?? null;
     return !source || (source === "cutex" ? !ext : source === "external" ? !!ext : ext?.id === source);
   });
-  const rows = new Map<string, { key: Record<string, string>; turns: number; requests: number; input: number; cachedInput: number; cacheWriteInput: number; output: number; reasoningOutput: number; total: number; estimatedCost: number; maxRequestInput: number; pricedAs?: string[] }>();
+  const rows = new Map<string, { key: Record<string, string>; turns: number; requests: number; input: number; cachedInput: number; cacheWriteInput: number; output: number; reasoningOutput: number; total: number; estimatedCost: number; maxRequestInput: number; pricedAs?: string[]; unpricedTokens?: number; billingMode?: string; cny?: number; notCny?: boolean }>();
   const unpriced = new Map<string, { provider: string | null; model: string; requests: number; tokens: number; pricedAs?: string }>();
   const allPricedAs = new Set<string>();
   days.forEach((day, di) => {
@@ -118,6 +134,7 @@ async function ledger({ from, to, groupBy, source }: Parameters<DesktopApi["usag
       const row = rows.get(id) ?? { key, turns: 0, requests: 0, input: 0, cachedInput: 0, cacheWriteInput: 0, output: 0, reasoningOutput: 0, total: 0, estimatedCost: 0, maxRequestInput: 0 };
       row.turns += seed;
       row.requests += steps;
+      if (world.r331 && a.billingMode) row.billingMode = !row.billingMode || row.billingMode === a.billingMode ? a.billingMode : "mixed";
       row.maxRequestInput = Math.max(row.maxRequestInput, heavy ? 362_000 : Math.round((input / steps) * 1.5));
       row.input += input;
       row.cachedInput += Math.round(input * 0.6);
@@ -129,8 +146,14 @@ async function ledger({ from, to, groupBy, source }: Parameters<DesktopApi["usag
         row.pricedAs = [...new Set([...(row.pricedAs ?? []), to])];
         allPricedAs.add(to);
       }
-      if (hasPrice(world.table, to ?? a.model)) row.estimatedCost += ((input * 0.3 + output * 1.2) / 1e6) * world.factor;
-      else {
+      if (hasPrice(world.table, to ?? a.model)) {
+        const usd = ((input * 0.3 + output * 1.2) / 1e6) * world.factor;
+        row.estimatedCost += usd;
+        if (ORIGINAL_CURRENCY && cnyPriced(to ?? a.model)) row.cny = (row.cny ?? 0) + (usd / world.factor) * CNY_RATE;
+        else row.notCny = true;
+      } else {
+        // As cutex: the row says how many of its tokens had no price (项目 › 概览 统计's 部分未定价).
+        row.unpricedTokens = (row.unpricedTokens ?? 0) + input + output;
         const u = unpriced.get(a.model) ?? { provider: null, model: a.model, requests: 0, tokens: 0, ...(to ? { pricedAs: to } : {}) };
         u.requests += seed * 4;
         u.tokens += input + output;
@@ -139,8 +162,16 @@ async function ledger({ from, to, groupBy, source }: Parameters<DesktopApi["usag
       rows.set(id, row);
     });
   });
-  const list = [...rows.values()];
-  const sum = (k: "turns" | "requests" | "input" | "cachedInput" | "cacheWriteInput" | "output" | "reasoningOutput" | "total" | "estimatedCost") => list.reduce((a, r) => a + r[k], 0);
+  // r331 omits the cost of a row without any price; an older cutex (zeroUnpriced) and this mock's default send 0.
+  const today = new Date();
+  const rateDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  for (const r of rows.values()) {
+    if (r.cny && !r.notCny) (r as typeof r & { originalCost?: unknown }).originalCost = { currency: "CNY", amount: r.cny, rate: CNY_RATE, rateDate, rateSource: "auto" };
+    delete r.cny;
+    delete r.notCny;
+  }
+  const list = [...rows.values()].map((r) => (world.r331 && r.estimatedCost === 0 && (r.unpricedTokens ?? 0) > 0 ? (({ estimatedCost: _, ...rest }) => rest)(r) as typeof r : r));
+  const sum = (k: "turns" | "requests" | "input" | "cachedInput" | "cacheWriteInput" | "output" | "reasoningOutput" | "total" | "estimatedCost") => list.reduce((a, r) => a + (r[k] ?? 0), 0);
   return {
     from, to, groupBy, currency: world.currency, pricing: pricing(world.currency), recordingSince: world.since ?? "2026-09-20T08:00:00Z", warnings: [],
     totals: { turns: sum("turns"), requests: sum("requests"), input: sum("input"), cachedInput: sum("cachedInput"), cacheWriteInput: 0, output: sum("output"), reasoningOutput: sum("reasoningOutput"), total: sum("total"), estimatedCost: sum("estimatedCost"), maxRequestInput: Math.max(0, ...list.map((r) => r.maxRequestInput)), apiEquivalentUsd: sum("estimatedCost") / world.factor, ...(allPricedAs.size ? { pricedAs: [...allPricedAs].sort() } : {}) },
@@ -171,9 +202,47 @@ const archivedAgents = (core: MockCore | undefined): MockAgent[] =>
     ? []
     : core.projectRecords().retired.map((s, i) => ({ agent: s.cutexSessionId, agentName: s.displayName, profile: s.profile ?? "omega", model: i % 4 === 1 ? "claude-opus-5-5" : "gpt-5.5", project: "", projectName: "" }));
 
+/**
+ * `?spendchip=sub|partial|none|old` (the conversation header's 花费, owner 2026-12-11): every live agent of the mock
+ * used this week. sub: a ChatGPT plan, priced (「API 等价」); partial: per-token, one model of two unpriced
+ * (「估算花费」 + *); none: per-token, nothing priced (tokens + *); old: an older cutex — no billingMode, 0 beside
+ * unpricedTokens (still tokens + *, 「按 API 价格估算」).
+ */
+const SPEND_CHIP = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("spendchip");
+const spendChipAgents = (core: MockCore | undefined): MockAgent[] => {
+  if (!SPEND_CHIP || !core?.projectRecords) return [];
+  const live = core.projectRecords().active;
+  const as = (model: string, billingMode: "subscription" | "api") => live.map((s): MockAgent => ({ agent: s.cutexSessionId, agentName: s.displayName, profile: s.profile ?? "omega", model, project: "", projectName: "", billingMode }));
+  if (SPEND_CHIP === "sub") return as("gpt-5.5", "subscription");
+  // ?spendchip=dsk (with ?origcur): DeepSeek priced in CNY, the tip adds the CNY amount.
+  if (SPEND_CHIP === "dsk") return as("deepseek-v4-flash", "api");
+  if (SPEND_CHIP === "dskpartial") return [...as("deepseek-v4-flash", "api"), ...as("kimi-k2.9-preview", "api")];
+  if (SPEND_CHIP === "partial") return [...as("deepseek-v4-flash", "api"), ...as("kimi-k2.9-preview", "api")];
+  return as("kimi-k2.9-preview", "api");
+};
+const spendChipWorld = SPEND_CHIP === "old" ? { zeroUnpriced: true } : SPEND_CHIP ? { r331: true } : {};
+
+/**
+ * `?pricewindow=offpeak|standard` (峰谷, cutex usage-price-periods): every profile / model is in DeepSeek's off-peak
+ * period (half price) until the next half hour after two hours, or in a standard period whose next off-peak starts
+ * at the next half hour after one hour.
+ */
+const PRICE_WINDOW = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("pricewindow");
+const halfHourAfter = (hours: number) => {
+  const d = new Date(Date.now() + hours * 3_600_000);
+  d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
+  return d.toISOString();
+};
+async function pricePeriods(): Promise<PricePeriods | null> {
+  if (PRICE_WINDOW === "offpeak") return { providers: [{ provider: "deepseek", period: "offpeak", discount: 0.5, until: halfHourAfter(2) }] };
+  if (PRICE_WINDOW === "standard") { const next = halfHourAfter(1); return { providers: [{ provider: "deepseek", period: "standard", discount: 1, until: next, nextOffpeakAt: next }] }; }
+  return { providers: [] };
+}
+
 export const mock: ModuleMock = {
   api: (core) => ({
-    usage: (query) => ledger(query, { agents: [...localAgents(), ...archivedAgents(core)], table: prices, currency: "USD", factor: 1 }),
+    usagePricePeriods: pricePeriods,
+    usage: (query) => ledger(query, { agents: [...localAgents(), ...archivedAgents(core), ...spendChipAgents(core), ...ORIGINAL_AGENTS], table: prices, currency: "USD", factor: 1, ...spendChipWorld }),
     async usagePrices() {
       return structuredClone(prices);
     },
@@ -244,5 +313,5 @@ export const mock: ModuleMock = {
       return structuredClone(REMOTE_QUOTA[profile] ?? []);
     },
   }),
-  features: { base: ["usage-ledger"], new: ["usage-external-sources", "usage-model-map", "usage-source-zcode"] },
+  features: { base: ["usage-ledger"], new: ["usage-external-sources", "usage-model-map", "usage-source-zcode", "usage-price-periods"] },
 };

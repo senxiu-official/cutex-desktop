@@ -1,10 +1,10 @@
 // Settings → a host → 配对设备 → 邀请他人: who, which projects, may they talk; the sentence of what that
 // gives; then the code. A new person's colour and alias are set later in their row (UserEditor).
 import { useMemo, useState } from "react";
-import { shownUserName, type UserGrant, type UserRecord } from "../../../../shared/users";
+import { shownUserName, USERS_P2_ACCESS_FEATURE, type UserGrant, type UserRecord } from "../../../../shared/users";
 import { useI18n } from "../../i18n";
 import { useSettingsCard } from "../../lib/settingsDrafts";
-import { useTargetApi, useTargetSidebar } from "../../lib/targetHost";
+import { useTargetApi, useTargetFeatures, useTargetSidebar } from "../../lib/targetHost";
 import { EMPTY_GRANT, grantChoices, grantSummary, refusalText, sortedUsers, toggleId, USER_NAME_MAX } from "../../lib/userGrants";
 import { Checklist } from "./Checklist";
 import { Button, ErrorNote, Select, SettingRow, SettingsGroup, TextInput, Toggle } from "./Form";
@@ -16,6 +16,8 @@ export function InvitePanel({ users, busy, onCode }: { users: readonly UserRecor
   const tt = (key: string, vars?: Record<string, string | number>) => t(key as never, vars);
   const api = useTargetApi();
   const sidebar = useTargetSidebar();
+  // users-p2-access: sending also covers images and delegation commands; the hint says so (bugs §10).
+  const p2 = useTargetFeatures().has(USERS_P2_ACCESS_FEATURE);
   const projects = useMemo(() => grantChoices(sidebar).projects, [sidebar]);
   const [who, setWho] = useState(NEW_PERSON);
   const [name, setName] = useState("");
@@ -65,7 +67,7 @@ export function InvitePanel({ users, busy, onCode }: { users: readonly UserRecor
               {projects.length ? <Checklist label={t("users.grant.projects")} choices={projects} chosen={grant.projects as string[]} onToggle={(id, on) => (card.changed(), setGrant((g) => ({ ...g, projects: toggleId(g.projects === "all" ? [] : g.projects, id, on) })))} /> : <p className="text-xs text-subtle">{t("users.grant.noProjects")}</p>}
             </div></SettingsGroup>
           )}
-          <SettingRow agents="access" source="host" label={t("users.invite.talk")} hint={t("users.invite.talkHint")}>
+          <SettingRow agents="access" source="host" label={t("users.invite.talk")} hint={t(p2 ? "users.grant.sendHintP2" : "users.grant.sendHint")}>
             <Toggle checked={grant.send} label={t("users.invite.talk")} onChange={(send) => setGrant((g) => ({ ...g, send }))} />
           </SettingRow>
         </>

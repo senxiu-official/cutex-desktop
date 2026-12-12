@@ -11,6 +11,7 @@
 import { Server } from "lucide-react";
 import { SERVICES_PERSIST_APPROVAL_FEATURE } from "../../../../shared/servicesSettings";
 import { pageTitle } from "../react";
+import { useServicesTitle } from "./title";
 import { defineModule } from "../slots";
 import { useProjectServicesSummary } from "./summary";
 import { startServiceReveals } from "./live";
@@ -22,6 +23,7 @@ import { lazyPage } from "../../lib/lazyPage";
 
 // Loaded on first open (lib/lazyPage).
 const ServicesPage = lazyPage(() => import("./ServicesPage").then((m) => m.ServicesPage));
+const ServicesManagePage = lazyPage(() => import("./ServicesPage").then((m) => m.ServicesManagePage));
 const ProjectServicesTab = lazyPage(() => import("./ServicesPage").then((m) => m.ProjectServicesTab));
 const PersistApprovalSection = lazyPage(() => import("./PersistApprovalSection").then((m) => m.PersistApprovalSection));
 
@@ -31,8 +33,13 @@ export default defineModule({
   descriptionKey: "services.description",
   requires: { capabilities: ["services"] },
   contributes: {
-    "nav.primary": [{ id: "services.nav", order: 400, icon: Server, titleKey: "services.nav", target: { page: "services.page" } }],
-    "main.page": [{ id: "services.page", Page: ServicesPage, useTitle: pageTitle("services.nav") }],
+    // 管理服务 is under 服务: the entry stays lit there and its Shelf tab borrows the icon (its title is its own, useTitle).
+    "nav.primary": [{ id: "services.nav", order: 400, icon: Server, titleKey: "services.nav", target: { page: "services.page" }, activePages: ["services.manage"] }],
+    // 服务 = the entry (置顶, 最近用过, search); 管理服务 = the management view (owner 2026-12-06, SPLIT).
+    "main.page": [
+      { id: "services.page", Page: ServicesPage, useTitle: useServicesTitle },
+      { id: "services.manage", Page: ServicesManagePage, useTitle: pageTitle("services.manage.title") },
+    ],
     "conversation.overlay": [{ id: "services.revealCards", order: 310, Overlay: ServiceToasts }],
     "project.tab": [{ id: "services.projectTab", tab: "services", order: 320, titleKey: "services.tab", Body: ProjectServicesTab, useSummary: useProjectServicesSummary }],
     "settings.section": [

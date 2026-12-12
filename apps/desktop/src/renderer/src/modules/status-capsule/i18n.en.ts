@@ -4,7 +4,7 @@ import type { zhCN } from "./i18n";
 
 export const en: Record<keyof typeof zhCN, string> = {
   "status-capsule.moduleTitle": "Status capsule",
-  "status-capsule.description": "The floating status capsule over the conversation, optional. While it is off, items placed in the capsule show in the status row; its position, size and each item's choice are kept",
+  "status-capsule.description": "Shows a floating status capsule above the conversation. When disabled, its items appear in the status row. Position, size, and content settings are retained.",
   "status-capsule.title": "Status capsule",
   "status-capsule.collapse": "Collapse to capsule",
   "status-capsule.expand": "Expand the status panel",
@@ -21,7 +21,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "status-capsule.always": "Always show the capsule",
   "status-capsule.always.hint": "Also when nothing is running",
   "status-capsule.corner": "Position",
-  "status-capsule.corner.hint": "Collapsed and open stay in this corner; the panel grows away from it. Also in the panel’s … menu",
+  "status-capsule.corner.hint": "The capsule stays in the selected corner when collapsed or expanded and expands away from that corner. You can also change this in the panel’s “…” menu",
   "status-capsule.corner.topLeft": "Top left",
   "status-capsule.corner.topRight": "Top right",
   "status-capsule.corner.bottomLeft": "Bottom left",

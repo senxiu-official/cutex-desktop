@@ -2,11 +2,14 @@
 // with #tag · title, requester → target, model and status, then the timeline card's body
 // (DelegationDetailBody: brief, progress, questions, result, actions, ⋯ with 跳到委托卡片). The record
 // comes from the host-keyed store (live); one the store has not loaded comes from the detail.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowLeftRight, ArrowRight, LoaderCircle } from "lucide-react";
 import type { AskAttemptView, AskDetail, AskSummary } from "../../../../shared/ipc";
 import { DelegationDetailBody } from "../../components/DelegationCard";
-import { DelegationHops, DelegationStatusMark, DelegationTag } from "../../components/DelegationParts";
+import { DelegationHops, DelegationTag } from "../../components/DelegationParts";
+import { DelegationStatusMarkFor } from "../../components/DelegationStatusMarkFor";
+import { DelegationWaitingOn } from "../../components/DelegationWaitingOn";
+import { childWaitOfDetail } from "../../lib/childWait";
 import { EndingBy, mayHaveEnding, useDelegationEnding } from "../../components/DelegationEnding";
 import { Who } from "../../components/Parties";
 import { PeerParty } from "../../components/PeerParty";
@@ -26,6 +29,7 @@ import { featuresOf, useApp } from "../../store";
 import type { SideBodyProps, SideTabInfo, SideTabProps } from "../slots";
 import { detailTabTitle, summaryFromDetail, type DetailState } from "./detail";
 import { services } from "../app";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 /** 「委托 #3 · title」 (the store's title once known, else the one it was opened with). */
 export function useDetailTab({ instance, hostId }: SideTabProps<DetailState>): SideTabInfo {
@@ -33,7 +37,7 @@ export function useDetailTab({ instance, hostId }: SideTabProps<DetailState>): S
   const { askId } = instance.state;
   const record = useDelegation(hostId ?? "", askId);
   const title = record?.title ?? instance.state.title ?? null;
-  return { title: detailTabTitle(t("delegation.label"), taskTag(askId).label, title), tooltip: title ? `${title}\n${askId}` : askId };
+  return { title: detailTabTitle(t("delegation.label"), taskTag(askId).label, title), tooltip: title ? `${title}\n${delegationDisplayId(askId)}` : delegationDisplayId(askId) };
 }
 
 /** The detail of `askId` on `hostId`: the store's when loaded (refreshed with the record), else fetched here. */
@@ -69,8 +73,11 @@ export function DetailBody({ instance, hostId, close }: SideBodyProps<DetailStat
   </div>;
 }
 
-/** One delegation's detail (header + body): the side detail's content, also the project page's 委托 tab (modules/projects/pages). */
-export function DelegationDetail({ hostId, askId }: { hostId: string; askId: string }) {
+/**
+ * One delegation's detail (header + body): the side detail's content, also the project page's 委托 tab (modules/projects/pages).
+ * `onOpenDelegation`: how a child delegation it waits on opens (default: its own side detail).
+ */
+export function DelegationDetail({ hostId, askId, onOpenDelegation }: { hostId: string; askId: string; onOpenDelegation?: (askId: string) => void }) {
   const { t, locale } = useI18n();
   const record = useDelegation(hostId, askId);
   const detail = useAskDetail(hostId, askId, record?.revision ?? null);
@@ -81,6 +88,9 @@ export function DelegationDetail({ hostId, askId }: { hostId: string; askId: str
   const profile = useAgentProfile(d?.target || null);
   const modelName = useModelName();
   const status = d ? delegationStatus(d, ctxOf(d)) : null;
+  // A yielded wait for child delegations (lib/childWait): which ones, from the full record; only while the row still waits.
+  const waitsOnChildren = !!d && openContinuationWait(d)?.kind === "children";
+  const childWait = useMemo(() => (waitsOnChildren ? childWaitOfDetail(detail) : null), [waitsOnChildren, detail]);
   const running = status?.key === "running" || status?.key === "question";
   const now = useNow(running);
   // A next step opened this detail (lib/activityOpen, r295 Z3): scroll to its part once the record is here.
@@ -131,7 +141,7 @@ export function DelegationDetail({ hostId, askId }: { hostId: string; askId: str
         <div className="flex items-start gap-1.5 text-sm">
           <ArrowLeftRight size={14} className="mt-0.5 shrink-0 text-accent" />
           <DelegationTag askId={askId} />
-          <span className="min-w-0 flex-1 font-medium">{d.title || askId}</span>
+          <span className="min-w-0 flex-1 font-medium">{d.title || delegationDisplayId(askId)}</span>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
           {from}
@@ -143,9 +153,10 @@ export function DelegationDetail({ hostId, askId }: { hostId: string; askId: str
             </span>
           )}
           <DelegationHops hops={d.hops} />
-          <DelegationStatusMark status={status} name={targetName} trailing={took !== null ? formatSpan(took) : null} error={d.attempt?.lastError ?? d.remote?.lastError} className="ml-auto min-w-0 max-w-full" />
+          <DelegationStatusMarkFor status={status} name={targetName} trailing={took !== null ? formatSpan(took) : null} error={d.attempt?.lastError ?? d.remote?.lastError} ask={{ hostId, askId }} className="ml-auto min-w-0 max-w-full" />
           {mayHaveEnding(d) && <DetailEndingBy d={d} host={hostId} targetName={targetName} />}
         </div>
+        {childWait && <DelegationWaitingOn hostId={hostId} wait={childWait} onOpen={onOpenDelegation} className="mt-1.5" />}
         <div className="mt-0.5 text-caption/[inherit] text-subtle">
           {Number.isFinite(created) && <span title={formatAbsolute(created)}>{t("delegations.detail.created", { when: formatWhen(created, Date.now(), locale) })}</span>}
           {d.attempts > 0 && <span> · {t("delegations.detail.attempts", { n: d.attempts })}</span>}

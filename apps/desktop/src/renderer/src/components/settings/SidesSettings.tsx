@@ -15,7 +15,6 @@ import { useSide } from "../../lib/sideLayoutStore";
 import { setSingleShelfNow } from "../../lib/shelves";
 import { resetSideLayout, restoreKindDefaultNow } from "../../lib/sideMenus";
 import { clampDockPref, DOCK_WIDTH_DEFAULT, DOCK_WIDTH_RANGE } from "../../lib/gutterDock";
-import { clampSetting, KEEP_HIDDEN_DEFAULT, KEEP_HIDDEN_RANGE, KEEP_MOUNTED_DEFAULT, KEEP_MOUNTED_RANGE } from "../../lib/sideKeep";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { AppearanceNumberRow } from "./AppearanceRows";
 import { FIELD_W } from "../../lib/fieldWidths";
@@ -119,8 +118,6 @@ export function SidesDefaultsSubPage() {
 export function SidesPage() {
   const { t } = useI18n();
   const ui = useUiPrefs();
-  const keepHidden = clampSetting(ui.sideKeepHidden, KEEP_HIDDEN_RANGE, KEEP_HIDDEN_DEFAULT);
-  const keepMounted = clampSetting(ui.sideKeepMounted, KEEP_MOUNTED_RANGE, KEEP_MOUNTED_DEFAULT);
   const singleShelf = useSide((s) => s.layout.singleShelf === true);
   return (
     <>
@@ -144,12 +141,7 @@ export function SidesPage() {
         <SettingRow agents="none" source="local" label={t("shell.sides.restore")} hint={t("shell.sides.restoreHint")}>
           <Toggle checked={ui.sideRestore} onChange={(v) => setUiPref("sideRestore", v)} />
         </SettingRow>
-        <SettingRow agents="none" source="local" label={t("shell.sides.keepHidden")} hint={t("shell.sides.keepHiddenHint")} reset={<ResetButton disabled={keepHidden === KEEP_HIDDEN_DEFAULT} onClick={() => setUiPref("sideKeepHidden", KEEP_HIDDEN_DEFAULT)} />}>
-          <NumberField slider value={keepHidden} range={KEEP_HIDDEN_RANGE} unit={t("shell.sides.tabs")} onCommit={(v) => v !== null && setUiPref("sideKeepHidden", v)} />
-        </SettingRow>
-        <SettingRow agents="none" source="local" label={t("shell.sides.keepMounted")} hint={t("shell.sides.keepMountedHint")} reset={<ResetButton disabled={keepMounted === KEEP_MOUNTED_DEFAULT} onClick={() => setUiPref("sideKeepMounted", KEEP_MOUNTED_DEFAULT)} />}>
-          <NumberField slider value={keepMounted} range={KEEP_MOUNTED_RANGE} unit={t("shell.sides.tabs")} onCommit={(v) => v !== null && setUiPref("sideKeepMounted", v)} />
-        </SettingRow>
+        {/* 隐藏时保持加载 / 持续保持加载的标签上限 moved to 通用 → 性能 → 后台页面保留 (owner 2026-12-06, ./KeepAliveSettings). */}
         <SettingRow agents="none" source="local" label={t("shell.sides.reset")} hint={t("shell.sides.resetHint")}>
           <Button onClick={resetSideLayout}>{t("shell.sides.resetButton")}</Button>
         </SettingRow>

@@ -17,9 +17,13 @@ import { useConvFeatures, useConvHost, useConvScope, useConvSession, useConvSide
 import { creatorPathsBlock, REAPPROVE_PATHS_FEATURE } from "../../../shared/creatorPaths";
 import { CreatorPathsNote } from "./CreatorPathsNote";
 import { PinnedModelNote } from "./PinnedModelNote";
+import { CatalogRestartNote } from "./CatalogRestartNote";
+import { catalogRestartRequired } from "../lib/modelCatalogRestart";
 import { ClaudeDiagnosticsNote } from "./ClaudeDiagnosticsNote";
 import { isRuntimeUnreachable } from "../../../shared/runtimeUnreachable";
 import { pinnedModelBlock } from "../../../shared/pinnedModel";
+import { directoryRootBlock, directoryRowAnchor } from "../../../shared/directoryRootBlock";
+import { setSettingsHost } from "../lib/settingsHost";
 import { Composer } from "./Composer";
 import { InteractionDock } from "./InteractionDock";
 import { StatusBar } from "./StatusBar";
@@ -47,6 +51,9 @@ import { GutterHost } from "./gutter/GutterHost";
 import { ReturnChip } from "./gutter/ReturnChip";
 import { subscribeBeforeFontChange, subscribeFontChanges } from "../lib/appearance";
 import { captureFontScrollAnchor } from "../lib/fontScrollAnchor";
+import { captureScreen, lastScreenOf, rememberScreen } from "../lib/lastScreen";
+import { belowBand, belowBandOf, openingRoom, rememberBelowBand } from "../lib/belowRoom";
+import { viewKey } from "../lib/viewKey";
 import { anchorRows, keepRowsUp as keepRows, onFollowAfterSend, pendingFollowKey, scrollFollow, turnFollowKey, watchScrollIntent, type RowsAnchor, type ScrollIntentWatch } from "../lib/stickToBottom";
 import { useTimelineShapeRev } from "../lib/timelineShape";
 import { dismissImageHistoryHint, imageHeavyHistory } from "../lib/imageHistoryHint";
@@ -291,6 +298,20 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
       },
     });
   }, [selectedId, paneFocused]);
+  // The screen a conversation is left on (lib/lastScreen): noted in the render that switches away, while its rows are
+  // still the DOM and laid out (no forced layout); switching back opens with those turns, where they were.
+  const shownScreen = useRef<{ session: string | null; host: string }>({ session: null, host: hostId });
+  if (shownScreen.current.session !== selectedId || shownScreen.current.host !== hostId) {
+    const left = shownScreen.current;
+    if (left.session && scroller.current && content.current) {
+      const screen = captureScreen(scroller.current, content.current, stick.current);
+      if (screen) rememberScreen(viewKey(left.host, left.session), screen);
+      // The band under the history as it was left (lib/belowRoom), read with the screen (same clean layout).
+      const pane = scroller.current.closest("main");
+      if (pane) rememberBelowBand(viewKey(left.host, left.session), belowBand(scroller.current, pane));
+    }
+    shownScreen.current = { session: selectedId, host: hostId };
+  }
   useLayoutEffect(() => {
     stick.current = true;
     setAtBottom(true);
@@ -299,6 +320,27 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
     anchor.current = null;
     // Folded / unfolded-by-hand messages go back to the settings' defaults on switching agents.
     resetFolds();
+    // Left while reading higher up: back to that row, at the same height (its turns were drawn first, Timeline).
+    const screen = selectedId ? lastScreenOf(viewKey(hostId, selectedId)) : null;
+    const el = scroller.current, col = content.current;
+    // Following the bottom: open with the band under the history as tall as it was left (lib/belowRoom). What lands there
+    // later (「接下来」, a dock card) fills that room instead of pushing every row on screen up.
+    const pane = el?.closest("main");
+    if (selectedId && el && col && pane && (!screen || screen.atBottom)) {
+      const room = openingRoom(belowBandOf(viewKey(hostId, selectedId)), belowBand(el, pane), el.clientHeight);
+      if (room) {
+        // The anchor stays unset: the first observer pass takes it, after this frame's own settling (folds, widths).
+        setRoom(room);
+        el.scrollTo({ top: el.scrollHeight });
+      }
+    }
+    if (!screen || screen.atBottom || !screen.anchorTurnId || !el || !col) return;
+    const row = [...col.querySelectorAll<HTMLElement>("[data-turn-id]")].find((r) => r.dataset.turnId === screen.anchorTurnId);
+    if (!row) return;
+    stick.current = false;
+    setAtBottom(false);
+    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top + screen.offset;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
   // History pages and a wider render window put older turns above what the owner is reading (owner 2026-11-29): the
   // row being read stays exactly where it is on screen (lib/readingAnchor). A host page: noted here, in the render
@@ -498,10 +540,12 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
   const pathsChanged = !archived && runtimeStatus !== "online" && !!view?.startError && creatorPathsBlock(view.startError) !== null;
   // An old agent whose saved model / effort is no longer offered: its own line with 更换模型 (components/PinnedModelNote).
   const pinnedModel = !archived && !pathsChanged && runtimeStatus !== "online" && view?.startError ? pinnedModelBlock(view.startError) : null;
+  // A default directory the agent is bound to is unavailable: the line links to its recovery in Settings → 存储.
+  const directoryBlock = !archived && runtimeStatus !== "online" && view?.startError ? directoryRootBlock(view.startError) : null;
   const runtimeNote = archived
     ? null
     : view?.startError
-      ? { tone: "text-danger", text: t(view.startErrorQueueIds?.length || view.queue.length ? "conversation.startFailed" : "conversation.runtimeStartFailed", { error: isRuntimeUnreachable(view.startError) ? t("runtime.unreachable") : view.startError }) }
+      ? { tone: "text-danger", text: t(view.startErrorQueueIds?.length || view.queue.length ? "conversation.startFailed" : "conversation.runtimeStartFailed", { error: isRuntimeUnreachable(view.startError) ? t("runtime.unreachable") : directoryBlock ? t("conversation.directoryBlocked", { code: directoryBlock.code }) : view.startError }) }
       : startSince !== null && runtimeStatus !== "online"
         ? { tone: "text-accent", text: startSlow ? t("conversation.startingSlow") : t(view?.queue.length ? "conversation.startingQueued" : "conversation.starting") }
       : runtimeStatus === "starting"
@@ -589,6 +633,7 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
           takeFocus={paneFocused}
           runtime={agentRuntime}
           onReply={(request, reply) => void respond(request.id, reply, selectedId, hostId)}
+          readOnly={view.resyncing}
         />
       )}
       {/* Archived: read-only; restoring brings the composer back. */}
@@ -597,6 +642,8 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
       {/* Kept mounted (draft survives) but hidden while an interaction blocks — ZCode pattern. */}
       {/* A flex column that may shrink (min-h-0): in a short pane 「接下来」 scrolls inside itself instead of being cut (QueuePanel). */}
       <div data-composer-block className={!composerShown ? "hidden" : "flex min-h-0 flex-col"}>
+        {/* r331: the Profile's model catalog changed since this runtime started (components/CatalogRestartNote). */}
+        {access.isOwner && !archived && session && catalogRestartRequired(session) && <CatalogRestartNote key={`${hostId}/${selectedId}/${session.runtime.runtimeGeneration}`} hostId={hostId} session={session} />}
         {pathsChanged ? (
           <CreatorPathsNote key={`${hostId}/${selectedId}`} sessionId={selectedId} hostId={hostId} canReapprove={access.isOwner && features.has(REAPPROVE_PATHS_FEATURE)} />
         ) : pinnedModel ? (
@@ -605,6 +652,11 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
         ) : runtimeNote && (
           <p className={`side-col px-6 pb-1 text-xs ${runtimeNote.tone}`}>
             {runtimeNote.text}
+            {directoryBlock && access.isOwner && (
+              <button data-testid="start-error-directory-recover" onClick={() => { setSettingsHost(hostId); useApp.getState().openSettings("storage", { anchor: directoryRowAnchor(directoryBlock.kind) }); }} className="ml-2 text-accent hover:underline">
+                {t("conversation.directoryRecover")}
+              </button>
+            )}
             {access.isOwner && runtimeStatus && runtimeStatus !== "online" && runtimeStatus !== "starting" && startSince === null && (
               <button onClick={() => void sessionAction(selectedId, "cutex/runtime/online", { openVisibleTerminal: false }, hostId).catch(() => {})} className="ml-2 text-accent hover:underline">
                 {t("menu.start")}

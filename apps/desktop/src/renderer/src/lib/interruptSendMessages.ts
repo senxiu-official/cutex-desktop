@@ -14,6 +14,7 @@ export const zhCN = {
   "interruptBatch.recoveryRequired": "对方需先恢复，这批未发送",
   "interruptBatch.hookBlocked": "被对方的钩子拦截，这批未发送",
   "interruptBatch.notSentOther": "这批未发送：{reason}",
+  "interruptBatch.heldOther": "这批暂缓发送",
   "interruptBatch.retryBlocked": "可能已接收，不能重新发送，只能放弃",
   "interruptBatch.retryTip": "确定未发送过，用原消息重新发送一次",
   "interruptSend.tooMany": "未读插话太多（超过 {max} 条），没有中断",
@@ -32,26 +33,8 @@ export const en: Record<keyof typeof zhCN, string> = {
   "interruptBatch.recoveryRequired": "The {{agent}} needs recovery first; the batch wasn't sent",
   "interruptBatch.hookBlocked": "Stopped by the {{agent}}'s hook; the batch wasn't sent",
   "interruptBatch.notSentOther": "The batch wasn't sent: {reason}",
+  "interruptBatch.heldOther": "The batch is held",
   "interruptBatch.retryBlocked": "May already be taken; can't resend, only dismiss",
   "interruptBatch.retryTip": "Definitely not sent; sends the original once",
   "interruptSend.tooMany": "Too many unread steers (over {max}); nothing was interrupted",
-};
-
-// zh-Hant-CN: OpenCC s2t of zhCN (mainland terms kept).
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "interruptSend.oneTip": "中斷當前回合，馬上發這條",
-  "interruptSend.manyTip": "中斷當前回合，馬上發這 {n} 條插話",
-  "interruptSend.manyUnsupported": "對方運行時還不能一次發多條插話，沒有中斷",
-  "interruptSend.oneAtATime": "這臺主機一次只能打斷並發送一條插話，請在行上選",
-  "interruptSend.notSubmitted": "這批未發送，原因見各行",
-  "interruptBatch.waitBusy": "這批等對方空下來後一起發",
-  "interruptBatch.waitPlan": "這批等對方退出計劃模式後一起發",
-  "interruptBatch.groupIncomplete": "同批有消息已不在，其餘未發送，可逐條重新發送",
-  "interruptBatch.historyUnavailable": "讀不到對方歷史，這批未發送",
-  "interruptBatch.recoveryRequired": "對方需先恢復，這批未發送",
-  "interruptBatch.hookBlocked": "被對方的鉤子攔截，這批未發送",
-  "interruptBatch.notSentOther": "這批未發送：{reason}",
-  "interruptBatch.retryBlocked": "可能已接收，不能重新發送，只能放棄",
-  "interruptBatch.retryTip": "確定未發送過，用原消息重新發送一次",
-  "interruptSend.tooMany": "未讀插話太多（超過 {max} 條），沒有中斷",
 };

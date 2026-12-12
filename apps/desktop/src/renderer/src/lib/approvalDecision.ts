@@ -12,8 +12,8 @@ import { APPROVAL_DECIDED_BY_FEATURE, APPROVALS_FEATURE, approvalDecisionTrace, 
 import { useHostAccess } from "./hostAccess";
 import { hostApi } from "./hostLists";
 import { hostData } from "./hostScope";
-export async function decideRoutingReviewOn(host: string, record: import("../../../shared/delegationUpgradePreview").UpgradeApprovalRead, decision: ApprovalDecision): Promise<void> {
-  return (await import("./routingReviews")).decideRoutingReviewOn(host, record, decision);
+export async function decideRoutingReviewOn(host: string, record: import("../../../shared/delegationUpgradePreview").UpgradeApprovalRead, decision: ApprovalDecision, agenda?: { agenda: string; expectedBindingRevision?: number }): Promise<unknown> {
+  return (await import("./routingReviews")).decideRoutingReviewOn(host, record, decision, agenda);
 }
 
 /**

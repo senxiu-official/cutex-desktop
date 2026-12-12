@@ -1,7 +1,8 @@
 // The 花名册's sticky headers (lib/rosterStick; owner 2026-11-18 「我始终能看见所有分区标题」). The real 文件夹 / 系统行
 // headers of groups above the view stack at the top edge, those below at the bottom edge, moved by scroll-linked
-// animations (a ScrollTimeline of the list, run by the compositor: no script per scroll). The plan is redone only
-// when the list's size or contents change. A click on a header while it sits in a stack brings its group into view
+// animations run by the compositor (no script per scroll; lib/scrollSlides: progress in scroll px, so a list changing
+// height does not move them, and a new plan changes their keyframes in place). The plan is redone only when the
+// list's size or contents change. A click on a header while it sits in a stack brings its group into view
 // (opening it if folded, through its own toggle) instead of folding it. Groups left out for space (small windows
 // only) are behind one 「+N」 row with a menu of them. Without ScrollTimeline (older engine) the headers fall back to
 // plain CSS sticky at the top (styles.css; nav[data-stick-js] marks the animated mode).
@@ -10,7 +11,8 @@ import { MoreHorizontal } from "lucide-react";
 import { useI18n } from "../i18n";
 import { openMenuAbove } from "../lib/contextMenu";
 import { ownerWindowOf, resizeObserverFor } from "../lib/ownerWindow";
-import { coverKeys, edgeKeys, lineKeys, hiddenOverflow, moreBottom, moreKeys, nestStickTops, planStack, spanStickHeaders, stuckAt, type EdgeHeader } from "../lib/rosterStick";
+import { ScrollSlides, slideFrame, type SlideOn } from "../lib/scrollSlides";
+import { bottomKeys, coverKeys, lineKeys, stickReach, hiddenOverflow, moreBottom, moreKeys, nestStickTops, planStack, spanStickHeaders, stuckAt, type EdgeHeader } from "../lib/rosterStick";
 
 /** The height of the 「+N」 row (a header row's height). */
 const MORE_HEIGHT = 28;
@@ -21,6 +23,53 @@ type TimelineCtor = new (options: { source: Element; axis: "block" }) => Animati
 const groupsOf = (nav: HTMLElement) => [...nav.querySelectorAll<HTMLElement>(":scope > section[data-stick-group]")];
 const headerOf = (section: HTMLElement) => section.querySelector<HTMLElement>(":scope > [data-stick]");
 const toggleOf = (section: HTMLElement) => headerOf(section)?.querySelector<HTMLElement>("button[aria-expanded]") ?? null;
+
+/**
+ * An element's top in the list's content (scroll 0), as laid out — fractional, never rounded: a stuck title sits at
+ * its slot only when its shift is computed from its real place (rounded, it was off by the place's fraction, which
+ * changed whenever a row above it changed height).
+ */
+function exactTop(el: HTMLElement, nav: HTMLElement, box: DOMRect): number {
+  return el.getBoundingClientRect().top - box.top + nav.scrollTop - nav.clientTop;
+}
+
+/**
+ * Dev only, `?rosterTrace` (owner 2026-12-10 jitter: what changes the 花名册 while you hover Settings or type): once a
+ * second, how many changes the list saw (by kind and element), whether its height changed, and each re-plan.
+ */
+function rosterTrace(win: Window, holder: HTMLElement): { plan(maxScroll: number, tops: number[]): void; stop(): void } | null {
+  if (!new URLSearchParams(win.location.search).has("rosterTrace")) return null;
+  const counts = new Map<string, number>();
+  let height = -1;
+  const what = (n: Node) => (n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest<HTMLElement>("[data-session-id], [data-stick], section[data-stick-group]");
+  const observer = new (win as Window & typeof globalThis).MutationObserver((records) => {
+    for (const r of records) {
+      const at = what(r.target);
+      const key = `${r.type}${r.attributeName ? `:${r.attributeName}` : ""} @ ${at?.dataset.sessionId ?? at?.dataset.stickGroup ?? at?.dataset.stick ?? "list"}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  });
+  observer.observe(holder, { subtree: true, childList: true, attributes: true, characterData: true });
+  const timer = win.setInterval(() => {
+    const nav = holder.querySelector<HTMLElement>('nav[data-sidebar-roster="roster"]');
+    const now = nav?.scrollHeight ?? 0;
+    if (counts.size || now !== height) console.debug("[rosterTrace]", { height: now, heightChanged: height >= 0 && now !== height, changes: Object.fromEntries(counts) });
+    height = now;
+    counts.clear();
+  }, 1000);
+  return {
+    plan: (maxScroll, tops) => console.debug("[rosterTrace] plan", { maxScroll, tops: tops.map((t) => Math.round(t * 100) / 100) }),
+    stop: () => {
+      observer.disconnect();
+      win.clearInterval(timer);
+    },
+  };
+}
+
+/** Sets a custom property only when it changes (no style invalidation for an unchanged plan). */
+function setStyle(el: HTMLElement, name: string, value: string): void {
+  if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
+}
 
 /** Scroll so the group starts right under the top stack (`above`: the stack's height above its header). */
 function scrollToGroup(nav: HTMLElement, section: HTMLElement, above: number): void {
@@ -46,9 +95,11 @@ export function RosterStick() {
     if (!holder) return;
     const win = ownerWindowOf(holder);
     const Timeline = (win as unknown as { ScrollTimeline?: TimelineCtor }).ScrollTimeline;
-    const running = new Map<HTMLElement, Animation>();
-    // The band's edge line of each stacking header (styles.css: its ::after) and each 项目 title's cover.
-    const bands: Animation[] = [];
+    // Every title's slide, its band's edge line (styles.css: its ::after) and each 项目 title's cover: kept across plans
+    // and updated in place (lib/scrollSlides; a re-created animation moved the stuck titles for a frame).
+    const slides = new ScrollSlides();
+    // The slides' timeline (lib/scrollSlides slideFrame), kept while its list and first group live.
+    const timelines = new WeakMap<Element, AnimationTimeline>();
     // 「+N」: the list's scroll listener while there are left-out groups.
     let unscroll: (() => void) | null = null;
     let raf = 0;
@@ -63,24 +114,18 @@ export function RosterStick() {
     let aboveOf = new Map<string, number>();
     let markedNav: HTMLElement | null = null;
     const stacked = new Set<HTMLElement>();
-    // 「+N」 slides with the titles under it on the same scroll timeline (no script per scroll; owner 2026-11-19).
-    let moreSlide: { timeline: AnimationTimeline; keys: { offset: number; y: number }[] } | null = null;
-    let moreAnimation: { el: HTMLElement; animation: Animation } | null = null;
+    // Groups whose box reaches past their end so their title stays CSS-sticky in the top stack (styles.css --stick-reach).
+    const reaching = new Set<HTMLElement>();
+    // 「+N」 slides with the titles under it on the same timeline (no script per scroll; owner 2026-11-19); set when it
+    // mounts and again by every plan while it is shown.
+    let moreSlide: { frames: Keyframe[]; on: SlideOn } | null = null;
     const attachMore = () => {
       const el = moreRef.current;
-      if (moreAnimation && (moreAnimation.el !== el || !moreSlide)) {
-        moreAnimation.animation.cancel();
-        moreAnimation = null;
-      }
-      if (!el || !moreSlide || moreAnimation) return;
-      const animation = el.animate(
-        moreSlide.keys.map((k) => ({ transform: `translateY(${k.y}px)`, offset: k.offset })),
-        { timeline: moreSlide.timeline, fill: "both", easing: "linear" } as KeyframeAnimationOptions & { timeline: AnimationTimeline },
-      );
-      moreAnimation = { el, animation };
+      if (el && moreSlide) slides.set(el, moreSlide.frames, moreSlide.on);
     };
     attachMoreRef.current = attachMore;
     const navOf = () => holder.querySelector<HTMLElement>('nav[data-sidebar-roster="roster"]');
+    const traceRoster = import.meta.env.DEV ? rosterTrace(win, holder) : null;
 
     const jump = (id: string) => {
       const nav = navOf();
@@ -116,7 +161,7 @@ export function RosterStick() {
       for (const section of groups) {
         const header = headerOf(section);
         if (!header || !nav || !box) continue;
-        headers.push({ id: section.dataset.stickGroup!, system: section.dataset.stickSystem !== undefined, top: Math.round(section.getBoundingClientRect().top - box.top + nav.scrollTop - nav.clientTop), height: header.offsetHeight, section });
+        headers.push({ id: section.dataset.stickGroup!, system: section.dataset.stickSystem !== undefined, top: exactTop(section, nav, box), height: header.offsetHeight, section });
       }
       const listHeight = nav?.clientHeight ?? 0;
       const maxScroll = nav ? nav.scrollHeight - nav.clientHeight : 0;
@@ -133,7 +178,7 @@ export function RosterStick() {
         const style = win.getComputedStyle(block);
         const padTop = parseFloat(style.paddingTop) || 0, padBottom = parseFloat(style.paddingBottom) || 0;
         // The block's box is not moved by its sticky title: its top is the title's place (the title is its first child).
-        const top = Math.round(block.getBoundingClientRect().top - box.top + nav.scrollTop - nav.clientTop + (block.clientTop || 0) + padTop);
+        const top = exactTop(block, nav, box) + (block.clientTop || 0) + padTop;
         const stickTop = parseFloat(block.style.getPropertyValue("--stick-top")) || 0;
         const group = block.closest<HTMLElement>("section[data-stick-group]")?.dataset.stickGroup ?? "";
         return [{ cover, top, stickTop, room: block.clientHeight - padTop - padBottom - header.offsetHeight, height: header.offsetHeight, group }];
@@ -142,53 +187,75 @@ export function RosterStick() {
         projects.map((p) => [idOf(p.cover), p.top, p.stickTop, p.room, p.group]), listHeight, maxScroll]);
       if (key === last) return;
       last = key;
-      for (const a of running.values()) a.cancel();
-      running.clear();
-      for (const a of bands.splice(0)) a.cancel();
-      for (const el of stacked) delete el.dataset.stacked;
-      stacked.clear();
+      traceRoster?.plan(maxScroll, headers.map((h) => h.top));
+      const live = new Set<HTMLElement>();
       unscroll?.();
       unscroll = null;
       moreSlide = null;
-      moreAnimation?.animation.cancel();
-      moreAnimation = null;
+      // Progress in scroll px over a fixed span (lib/scrollSlides): a list changing height leaves the keyframes as they are.
+      const viewHeight = nav && box ? box.height - nav.clientTop - (parseFloat(win.getComputedStyle(nav).borderBottomWidth) || 0) : 0;
+      const frame = nav && Timeline && maxScroll > 0 && headers.length ? slideFrame(win, nav, headers[0]!.section, headers[0]!.top, viewHeight, maxScroll, timelines) : null;
+      slides.begin();
+      const reach = new Set<HTMLElement>();
+      const finish = () => {
+        slides.end();
+        for (const el of stacked) if (!live.has(el)) {
+          delete el.dataset.stacked;
+          el.style.removeProperty("--stick-slot");
+        }
+        stacked.clear();
+        for (const el of live) stacked.add(el);
+        for (const el of reaching) if (!reach.has(el)) {
+          delete el.dataset.stickReach;
+          el.style.removeProperty("--stick-reach");
+        }
+        reaching.clear();
+        for (const el of reach) reaching.add(el);
+      };
       aboveOf = new Map(headers.map((h) => [h.id, Timeline ? (stack.under[h.id] ?? 0) - (stack.slots.some((x) => x.id === h.id) ? h.height : 0) : 0]));
-      if (!nav) return void setMore(null);
-      if (Timeline && maxScroll > 0) {
-        const timeline = new Timeline({ source: nav, axis: "block" });
-        const keys = moreKeys(headers, stack, listHeight, maxScroll);
-        if (keys) moreSlide = { timeline, keys };
+      if (!nav) {
+        finish();
+        return void setMore(null);
+      }
+      if (frame) {
+        const keys = moreKeys(headers, stack, listHeight, frame.max);
+        if (keys) moreSlide = { frames: keys.map((k) => ({ transform: `translateY(${k.y}px)`, offset: k.offset })), on: frame.on };
         // Already shown (a new plan while it is up): its new slide now; a 「+N」 still to mount gets it as it mounts.
         attachMore();
-        const titleOf = (slot: (typeof stack.slots)[number] | undefined) => (slot ? { header: headers.find((x) => x.id === slot.id)!, slot } : null);
         for (const [i, slot] of stack.slots.entries()) {
           const h = headers.find((x) => x.id === slot.id)!;
           const header = headerOf(h.section);
           if (!header) continue;
           // A stacking header paints over the headers that only scroll (left out for space).
           header.dataset.stacked = "";
-          stacked.add(header);
-          const keys = edgeKeys(h, slot, listHeight, maxScroll);
-          if (!keys) continue;
-          const animation = header.animate(
-            keys.map((k) => ({ transform: `translateY(${k.y}px)`, offset: k.offset })),
-            { timeline, fill: "both", easing: "linear" } as KeyframeAnimationOptions & { timeline: AnimationTimeline },
-          );
-          running.set(header, animation);
+          live.add(header);
+          // The top stack: CSS sticky at its slot, its group's box reaching as far as the list scrolls (lib/rosterStick
+          // stickReach; its own reach is left out of its measured height).
+          setStyle(header, "--stick-slot", `${slot.top}px`);
+          const reachNow = parseFloat(h.section.style.getPropertyValue("--stick-reach")) || 0;
+          const need = stickReach(h.top + h.section.getBoundingClientRect().height - reachNow, slot.top, h.height, maxScroll);
+          if (need > 0) {
+            h.section.dataset.stickReach = "";
+            setStyle(h.section, "--stick-reach", `${need}px`);
+            reach.add(h.section);
+          }
+          // The bottom stack: a scroll-linked slide while its place is below its slot.
+          const keys = bottomKeys(h, slot, listHeight, frame.max);
+          slides.set(header, keys && keys.map((k) => ({ transform: `translateY(${k.y}px)`, offset: k.offset })), frame.on);
           // The stuck band's edge line (owner 2026-12-03 「无缝的黑条」): only where the band meets the rows, never between two
           // stuck titles; while one of its 项目 titles is stuck under it, that title's cover has the line instead.
+          const titleOf = (at: (typeof stack.slots)[number] | undefined) => (at ? { header: headers.find((x) => x.id === at.id)!, slot: at } : null);
           const covers = projects.filter((p) => p.group === h.id && p.room > 0).map((p): [number, number] => [p.top - p.stickTop, p.top - p.stickTop + p.room + p.height]);
-          const line = lineKeys(titleOf(slot)!, titleOf(stack.slots[i - 1]), titleOf(stack.slots[i + 1]), listHeight, maxScroll, covers);
-          if (line) bands.push(header.animate(line.map((k) => ({ opacity: k.opacity, transform: `translateY(${k.y}px)`, offset: k.offset })),
-            { timeline, fill: "both", easing: "linear", pseudoElement: "::after" } as KeyframeAnimationOptions & { timeline: AnimationTimeline }));
+          const line = lineKeys(titleOf(slot)!, titleOf(stack.slots[i - 1]), titleOf(stack.slots[i + 1]), listHeight, frame.max, covers);
+          slides.set(header, line && line.map((k) => ({ opacity: k.opacity, transform: `translateY(${k.y}px)`, offset: k.offset })), frame.on, "::after");
         }
         // A 项目 title's cover, likewise only while it is stuck under its group's stack.
         for (const p of projects) {
-          const keys = coverKeys(p.top, p.stickTop, p.room, maxScroll);
-          if (keys) bands.push(p.cover.animate(keys.map((k) => ({ opacity: k.opacity, offset: k.offset })),
-            { timeline, fill: "both", easing: "linear" } as KeyframeAnimationOptions & { timeline: AnimationTimeline }));
+          const keys = coverKeys(p.top, p.stickTop, p.room, frame.max);
+          slides.set(p.cover, keys && keys.map((k) => ({ opacity: k.opacity, offset: k.offset })), frame.on);
         }
       }
+      finish();
       if (stack.more === null || !stack.overflow.length) return void setMore(null);
       // 「+N」 is placed in the box, whose padding is below the list (Sidebar data-roster-box): from the list's bottom.
       const pad = Math.max(0, Math.round((holder.getBoundingClientRect().bottom - (box?.bottom ?? 0)) * 100) / 100);
@@ -248,12 +315,18 @@ export function RosterStick() {
       holder.removeEventListener("click", click, { capture: true });
       resize?.disconnect();
       mutate.disconnect();
+      traceRoster?.stop();
       unscroll?.();
-      for (const a of running.values()) a.cancel();
-      for (const a of bands.splice(0)) a.cancel();
-      moreAnimation?.animation.cancel();
+      slides.clear();
       attachMoreRef.current = () => {};
-      for (const el of stacked) delete el.dataset.stacked;
+      for (const el of stacked) {
+        delete el.dataset.stacked;
+        el.style.removeProperty("--stick-slot");
+      }
+      for (const el of reaching) {
+        delete el.dataset.stickReach;
+        el.style.removeProperty("--stick-reach");
+      }
       if (markedNav) delete markedNav.dataset.stickJs;
       if (raf) win.cancelAnimationFrame(raf);
     };

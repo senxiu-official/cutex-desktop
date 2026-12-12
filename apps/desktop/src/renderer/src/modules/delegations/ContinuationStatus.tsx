@@ -6,7 +6,7 @@ import type { UpgradeIntent, UpgradeNode, UpgradeRunControl } from "./upgradeTyp
 
 /** Continuation round is distinct from native attempt number. Absence keeps ordinary results. */
 export function ContinuationStatus({ node, busy, phase, onAction }: {
-  node: UpgradeNode; busy: boolean; phase: UpgradeRunControl["phase"]; onAction(intent: UpgradeIntent): Promise<void>;
+  node: UpgradeNode; busy: boolean; phase: UpgradeRunControl["phase"]; onAction(intent: UpgradeIntent): Promise<unknown>;
 }) {
   const { t, locale } = useI18n();
   const cont = node.continuation;

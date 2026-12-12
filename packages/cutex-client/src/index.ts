@@ -18,6 +18,7 @@ export * from "./userLayout";
 export * from "./liveDeltas";
 export * from "./operators";
 export * from "./projectEvents";
+export * from "./projectActivity";
 export * from "./sse";
 export * from "./stream";
 export * from "./summary";
@@ -30,6 +31,7 @@ export * from "./users";
 export * from "./upgrade";
 
 export * from "./artifacts";
+export * from "./fileTransfers";
 export * from "./delegation";
 export * from "./personalAssistants";
 export * from "./personalAssistantsPhase1";

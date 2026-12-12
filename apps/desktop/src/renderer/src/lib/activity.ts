@@ -7,6 +7,11 @@ import { senderLabel } from "./systemSenders";
 import { parseExternalInput, userText, type RawItem } from "./timeline";
 import { retryNoticeOf, retryNoticeText } from "./retryNotice";
 import { applyMark, revertMarkOf } from "./revertedPreview";
+import { previewRefsIn } from "./previewRefs";
+import { refWord } from "./refWords";
+
+/** References as names / compact words (lib/previewRefs; owner 2026-12-05: raw mention links in one-line previews). */
+const refs = (text: string): string => previewRefsIn(text, refWord);
 
 export type ActivityKind = "output" | "tool" | "input" | "received" | "retry";
 
@@ -86,7 +91,7 @@ export function previewFromResource(session: SessionResource): ActivityPreview |
   const toolAt = ts(tool?.updatedAt);
   // After a 回退 the projection still names the removed reply (cutex does not trim it): lib/revertedPreview.
   const { said, tool: step, fallback } = applyMark(
-    output?.displayText ? { kind: "output", text: oneLine(plainPreview(output.displayText)), at: outAt } : null,
+    output?.displayText ? { kind: "output", text: oneLine(plainPreview(refs(output.displayText))), at: outAt } : null,
     tool?.displayText ? { kind: "tool", text: oneLine(tool.displayText), at: toolAt } : null,
     revertMarkOf(session.cutexSessionId),
   );
@@ -131,7 +136,7 @@ export function nextPreview(current: ActivityPreview | undefined, envelope: Even
       const item = params.item as RawItem;
       // The owner's message (sent here or elsewhere): the row shows it until the reply starts.
       if (item?.type === "userMessage") {
-        const said = oneLine(userText(item)).trim();
+        const said = oneLine(refs(userText(item))).trim();
         return said ? { kind: "input", text: said, at } : undefined;
       }
       const text = toolText(item);
@@ -150,13 +155,13 @@ export function nextPreview(current: ActivityPreview | undefined, envelope: Even
     case "item/completed": {
       const item = params.item as RawItem;
       if (item.type === "agentMessage") {
-        const text = oneLine(plainPreview(String(item.text ?? "")));
+        const text = oneLine(plainPreview(refs(String(item.text ?? ""))));
         // An empty reply (tool-only turn) keeps the last message.
         if (!text) return current?.kind === "output" && current.itemId === item.id ? { ...current, text: "" } : undefined;
         return { kind: "output", text, at, itemId: item.id };
       }
       const received = parseExternalInput(item);
-      if (received) return { kind: "received", text: oneLine(`${senderLabel(translate, received.senderId, received.sourceKind, shownSender?.(received.senderId) || received.senderName)}: ${received.text}`), at };
+      if (received) return { kind: "received", text: oneLine(`${senderLabel(translate, received.senderId, received.sourceKind, shownSender?.(received.senderId) || received.senderName)}: ${refs(received.text)}`), at };
       return undefined;
     }
     case "error": {
@@ -195,7 +200,7 @@ export function previewLine(preview: ActivityPreview | undefined | null, running
   if (live && preview.text.trim() && (running || preview.kind === "retry")) return { kind: preview.kind, text: preview.text, at: preview.at };
   const message = messageOf(preview);
   if (message) {
-    const text = message.kind === "output" ? plainPreview(message.text) : message.text.trim();
+    const text = refs(message.kind === "output" ? plainPreview(message.text) : message.text).trim();
     if (text) return { kind: message.kind, text, at: message.at };
   }
   return live && preview.text.trim() ? { kind: preview.kind, text: preview.text, at: preview.at } : null;

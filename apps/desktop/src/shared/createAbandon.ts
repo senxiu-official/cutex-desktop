@@ -21,6 +21,14 @@ export function effortFallbackOf(raw: unknown): EffortFallback | null {
   return model && requested && used ? { model, requested, used, reason: s("reason") ?? "not_offered_by_model" } : null;
 }
 
+/**
+ * cutex runtime-create-permissions-v1: the runtime cannot do the resolved sandbox / approval exactly and what it does
+ * instead (one plain sentence, e.g. Claude's Default mode for read-only), else null.
+ */
+export function permissionFallbackOf(raw: unknown): string | null {
+  return typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 500) : null;
+}
+
 export interface CreateAbandonPlan {
   action_id: string;
   project_id: string;

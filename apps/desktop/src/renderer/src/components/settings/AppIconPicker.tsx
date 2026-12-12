@@ -101,8 +101,10 @@ export function AppIconSection() {
   const platform = bridge?.platform === "darwin" || bridge?.platform === "linux" ? bridge.platform : "win32";
   const where = t(`appearance.appIcon.where.${platform}` as MessageKey);
   // One short line; where it applies (and why shortcuts may not change) is in the (i).
-  const shortcutNote = platform === "win32" ? (shortcuts === null ? t("appearance.appIcon.noShortcuts") : t("appearance.appIcon.shortcuts", { n: shortcuts })) : null;
-  const info = [where, platform === "win32" && shortcuts === null ? t("appearance.appIcon.noShortcutsInfo") : null, t("appearance.appIcon.syncInfo")].filter(Boolean).join(" ");
+  // Linux: the app-menu entry (main/linuxDesktopEntry.ts) is the one 快捷方式 there.
+  const managed = platform === "win32" || platform === "linux";
+  const shortcutNote = !managed ? null : shortcuts === null ? t("appearance.appIcon.noShortcuts") : platform === "linux" ? t("appearance.appIcon.menuEntries", { n: shortcuts }) : t("appearance.appIcon.shortcuts", { n: shortcuts });
+  const info = [where, managed && shortcuts === null ? t("appearance.appIcon.noShortcutsInfo") : null, t("appearance.appIcon.syncInfo")].filter(Boolean).join(" ");
   const shown = looks.find((l) => l.id === (pointed ?? value)) ?? looks[0]!;
   return (
     <Section id={settingsAnchorId("app-icon")} title={t("appearance.appIcon")} hint={t("appearance.appIconHint")}>

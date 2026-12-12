@@ -23,9 +23,13 @@ import {
   Users,
   UserX,
 } from "lucide-react";
+import type { ProjectSummary } from "@cutex-desktop/protocol";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { MessageKey } from "../i18n";
 import { featuresOf, hostApi, sidebarOf, useApp } from "../store";
 import { promptDialog, type MenuEntry } from "./contextMenu";
+import { folderPickBlockedOn, pickDirectory } from "./remoteMode";
+import { projectRootErrorText, setProjectRoot } from "./projectRootAction";
 import { getUiPrefs, hostListKeys, setProjectRemark, toggleStarred } from "./prefs";
 import { REMARK_MAX } from "./projectRemarks";
 import { hostKey } from "./hostKeys";
@@ -80,7 +84,7 @@ export function markedRows(group: Pick<SidebarGroup, "online" | "offline">, host
  * other module tab and `project.page` (v1.35) — the same list as the page's title bar (lib/projectPages).
  */
 function projectPageSubmenu(projectId: string, host: string, t: T): MenuEntry[] {
-  return projectPageTabs(projectTabsNow(host), projectAddonPagesNow(host)).map((x) => {
+  return projectPageTabs(projectTabsNow(host, projectId), projectAddonPagesNow(host)).map((x) => {
     const Glyph = tabIcon(x);
     return { label: t(tabTitleKey(x)), icon: Glyph ? <Glyph size={14} /> : undefined, onSelect: () => openProjectPage(projectId, host, { tab: tabId(x) }) };
   });
@@ -145,6 +149,18 @@ export async function clearProjectDirector(projectId: string, host: string, t: T
     return;
   }
   if (current()) await app.refreshHostSidebar(host);
+}
+
+/** 选择目录… of a project without a 项目目录: the host's picker sets it at once; no picker → the settings row. */
+async function chooseRootFromMenu(host: string, summary: ProjectSummary, t: T): Promise<void> {
+  if (folderPickBlockedOn(host)) return openProjectPage(summary.project_id, host, { tab: "settings" });
+  const dir = await pickDirectory(undefined, host);
+  if (!dir) return;
+  try {
+    await setProjectRoot(host, summary, dir);
+  } catch (e) {
+    throw new Error(projectRootErrorText(e, t));
+  }
 }
 
 function report(error: unknown): void {
@@ -232,6 +248,13 @@ export function projectMenu(group: SidebarGroup, workspaceRoot: string | null, c
     },
     !project && workspaceRoot && { label: t("menu.copyRoot"), icon: <ClipboardCopy size={ICON} />, onSelect: () => copyText(workspaceRoot) },
     // ── edit ── (membership and the Director: the project page's agent tab; workspace root: 项目设置)
+    // No 项目目录 yet (owner 2026-12-09): set it from here — the host's folder picker, else 项目设置 → 项目目录.
+    owner && summary && !summary.workspace_root && !workspaceRoot && {
+      label: t("menu.chooseProjectRoot"),
+      icon: <Icon name="folderOpen" />,
+      info: t("projects.rootPrompt.why"),
+      onSelect: () => void chooseRootFromMenu(host, summary, t).catch(report),
+    },
     owner && summary && { label: t("menu.renameProject"), icon: <Pencil size={ICON} />, onSelect: () => void renameProject(group.id, host, t).catch(report) },
     // Device-local (prefs `projectRemarks`): needs no project summary from the daemon.
     project && { label: t("remark.menu"), icon: <StickyNote size={ICON} />, info: t("remark.tooltip"), onSelect: () => void editProjectRemark(group.id, host, name, t) },

@@ -8,7 +8,9 @@
 // context-following project view shows it for an assistant), a band over the conversation in portrait / narrow windows,
 // and the title-bar button: click = the default assistant's conversation, right-click = a popover of what waits.
 import { requestToolMatches, requestToolStandalone } from "./requestTool";
-import { projectActionOfTool } from "./projectActionTool";
+import { projectActionOfTool, projectActionStandalone } from "./projectActionTool";
+import { directorRespondMatches } from "./directorRequestTool";
+import { DirectorRespondRow } from "./DirectorRespondRow";
 import { CalendarCheck } from "lucide-react";
 import { PERSONAL_ASSISTANTS_FEATURE } from "../../../../shared/personalAssistants";
 import { pageTitle } from "../react";
@@ -69,7 +71,10 @@ export default defineModule({
     "timeline.tool": [
       { id: "personal-assistants.requestTool", order: 90, match: requestToolMatches, Row: RequestToolRow, standalone: requestToolStandalone },
       // r307: the assistant's project creation, one status line (other pa_project_manage results keep the ordinary row).
-      { id: "personal-assistants.projectAction", order: 91, match: (item) => projectActionOfTool(item) !== null, Row: ProjectActionRow },
+      // A createProject call is the request the assistant sent (owner 2026-12-05): it stands outside folded tool groups.
+      { id: "personal-assistants.projectAction", order: 91, match: (item) => projectActionOfTool(item) !== null, Row: ProjectActionRow, standalone: projectActionStandalone },
+      // The Director's answer to a request, in its own conversation: the same status line the assistant receives.
+      { id: "personal-assistants.directorRespond", order: 92, match: directorRespondMatches, Row: DirectorRespondRow, standalone: directorRespondMatches },
     ],
     // A request as its Director receives it (cutex r303+ request view; owner 2026-11-30): the assistant's bubble.
     "timeline.received": [

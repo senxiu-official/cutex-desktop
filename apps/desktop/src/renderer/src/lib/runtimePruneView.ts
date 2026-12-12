@@ -1,4 +1,5 @@
 import type { MessageKey } from "../i18n";
+import { withCode } from "./unknownCode";
 import type { InstalledRuntime, RuntimePruneClaudeProcesses, RuntimePruneResult, RuntimePruneVersion } from "../../../shared/runtimes";
 
 /** Presentation only. Discovery includes installed Claude versions omitted from the pin view.
@@ -66,6 +67,11 @@ export const RUNTIME_PRUNE_RECHECK_TIMEOUT = "runtime_prune_recheck_timeout";
 /** cutex's 503 when the evidence for the recheck is unavailable or changed — also before anything is staged. */
 export const RUNTIME_PRUNE_RECHECK_UNAVAILABLE = "runtime_prune_recheck_unavailable";
 export function runtimePruneReason(reason?: string): MessageKey { return REASONS[reason ?? ""] ?? "runtimes.prune.unknown"; }
+/** A protection / refusal reason in words; one without words of its own keeps its code (「受保护或原因未知（code）」). */
+export function runtimePruneReasonWords(t: (key: MessageKey, vars?: Record<string, string | number>) => string, reason?: string): string {
+  const key = REASONS[reason ?? ""];
+  return key ? t(key) : reason ? withCode(t, t("runtimes.prune.unknown"), reason) : t("runtimes.prune.unknown");
+}
 
 /** Shown at most this many processes (cutex sends at most 20). */
 export const CLAUDE_PROCESS_LIST_MAX = 20;

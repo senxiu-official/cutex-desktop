@@ -15,7 +15,9 @@ describe("first run on this machine", () => {
     expect(firstRunView(down("notRunning"), false, 3)).toBe("notRunning");
     expect(firstRunView(down("notInstalled"), true, null)).toBeNull();
     expect(firstRunView(down(), false, null)).toBeNull();
-    expect(firstRunView({ kind: "error", baseUrl: "", message: "401", status: 401 }, false, 0)).toBeNull();
+    // cutex runs but refuses the token (onboarding 2026-12-09): the card says what to do.
+    expect(firstRunView({ kind: "error", baseUrl: "", message: "401", status: 401 }, false, 0)).toBe("unauthorized");
+    expect(firstRunView({ kind: "error", baseUrl: "", message: "500", status: 500 }, false, 0)).toBeNull();
   });
 
   it("points at creating the first agent once connected and empty", () => {
@@ -30,6 +32,7 @@ describe("the top banner leaves the first-run card alone (owner 2026-11-10)", ()
   it("not installed / not running with no conversation on screen: the card says it, no banner line", () => {
     expect(firstRunCardShown({ kind: "unreachable", baseUrl: "x", setup: "notInstalled" } as never, false)).toBe(true);
     expect(firstRunCardShown({ kind: "unreachable", baseUrl: "x", setup: "notRunning" } as never, false)).toBe(true);
+    expect(firstRunCardShown({ kind: "error", baseUrl: "x", message: "unauthorized", status: 401 } as never, false)).toBe(true);
   });
   it("a conversation on screen, or another failure: the banner line stays", () => {
     expect(firstRunCardShown({ kind: "unreachable", baseUrl: "x", setup: "notRunning" } as never, true)).toBe(false);

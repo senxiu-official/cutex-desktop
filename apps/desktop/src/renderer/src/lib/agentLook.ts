@@ -208,7 +208,10 @@ export function lookOf(entry: Entry, profile: ProfileLook | null, override: read
   // a shared Profile): the session's own model then fills the gap, so the agent does not read as family "other"
   // (owner 2026-10-28: Osprey / Kittiwake, Profile Shared without a model, drew GLM faces from the unknown pool).
   const sessionFacts = sessionModelFacts(entry.session);
-  const facts = profile ? { model: profile.model || sessionFacts.model, cliKind: profile.cliKind ?? sessionFacts.cliKind } : sessionFacts;
+  // The Profile's model wins when it names a known provider; a Profile model the app cannot place (an alias, a relay's
+  // own id) does not hide the session's (owner 2026-12-09: a GPT member drew the grey "other" frame in a 委托 row).
+  const fromProfile = profile ? { model: profile.model || sessionFacts.model, cliKind: profile.cliKind ?? sessionFacts.cliKind } : sessionFacts;
+  const facts = profile && providerTint(fromProfile) === "other" && sessionFacts.model && providerTint(sessionFacts) !== "other" ? { ...fromProfile, model: sessionFacts.model } : fromProfile;
   return {
     hostId: entry.hostId,
     style: effectiveAvatarStyle(entry.hostId, profile?.id ?? null),

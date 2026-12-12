@@ -125,7 +125,7 @@ describe("surfaces use the role icons", () => {
     ["modules/subagents/SubagentsStatus.tsx", "SubagentIcon", /<SubagentIcon /],
     ["modules/subagents/SubagentThread.tsx", "SubagentIcon", /<SubagentIcon /],
     ["modules/subagents/useSubagentsStatus.tsx", "SubagentIcon", /<SubagentIcon /],
-    ["components/PlainToolRow.tsx", "SubagentIcon", /"collabAgentToolCall" \? SubagentIcon/],
+    ["components/PlainToolRow.tsx", "SubagentIcon", /kind === "agent" \? SubagentIcon/],
     ["lib/menus.tsx", "AgentIcon", /<AgentIcon size=\{ICON\} \/>,\n\s*onSelect: \(\) => void promoteChatDialog/],
     ["lib/sideMenus.tsx", "AgentIcon", /side\.agents"\), icon: <AgentIcon /],
     ["components/BackgroundBot.tsx", "AgentIcon", /<AgentIcon /],

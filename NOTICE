@@ -60,6 +60,15 @@ Licensed under the MIT License (LICENSES/MIT-lobe-icons.txt).
     @lobehub/icons-static-svg 1.95.1; codex-color.svg modified). Brand logos remain trademarks of
     their owners and are used only to identify the provider.
 
+--------------------------------------------------------------------------------------------------
+Tabler Icons — https://github.com/tabler/tabler-icons
+Copyright (c) 2020-2026 Paweł Kuna
+Licensed under the MIT License (LICENSES/MIT-tabler-icons.txt).
+
+  - packages/ui-icons/src/custom.tsx `OpenAiBlossom` (the paths of `brand-openai`, outline, from
+    @tabler/icons 3.55.0). The OpenAI mark remains a trademark of its owner and is used only to identify
+    the ChatGPT page.
+
 -------------------------------------------------------------------------------------------------
 Fluent Emoji — https://github.com/microsoft/fluentui-emoji
 Copyright (c) Microsoft Corporation.

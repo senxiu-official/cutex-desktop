@@ -81,7 +81,16 @@ export interface PairingInviteCreate {
   label?: string;
   /** Existing-device mode (补开中继): add relay access to this paired device; the host takes its user and scope. */
   deviceId?: string;
+  /**
+   * Also put the host's Tailscale addresses (incl. MagicDNS) in this QR (cutex r327, default false: phones enroll over
+   * USB / USB+SSH and use the relay for data). Only this enrollment; it does not pick the device's data route.
+   * Sent only when true; older hosts ignore it.
+   */
+  includeTailnet?: boolean;
 }
+
+/** Host capability: `includeTailnet` on `POST /v2/pairing/invites` and `POST /v2/pairing-codes` (cutex r327). */
+export const PAIRING_INCLUDE_TAILNET_FEATURE = "pairing-include-tailnet-v1";
 
 export function pairingInviteBody(options: PairingInviteCreate): Record<string, string> {
   const body: Record<string, string> = {};

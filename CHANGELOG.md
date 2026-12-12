@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.12 "Beautiful World"
+
+- In-page navigation no longer disables the browser module. If an agent cannot open a tab, the result distinguishes an unavailable browser, a cancelled action and an unsupported operation.
+  修复页内导航导致浏览器模块被误判为关闭的问题。智能体无法打开标签页时，可区分浏览器不可用、操作取消和不支持的操作。
+- Open an individual message in a separate window. Replies continue to update as they arrive.
+  可将单条消息放入独立浮窗，回复生成时浮窗同步更新。
+- The main window automatically reloads after a renderer crash, at most twice per minute. Further crashes show a recovery page. GPU process failures and unresponsive processes are recorded for diagnostics.
+  主窗口渲染进程崩溃后会自动重载，每分钟最多两次。再次崩溃时显示恢复页。诊断日志会记录 GPU 进程异常和进程无响应事件。
+- On macOS, connect to a remote Windows or Linux host for this release. The updated local backend and Native runtime are available only on Windows x64 and Linux x64.
+  本版 macOS 客户端请连接远程 Windows 或 Linux 主机。新版后端和 Native 运行时仅提供 Windows x64 和 Linux x64 构建。
+
+
 ## 0.2.11 "Beautiful World" (2026-12-03)
 
 - Open a project in one Shelf page for its overview, members, delegations, settings, and collaboration. An automatic Shelf entry can follow the current conversation.

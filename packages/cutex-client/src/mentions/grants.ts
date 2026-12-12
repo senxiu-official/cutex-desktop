@@ -55,7 +55,8 @@ export type MentionGrantErrorCode = typeof MENTION_GRANT_ERROR_CODES[number];
 /** `{code, retryable, chipId?, messageId?}`; `code` outside the list stays as the host sent it (shown as a generic failure). */
 /** `reasonCode`: why an invalidIntent (cutex error.details.reasonCode — invalidFields / targetHostMismatch /
  *  invalidArtifactLocator; absent on older hosts). */
-export interface MentionGrantError { code: string; retryable: boolean; status?: number; chipId?: string; messageId?: string; reasonCode?: string }
+/** r323+: `cause` the host's underlying code (peer_unreachable, sqlite:14 …), `peerHostId` the other host, `remoteStatus` its HTTP status. */
+export interface MentionGrantError { code: string; retryable: boolean; status?: number; chipId?: string; messageId?: string; reasonCode?: string; cause?: string; peerHostId?: string; remoteStatus?: number }
 export type MentionGrantAnswer<T> = { ok: true; value: T } | { ok: false; error: MentionGrantError };
 
 /** A send the host refused for a mention grant: main throws `Error(MENTION_GRANT_FAILURE + JSON)`, the renderer reads it back. */
@@ -175,6 +176,9 @@ export function asMentionGrantError(v: unknown, status?: number): MentionGrantEr
     ...(str(v.chipId, 128) ? { chipId: v.chipId } : {}),
     ...(str(v.messageId, 200) ? { messageId: v.messageId } : {}),
     ...(str(v.reasonCode, 64) && /^[A-Za-z][\w]{0,63}$/.test(v.reasonCode) ? { reasonCode: v.reasonCode } : {}),
+    ...(str(v.cause, 64) && /^[A-Za-z][\w:.-]{0,63}$/.test(v.cause) ? { cause: v.cause } : {}),
+    ...(str(v.peerHostId) && ID.test(v.peerHostId) ? { peerHostId: v.peerHostId } : {}),
+    ...(Number.isSafeInteger(v.remoteStatus) && (v.remoteStatus as number) >= 100 && (v.remoteStatus as number) < 600 ? { remoteStatus: v.remoteStatus as number } : {}),
   };
 }
 

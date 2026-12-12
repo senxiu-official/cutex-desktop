@@ -16,7 +16,7 @@ export default defineModule({
   descriptionKey: "agent-bus.description",
   contributes: {
     "settings.section": [
-      { id: "agent-bus.delivery", page: "collab", order: 350, titleKey: "agent-bus.delivery", keywords: ["agent-bus.wakeBusyWait"], Section: DeliverySection },
+      { id: "agent-bus.delivery", page: "collab", order: 350, titleKey: "agent-bus.delivery", keywords: ["agent-bus.wakeBusyWait", "agent-bus.wakeChainLimit", "agent-bus.wakeChainLimitNone"], Section: DeliverySection },
       {
         id: ADVANCED_SECTION,
         page: "collab",

@@ -283,3 +283,115 @@ body {
   color: var(--danger);
   font-size: 12px;
 }
+/* The gear and its quick panel (where the window shows; the alert's level methods). */
+.gear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--fg-muted);
+  -webkit-app-region: no-drag;
+}
+.gear:hover,
+.gear.on {
+  color: var(--fg);
+  background: var(--surface-2);
+}
+.quick {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 6px 18px 4px 70px;
+}
+.q-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.q-label {
+  flex-shrink: 0;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.q-select {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+.q-select:focus-visible {
+  outline: 2px solid var(--level);
+  outline-offset: 1px;
+}
+.q-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.q-info {
+  display: inline-flex;
+  cursor: help;
+}
+.q-methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 12px 0 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.chip.on {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.chip:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.chip:focus-visible {
+  outline: 2px solid var(--level);
+  outline-offset: 1px;
+}
+.chip-mark {
+  display: inline-flex;
+  width: 12px;
+  color: var(--accent);
+}
+.q-note {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.btn.link {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+  padding: 0 6px;
+}
+.btn.link:hover:not(:disabled) {
+  background: var(--surface);
+}

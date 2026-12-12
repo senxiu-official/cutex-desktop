@@ -2,6 +2,7 @@
 // app locales in the per-language module overrides.
 export const zhCN = {
   "project-view.title": "项目页",
+  "project-view.tile": "项目",
   "project-view.description": "在{{shelf}}里打开项目页，查看项目内{{agent}}的工作和委托；没选项目时跟随当前对话所属的项目。可从{{shelf}}、快速切换或项目菜单打开",
   "project-view.tabTitle": "项目 · {name}",
   "project-view.todayTitle": "今日",
@@ -61,7 +62,7 @@ export const zhCN = {
   "project-view.act.service": "{who} 注册了服务 {name}",
   "project-view.act.needs": "{who} 需要你：{reason}",
   "project-view.act.needsDelegation": "委托「{title}」需要你：{reason}",
-  "project-view.act.error": "{who} 出错了：{text}",
+  "project-view.act.error": "{who} 遇到错误：{text}",
   "project-view.act.blocked": "委托「{title}」：{blocker}",
   "project-view.reason.review": "审批",
   "project-view.reason.question": "回答问题",
@@ -73,7 +74,7 @@ export const zhCN = {
   "project-view.openBeside": "在旁边打开对话",
   "project-view.openInShelf": "在{{shelf}}中打开",
   "project-view.loading": "正在读取…",
-  "project-view.openFailed": "打不开（{reason}）",
+  "project-view.openFailed": "无法打开（{reason}）",
   "project-view.onlyDirector": "目前只有{{director}}。成员加入项目后会列在这里",
   "project-view.noAgents": "这个项目还没有{{agents}}",
   "project-view.noNeeds": "没有需要你处理的{{agent}}",
@@ -101,8 +102,8 @@ export const zhCN = {
   "project-view.stream.empty": "这个项目还没有动态",
   "project-view.stream.emptyFiltered": "没有符合筛选的动态",
   "project-view.stream.unavailable": "主机还在整理动态，稍后自动重试",
-  "project-view.stream.gone": "主机上找不到这个项目的动态（项目不在了，或你看不到它）",
-  "project-view.stream.error": "读不到动态：{reason}",
+  "project-view.stream.gone": "主机未返回此项目的动态记录",
+  "project-view.stream.error": "无法读取项目动态：{reason}",
   "project-view.stream.reloaded": "动态已刷新（主机重建了日志）",
   "project-view.stream.gap": "这段时间的动态缺失（主机事件日志已轮转）",
   "project-view.stream.today": "今天",
@@ -139,7 +140,7 @@ export const zhCN = {
   "project-view.ev.ownerNotify": "给你发了消息",
   "project-view.ev.job": "作业结束",
   "project-view.ev.runtimeOnline": "上线了",
-  "project-view.ev.runtimeOffline": "离线了",
+  "project-view.ev.runtimeOffline": "已离线",
   "project-view.ev.memberJoined": "加入了项目",
   "project-view.ev.memberLeft": "离开了项目",
   "project-view.ev.other": "其它动态",
@@ -150,22 +151,18 @@ export const zhCN = {
   "project-view.run.none": "没有在跑的{{subagent}}、后台命令或作业",
   "project-view.run.unknown": "状态未知",
   "project-view.run.pending": "排队中",
-  "project-view.run.offlineNote": "运行时已下线：这是它最后知道的状态",
-  "project-view.run.incomplete": "运行时没回答，列表可能不全",
+  "project-view.run.offlineNote": "运行时已离线。正在显示上次读取的状态。",
+  "project-view.run.incomplete": "运行时未响应，列表可能不完整",
   "project-view.run.noJobs": "这台主机没有作业服务，作业不列出",
   "project-view.run.stop": "停止",
   "project-view.run.stopArmed": "再左键点击一次停止",
   "project-view.run.stopping": "正在停止…",
   "project-view.run.stopConflict": "作业已变化，请再试",
   "project-view.run.stopFailed": "停止失败：{reason}",
-  "project-view.run.loadFailed": "读不到正在进行的列表：{reason}",
+  "project-view.run.loadFailed": "无法读取运行中事项：{reason}",
 } as const;
 
 declare module "../i18nCatalog" {
   interface ModuleMessages extends Messages {}
 }
 type Messages = typeof zhCN;
-
-declare module "../i18nCatalog" {
-  interface ModuleZhHantMessages extends Record<keyof typeof zhCN, string> {}
-}

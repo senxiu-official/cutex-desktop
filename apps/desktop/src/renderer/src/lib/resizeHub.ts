@@ -10,6 +10,7 @@
 // `sharedResizeObserver(cb)` is a drop-in for `new ResizeObserver(cb)`: `observe` / `unobserve` / `disconnect`,
 // `cb(entries)` once per notification with this observer's entries. The synchronous-layout observers
 // (lib/syncResize) and the stick-to-bottom ones keep their own observers on purpose.
+import { flushSync } from "react-dom";
 import { ownerWindowOf } from "./ownerWindow";
 
 type Listener = (entries: ResizeObserverEntry[]) => void;
@@ -120,4 +121,34 @@ export function sharedResizeObserver(cb: Listener): SharedResizeObserver {
       mine.clear();
     },
   };
+}
+
+let pendingCommits: (() => void)[] = [];
+/**
+ * A state update from a measurer's callback, committed before paint: every update queued during one notification goes
+ * into ONE `flushSync` in the microtask after it (a plain update from an observer is painted a frame late — React
+ * schedules it after the frame). For measurers that used to read sizes in a layout effect: there, each read forced a
+ * layout of the rows committed so far (switching back to a long conversation: one per message, ~0.9 s for 100 turns,
+ * delegation 995aa8); here the sizes come from the observer, after the frame's one layout.
+ */
+export function commitBeforePaint(update: () => void): void {
+  pendingCommits.push(update);
+  if (pendingCommits.length > 1) return;
+  queueMicrotask(() => {
+    const run = pendingCommits;
+    pendingCommits = [];
+    try {
+      flushSync(() => { for (const u of run) u(); });
+    } catch {
+      // Inside a render (a stand-in observer called by hand): a plain update instead.
+      for (const u of run) u();
+    }
+  });
+}
+
+/** A box's border-box height from an observer entry (getBoundingClientRect without the layout it forces). */
+export function entryBlockSize(entry: ResizeObserverEntry | undefined): number | null {
+  if (!entry) return null;
+  const box = entry.borderBoxSize?.[0];
+  return box ? box.blockSize : entry.contentRect ? entry.contentRect.height : null;
 }

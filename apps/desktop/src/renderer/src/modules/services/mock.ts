@@ -95,6 +95,61 @@ if (params.has("idle") && !params.has("legacy") && !params.has("oldidle")) {
   mockServices.push(mockService("idle-preview", "Sleeping preview", 24358, "managed", "stoppedIdle", "eva", "desktop", { lifetime: "persistent", purpose: "foreground", idleStopPreset: "1h", stoppedIdle: true, stoppedIdleAt: iso(3600), idleStopAt: null, lastTrafficAt: iso(7200), stopped: false }));
   mockServices.push(mockService("idle-scheduled", "Scheduled preview", 24359, "managed", "reachable", "eva", "desktop", { lifetime: "persistent", purpose: "foreground", idleStopPreset: "24h", idleStopAt: iso(-86370) }));
 }
+// `?svclife` (owner 2026-12-06, the lifecycle columns): every kind and state — a static page, an integration, external
+// and managed services running forever unused for weeks (「常驻且 30 天未用」), a sleeping one, one whose wake failed, one
+// running with a 1 h timer, a pinned temporary one, two temporary ones with reclaim times, a registrant the desktop cannot find, an agent view's read-only one,
+// and codes the desktop does not know (runtime `container`, preset `2w`, health `paused`).
+if (params.has("svclife")) {
+  const day = 86400;
+  mockServices.push(
+    mockService("svclife-docs", "实验报告（静态页）", 0, "static", "reachable", "alden", "demo", { port: null, url: "http://host-a/s/svclife-docs/", localUrl: null, process: null, lifetime: "persistent", purpose: "foreground", createdAt: iso(40 * day), lastTrafficAt: iso(2 * day) }),
+    mockService("svclife-old-dashboard", "旧仪表盘", 24361, "managed", "reachable", "mika", "desktop", { lifetime: "persistent", purpose: "background", idleStopPreset: "forever", createdAt: iso(90 * day), lastTrafficAt: iso(45 * day) }),
+    mockService("svclife-scraper-ui", "抓取器界面", 24362, "external", "reachable", "wave-director", "waveline", { lifetime: "persistent", purpose: "background", createdAt: iso(60 * day), lastTrafficAt: null, process: null }),
+    mockService("svclife-sleeping", "论文图表预览", 24363, "managed", "stoppedIdle", "eva", "demo", { lifetime: "persistent", purpose: "foreground", idleStopPreset: "24h", stoppedIdle: true, stoppedIdleAt: iso(5 * 3600), idleStopAt: null, createdAt: iso(12 * day), lastTrafficAt: iso(29 * 3600), stopped: false }),
+    mockService("svclife-wake-failed", "数据浏览器", 24364, "managed", "stoppedIdle", "alden", "desktop", { lifetime: "persistent", purpose: "foreground", idleStopPreset: "7d", stoppedIdle: true, stoppedIdleAt: iso(3 * day), idleWakeFailedAt: iso(40 * 60), idleStopAt: null, createdAt: iso(20 * day), lastTrafficAt: iso(10 * day), stopped: false }),
+    mockService("svclife-timer", "标注工具", 24365, "managed", "reachable", "mika", "desktop", { lifetime: "persistent", purpose: "foreground", idleStopPreset: "1h", idleStopAt: iso(-35 * 60), createdAt: iso(3 * day), lastTrafficAt: iso(25 * 60) }),
+    mockService("svclife-pinned", "临时演示（已固定）", 24366, "managed", "reachable", "eva", null, { pinned: true, effectiveIdleTtlMinutes: null, createdAt: iso(35 * day), lastTrafficAt: iso(33 * day) }),
+    mockService("svclife-gone-registrant", "无主日志查看器", 24367, "managed", "stopped", "cutex.7f3a9c21-55e0-4c3b-9b1d-0d2e4a6b8c90", "desktop", { lifetime: "persistent", purpose: null, idleStopPreset: "forever", stopped: true, createdAt: iso(70 * day), lastTrafficAt: null }),
+    mockService("svclife-readonly", "别的智能体的服务", 24368, "managed", "reachable", "alden", "waveline", { lifetime: "persistent", purpose: "foreground", idleStopPreset: "24h", idleStopAt: iso(-20 * 3600), youMayManage: false, createdAt: iso(6 * day), lastTrafficAt: iso(4 * 3600) }),
+    mockService("svclife-container", "容器服务", 24369, "container" as MockService["runtime"], "reachable", "eva", "desktop", { lifetime: "persistent", purpose: "background", createdAt: iso(8 * day), lastTrafficAt: iso(2 * 3600) }),
+    mockService("svclife-preset-2w", "两周策略服务", 24370, "managed", "reachable", "mika", "demo", { lifetime: "persistent", purpose: "background", idleStopPreset: "2w" as MockService["idleStopPreset"], createdAt: iso(15 * day), lastTrafficAt: iso(day) }),
+    mockService("svclife-paused", "暂停中的服务", 24371, "managed", "paused" as MockService["health"], "eva", null, { lifetime: "persistent", purpose: "background", idleStopPreset: "24h", createdAt: iso(9 * day), lastTrafficAt: iso(5 * day) }),
+    // Temporary ones (cutex idleReclaimAt / expiresAt): 「N 后回收」 at the sooner deadline.
+    mockService("svclife-temp-idle", "临时预览（空闲回收）", 24372, "managed", "reachable", "mika", "demo", { effectiveIdleTtlMinutes: 120, idleReclaimAt: iso(-95 * 60), expiresAt: iso(-5 * day), createdAt: iso(2 * day), lastTrafficAt: iso(25 * 60) }),
+    mockService("svclife-temp-expires", "临时报告（保留期到期）", 24373, "managed", "reachable", "eva", "desktop", { effectiveIdleTtlMinutes: 1440, idleReclaimAt: iso(-20 * 3600), expiresAt: iso(-3 * 3600), createdAt: iso(6 * day), lastTrafficAt: iso(4 * 3600) }),
+    mockService("svclife-whatsapp", "WhatsApp", 0, "integration", "reachable", null, null, { port: null, url: null, localUrl: null, portAllocated: false, lifetime: "persistent", purpose: "background", process: null, createdAt: iso(50 * day), lastTrafficAt: null }),
+    // The overview (owner 2026-12-06): more always-on-and-idle ones, a crash loop, a static page whose files are gone,
+    // auto-sleep paused (cutex idleBlockedReason: the known usage_ledger_unreadable and a code this version does not know).
+    mockService("svclife-vector-db", "向量库", 24374, "managed", "reachable", "alden", "demo", { lifetime: "persistent", purpose: "background", idleStopPreset: "forever", createdAt: iso(120 * day), lastTrafficAt: iso(90 * day), process: { pid: 4374, startedAt: iso(88 * day), restarts: 0, lastExitCode: null, lastExitAt: null, nextRestartAt: null } }),
+    mockService("svclife-playground", "编译器 playground", 24375, "managed", "reachable", "mika", "waveline", { lifetime: "persistent", purpose: "foreground", idleStopPreset: "forever", createdAt: iso(50 * day), lastTrafficAt: iso(33 * day), process: { pid: 4375, startedAt: iso(40 * day), restarts: 3, lastExitCode: 1, lastExitAt: iso(40 * day), nextRestartAt: null } }),
+    mockService("svclife-lsp", "语言服务", 24376, "managed", "crashLooped", "mika", "waveline", { lifetime: "persistent", purpose: "background", idleStopPreset: "forever", createdAt: iso(14 * day), lastTrafficAt: iso(6 * day), process: { pid: null, startedAt: null, restarts: 5, lastExitCode: 101, lastExitAt: iso(300), nextRestartAt: null } }),
+    mockService("svclife-lost-page", "旧展示页", 0, "static", "unreachable", "alden", "demo", { port: null, url: "http://host-a/s/svclife-lost-page/", localUrl: null, process: null, lifetime: "persistent", createdAt: iso(200 * day), lastTrafficAt: iso(150 * day) }),
+    mockService("svclife-ledger", "评审界面", 24377, "managed", "reachable", "eva", "desktop", { lifetime: "persistent", purpose: "foreground", idleStopPreset: "24h", idleStopAt: null, idleBlockedReason: "usage_ledger_unreadable", createdAt: iso(4 * day), lastTrafficAt: iso(3 * 3600), process: { pid: 4377, startedAt: iso(12 * 3600), restarts: 0, lastExitCode: null, lastExitAt: null, nextRestartAt: null } }),
+    mockService("svclife-ledger-new", "Jupyter（实验）", 24378, "managed", "reachable", "alden", "demo", { lifetime: "persistent", purpose: "background", idleStopPreset: "7d", idleStopAt: null, idleBlockedReason: "ledger_clock_skew", createdAt: iso(5 * day), lastTrafficAt: iso(2 * day), process: { pid: 4378, startedAt: iso(2 * day), restarts: 0, lastExitCode: null, lastExitAt: null, nextRestartAt: null } }),
+    mockService("svclife-paper-v1", "论文初稿 v1", 0, "static", "reachable", "alden", "demo", { port: null, url: "http://host-a/s/svclife-paper-v1/", localUrl: null, process: null, lifetime: "persistent", tile: { title: "论文初稿 v1", badge: "已归档草稿" }, createdAt: iso(30 * day), lastTrafficAt: iso(16 * day) } as Partial<MockService>),
+  );
+}
+// `?svcpins` (owner 2026-12-11, 项目 › 概览's 记忆 · 服务 card): the owner pinned services of desktop in this order, one of
+// another project's in between (the card lists only its project's, in this order) and a stopped one (its state word).
+// Without it the card falls back to desktop's most recently used. Mocks reach app code only through the core, so this
+// writes lib/prefs' localStorage shape (`cutex-desktop.ui`'s servicePins) before the app reads it.
+if (params.has("svcpins")) {
+  try {
+    const pin = (slug: string, name: string) => ({ key: JSON.stringify(["local", slug]), name });
+    const stored = JSON.parse(localStorage.getItem("cutex-desktop.ui") ?? "{}") as Record<string, unknown>;
+    stored.servicePins = [pin("kks-voice-audition", "KKS Voice Audition"), pin("audiobook", "听书"), pin("host-a-image2-results", "HOST-A Image2 Results"), pin("host-a-experiment-console", "HOST-A Experiment Console")];
+    localStorage.setItem("cutex-desktop.ui", JSON.stringify(stored));
+  } catch { /* preview storage can be disabled */ }
+}
+// `?svcmem` (readnow-backend round): running processes report memory / CPU (process.rssBytes / cpuPercent / sampledAt);
+// without it the overview shows the marked placeholder.
+if (params.has("svcmem")) {
+  // Every fifth reports nothing yet (the strip says how many do); every seventh's sample is stale (> 60 s, dimmed);
+  // one busy process uses more than a core (125%).
+  mockServices = mockServices.map((s, i) => s.runtime === "managed" && s.process && (s.health === "reachable" || s.health === "starting") && i % 5 !== 0
+    ? { ...s, process: { ...s.process, rssBytes: (40 + ((i * 97) % 900)) * 1024 * 1024, cpuPercent: i % 6 === 1 ? 125 : ((i * 7) % 40) / 3, sampledAt: iso(i % 7 === 0 ? 120 : 8) } }
+    : s);
+}
 if (params.get("ws") === "header") {
   mockServices.push(...Array.from({ length: 12 }, (_, i) =>
     mockService(`header-review-${i + 1}`, `Header review ${i + 1}`, 24500 + i, "external", i === 11 ? "starting" : "reachable", "eva", "desktop")));
@@ -168,7 +223,10 @@ function bookCover(): string | null {
   return c.toDataURL("image/png");
 }
 let coverCache: string | null | undefined;
-/** Multi-host P1: another host (workstation) has its own services (merged 服务 page). */
+/**
+ * Multi-host P1: another host (workstation) has its own services (merged 服务 page). `?mh` connects it (dev/mockBridge);
+ * then 所有主机 lists both hosts' services with host marks, one host none. `?svclong`: one of its names is very long.
+ */
 const remoteServices = new Map<string, MockService[]>();
 function remoteServicesOf(hostId: string): MockService[] {
   let list = remoteServices.get(hostId);
@@ -177,6 +235,7 @@ function remoteServicesOf(hostId: string): MockService[] {
     list = [
       on(mockService("waveline-api", "Waveline API", 24410, "managed", "reachable", "wave", "waveline")),
       on(mockService("tensorboard", "TensorBoard", 24411, "managed", "unreachable", "scratch", null, { process: { pid: null, startedAt: null, restarts: 3, lastExitCode: 1, lastExitAt: null, nextRestartAt: null } })),
+      ...(params.has("svclong") ? [on(mockService("long-experiment-dashboard", "Long Running Experiment Dashboard With A Much Longer Display Name", 24413, "managed", "reachable", "wave", "waveline", { lifetime: "persistent" }))] : []),
       // `?oldservices`: a persistent service of a cutex without purpose / groups / order (r256): 未分类.
       ...(params.has("oldservices") ? [oldHostService(on(mockService("wave-grafana", "Waveline Grafana", 24412, "managed", "reachable", "wave", "waveline", { lifetime: "persistent" })))] : []),
     ];

@@ -10,11 +10,13 @@ import { applyTerms, DEFAULT_TERMS } from "../src/renderer/src/lib/terms";
 import { formatWhen } from "../src/renderer/src/lib/time";
 
 const language = vi.hoisted(() => ({ locale: "en", customTerms: false }));
+// The approval card's module fields (approval.routingField, contract 1.37 §34) need the module host; none here.
+vi.mock("../src/renderer/src/lib/hostSlotItems", () => ({ useHostSlotItems: () => [] }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({
   locale: language.locale === "en" ? "en" : "zh-CN",
   t: (key: keyof typeof en, params: Record<string, string | number> = {}) => {
     const catalog = language.locale === "en" ? en : zhCN;
-    if ((key as string).startsWith("entitySelect.")) return key; // the shared picker's search line
+    if ((key as string).startsWith("entitySelect.") || (key as string) === "settings.filter") return key; // the shared picker's search line, the list filter
     if (!(key in catalog)) throw new Error(`Missing routing message: ${key}`);
     const locale = language.locale === "en" ? "en" : "zh-CN";
     const defaults = DEFAULT_TERMS[locale];
@@ -290,7 +292,7 @@ describe("policy and scoped grants", () => {
     for (const control of host.querySelectorAll("select")) expect(control.matches(":disabled")).toBe(false);
     await click(radio("Open (not recommended)"));
     expect(props.onAction).not.toHaveBeenCalled();
-    await click(button("Revoke"));
+    await click(button("Revoke access"));
     fillGrant();
     await submitGrant();
     expect(props.onAction).toHaveBeenCalledTimes(2);
@@ -302,10 +304,10 @@ describe("policy and scoped grants", () => {
     props.snapshot.grants.items[0]!.allowedActions.revoke = false;
     render();
     expect(radio("Open (not recommended)").matches(":disabled")).toBe(false);
-    for (const control of [...host.querySelectorAll("select, [data-entity-select]"), button("Create one-use grant"), button("Revoke")]) expect(control.matches(":disabled")).toBe(true);
+    for (const control of [...host.querySelectorAll("select, [data-entity-select]"), button("Create one-use grant"), button("Revoke access")]) expect(control.matches(":disabled")).toBe(true);
     fillGrant();
     await submitGrant();
-    await click(button("Revoke"));
+    await click(button("Revoke access"));
     expect(props.onAction).not.toHaveBeenCalled();
   });
   it("uses each grant's revoke flag even when creation is forbidden and usage is exhausted", async () => {
@@ -313,7 +315,7 @@ describe("policy and scoped grants", () => {
     props.snapshot.grants.allowedActions.create = false;
     props.snapshot.grants.items = [grant("blocked", false), { ...grant("exhausted"), usedCount: 1 }];
     render();
-    const buttons = [...host.querySelectorAll("button")].filter(el => el.textContent === "Revoke");
+    const buttons = [...host.querySelectorAll("button")].filter(el => el.textContent === "Revoke access");
     expect(buttons).toHaveLength(2);
     expect(buttons[0]!.disabled).toBe(true);
     expect(buttons[1]!.disabled).toBe(false);
@@ -389,7 +391,7 @@ describe("policy and scoped grants", () => {
     item.targetRefs = [{ hostId: "host", id: "a" }, { hostId: "unloaded", id: "a" }];
     item.rootDelegationRef = { hostId: "remote", id: "root" };
     render();
-    const grantCard = button("Revoke").parentElement!;
+    const grantCard = button("Revoke access").parentElement!;
     expect(grantCard.textContent).toContain("Remote A (remote · a) → Local A (host · a), Identity unknown (unloaded · a)");
     expect(grantCard.textContent).toContain("Root delegation: remote · root");
   });
@@ -409,7 +411,7 @@ describe("policy and scoped grants", () => {
   it("shows remaining uses, revokes by grant ID, and disables busy writes", async () => {
     render();
     expect(host.textContent).toContain("1 / 1 uses remaining");
-    await click(button("Revoke"));
+    await click(button("Revoke access"));
     expect(props.onAction).toHaveBeenCalledExactlyOnceWith({ kind: "revoke", grantId: "grant-1", expectedRevision: 2 });
     props.snapshot.grants.items[0]!.revokedAt = "2026-10-26T02:00:00Z";
     props.snapshot.grants.items[0]!.usedCount = 1;
@@ -417,16 +419,39 @@ describe("policy and scoped grants", () => {
     render();
     expect(host.textContent).toContain("0 / 1 uses remaining");
     expect(host.textContent).toContain("Revoked");
-    expect([...host.querySelectorAll("button")].some(el => el.textContent === "Revoke")).toBe(false);
+    expect([...host.querySelectorAll("button")].some(el => el.textContent === "Revoke access")).toBe(false);
     // :disabled — the party pickers are disabled through their fieldset, not their own attribute.
     for (const control of host.querySelectorAll("button")) expect(control.matches(":disabled")).toBe(true);
   });
-  it("reports a failed action without an automatic retry", async () => {
-    props.onAction = vi.fn().mockRejectedValue(new Error("conflict"));
+  it("reports a failed action without an automatic retry; not applied and outcome unknown read apart (bugs §22)", async () => {
+    const { withUpgradeOutcome } = await import("../src/renderer/src/lib/delegationOperations");
+    props.onAction = vi.fn().mockRejectedValue(withUpgradeOutcome(new Error("routing_not_authorized"), "refused"));
     render();
     await click(button("Approve", card("root")));
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(en["delegations.upgrade.routing.failed"]);
     expect(props.onAction).toHaveBeenCalledOnce();
+    // Submitted, then the answer was lost: unconfirmed, never "not applied".
+    props.onAction = vi.fn().mockRejectedValue(new Error("network"));
+    render();
+    await click(button("Approve", card("root")));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(en["delegations.upgrade.routing.unconfirmed"]);
+  });
+  it("a long 已有授权 list shows the usable grants first, three of them, then 全部 N 条 › with a filter, and 收起", async () => {
+    const used = { ...grant("used-up"), usedCount: 1 };
+    const revoked = { ...grant("revoked"), revokedAt: "2026-10-26T02:00:00Z" };
+    props.snapshot.grants.items = [used, revoked, ...Array.from({ length: 8 }, (_, i) => ({ ...grant(`g${i}`), rootDelegationRef: { hostId: "host", id: `root-${i}` } }))];
+    render();
+    const rows = () => [...host.querySelectorAll("[data-routing-grant]")].map(r => r.getAttribute("data-routing-grant"));
+    expect(rows()).toEqual(["g0", "g1", "g2"]);
+    const toggle = () => host.querySelector<HTMLButtonElement>("[data-routing-grants-toggle]")!;
+    expect(toggle().textContent).toBe("All 10 ›");
+    await click(toggle());
+    expect(rows()).toEqual(["g0", "g1", "g2", "g3", "g4", "g5", "g6", "g7", "used-up", "revoked"]);
+    const filter = host.querySelector<HTMLInputElement>("[data-settings-list-filter] input")!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(filter, "root-5"); filter.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(rows()).toEqual(["g5"]);
+    await click(toggle());
+    expect(rows()).toEqual(["g0", "g1", "g2"]);
   });
   it("keeps both catalogs complete and renders Chinese open and permission notices", () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(zhCN).sort());

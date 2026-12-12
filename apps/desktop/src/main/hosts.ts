@@ -210,6 +210,8 @@ export interface HostConnection {
   endpointHost: boolean;
   connectedOnce: boolean;
   cutexBuild: CutexBuild | null;
+  /** The build read in flight for this connection (each connected starts one; only the latest may write). */
+  buildRead?: number;
   daemonHostId?: string | null;
   tunnelProbe?: number;
 }
@@ -360,14 +362,17 @@ export class HostManager implements HostApi {
       conn.connectedOnce = true;
       if (this.find(hostId)) this.patchHost(hostId, { lastConnectedAt: new Date().toISOString() });
       changed = true;
-      // cutex build identity for the switcher / settings (Q3 cache); best effort.
-      void conn.daemon.capabilities().then((caps) => {
-        const build = readCutexBuild(caps);
-        if (this.conns.get(hostId) !== conn || !build || JSON.stringify(build) === JSON.stringify(conn.cutexBuild)) return;
-        conn.cutexBuild = build;
-        this.publish();
-      }, () => {});
     }
+    // cutex build identity for the switcher / settings (Q3 cache); best effort. Read at every connected (external
+    // review D6: an upgraded backend reconnects on the same connection, r320 → r321 kept showing r320; a first read that
+    // failed was never made up). Only the latest read of this connection may write it.
+    const read = (conn.buildRead = (conn.buildRead ?? 0) + 1);
+    void conn.daemon.capabilities().then((caps) => {
+      const build = readCutexBuild(caps);
+      if (this.conns.get(hostId) !== conn || conn.buildRead !== read || !build || JSON.stringify(build) === JSON.stringify(conn.cutexBuild)) return;
+      conn.cutexBuild = build;
+      this.publish();
+    }, () => {});
     if (changed) this.publish();
   }
 

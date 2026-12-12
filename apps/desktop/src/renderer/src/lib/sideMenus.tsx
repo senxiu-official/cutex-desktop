@@ -4,6 +4,7 @@
 import { cardCloseForetell, cardMoveForetell } from "./menuForetells";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, Columns2, Combine, Expand, Layers, LayoutDashboard, Maximize2, Pencil, Pin, PinOff, Plus, RotateCcw, Split, X } from "lucide-react";
 import { resetWindowLayout } from "./layoutReset";
+import { openInZoneEntry } from "./publicZone";
 import { translate } from "../i18n";
 import type { ItemId, Json } from "../modules/types";
 import type { SideComponentItem } from "../modules/slots";
@@ -160,12 +161,16 @@ export function launchable(includePages = false, { status = true }: { status?: b
     const Icon = nav.item.icon;
     out.push({ kind, label, icon: <Icon size={ICON} />, Icon, params: Object.fromEntries(Object.entries(nav.item.target.params ?? {}).filter((pair): pair is [string, string] => pair[1] !== undefined)), order: nav.item.order ?? 500, pin: "never", multi: false, group: "page" });
   }
-  // The modules' Shelf actions (WhatsApp's owner tab): tools-group launchers that run instead of opening.
-  for (const a of shownShelfActions(useShelfActions.getState().actions)) {
+  // The modules' Shelf actions (WhatsApp's owner tab): launchers that run instead of opening; an action may stand in
+  // for other launchers (`replaces`), which then leave.
+  const actions = shownShelfActions(useShelfActions.getState().actions);
+  const replaced = new Set(actions.flatMap((a) => a.replaces ?? []));
+  for (const a of actions) {
     const Icon = a.Icon as SideComponentItem["icon"];
-    out.push({ kind: (SHELF_ACTION_PREFIX + a.id) as ItemId, label: translate(a.titleKey), icon: <Icon size={ICON} />, Icon, params: null, order: a.order, pin: undefined, multi: false, category: a.category, group: "tool", run: () => void a.run({ open: openSide }) });
+    const page = a.category === "page";
+    out.push({ kind: (SHELF_ACTION_PREFIX + a.id) as ItemId, label: translate(a.titleKey), icon: <Icon size={ICON} />, Icon, params: null, order: a.order, pin: undefined, multi: false, category: a.category === "page" ? undefined : a.category, group: page ? "page" : "tool", run: () => void a.run({ open: openSide }) });
   }
-  return sortLaunchers(out);
+  return sortLaunchers(replaced.size ? out.filter((item) => !replaced.has(item.kind)) : out);
 }
 
 /** A Shelf action's launcher was pressed: it runs (true), whatever page asked. False: `kind` is a component. */
@@ -397,6 +402,8 @@ export function launcherContextMenu(kind: ItemId): MenuEntry[] {
   if (!item) return [];
   return [
     title(item.label),
+    // 公共区 (owner 2026-12-05): not for a Shelf action (it runs, nothing opens in the Shelf).
+    !kind.startsWith(SHELF_ACTION_PREFIX) && openInZoneEntry(() => pressLauncher(kind)),
     canOpenNew(item) && { label: newLabel(item.label), icon: <Plus size={ICON} />, hint: newHint(), onSelect: () => pressLauncher(kind, NEW_SHOWN) },
     "separator",
     { label: translate("side.launcherUnpinBar"), icon: <PinOff size={ICON} />, onSelect: () => setLauncherPinned(kind, false) },

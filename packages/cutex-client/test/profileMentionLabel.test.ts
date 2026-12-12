@@ -27,4 +27,16 @@ describe("profile reference labels", () => {
     const [model] = profileMentionTokens('[model: "gpt-5.5", effort: "low"]');
     expect(profileMentionLabel(model!, null)).toEqual({ name: null, label: "gpt-5.5 · low" });
   });
+
+  it("the model reads through the caller's names (the desktop's display names), never changing the reference", () => {
+    const raw = '[profile: "p-2", model: "claude-opus-5-5", effort: "high"]';
+    const [token] = profileMentionTokens(raw);
+    const names: Record<string, string> = { "claude-opus-5-5": "Opus 5.5" };
+    expect(profileMentionLabel(token!, profiles[1]!, (e) => e, (m) => names[m] ?? m).label).toBe("Ceobe · Opus 5.5 · high");
+    // An empty name falls back to the id; a model-only reference too.
+    expect(profileMentionLabel(token!, profiles[1]!, (e) => e, () => "").label).toBe("Ceobe · claude-opus-5-5 · high");
+    const [model] = profileMentionTokens('[model: "claude-opus-5-5"]');
+    expect(profileMentionLabel(model!, null, (e) => e, (m) => names[m] ?? m).label).toBe("Opus 5.5");
+    expect(token!.model).toBe("claude-opus-5-5");
+  });
 });

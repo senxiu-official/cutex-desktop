@@ -2,7 +2,7 @@ import {
   BROWSER_ERROR_CODES, MAX_MESSAGE_BYTES, MAX_SCREENSHOT_BASE64_LENGTH, MAX_SNAPSHOT_NODES,
   MAX_NODE_TEXT_CODE_POINTS, MAX_ROLE_CODE_POINTS, MAX_FILL_TEXT_CODE_POINTS,
   MAX_FIND_RESULTS, MAX_FIND_TEXT_CODE_POINTS, MAX_SCROLL_AMOUNT, MAX_SELECT_VALUES,
-  MAX_SELECT_TEXT_CODE_POINTS, MAX_DIALOG_TEXT_CODE_POINTS, BROWSER_POPUP_BLOCK_REASONS,
+  MAX_SELECT_TEXT_CODE_POINTS, MAX_DIALOG_TEXT_CODE_POINTS, BROWSER_POPUP_BLOCK_REASONS, MAX_ACTION_BATCH,
 } from './types';
 
 /** Deliberately small JSON Schema vocabulary; mirrored in schema/browser-v1.schema.json. */
@@ -62,6 +62,8 @@ const tabOperations: Schema[] = [
   object({ kind: literal('tab.snapshot') }),
   object({ kind: literal('tab.find'), query: browserFindQuerySchema }),
   object({ kind: literal('tab.act'), action: browserActionSchema }),
+  object({ kind: literal('tab.actBatch'), actions: { type: 'array', items: browserActionSchema, minItems: 1, maxItems: MAX_ACTION_BATCH },
+    snapshot: { type: 'boolean' } }, ['snapshot']),
   object({ kind: literal('tab.navigate'), url }),
   object({ kind: literal('tab.screenshot'), ref: identifier, format: literal('png') }, ['ref', 'format']),
   object({ kind: literal('tab.screenshot'), ref: identifier, format: literal('jpeg'), quality: integer(0, 100) }, ['ref', 'quality']),
@@ -110,6 +112,13 @@ const results: Schema[] = [
   object({ kind: literal('tab.act'), pageGeneration: generation, scroll: object({
     dx: integer(-Number.MAX_SAFE_INTEGER), dy: integer(-Number.MAX_SAFE_INTEGER), atEdge: { type: 'boolean' } }),
     newTab: { oneOf: [literal(true), object({ blocked: { enum: [...BROWSER_POPUP_BLOCK_REASONS] } })] } }, ['scroll', 'newTab']),
+  object({ kind: literal('tab.actBatch'), page: object({ pageGeneration: generation, url }), stopReason: literal('navigation_started'),
+    snapshot: object({ kind: literal('tab.snapshot'), ...snapshotFields }),
+    steps: { type: 'array', minItems: 1, maxItems: MAX_ACTION_BATCH, items: { oneOf: [
+      object({ status: literal('done'), value: { oneOf: [text(512), { type: 'boolean' }, { type: 'array', maxItems: 100, items: text(2048) }] } }, ['value']),
+      object({ status: literal('not_run') }),
+      object({ status: literal('failed'), code: { ...text(64, 1), pattern: '^[a-z][a-z0-9_]*$' }, kind: identifier, ref: identifier }, ['kind', 'ref']),
+    ] } } }, ['page', 'stopReason', 'snapshot']),
   object({ kind: literal('tab.navigate'), pageGeneration: generation, url }),
   object(screenshotFields),
   object({ ...screenshotFields, ...screenshotMetadataFields }),

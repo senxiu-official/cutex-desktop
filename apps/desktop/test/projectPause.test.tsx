@@ -135,15 +135,13 @@ it("a member's 继续 under a project pause is 恢复项目 in its menu, never a
   expect(agentPauseItem("local", "free", t).label).toBe(translate("agentPause.pause"));
 });
 
-it("恢复项目 takes two clicks and resumes the run control's current pause", async () => {
+it("恢复项目 takes one click (owner 2026-12-05) and resumes the run control's current pause", async () => {
   seed([session("idle", null)]);
   await render(h(ProjectPausedSection, { hostId: "local", sessionId: "idle" }));
   const section = host.querySelector('[data-testid="project-paused"]')!;
   expect(section.textContent).toContain("项目「cutex-desktop」已暂停 · 消息和委托排队等待");
   const button = () => host.querySelector<HTMLButtonElement>('[data-testid="project-resume"]')!;
   expect(button().textContent).toContain("恢复项目");
-  await act(async () => button().click());
-  expect(calls.writes).toEqual([]);
   await act(async () => button().click());
   expect(calls.writes).toHaveLength(1);
   expect(calls.writes[0]).toMatchObject({ projectId: "desktop", action: { kind: "resume", pauseId: "p-2", expectedEpoch: 2 } });

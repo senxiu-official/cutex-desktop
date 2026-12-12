@@ -1,14 +1,20 @@
 // Workspace scope + file-link helpers for the side pane (DESIGN §4.6).
+import { sessionCwd } from "./sessionCwd";
+import { relativeToRoot } from "./workspaceRefresh";
 import type { SidebarSnapshot, WorkspaceScope } from "../../../shared/ipc";
+import type { HostPlatform } from "../../../shared/hosts";
 
 /** Project scope when the agent's project has a workspace_root, else the agent's cwd. */
 export function scopeFor(sidebar: SidebarSnapshot | null, sessionId: string | null): WorkspaceScope | null {
   if (!sidebar || !sessionId) return null;
   const projectId = sidebar.hostRows[sessionId]?.projectId;
   const project = projectId ? sidebar.projects?.projects.find((p) => p.project_id === projectId) : undefined;
-  if (project?.workspace_root) return { kind: "project", id: project.project_id };
   const session = [...sidebar.active, ...sidebar.retired].find((s) => s.cutexSessionId === sessionId);
-  return session?.cwd ? { kind: "session", id: sessionId } : null;
+  const cwd = sessionCwd(session);
+  // A member working outside the project folder (a managed worktree, managed-worktrees-create-v1: cutex keeps it apart
+  // from the source checkout) reads its own folder; the project's would show another checkout's files and branch.
+  if (project?.workspace_root && !(cwd && relativeToRoot(project.workspace_root, cwd) === null)) return { kind: "project", id: project.project_id };
+  return cwd ? { kind: "session", id: sessionId } : null;
 }
 
 /** An agent's workspace scope and its absolute root (`scopeFor` + `rootFor`). */
@@ -52,7 +58,7 @@ export function scopeKey(scope: WorkspaceScope): string {
 export function rootFor(sidebar: SidebarSnapshot | null, scope: WorkspaceScope): string | null {
   if (!sidebar) return null;
   if (scope.kind === "project") return sidebar.projects?.projects.find((p) => p.project_id === scope.id)?.workspace_root ?? null;
-  return [...sidebar.active, ...sidebar.retired].find((s) => s.cutexSessionId === scope.id)?.cwd ?? null;
+  return sessionCwd([...sidebar.active, ...sidebar.retired].find((s) => s.cutexSessionId === scope.id));
 }
 
 /** Display form of a directory: user home → "~", Windows verbatim prefix (\\?\) dropped. */
@@ -233,19 +239,46 @@ function joinHost(base: string, rest: string): string {
  * semantics, simplified). `rel` is set when the file lies inside `root`; `~` expands with the host's
  * `home` when known. Returns null for web links, other URL schemes and anchors.
  */
-export function resolveFileHref(href: string, root: string | null, home: string | null = null): FileRef | null {
+/**
+ * Where a link is resolved (owner 2026-12-06 「路径解析bug」): the host's OS (cutex `/v2/host.platform`), never the
+ * desktop's own — a Linux host can have a real `/C:`. Unknown (`null`): a root or home with a drive letter means
+ * Windows.
+ */
+export interface FileHrefOpts {
+  platform?: HostPlatform | null;
+}
+
+/** `C:/x` as the Windows path `C:\x`, its `.` / `..` resolved (never above the drive). */
+function windowsNative(path: string): string {
+  const drive = path.slice(0, 2).toUpperCase();
+  const segs: string[] = [];
+  for (const seg of path.slice(3).split(/[\\/]/)) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") segs.pop();
+    else segs.push(seg);
+  }
+  return `${drive}\\${segs.join("\\")}`;
+}
+
+export function resolveFileHref(href: string, root: string | null, home: string | null = null, opts: FileHrefOpts = {}): FileRef | null {
   if (!href || href.startsWith("#") || href.startsWith("?") || href.startsWith("//") || EXTERNAL.test(href)) return null;
+  const windows = opts.platform ? opts.platform === "windows" : DRIVE.test(root?.replace(VERBATIM, "") ?? "") || DRIVE.test(home?.replace(VERBATIM, "") ?? "");
   let raw = href;
   try {
     raw = decodeURI(raw);
   } catch {
     // keep raw
   }
-  if (/^file:/i.test(raw)) {
-    // file:///home/x → /home/x; file:///C:/x → C:/x; file://host/x → /x.
+  // decodeURI leaves reserved characters encoded: a drive's colon / a backslash written as %3A / %5C.
+  raw = raw.replace(/%3A/gi, ":").replace(/%5C/gi, "\\");
+  const fileUrl = /^file:/i.test(raw);
+  if (fileUrl) {
+    // file:///home/x → /home/x; file:///C:/x → C:/x (not on a known Linux / macOS host); file://host/x → /x.
     raw = raw.replace(/^file:(\/\/[^/]*)?/i, "");
-    if (/^\/[a-zA-Z]:\//.test(raw)) raw = raw.slice(1);
   } else if (SCHEME.test(raw) && !FILE_WITH_LINE.test(raw)) return null;
+  // A URL-style drive path (/C:/x, written by agents) is the Windows path C:/x — on a Windows host only. A file:// URL
+  // follows the file-URL convention (RFC 8089 drive letters) unless the host is known not to be Windows.
+  if ((windows || (fileUrl && !opts.platform)) && /^[\\/][a-zA-Z]:(?:[\\/]|$)/.test(raw)) raw = raw.slice(1);
   let line: number | null = null;
   const hash = /#L(\d+)(?:-L?\d+)?$/i.exec(raw);
   if (hash) {
@@ -264,13 +297,15 @@ export function resolveFileHref(href: string, root: string | null, home: string 
   let abs: string | null = null;
   if (/^~(?=$|[\\/])/.test(raw)) abs = home ? joinHost(home.replace(VERBATIM, ""), raw.slice(1)) : null;
   else if (DRIVE.test(raw) || raw.startsWith("/") || raw.startsWith("\\")) abs = raw;
+  // On a Windows host an absolute path is the native one (C:\x, .. resolved): what copy / insert / preview use.
+  if (abs && windows && DRIVE.test(abs)) abs = windowsNative(abs);
   const normRoot = root?.replace(VERBATIM, "").replace(BACKSLASH, "/").replace(/\/+$/, "") || null;
   let rel: string | null = null;
   if (abs) {
     if (normRoot) {
       const a = abs.replace(BACKSLASH, "/");
       // Windows roots compare case-insensitively, POSIX roots exactly.
-      const fold = DRIVE.test(`${normRoot}/`) ? (x: string) => x.toLowerCase() : (x: string) => x;
+      const fold = windows || DRIVE.test(`${normRoot}/`) ? (x: string) => x.toLowerCase() : (x: string) => x;
       if (fold(a).startsWith(`${fold(normRoot)}/`)) rel = lexicalNormalize(a.slice(normRoot.length + 1)) || null;
     }
   } else if (!raw.startsWith("~")) {

@@ -2,13 +2,15 @@
 import { openModifiers } from "../lib/openModifiers";
 import { useContext, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { ChevronDown, ChevronRight, CircleQuestionMark, CircleStop, FilePen, Globe, LoaderCircle, ShieldAlert, ShieldX, SquareTerminal, Wrench, X } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleQuestionMark, CircleStop, LoaderCircle, ShieldAlert, ShieldX, SquareTerminal, X } from "lucide-react";
+import { toolItemKind } from "@cutex-desktop/cutex-client/toolRows";
 import { EVENT_ICONS } from "../lib/eventIcons";
+import { TOOL_ICONS } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
 import { contextMenu } from "../lib/contextMenu";
 import { toolMenu } from "../lib/menus";
 import type { RawItem } from "../lib/timeline";
-import { approvalOutcome, diffCounts, isFailed, isRunning, toolDetail, toolLiveness, toolOutput } from "../lib/workGroups";
+import { approvalOutcome, diffCounts, isFailed, isRunning, toolDetail, toolLiveness, toolOutput, webSearchPending } from "../lib/workGroups";
 import { parseFileLink } from "../lib/workspace";
 import { agentState, useApp, viewOf } from "../store";
 import { convSignal, useConvHost, useConvScope, useConvSession, useConvWorkspace } from "../lib/conversationScope";
@@ -20,6 +22,10 @@ import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { SelectionActions } from "./SelectionActions";
 import { HoverText } from "./HoverCard";
 import { SubagentIcon } from "./AgentIcons";
+import { usePaChat } from "../lib/paChatContext";
+import { bareToolName, stepPhrase } from "../lib/paChat";
+import { useStepNames } from "../lib/stepNames";
+import { cutexToolName } from "../lib/interactionTools";
 
 function formatMs(ms: number): string {
   const s = Math.round(ms / 1000);
@@ -27,8 +33,8 @@ function formatMs(ms: number): string {
 }
 
 function toolLabel(item: RawItem): { key: MessageKey; detail: string } {
-  const key: MessageKey =
-    item.type === "commandExecution" ? "tool.command" : item.type === "fileChange" ? "tool.fileChange" : item.type === "mcpToolCall" ? "tool.mcp" : item.type === "collabAgentToolCall" ? "tool.agent" : item.type === "webSearch" ? "tool.web" : item.type === "dynamicToolCall" ? "tool.mcp" : "tool.other";
+  // The kind's words: one table with the phone (cutex-client toolRows toolItemKind).
+  const key = `tool.${toolItemKind(item)}` as MessageKey;
   return { key, detail: toolDetail(item) };
 }
 
@@ -38,15 +44,19 @@ const NO_ITEMS: readonly string[] = [];
  * toolLiveness for a row of the conversation's timeline (lib/conversationScope; subagent rows: "running" as before).
  * A provided ToolTimelineContext (the iPad conversation, which does not fill the store) replaces the store's view.
  */
-function useToolLiveness(item: RawItem) {
+function useToolLiveness(item: RawItem): [ReturnType<typeof toolLiveness>, boolean] {
   const provided = useContext(ToolTimelineContext);
   const selectedId = useConvSession();
   const hostId = useConvHost();
   const storeRunning = useApp((s) => provided ? true : turnRunningOf(selectedId ? viewOf(s, hostId, selectedId)?.timeline : undefined, item.id));
   const storeBackground = useApp((s) => (!provided && selectedId ? agentState(s.backgroundItems, hostId, selectedId) : undefined) ?? NO_ITEMS);
-  if (provided) return toolLiveness(item, turnRunningOf(provided.timeline, item.id), provided.background ?? NO_ITEMS);
-  return toolLiveness(item, storeRunning, storeBackground);
+  if (provided) {
+    const turnRunning = turnRunningOf(provided.timeline, item.id);
+    return [toolLiveness(item, turnRunning, provided.background ?? NO_ITEMS), turnRunning];
+  }
+  return [toolLiveness(item, storeRunning, storeBackground), storeRunning];
 }
+
 
 /**
  * A tool call a runtime safety check stopped (claude-safety-grants: the row's safety-block notice).
@@ -67,24 +77,36 @@ function ToolIcon({ item, liveness, blocked, approval, icon, failed, uncertain }
   if (failed) return <X size={13} className="text-danger" />;
   // cutex service_* calls: the services icon (lib/eventIcons), as on the services shelf and their notifications.
   const service = item.type === "mcpToolCall" && item.server === "cutex" && typeof item.tool === "string" && item.tool.startsWith("service_");
-  const Icon = icon ?? (service ? EVENT_ICONS.service : item.type === "commandExecution" ? SquareTerminal : item.type === "fileChange" ? FilePen : item.type === "collabAgentToolCall" ? SubagentIcon : item.type === "webSearch" ? Globe : Wrench);
+  const kind = toolItemKind(item);
+  const Icon = icon ?? (service ? EVENT_ICONS.service : kind === "agent" ? SubagentIcon : TOOL_ICONS[kind]);
   return <Icon size={13} className="text-subtle" />;
 }
 
-export interface ToolPresentation { kind: string; key: MessageKey; detail: string; icon: LucideIcon; details: ReactNode; outcome?: TaskRowOutcome | null }
+export interface ToolPresentation { kind: string; key: MessageKey; /** Drawn instead of t(key) when the words name an agent or a project (components/Parties). */ labelNode?: ReactNode; detail: string; /** Drawn instead of `detail` (which stays its hover / copy text), e.g. an agent link. */ detailNode?: ReactNode; icon: LucideIcon; details: ReactNode; outcome?: TaskRowOutcome | null }
 
 export function PlainToolRow({ item, safetyBlock = null, presentation }: { item: RawItem; safetyBlock?: ToolSafetyBlock | null; presentation?: ToolPresentation }) {
   const { t } = useI18n();
   const userToggle = useUserLayoutToggle();
   const conv = useConvScope();
   const [open, setOpen] = useState(false);
-  const { key, detail } = presentation ?? toolLabel(item);
+  const [liveness, turnRunning] = useToolLiveness(item);
+  const label = presentation ?? (webSearchPending(item, turnRunning) ? { key: "tool.webSearching" as MessageKey, detail: "" } : toolLabel(item));
+  const running = liveness === "running";
+  // A personal assistant's chat (lib/paChat, fix 2026-12-05): a tool step says what it did (「看了请求」), not
+  // 「调用工具 cutex.pa_request_read」; cutex's own tools need no name after it, an unknown one keeps its bare name.
+  const chat = usePaChat() && !presentation && (item.type === "mcpToolCall" || item.type === "dynamicToolCall");
+  // Any conversation: cutex's own tools say what they did too (owner 2026-12-05, gallery P7: 「调用工具
+  // cutex.pa_request_prepare」 in a normal conversation); a cutex tool without a phrase keeps 「调用工具」 + its bare name.
+  const cutexTool = !presentation && cutexToolName(item) !== null;
+  const names = useStepNames();
+  const phrase = chat || cutexTool ? stepPhrase(item, t, running, names) : null;
+  const ownTool = (chat || cutexTool) && cutexToolName(item) !== null;
+  const key = label.key;
+  const detail = !chat && !cutexTool ? label.detail : phrase && ownTool ? "" : ownTool ? bareToolName(item) : label.detail;
   const output = toolOutput(item);
   const { root } = useConvWorkspace();
   const files = item.type === "fileChange" ? ((item.changes as { path: string }[] | undefined) ?? []).map((c) => ({ raw: c.path, link: parseFileLink(c.path, root) })) : [];
   const linked = files.flatMap((f) => (f.link ? [{ path: f.link.path }] : []));
-  const liveness = useToolLiveness(item);
-  const running = liveness === "running";
   const blocked = safetyBlock !== null && !running;
   const outcome = !blocked && !running ? presentation?.outcome : null;
   const uncertain = outcome?.kind === "uncertain";
@@ -106,7 +128,7 @@ export function PlainToolRow({ item, safetyBlock = null, presentation }: { item:
       <div className="flex min-w-0 max-w-full items-center gap-1.5 text-muted">
         <button aria-expanded={open} onClick={() => userToggle(() => setOpen(!open))} className="flex shrink-0 items-center gap-1.5 hover:text-foreground">
           <ToolIcon item={item} liveness={liveness} blocked={blocked} approval={approval} icon={presentation?.icon} failed={failed} uncertain={uncertain} />
-          <span className="font-medium">{t(key)}</span>
+          <span className="inline-flex min-w-0 items-center gap-1 font-medium">{presentation?.labelNode ?? phrase ?? t(key)}</span>
           {presentation && (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />)}
         </button>
         {failed && <span className="shrink-0 text-danger">· {t(item.status === "declined" ? "tool.declined" : "taskrow.outcome.failed")}</span>}
@@ -133,7 +155,7 @@ export function PlainToolRow({ item, safetyBlock = null, presentation }: { item:
             )}
           </span>
         ) : (
-          <HoverText as="code" mono className="min-w-0 truncate font-mono text-subtle" text={detail}>{detail}</HoverText>
+          <HoverText as="code" mono className="min-w-0 truncate font-mono text-subtle" text={detail}>{presentation?.detailNode ?? detail}</HoverText>
         )}
         {counts && (
           <span data-tool-counts="" className="shrink-0 font-mono text-caption/[inherit] tabular-nums">

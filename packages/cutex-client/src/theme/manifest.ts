@@ -2,7 +2,7 @@
 // validates — the manifest and the file bytes in, a checked pack (or a ThemeError) out. Rules that keep a pack inert:
 // no scripts, no remote URLs (every reference is a relative path to a file in the pack), only picture / font types
 // checked by their bytes, size caps. Pure TS: no DOM, so the importer, tests and a future desktop editor share it.
-import { slotDef, type SlotKind } from "./slots";
+import { slotDef, type SlotKind, type SlotOption } from "./slots";
 
 export const THEME_FORMAT = "cutex-theme";
 export const THEME_FORMAT_VERSION = 1;
@@ -43,6 +43,22 @@ export interface SlotValue {
   /** paint: blur in px, 0–24. */
   blur?: number;
   nine?: NineSlice;
+  /**
+   * paint, `fit: "nine"`: how many source pixels make one CSS px, 1–4 (a 3x picture: 3). The slice stays `nine`
+   * (source px); the drawn border is `nine / scale`, so high-density art stays sharp instead of being drawn 3× wide.
+   */
+  scale?: number;
+  /**
+   * paint: how far the picture reaches outside the element, px 0–64 per side (a character peeking over a bubble). Only
+   * the picture grows: the element's box, padding and text stay where they were.
+   */
+  outset?: NineSlice;
+  /** paint: fade the picture in over this many ms when it appears, 0–1000 (none under reduced motion). */
+  fadeIn?: number;
+  /** Slots with option `iconSize` (the tab bar): the icons' size in CSS px, 20–72. */
+  iconSize?: number;
+  /** Slots with option `labels` (the tab bar): false = icons only, no words under them. */
+  labels?: boolean;
   /** page backgrounds: how opaque the lists / rows / header on that page are, 0.2–1 (1 = as built in). */
   listOpacity?: number;
   /** icon: `auto` — an SVG is tinted like text (selected = accent), a bitmap drawn as is; `mask` tints any; `none`. */
@@ -278,7 +294,7 @@ export function parseThemePack(json: unknown, files: ReadonlyMap<string, Uint8Ar
     for (const mode of ["light", "dark"] as const) {
       const v = (perMode ? (value as Record<string, unknown>)[mode] : value) as Record<string, unknown> | undefined;
       if (!v) continue;
-      const checked = slotValue(v, def?.kind ?? null, `slots.${id}`, file);
+      const checked = slotValue(v, def?.kind ?? null, `slots.${id}`, file, def?.options ?? [], warnings);
       if (checked) slots[mode][id] = checked;
     }
   }
@@ -296,8 +312,35 @@ export function parseThemePack(json: unknown, files: ReadonlyMap<string, Uint8Ar
   return { manifest, slots, files: used, warnings };
 }
 
-function slotValue(v: Record<string, unknown>, kind: SlotKind | null, at: string, file: (p: unknown, at: string, kinds: readonly string[]) => string): SlotValue | null {
+/** Four per-side numbers in [min, max]; a single number means all four. An array, `{}` or unknown keys: invalid. */
+function sides(raw: unknown, min: number, max: number): NineSlice | undefined {
+  if (typeof raw === "number") { const x = num(raw, min, max); return x === undefined ? undefined : { top: x, right: x, bottom: x, left: x }; }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const n = raw as Record<string, unknown>;
+  const keys = Object.keys(n);
+  if (!keys.length || keys.some((k) => !["top", "right", "bottom", "left"].includes(k))) return undefined;
+  const s = ["top", "right", "bottom", "left"].map((k) => (n[k] === undefined ? min : num(n[k], min, max)));
+  return s.every((x) => x !== undefined) ? { top: s[0]!, right: s[1]!, bottom: s[2]!, left: s[3]! } : undefined;
+}
+
+/** A value shared by both modes is checked once per mode: say each thing once. */
+const warnOnce = (warnings: string[], text: string): void => { if (!warnings.includes(text)) warnings.push(text); };
+
+function slotValue(v: Record<string, unknown>, kind: SlotKind | null, at: string, file: (p: unknown, at: string, kinds: readonly string[]) => string, options: readonly SlotOption[] = [], warnings: string[] = []): SlotValue | null {
   const out: SlotValue = {};
+  // slot options (layout, not paint): only where the slot declares them
+  const opts: Partial<SlotValue> = {};
+  if (v.iconSize !== undefined) {
+    const s = num(v.iconSize, 20, 72);
+    if (!options.includes("iconSize")) warnOnce(warnings, `${at}.iconSize not used by this slot`);
+    else if (s === undefined) throw new ThemeError("bad_field", `${at}.iconSize`);
+    else opts.iconSize = s;
+  }
+  if (v.labels !== undefined) {
+    if (!options.includes("labels")) warnOnce(warnings, `${at}.labels not used by this slot`);
+    else if (typeof v.labels !== "boolean") throw new ThemeError("bad_field", `${at}.labels`);
+    else opts.labels = v.labels;
+  }
   if (v.image !== undefined) out.image = file(v.image, `${at}.image`, IMAGE_TYPES);
   const colour = (key: "color" | "textColor") => {
     if (v[key] === undefined) return;
@@ -328,7 +371,23 @@ function slotValue(v: Record<string, unknown>, kind: SlotKind | null, at: string
     if (s.every((x) => x !== undefined)) out.nine = { top: s[0]!, right: s[1]!, bottom: s[2]!, left: s[3]! };
   }
   if (out.fit === "nine" && !out.nine) throw new ThemeError("bad_field", `${at}.nine`);
-  return out.image || out.color || out.textColor ? out : null;
+  if (v.scale !== undefined) {
+    const s = num(v.scale, 1, 4);
+    if (s === undefined) throw new ThemeError("bad_field", `${at}.scale`);
+    if (s !== 1) out.scale = s;
+  }
+  if (v.outset !== undefined) {
+    const o = sides(v.outset, 0, 64);
+    if (!o) throw new ThemeError("bad_field", `${at}.outset`);
+    if (o.top || o.right || o.bottom || o.left) out.outset = o;
+  }
+  if (v.fadeIn !== undefined) {
+    const f = num(v.fadeIn, 0, 1000);
+    if (f === undefined) throw new ThemeError("bad_field", `${at}.fadeIn`);
+    if (f) out.fadeIn = Math.round(f);
+  }
+  Object.assign(out, opts);
+  return out.image || out.color || out.textColor || opts.iconSize !== undefined || opts.labels !== undefined ? out : null;
 }
 
 /** Dotted numeric versions (`0.1.0-r308` → 0.1.0.308). */

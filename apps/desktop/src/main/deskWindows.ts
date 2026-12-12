@@ -19,12 +19,20 @@ import { randomBytes } from "node:crypto";
 
 /** The window name prefix of an admitted desk window (followed by the one-use nonce). */
 export const DESK_NAME_PREFIX = "cutex-desk-";
-/** A desk id: stable across restarts (its bounds are remembered under it). */
-export const DESK_ID = /^d[0-9a-f]{12}$/;
+/**
+ * A window id: a desk's (`d…`, stable across restarts: its bounds are remembered under it) or a message popout's (`p…`,
+ * 在浮窗中打开, owner 2026-12-12: one message drawn by the main renderer in a small window of its own).
+ */
+export const DESK_ID = /^[dp][0-9a-f]{12}$/;
+/** What an admitted window is: a desk (behind the 多窗口 setting) or a message popout (its module's, any time). */
+export type DeskKind = "desk" | "popout";
+export const deskKindOf = (deskId: string): DeskKind => (deskId.startsWith("p") ? "popout" : "desk");
 /** A ticket not used by window.open within this long is void. */
 export const NONCE_TTL_MS = 10_000;
 /** At most this many desk windows at once (and pending tickets). */
 export const MAX_DESKS = 4;
+/** At most this many message popouts at once (and pending tickets); counted apart from the desks. */
+export const MAX_POPOUTS = 8;
 
 export const isDeskId = (value: unknown): value is string => typeof value === "string" && DESK_ID.test(value);
 
@@ -73,28 +81,32 @@ export class DeskRegistry<W> {
   /**
    * A ticket for one window.open by `ownerId` (the main window's webContents). `requested` reopens a
    * remembered desk under its id (bounds memory); an unknown format or an id already open gets a new id.
-   * Null when 多窗口 is off or too many desks are open or pending.
+   * Null when 多窗口 is off or too many desks are open or pending. `kind` "popout": a message popout — not behind
+   * 多窗口, its own cap (MAX_POPOUTS), never a remembered id.
    */
-  issue(ownerId: number, requested?: unknown): DeskTicket | null {
+  issue(ownerId: number, requested?: unknown, kind: DeskKind = "desk"): DeskTicket | null {
     this.sweep();
-    if (!this.enabled()) return null;
-    if (this.desks.size + this.pending.size + this.admitted.size >= MAX_DESKS) return null;
+    if (kind === "desk" && !this.enabled()) return null;
+    const ofKind = (id: string) => deskKindOf(id) === kind;
+    const count = [...this.desks.keys(), ...[...this.pending.values(), ...this.admitted.values()].map((p) => p.deskId)].filter(ofKind).length;
+    if (count >= (kind === "popout" ? MAX_POPOUTS : MAX_DESKS)) return null;
     const taken = (id: string) => this.desks.has(id) || [...this.pending.values(), ...this.admitted.values()].some((p) => p.deskId === id);
-    let deskId = isDeskId(requested) && !taken(requested) ? requested : "";
-    while (!deskId || taken(deskId)) deskId = `d${this.random(6)}`;
+    const prefix = kind === "popout" ? "p" : "d";
+    let deskId = kind === "desk" && isDeskId(requested) && ofKind(requested) && !taken(requested) ? requested : "";
+    while (!deskId || taken(deskId)) deskId = `${prefix}${this.random(6)}`;
     const nonce = this.random(16);
     this.pending.set(nonce, { deskId, ownerId, expires: this.now() + NONCE_TTL_MS });
     return { deskId, name: `${DESK_NAME_PREFIX}${nonce}` };
   }
 
-  /** setWindowOpenHandler: the desk id this window.open may create (the ticket is used up), else null (also: 多窗口 off). */
+  /** setWindowOpenHandler: the desk id this window.open may create (the ticket is used up), else null (also: a desk while 多窗口 is off). */
   admit(request: OpenRequest): string | null {
     this.sweep();
-    if (!this.enabled()) return null;
     if (request.url !== "about:blank" || !request.frameName.startsWith(DESK_NAME_PREFIX)) return null;
     const nonce = request.frameName.slice(DESK_NAME_PREFIX.length);
     const ticket = this.pending.get(nonce);
     if (!ticket || ticket.ownerId !== request.openerId) return null;
+    if (deskKindOf(ticket.deskId) === "desk" && !this.enabled()) return null;
     this.pending.delete(nonce);
     this.admitted.set(request.frameName, { deskId: ticket.deskId, ownerId: ticket.ownerId });
     return ticket.deskId;

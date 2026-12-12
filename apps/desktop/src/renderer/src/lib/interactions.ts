@@ -111,6 +111,11 @@ function claudeRuleChoice(rules: string[]): Choice {
   return { label: "acceptForProject", tone: "neutral", detail: rules.join("\n"), result: { decision: { [CLAUDE_RULE_DECISION]: { rules } } } };
 }
 
+/** A command prefix as typed: tokens with spaces or quotes are quoted. */
+function commandPrefixText(tokens: readonly string[]): string {
+  return tokens.map((token) => (/[\s"'\\]/.test(token) || token === "" ? JSON.stringify(token) : token)).join(" ");
+}
+
 function decisionChoice(decision: CommandExecutionApprovalDecision | FileChangeApprovalDecision): Choice | null {
   if (typeof decision === "object" && decision !== null && CLAUDE_RULE_DECISION in decision) {
     const kept = claudeRulesOf({ claudePermissionRules: (decision as unknown as Record<string, { rules?: unknown }>)[CLAUDE_RULE_DECISION]?.rules });
@@ -120,11 +125,19 @@ function decisionChoice(decision: CommandExecutionApprovalDecision | FileChangeA
     const meta = COMMAND_LABEL[decision];
     return meta ? { ...meta, result: { decision } } : null;
   }
+  // Rules show what they would save before the click (bugs §2): the command prefix, the host and allow / deny.
   if ("acceptWithExecpolicyAmendment" in decision) {
-    return { label: "acceptAndRemember", tone: "neutral", result: { decision } };
+    const prefix = decision.acceptWithExecpolicyAmendment?.execpolicy_amendment;
+    return { label: "acceptAndRemember", tone: "neutral", result: { decision }, ...(Array.isArray(prefix) && prefix.length ? { detail: commandPrefixText(prefix) } : {}) };
   }
   if ("applyNetworkPolicyAmendment" in decision) {
-    return { label: "allowNetwork", tone: "neutral", result: { decision } };
+    const rule = decision.applyNetworkPolicyAmendment?.network_policy_amendment;
+    const host = typeof rule?.host === "string" ? rule.host : "";
+    const action: unknown = rule?.action;
+    if (action === "allow") return { label: "allowNetworkHost", tone: "neutral", result: { decision }, ...(host ? { detail: host } : {}) };
+    if (action === "deny") return { label: "denyNetworkHost", tone: "danger", result: { decision }, ...(host ? { detail: host } : {}) };
+    // A rule this app does not know: the generic words with the raw action and host.
+    return { label: "allowNetwork", tone: "neutral", result: { decision }, detail: [typeof action === "string" ? action : JSON.stringify(action), host].filter(Boolean).join(" ") };
   }
   return null;
 }

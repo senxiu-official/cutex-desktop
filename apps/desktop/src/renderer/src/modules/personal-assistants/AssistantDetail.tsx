@@ -6,6 +6,8 @@
 // once on open. Which projects it manages and its role in each are both in 权限 (owner 2026-11-29: they were split
 // over 设置 and 权限): ./ScopeAndRoles.
 import { useEffect } from "react";
+import { useSlot } from "../react";
+import type { AssistantCardProps } from "../slots";
 import { useI18n } from "../../i18n";
 import { ensureDetail } from "../../lib/personalAssistantStore";
 import { sidebarOf, useApp } from "../../store";
@@ -56,6 +58,8 @@ export function AssistantDetail({ row, hosts, refreshKey, tab, onTab, focus = nu
       <TodaySettingsCard hostId={hostId} view={view} host={host} readOnly={readOnly} />
       <CreationPolicyCard hostId={hostId} view={view} host={host} readOnly={readOnly} />
       <ProjectRolesPolicyCard hostId={hostId} view={view} readOnly={readOnly} />
+      {/* Module cards (assistant.settingsCard, contract 1.36 §33), e.g. 聊天气泡. */}
+      <AssistantModuleCards hostId={hostId} assistantId={a.id} sessionId={a.sessionId} name={a.config.name} readOnly={readOnly} />
       {/* 联络 is set in its own tab (owner 2026-12-02: one place); this row opens it. */}
       <Section title={t("personal-assistants.tab.contacts")} info={t("personal-assistants.contacts.info")}>
         <SubPageRow title={t("personal-assistants.contacts.open")} onOpen={() => onTab("contacts")} />
@@ -72,4 +76,19 @@ export function AssistantDetail({ row, hosts, refreshKey, tab, onTab, focus = nu
   ) : tab === "history" ? (
     <AuditList hostId={hostId} assistantId={a.id} host={host} self={{ sessionId: a.sessionId, name: a.config.name }} refreshKey={`${String(refreshKey)}\n${historyTick}`} />
   ) : null;
+}
+
+/** The modules' cards on the 设置 tab (assistant.settingsCard, §33), by order, each under its own title. */
+function AssistantModuleCards(props: AssistantCardProps) {
+  const { t } = useI18n();
+  const items = [...useSlot("assistant.settingsCard")].sort((x, y) => x.item.order - y.item.order);
+  return (
+    <>
+      {items.map(({ item }) => (
+        <Section key={item.id} title={t(item.titleKey)} info={item.infoKey ? t(item.infoKey) : undefined}>
+          <item.Body {...props} />
+        </Section>
+      ))}
+    </>
+  );
 }

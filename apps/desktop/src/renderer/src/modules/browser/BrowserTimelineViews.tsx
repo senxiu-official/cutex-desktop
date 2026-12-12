@@ -51,10 +51,12 @@ function ToolScreenshot({ image, hostId }: { image: MessageImage; hostId: string
 }
 
 /** Browser tool output has no raw-JSON fallback: summaries cannot reveal filled values. */
-function ToolRow({ item, sessionId, hostId, epoch }: { item: RawItem; sessionId: string; hostId: string; epoch: string | null }) {
+function ToolRow({ item, sessionId, hostId, epoch, ownTurn }: { item: RawItem; sessionId: string; hostId: string; epoch: string | null; /** The item's turn in the timeline drawing the row (TimelineView.turnOf). */ ownTurn: string | null }) {
   const { t } = useI18n();
   const userToggle = useUserLayoutToggle();
-  const turnId = useApp(state => viewOf(state, hostId, sessionId)?.timeline.entries.get(item.id)?.turnId ?? null);
+  // The row's own timeline first (侧聊, 投影, any view not in the store); the store's view of the session otherwise.
+  const storedTurn = useApp(state => (ownTurn ? null : viewOf(state, hostId, sessionId)?.timeline.entries.get(item.id)?.turnId ?? null));
+  const turnId = ownTurn ?? storedTurn;
   const [full, setFull] = useState<RawItem | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<ReturnType<typeof browserErrorKey> | null>(null);
@@ -88,14 +90,17 @@ function ToolRow({ item, sessionId, hostId, epoch }: { item: RawItem; sessionId:
       {model.title && <span className="shrink-0 text-subtle">{t(model.summary)}</span>}
       {approval && <span className="shrink-0">· {t(approval === "required" ? "tool.approvalRequired" : "tool.declined")}</span>}
     </div>
-    {model.errorCode && <p className={`ml-5 text-caption/[inherit] ${approval || model.askedToShow || model.movingToBackground ? "text-subtle" : "text-danger"}`} data-browser-asked-to-show={model.askedToShow || undefined}>
+    {model.errorCode && (model.summary !== "browser.timeline.batch" || model.steps.length === 0) && <p className={`ml-5 text-caption/[inherit] ${approval || model.askedToShow || model.movingToBackground ? "text-subtle" : "text-danger"}`} data-browser-asked-to-show={model.askedToShow || undefined}>
       {t(model.askedToShow ? "browser.timeline.askedToShow" : model.movingToBackground ? "browser.timeline.movingToBackground" : browserTimelineRefusalKey(model.errorCode) ?? browserErrorKey(model.errorCode))}</p>}
     {model.askedToShow && <ShowTabButton hostId={hostId} sessionId={sessionId} />}
+    {model.navigationStopped && <p className="ml-5 text-subtle">{t("browser.timeline.navigationStarted")}</p>}
     {model.steps.length > 0 && <ol className="ml-5 mt-0.5 space-y-0.5" data-browser-script-steps>
-      {model.steps.map((step, index) => <li key={index} className={`flex min-w-0 items-center gap-1.5 ${step.ok ? "text-subtle" : "text-danger"}`}>
-        {step.ok ? <Globe size={11} className="shrink-0" /> : <X size={11} className="shrink-0" />}
+      {model.steps.map((step, index) => <li key={index} className={`flex min-w-0 items-center gap-1.5 ${step.ok || step.notRun ? "text-subtle" : "text-danger"}`}>
+        {step.ok || step.notRun ? <Globe size={11} className="shrink-0" /> : <X size={11} className="shrink-0" />}
         <span className="min-w-0 truncate">{t(step.summary)}</span>
-        {step.errorCode && <span className="min-w-0 truncate">· {t(browserTimelineRefusalKey(step.errorCode) ?? browserErrorKey(step.errorCode))}</span>}
+        {step.notRun && <span className="min-w-0 truncate">· {t("browser.timeline.notRun")}</span>}
+        {step.errorCode && (step.errorCode !== model.errorCode || !approval)
+          && <span className="min-w-0 truncate">· {t(browserTimelineRefusalKey(step.errorCode) ?? browserErrorKey(step.errorCode))}</span>}
       </li>)}
     </ol>}
     {model.image && <ToolScreenshot image={model.image} hostId={hostId} />}
@@ -109,9 +114,10 @@ function ToolRow({ item, sessionId, hostId, epoch }: { item: RawItem; sessionId:
 }
 
 export function BrowserToolRow({ item, sessionId }: { item: RawItem; sessionId: string }) {
-  const { hostId } = useTimelineContext();
+  const { hostId, turnOf } = useTimelineContext();
   const epoch = useBrowserHostEpoch(hostId);
-  return <ToolRow key={`${hostId}\0${epoch}\0${sessionId}\0${item.id}`} item={item} sessionId={sessionId} hostId={hostId} epoch={epoch} />;
+  const ownTurn = turnOf?.(item.id) ?? null;
+  return <ToolRow key={`${hostId}\0${epoch}\0${sessionId}\0${item.id}`} item={item} sessionId={sessionId} hostId={hostId} epoch={epoch} ownTurn={ownTurn} />;
 }
 
 function TurnShot({ shot, hostId, epoch }: { shot: BrowserTurnShot; hostId: string; epoch: string }) {

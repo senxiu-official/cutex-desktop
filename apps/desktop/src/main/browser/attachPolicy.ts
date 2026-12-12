@@ -80,10 +80,7 @@ export function evaluateBrowserAttach(input: BrowserAttachInput): BrowserAttachR
   const partition = params.partition;
   const suppliedPartition = prefs.partition;
   for (const key of Object.keys(prefs)) delete prefs[key];
-  Object.assign(prefs, { partition, contextIsolation: true, sandbox: true, webSecurity: true,
-    nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
-    webviewTag: false, plugins: false, allowRunningInsecureContent: false, disablePopups: true,
-    safeDialogs: true, navigateOnDragDrop: false, spellcheck: false,
+  Object.assign(prefs, { ...hardenedBrowserPreferences(typeof partition === "string" ? partition : ""), partition, disablePopups: true,
     // Opaque guest (Electron's <webview> default is transparent): a page that paints no background shows its own
     // colour-scheme canvas (white with black text, or the dark canvas it opted into), like a normal browser —
     // never the app card behind it (dark app theme + light page = dark text on dark, seen on remote 2026-10-23).
@@ -113,4 +110,12 @@ export function evaluateBrowserAttach(input: BrowserAttachInput): BrowserAttachR
   params.allowpopups = true;
   params.src = "about:blank";
   return { allowed: true, hostId: match.hostId, partition: reservation.partition };
+}
+
+/** All browser pages start with the same opaque, fixed preference bag. */
+export function hardenedBrowserPreferences(partition: string) {
+  return { partition, contextIsolation: true, sandbox: true, webSecurity: true,
+    nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
+    webviewTag: false, plugins: false, allowRunningInsecureContent: false,
+    safeDialogs: true, navigateOnDragDrop: false, spellcheck: false, transparent: false };
 }

@@ -1,7 +1,9 @@
 // Pure parts of the big alert page (strings, time label, chime) — unit-tested.
 import type { OwnerNotifyLevel } from "@cutex-desktop/protocol";
 import { isTraditionalLocale, localeFallbacks } from "../../../shared/locales";
-import type { OwnerAlertItem, OwnerAlertLocale } from "../../../shared/ownerAlert";
+import type { OwnerAlertItem, OwnerAlertLocale, QuickMethod } from "../../../shared/ownerAlert";
+import type { DisplayWords } from "../../../shared/alertDisplay";
+import type { NotificationLevel } from "../../../shared/notificationLevels";
 
 export interface AlertStrings {
   title: string;
@@ -30,7 +32,7 @@ const STRINGS: Partial<Record<OwnerAlertLocale, AlertStrings>> & Record<"zh-CN" 
     level: { info: "告知", attention: "需要你", urgent: "紧急" },
     open: "打开",
     reply: "回复",
-    ack: "知道了",
+    ack: "确认收到",
     send: "发送",
     sending: "发送中…",
     cancel: "取消",
@@ -38,7 +40,7 @@ const STRINGS: Partial<Record<OwnerAlertLocale, AlertStrings>> & Record<"zh-CN" 
     replyPlaceholder: "回复这条消息…",
     replyHint: "Ctrl+Enter 发送",
     delegation: "委托",
-    job: "任务",
+    job: "作业",
     prev: "上一条",
     next: "下一条",
     justNow: "刚刚",
@@ -49,7 +51,7 @@ const STRINGS: Partial<Record<OwnerAlertLocale, AlertStrings>> & Record<"zh-CN" 
     level: { info: "Inform", attention: "Needs you", urgent: "Urgent" },
     open: "Open",
     reply: "Reply",
-    ack: "Got it",
+    ack: "Acknowledge",
     send: "Send",
     sending: "Sending…",
     cancel: "Cancel",
@@ -295,4 +297,90 @@ export function chimeNotes(urgent: boolean): { freq: number; at: number; dur: nu
     { freq: 1318.5, at: 0.16, dur: 0.32 },
   ];
   return urgent ? [...once, ...once.map((n) => ({ ...n, at: n.at + 0.55 }))] : once;
+}
+
+/** The ⚙ quick panel's words (zh-CN / en / Traditional; other locales use English). */
+export interface QuickStrings extends DisplayWords {
+  settings: string;
+  showOn: string;
+  follow: string;
+  primaryOption: string;
+  missing: string;
+  levelMethods: string;
+  level: Record<NotificationLevel, string>;
+  method: Record<QuickMethod, string>;
+  fixed: string;
+  unpaired: string;
+  savedInfo: string;
+  noMethods: string;
+  allSettings: string;
+  done: string;
+}
+
+const QUICK: Record<"zh-CN" | "zh-Hant-CN" | "en", QuickStrings> = {
+  "zh-CN": {
+    settings: "提醒设置",
+    showOn: "显示位置",
+    follow: "跟随当前窗口",
+    primaryOption: "主显示器",
+    numbered: "显示器 {n}",
+    portrait: "竖屏",
+    landscape: "横屏",
+    primary: "主显示器",
+    missing: "{name} · 未连接",
+    levelMethods: "「{level}」通知方式",
+    level: { urgent: "紧急", needsYou: "需要你", inform: "告知", record: "记录" },
+    method: { desktop: "桌面通知", bigAlert: "置顶提醒窗", phone: "手机通知", sound: "声音" },
+    fixed: "固定，不能改",
+    unpaired: "未配对手机",
+    savedInfo: "保存在这条消息所在的主机，对这一等级的所有通知生效。显示位置只对此设备生效。",
+    noMethods: "这类提醒的通知方式在设置中调整",
+    allSettings: "全部设置…",
+    done: "完成",
+  },
+  "zh-Hant-CN": {
+    settings: "提醒設定",
+    showOn: "顯示位置",
+    follow: "跟隨目前視窗",
+    primaryOption: "主顯示器",
+    numbered: "顯示器 {n}",
+    portrait: "直向",
+    landscape: "橫向",
+    primary: "主顯示器",
+    missing: "{name} · 未連線",
+    levelMethods: "「{level}」通知方式",
+    level: { urgent: "緊急", needsYou: "需要你", inform: "告知", record: "記錄" },
+    method: { desktop: "桌面通知", bigAlert: "置頂提醒窗", phone: "手機推播", sound: "聲音" },
+    fixed: "固定，不能改",
+    unpaired: "未配對手機",
+    savedInfo: "儲存在這則訊息所在的主機，對這一等級的所有通知生效。顯示位置只對此裝置生效。",
+    noMethods: "這類提醒的通知方式在設定中調整",
+    allSettings: "全部設定…",
+    done: "完成",
+  },
+  en: {
+    settings: "Alert settings",
+    showOn: "Show on",
+    follow: "Follow current window",
+    primaryOption: "Primary display",
+    numbered: "Display {n}",
+    portrait: "Portrait",
+    landscape: "Landscape",
+    primary: "Primary",
+    missing: "{name} · not connected",
+    levelMethods: "“{level}” methods",
+    level: { urgent: "Urgent", needsYou: "Needs you", inform: "Inform", record: "Record" },
+    method: { desktop: "Desktop notifications", bigAlert: "Alert window", phone: "Phone notifications", sound: "Sound" },
+    fixed: "Fixed",
+    unpaired: "No phone paired",
+    savedInfo: "Saved on the host of this message and applies to every notification of this level. The display choice applies to this device only.",
+    noMethods: "Change how these alerts reach you in Settings",
+    allSettings: "All settings…",
+    done: "Done",
+  },
+};
+
+export function quickStrings(locale: OwnerAlertLocale): QuickStrings {
+  if (locale === "zh-CN") return QUICK["zh-CN"];
+  return isTraditionalLocale(locale) ? QUICK["zh-Hant-CN"] : QUICK.en;
 }

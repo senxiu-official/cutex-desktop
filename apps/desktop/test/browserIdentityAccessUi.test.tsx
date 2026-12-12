@@ -66,6 +66,44 @@ describe("设置 → 浏览器身份 → 谁可以用", () => {
     expect(saved.revision).toBe(work.revision + 1);
     expect(saved.access).toMatchObject({ assistants: "chosen", directors: true, confirmSends: true });
   });
+
+  it("the assistants choice is its own labelled group; the Directors switch stays apart (copy audit B, bugs §5)", async () => {
+    const work = (await ids.state()).identities.find((v) => v.id === "1a2b3c4d")!;
+    await act(async () => root.render(h(IdentityAccessSection, { identity: work as never })));
+    const group = div.querySelector("[role=group][aria-labelledby]")!;
+    expect(div.querySelector("#" + group.getAttribute("aria-labelledby"))!.textContent).toBe("browser.access.assistants");
+    expect(group.querySelector("[aria-label=\"browser.access.directors\"]")).toBeNull();
+  });
+
+  it("a refused save says not saved; a save whose outcome is unknown says unconfirmed and reads the identity again (bugs §24)", async () => {
+    const work = (await ids.state()).identities.find((v) => v.id === "1a2b3c4d")!;
+    const state = vi.spyOn(ids, "state");
+    const access = ids as unknown as { setAccess: (...args: unknown[]) => Promise<unknown> };
+    const setAccess = vi.spyOn(access, "setAccess").mockRejectedValueOnce(new Error("permission_denied"));
+    await act(async () => root.render(h(IdentityAccessSection, { identity: work as never })));
+    const directors = () => [...div.querySelectorAll("[role=\"checkbox\"]")].find((b) => b.getAttribute("aria-label") === "browser.access.directors") as HTMLButtonElement;
+    await act(async () => directors().click());
+    await flush();
+    expect(div.querySelector("[data-identity-access-error]")!.textContent).toBe("browser.access.saveFailed");
+    state.mockClear();
+    setAccess.mockRejectedValueOnce(new Error("outcome_unknown"));
+    await act(async () => directors().click());
+    await flush();
+    expect(div.querySelector("[data-identity-access-error]")!.textContent).toBe("browser.access.saveUnconfirmed");
+    expect(state).toHaveBeenCalled();
+  });
+
+  it("the list row: no assistant access never hides the Directors' (仅本人 only when neither)", async () => {
+    const { IdentityAccessSummary } = await import("../src/renderer/src/modules/browser/IdentityAccess");
+    const work = (await ids.state()).identities.find((v) => v.id === "1a2b3c4d") as unknown as { access: Record<string, unknown> };
+    const view = (access: Record<string, unknown>) => ({ ...work, access: { ...work.access, ...access } }) as never;
+    await act(async () => root.render(h(IdentityAccessSummary, { view: view({ assistants: "none", chosen: [], directors: true }) })));
+    expect(div.textContent).toBe("browser.access.summary.directors");
+    await act(async () => root.render(h(IdentityAccessSummary, { view: view({ assistants: "none", chosen: [], directors: false }) })));
+    expect(div.textContent).toBe("browser.access.summary.none");
+    await act(async () => root.render(h(IdentityAccessSummary, { view: view({ assistants: "all", directors: true }) })));
+    expect(div.textContent).toBe("browser.access.summary.all · browser.access.summary.directors");
+  });
 });
 
 describe("设置 → 浏览器 → 发送记录", () => {

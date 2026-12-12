@@ -10,6 +10,7 @@ import { pageLabel } from "./sideActions";
 import { sideRegistry, sideViewNow } from "./sideComponents";
 import {
   addShelfPage,
+  setPageShared,
   collapseShelf,
   expandShelf,
   findPage,
@@ -41,7 +42,7 @@ import {
   type ShelfSide,
   type SideViewContext,
 } from "./sideLayout";
-import { flashCard, setFocusedCard, setMode, updateLayout, useSide } from "./sideLayoutStore";
+import { flashCard, restoreAt, setFocusedCard, setMode, shelfPlaceNow, updateLayout, useSide } from "./sideLayoutStore";
 import { currentWindow, inWindow, type WindowKey } from "./windowScope";
 
 // ── Read API (for the ⌘K quick switcher and other readers) ───────────────────────────────────────
@@ -147,13 +148,16 @@ export function closePagePopover(): void {
   usePagePopover.setState({ pageId: null, fresh: false });
 }
 
-/** The rail's ＋: a new empty page at the end, in view, with its rename popover. Refused (a toast) at 50 pages. */
-export function addPage(shelfId: string): string | null {
+/**
+ * The rail's ＋: a new empty page at the end, in view, with its rename popover. Refused (a toast) at 50 pages.
+ * `shared`: the 公共区's own ＋ (owner 2026-12-05): the same page, at the end of the 公共区.
+ */
+export function addPage(shelfId: string, opts: { shared?: boolean } = {}): string | null {
   let made: string | null = null;
   updateLayout((l) => {
     const r = addShelfPage(l, shelfId);
     made = r.pageId;
-    return r.layout;
+    return r.pageId && opts.shared ? setPageShared(r.layout, r.pageId, true) : r.layout;
   });
   if (!made) {
     showShelfToast(translate("shelf.toast.pagesFull"));
@@ -320,6 +324,8 @@ export interface ShelfToast {
   undo?: () => void;
   /** A notice's one action (「去看看」), instead of 撤销. */
   action?: { label: string; run: () => void };
+  /** Kept for callers (lib/gpuStatus); every toast now wraps up to four lines. */
+  wrap?: boolean;
   /** The window it shows in (multi-window P3.5): the one the Shelf change happened in; its undo acts there. */
   win?: WindowKey;
 }
@@ -344,6 +350,14 @@ function settle(): void {
 
 /** A toast at the bottom of the window (one at a time: a new one settles the old one first). */
 export function showShelfToast(text: string, undo?: () => void, expire?: () => void): void {
+  // A plain notice never pushes out a toast that still offers 撤销 (owner 2026-12-10): it joins that toast's text, and
+  // the undo keeps its button and the rest of its time.
+  const showing = useShelfToast.getState().toast;
+  if (!undo && !expire && showing?.undo && (showing.win ?? null) === (currentWindow() ?? null)) {
+    useShelfToast.setState({ toast: { ...showing, text: `${showing.text}
+${text}` } });
+    return;
+  }
   settle();
   const id = ++toastSeq;
   onExpire = expire ?? null;
@@ -351,12 +365,12 @@ export function showShelfToast(text: string, undo?: () => void, expire?: () => v
   toastTimer = setTimeout(() => dismissShelfToast(id), SHELF_TOAST_MS);
 }
 
-/** A notice with one action (no undo): the action closes the toast. */
-export function showShelfNotice(text: string, action: { label: string; run: () => void }): void {
+/** A notice with one action (no undo): the action closes the toast. `ms`: how long it stays; `wrap`: see ShelfToast. */
+export function showShelfNotice(text: string, action: { label: string; run: () => void }, opts: { ms?: number; wrap?: boolean } = {}): void {
   settle();
   const id = ++toastSeq;
-  useShelfToast.setState({ toast: { id, text, action, win: currentWindow() } });
-  toastTimer = setTimeout(() => dismissShelfToast(id), SHELF_TOAST_MS);
+  useShelfToast.setState({ toast: { id, text, action, ...(opts.wrap ? { wrap: true } : {}), win: currentWindow() } });
+  toastTimer = setTimeout(() => dismissShelfToast(id), opts.ms ?? SHELF_TOAST_MS);
 }
 
 /** The toast goes (its time is up, or its ×): what it offered to undo is final. */
@@ -379,12 +393,36 @@ export function undoShelfToast(): void {
   else t.undo();
 }
 
+/**
+ * The removed part's 撤销 puts it back where it was taken from (owner 2026-12-05): the conversation live at removal and
+ * its host's scope — not whichever is live when 撤销 is pressed. Shared pages go back to the window's live layout. Its
+ * conversation gone (agent deleted, Shelf no longer kept): nothing comes back and a toast says so.
+ */
 function offerUndo(part: RemovedShelfPart, text: string): void {
+  const place = shelfPlaceNow();
   showShelfToast(
     text,
-    () => updateLayout((l) => restoreRemoved(l, part)),
+    () => {
+      let back = true;
+      for (const [shared, sub] of splitByScope(part)) back = restoreAt(place, shared, (l) => restoreRemoved(l, sub)) && back;
+      if (!back) showShelfToast(translate("shelf.toast.undoGone"));
+    },
     () => void finalizeRemoved(part),
   );
+}
+
+/** A removed part as its shared pages and its own pages (each with the instances its pages hold); empty halves left out. */
+function splitByScope(part: RemovedShelfPart): [boolean, RemovedShelfPart][] {
+  const out: [boolean, RemovedShelfPart][] = [];
+  for (const shared of [false, true]) {
+    const pages = part.pages.filter((p) => !!p.page.shared === shared);
+    if (!pages.length) continue;
+    const ids = new Set(pages.flatMap((p) => p.page.cards.flatMap((c) => c.tabs)));
+    const instances = Object.fromEntries(Object.entries(part.instances).filter(([id]) => ids.has(id)));
+    out.push([shared, { ...part, pages, instances }]);
+  }
+  // A part of no page (never made by removePage / removeShelf, kept for safety): back as it was.
+  return out.length ? out : [[false, part]];
 }
 
 /** The removed instances' components close them for good (their `onClose`: a terminal's process ends). */

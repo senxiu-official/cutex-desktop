@@ -1,6 +1,7 @@
 // React side of the turn summary (lib/turnSummary): which picked links exist (documents the turn did
 // not change are checked through the host file read before they show) and what a click on a file or
 // link does (side-pane preview, browser, show in folder, copy).
+import { openInZoneEntry } from "./publicZone";
 import { createElement, useEffect, useMemo, useState } from "react";
 import { Copy, ExternalLink, FileText, type LucideIcon } from "lucide-react";
 import { api } from "../bridge";
@@ -92,6 +93,8 @@ export function useFileActions(sessionId: string): (path: string) => FileActions
       const preview = rel && scope ? (mods?: OpenModifiers) => void openPath(rel, null, "link", mods) : hostRead && abs ? (mods?: OpenModifiers) => void openHostPath(abs, null, mods) : null;
       const full = abs ?? path;
       const menu = (): MenuEntry[] => [
+        // 公共区 (owner 2026-12-05): the preview, in the 公共区.
+        preview && openInZoneEntry(() => preview()),
         preview && { label: t("conversation.turnSummary.sidePreview"), icon: icon(FileText), onSelect: () => preview() },
         ...fileActions({ hostId, path: full, copyLabel: t("conversation.turnSummary.copyPath") }, t),
       ];

@@ -18,7 +18,7 @@ import { addCandidates, DEFAULT_PICKER_QUERY, directorChoices, filterCandidates,
 import { useTargetHostId, useTargetIsFocus, useTargetSidebar } from "../../lib/targetHost";
 import { useApp } from "../../store";
 import { Avatar } from "../../components/Avatar";
-import type { AgentRow } from "../../lib/sidebar";
+import { rowStatusWords, type AgentRow } from "../../lib/sidebar";
 import { Tag } from "../../components/Tag";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { EntityMention } from "../../components/EntityIcon";
@@ -127,7 +127,7 @@ function PickRow({
       <Avatar name={c.row.name} initial={c.row.initial} color={c.row.color} avatar={s.avatar} seed={s.cutexSessionId} size={28} />
       <div className="min-w-0 leading-snug">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[c.row.status]}`} title={t(`status.${c.row.status}` as const)} />
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[c.row.status]}`} title={rowStatusWords(t, c.row)} />
           <span className="truncate text-ui/[inherit] font-medium" title={c.row.name}>
             {c.row.name}
           </span>
@@ -300,6 +300,16 @@ export function MemberPicker({
             <X size={16} />
           </button>
         </header>
+        {/* 新建成员 first (owner 2026-12-09: a new user thought members had to exist as agents before they could be added). */}
+        {mode === "add" && (
+          <div className="flex items-center gap-3 border-b border-border px-4 py-2">
+            <button type="button" data-member-picker-new="" onClick={() => { onClose(); useApp.getState().openPage("agent-config.newAgent", { project: project.project_id, host: hostId }); }}
+              className="press inline-flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-ui text-on-accent hover:opacity-90">
+              <Icon name="add" />{t("projects.newMember")}
+            </button>
+            <span className="min-w-0 truncate text-xs text-subtle">{t("projects.newMemberHint")}</span>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
           <label className="flex min-w-40 flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 focus-within:border-accent">
             <Search size={13} className="shrink-0 text-subtle" />

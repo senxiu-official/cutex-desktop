@@ -9,12 +9,15 @@
 // started is not the earlier failure; a closure the requester caused itself is passive. cutex snapshots a normal
 // answer's closure too: that is 已完成 and never explained as an ending. Pure (test/delegationTerminal.test.ts).
 import type { AskDetail } from "../../../shared/ipc";
+import type { MessageKey } from "../i18n";
+import { withCode } from "./unknownCode";
 
 export type TerminalActor =
   | { kind: "owner" }
   | { kind: "agent"; sessionId: string }
   | { kind: "system"; component: string }
-  | { kind: "unknown" };
+  /** `code`: the kind a newer cutex sent (shown with 未记录由谁); absent when no actor was recorded. */
+  | { kind: "unknown"; code?: string };
 
 export interface TerminalNotice {
   /** Stable ref (`handlerTurnFailed@2`, `terminal@9`, `legacy@9`). */
@@ -41,8 +44,8 @@ export function parseTerminalActor(v: unknown): TerminalActor {
   if (o?.kind === "owner") return { kind: "owner" };
   if (o?.kind === "agent" && str(o.sessionId)) return { kind: "agent", sessionId: str(o.sessionId)! };
   if (o?.kind === "system" && str(o.component)) return { kind: "system", component: str(o.component)! };
-  // A missing or newer actor form: said as not recorded, never guessed.
-  return { kind: "unknown" };
+  // A missing or newer actor form: said as not recorded, never guessed; a newer kind keeps its code on the line.
+  return typeof o?.kind === "string" && o.kind && !["owner", "agent", "system", "unknown"].includes(o.kind) ? { kind: "unknown", code: o.kind } : { kind: "unknown" };
 }
 
 /** One notice off the wire (`refId` camelCase from cutex); null when it is not one. */
@@ -161,6 +164,20 @@ export function noticeWordKey(n: Pick<TerminalNotice, "ref" | "execution" | "clo
     case "answered": return "delegation.status.answered";
   }
   return "delegation.status.ended";
+}
+
+type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
+
+/**
+ * The status words of one notice (noticeWordKey): 「已结束（code）」 when its closure / execution is one this app does not
+ * know (a newer cutex), so the code stays on the line.
+ */
+export function noticeWords(n: Pick<TerminalNotice, "ref" | "execution" | "closed">, t: T, vars: Record<string, string | number>): string {
+  const key = noticeWordKey(n);
+  const words = t(key as MessageKey, vars);
+  if (key !== "delegation.status.ended") return words;
+  const code = n.closed && n.closed !== "completed" ? n.closed : n.execution;
+  return code ? withCode(t, words, code) : words;
 }
 
 /** System components with words of their own (`delegation.ending.system.<component>`); others name the component. */

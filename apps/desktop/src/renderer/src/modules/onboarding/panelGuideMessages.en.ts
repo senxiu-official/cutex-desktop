@@ -6,7 +6,7 @@ export const panelGuidesEn: Record<keyof typeof panelGuidesZhCN, string> = {
   "onboarding.panel.count": "{n}/{total}",
   "onboarding.panel.live": "Step {n} of {total}: {title}",
   "onboarding.panel.close": "Close {title}",
-  "onboarding.panel.done": "Got it",
+  "onboarding.panel.done": "Finish guide",
   "onboarding.panel.try": "Try it: {label}",
   "onboarding.panel.watching": "Trying: {label}",
   "onboarding.panel.resume": "Back to the guide",
@@ -20,7 +20,7 @@ export const panelGuidesEn: Record<keyof typeof panelGuidesZhCN, string> = {
   "onboarding.panel.help.seen": "seen",
 
   "onboarding.panel.shelf.title": "{{Shelf}} quick guide",
-  "onboarding.panel.shelf.text": "What the {{shelf}} holds, dragging, sizing, organising pages and pinning to every workspace.",
+  "onboarding.panel.shelf.text": "What the {{shelf}} holds, dragging, sizing, organising pages and the shared area.",
   "onboarding.panel.shelf.home.title": "Your tools live here",
   "onboarding.panel.shelf.home.body": "The {{shelf}} holds tools such as files, changes and web pages. Click the avatar or icon at the top to collapse it, and click again to expand it. While it is collapsed, clicking a page opens it directly.",
   "onboarding.panel.shelf.drag.title": "Drag a title or tab",
@@ -31,8 +31,8 @@ export const panelGuidesEn: Record<keyof typeof panelGuidesZhCN, string> = {
   "onboarding.panel.shelf.size.body": "Drag the edge between the {{shelf}} and the conversation to change its width. With several panes on one page, drag the gap between them to change their heights. Double-click a horizontal divider to even the heights out.",
   "onboarding.panel.shelf.pages.title": "Organise pages",
   "onboarding.panel.shelf.pages.body": "Click ＋ for a new page. Drag the page buttons at the side to reorder them; drop a tool on a page button or on ＋ to move it to that page or to a new one.",
-  "onboarding.panel.shelf.pin.title": "Pin to all workspaces",
-  "onboarding.panel.shelf.pin.body": "An unpinned page belongs to the current conversation only. Click the pin beside a page, or choose “Pin to all workspaces” in the page button's right-click menu, and it shows in the {{shelf}} of the other conversations too; unpin it and it goes back to this conversation. Pinning applies to the whole page.",
+  "onboarding.panel.shelf.pin.title": "Shared area",
+  "onboarding.panel.shelf.pin.body": "A new page is private: it belongs to the current conversation. Drag it across the “Shared” line on the Rail, or choose “Move to shared area” from the page button’s right-click menu, and it shows in every conversation on every host; “Move back to private area” returns it to the current conversation. The whole page moves.",
 
   "onboarding.panel.tray.title": "Tray quick guide",
   "onboarding.panel.tray.text": "What the tray holds, putting things away and back, pinning, moving it and finding what does not fit.",

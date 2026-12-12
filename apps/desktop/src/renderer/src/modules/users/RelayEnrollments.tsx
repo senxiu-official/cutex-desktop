@@ -20,6 +20,7 @@ import { useNow } from "../../lib/time";
 import { useHostScope } from "../../lib/useHostScope";
 import { refusalText } from "../../lib/userGrants";
 import { InviteCard, useAddDeviceSupport } from "./AddDevice";
+import { NoPairingRoute, PairingRouteChoice } from "./PairingRoute";
 import { RELAY_ENROLL_ANCHOR, RELAY_ENROLLMENT_ADMIN_FEATURE, relayCheckCode, useRelayEnrollments } from "./relayEnrollStore";
 
 type T = ReturnType<typeof useI18n>["t"];
@@ -188,15 +189,21 @@ export function RelayAddPanel({ token, onClose }: { token: UserTokenRecord; onCl
   const [created, setCreated] = useState<CreatedPairingInviteView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const create = async () => {
+  /** r327: also put the host's Tailscale addresses in this QR (default off). */
+  const [includeTailnet, setIncludeTailnet] = useState(false);
+  /** 409 `no_pairing_route` for the choice last tried (r49 review): say why, offer Tailscale / the relay. */
+  const [noRoute, setNoRoute] = useState<{ tailnet: boolean } | null>(null);
+  const create = async (tailnet = includeTailnet) => {
     setBusy(true);
     setError(null);
+    setNoRoute(null);
     try {
-      const r = await api.createPairingInvite({ deviceId: token.tokenId });
+      const r = await api.createPairingInvite({ deviceId: token.tokenId, ...(tailnet ? { includeTailnet: true } : {}) });
       if (r.ok) {
         setCreated(r.value);
         void invites.reload();
-      } else setError(errorText(t, r.error, host));
+      } else if (r.error.code === "no_pairing_route") setNoRoute({ tailnet });
+      else setError(errorText(t, r.error, host));
     } catch (e) {
       setError(t("users.error.other", { message: e instanceof Error ? e.message : String(e) }));
     } finally {
@@ -211,11 +218,15 @@ export function RelayAddPanel({ token, onClose }: { token: UserTokenRecord; onCl
       </div>
       <p className="mb-2 text-xs text-subtle">{t("users.relayEnroll.add.hint")}</p>
       {created ? (
-        // No relay pairing entry on this host: the QR still works on the same Wi-Fi / Tailscale (InviteCard says which).
-        <InviteCard created={created} listed={invites.invites?.find((i) => i.inviteId === created.invite.inviteId)} host={host} busy={busy} onRenew={() => void create()} onAgain={onClose} legacy={null} legacyCode={null} onLegacyClose={() => {}} />
+        // No relay pairing entry on this host: the QR still works over USB / SSH or the same Wi-Fi (InviteCard says which).
+        <InviteCard created={created} tailnet={includeTailnet} listed={invites.invites?.find((i) => i.inviteId === created.invite.inviteId)} host={host} busy={busy} onRenew={() => void create()} onAgain={onClose} legacy={null} legacyCode={null} onLegacyClose={() => {}} />
       ) : (
-        <SettingsGroup agents="access" source="host"><Button primary disabled={busy} onClick={() => void create()}>{t("users.relayEnroll.add.create")}</Button></SettingsGroup>
+        <>
+          <PairingRouteChoice includeTailnet={includeTailnet} onChange={setIncludeTailnet} disabled={busy} />
+          <SettingsGroup agents="access" source="host"><Button primary disabled={busy} onClick={() => void create()}>{t("users.relayEnroll.add.create")}</Button></SettingsGroup>
+        </>
       )}
+      {noRoute && <NoPairingRoute host={host} includeTailnet={noRoute.tailnet} busy={busy} onRetryTailnet={() => (setIncludeTailnet(true), void create(true))} />}
       {error && <ErrorNote>{error}</ErrorNote>}
     </div>
   );

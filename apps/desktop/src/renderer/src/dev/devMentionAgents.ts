@@ -27,7 +27,27 @@ export function installDevMentionAgents(core: MockCore): void {
     onboarding.setTestEveryBuild(false);onboarding.setWhatsNewEnabled(false);onboarding.openOnboarding({kind:"intro"});onboarding.closeOnboarding("0.2.0");
     for(let i=0;i<100&&!useApp.getState().sidebar;i++)await new Promise(r=>setTimeout(r,50));
     await useApp.getState().refreshHostSidebar("local");await useApp.getState().select("eva","local");
-    useApp.getState().insertIntoComposer("eva",query.get("mentionAgents")==="chip"?`${agentMentionMarkdown("Astra",MENTION_LOCAL_ID)} 请看一下 `:"@","replace",undefined,"local");
+    if(MENTION_AGENTS_SCENE)useApp.getState().insertIntoComposer("eva",query.get("mentionAgents")==="chip"?`${agentMentionMarkdown("Astra",MENTION_LOCAL_ID)} 请看一下 `:"@","replace",undefined,"local");
     (window as unknown as {__mentionAgentsReady:boolean}).__mentionAgentsReady=true;
   })();
+}
+
+/**
+ * `?agentLinks` (owner 2026-12-07, components/AgentLink): Eva's conversation with an operation notice naming a member
+ * as `name（cutex.…id）` and `@name` (both link; an ID not in the lists stays text), a delegation row whose handler
+ * opens its agent, and a member_runtime row naming Astra. Astra / Alden get real-format session IDs (as ?mentionAgents).
+ */
+export const AGENT_LINKS_SCENE = query.has("agentLinks");
+export function agentLinksThread() {
+  const ok = { content: [{ type: "text", text: JSON.stringify({ ok: true }) }], structuredContent: { ok: true } };
+  const notice = `主人启动了成员 Astra（cutex.…111111）。请 @Mika 接手复核。\n旧成员 Ghost（cutex.…999999）不在列表里，保持文字。`;
+  return { thread: { id: "thread-eva", turns: [{ id: "agent-links-turn", status: "completed", items: [
+    { type: "userMessage", id: "al-user", content: [{ type: "text", text: "看一下成员的状态。" }] },
+    { type: "functionCallOutput", id: "al-notice", name: "external_event", namespace: "external",
+      output: JSON.stringify({ source: { kind: "agent", id: "alden" }, type: "message", text: `Message Type: MESSAGE\nPayload:\n${notice}` }),
+      externalInputView: { schema: "cutex.agent-message.v1", data: { senderId: "alden", senderName: "Alden", deliveryMode: "after_turn" } } },
+    { type: "mcpToolCall", id: "al-runtime", server: "cutex", tool: "member_runtime", status: "completed", arguments: { cutex_session_id: MENTION_LOCAL_ID, change: "restart" }, result: ok },
+    { type: "mcpToolCall", id: "al-close", server: "cutex", tool: "delegation_close", status: "completed", arguments: { delegation: "ask-run", outcome: "abandoned" }, result: ok },
+    { type: "agentMessage", id: "al-answer", text: "已重启 Astra，关闭了旧委托。" },
+  ] }] } };
 }

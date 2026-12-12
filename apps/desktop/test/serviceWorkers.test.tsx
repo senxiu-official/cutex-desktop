@@ -41,7 +41,8 @@ const { serviceHealthKey, isSupervised } = await import("../src/renderer/src/lib
 const { serviceWhere } = await import("../src/renderer/src/lib/servicesPopover");
 const { servicesToOpen } = await import("../src/renderer/src/lib/serviceLink");
 const { openServiceRef } = await import("../src/renderer/src/modules/services/refTarget");
-const { ServiceCards } = await import("../src/renderer/src/modules/services/ServiceCards");
+const { ServiceRow } = await import("../src/renderer/src/modules/services/overview/ServiceRow");
+type OverviewApi = import("../src/renderer/src/modules/services/overview/api").OverviewApi;
 
 const service = (slug: string, extra: Partial<ServiceView> = {}): ServiceView => ({
   slug, displayName: slug, host: "h", port: 24301, path: null, ownerCutexSessionId: "cutex.mika", projectId: null, runtime: "managed", lifetime: "persistent", purpose: "background",
@@ -84,9 +85,10 @@ describe("worker menu", () => {
     expect(idle.submenu!.map((e) => !!(e as { checked?: boolean }).checked)).toEqual([false, false, false, true]);
     expect(idle.submenu![0]!.info).toBe("services.worker.idleStop.hint");
   });
-  it("a managed web service keeps 打开 first and its plain 停止", () => {
+  it("a managed web service keeps 打开 first (after 在公共区打开, owner 2026-12-05) and its plain 停止", () => {
     const labels = rows(service("web")).map((e) => e.label);
-    expect(labels[0]).toBe("services.open");
+    expect(labels[0]).toMatch(/shelf.zone.open|Open in shared area|在公共区打开/);
+    expect(labels[1]).toBe("services.open");
     expect(labels).toContain("services.stop");
     expect(labels).not.toContain("services.worker.stop");
     expect(isSupervised(worker("w"))).toBe(true);
@@ -137,22 +139,29 @@ describe("worker card", () => {
   let root: Root, host: HTMLDivElement;
   beforeEach(() => { host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
   afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ""; });
-  const draw = (items: ServiceView[], logsOf: (key: string) => boolean) => act(() => root.render(h(ServiceCards, {
-    rows: items.map((item) => ({ hostId: "local", key: `local:${item.slug}`, item })),
-    ownerName: () => "Mika", hostName: () => "HOST-A", stale: () => false, tileEnabled: () => false, organizable: () => true,
-    menu: (row) => rows(row.item), logs: (row) => logsOf(row.key) ? h("pre", { "data-logs": row.item.slug }, "log") : null,
-    refresh: async () => {}, error: () => {},
-  })));
-  it("shows 「后台应用」; a click opens its menu (not a page); open logs show under the group", () => {
+  const toggled: string[] = [];
+  // The overview row (ServicesPage builds `open`: a worker toggles its logs, a web service opens its page).
+  const draw = (items: ServiceView[], logsOf: (key: string) => boolean) => {
+    const ov = { now: Date.parse("2026-11-12T00:00:00Z"), narrow: false, marks: false, hostLook: () => undefined, idleOn: () => true, stale: () => false, policyEditable: () => false,
+      selected: new Set(), pinned: new Set(), badgeOf: () => null, timing: () => null, purpose: null, setPurpose: () => {},
+      menu: (row: { item: ServiceView }) => rows(row.item), toggleLogs: (row: { key: string }) => toggled.push(row.key),
+      open: (row: { key: string; item: ServiceView }) => (row.item.runtime === "worker" ? toggled.push(row.key) : void openService()),
+      logs: (row: { key: string; item: ServiceView }) => (logsOf(row.key) ? h("pre", { "data-logs": row.item.slug }, "log") : null) } as unknown as OverviewApi;
+    return act(() => root.render(h("ul", null, ...items.map((item) => h(ServiceRow, { key: item.slug, row: { hostId: "local", key: `local:${item.slug}`, item }, ov })))));
+  };
+  it("shows 「后台应用」 and no last visit; its name toggles its logs (not a page); ⋯ has its controls; open logs show under it", () => {
+    toggled.length = 0;
     draw([worker("photo-indexer"), service("web")], (key) => key === "local:photo-indexer");
-    const card = host.querySelector<HTMLElement>("[data-service-card='local:photo-indexer']")!;
-    expect(card.dataset.serviceWorker).toBe("true");
-    expect(card.querySelector("[data-worker-badge]")?.textContent).toBe("services.worker.badge");
-    expect(host.querySelector("[data-service-card='local:web'] [data-worker-badge]")).toBeNull();
-    act(() => card.click());
+    const row = host.querySelector<HTMLElement>("[data-service-row='local:photo-indexer']")!;
+    expect(row.querySelector("[data-worker-badge]")?.textContent).toBe("services.worker.badge");
+    expect(row.querySelector("[data-service-visit]")).toBeNull();
+    expect(host.querySelector("[data-service-row='local:web'] [data-worker-badge]")).toBeNull();
+    act(() => row.querySelector<HTMLButtonElement>("[data-service-name]")!.click());
+    expect(toggled).toEqual(["local:photo-indexer"]);
     expect(sideOpen).not.toHaveBeenCalled();
     expect(openService).not.toHaveBeenCalled();
+    act(() => row.querySelector<HTMLButtonElement>("[data-service-row-more]")!.click());
     expect((menuOpened.mock.calls.at(-1)![0] as Entry[]).filter((e) => e && typeof e === "object").map((e) => e.label)).toContain("services.worker.stop");
-    expect(host.querySelector("[data-service-card-logs='local:photo-indexer'] [data-logs]")).not.toBeNull();
+    expect(row.querySelector("[data-service-row-logs] [data-logs]")).not.toBeNull();
   });
 });

@@ -6,7 +6,7 @@ import { act, createElement as h, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({ openAgent: [] as [string, string][], select: [] as [string, string | undefined][], openPage: [] as [string, unknown][] }));
+const calls = vi.hoisted(() => ({ openAgent: [] as [string, string][], select: [] as [string, string | undefined][], openPage: [] as [string, unknown][], self: null as string | null }));
 
 vi.mock("../src/renderer/src/i18n", async (original) => ({
   ...(await original<object>()), useI18n: () => ({ t: (key: string, vars?: Record<string, string>) => (key === "titlebar.openProject" ? `open ${vars?.name}` : key), locale: "en" }),
@@ -31,7 +31,7 @@ vi.mock("../src/renderer/src/store", async () => {
 vi.mock("../src/renderer/src/lib/conversationScope", async () => {
   const { useApp } = await import("../src/renderer/src/store");
   return {
-    useConvScope: () => null, useConvHost: () => "local", convFeaturesOf: () => new Set(),
+    useConvScope: () => null, useConvHost: () => "local", useConvSession: () => calls.self, convFeaturesOf: () => new Set(),
     convSidebarOf: (_scope: unknown, s: { sidebar: unknown }) => s.sidebar,
     convHostOf: () => "local",
     useConvSidebar: () => useApp((s) => s.sidebar),
@@ -53,7 +53,7 @@ const sidebar = (rows: ReturnType<typeof row>[], projects: { id: string; name: s
 
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
-  calls.openAgent.length = 0; calls.select.length = 0; calls.openPage.length = 0;
+  calls.openAgent.length = 0; calls.select.length = 0; calls.openPage.length = 0; calls.self = null;
   useApp.setState({
     sidebar: sidebar([row("cutex.alden", "Alden")], [{ id: "desktop", name: "cutex-desktop" }]) as never,
     byHost: { remote: { sidebar: sidebar([row("cutex.kai", "Kai")], [{ id: "waveline", name: "Waveline" }]) } } as never,
@@ -68,6 +68,52 @@ afterEach(() => {
 });
 const render = (el: ReactElement) => act(() => root.render(el));
 const link = () => host.querySelector<HTMLElement>("[role=link]");
+
+describe("Who by name (agent_delegate / agent_tell by name)", () => {
+  // Owner 2026-12-09: a live member with a retired namesake drew the unknown agent's neutral tile in a 委托 row.
+  it("a live agent wins over a retired namesake; several live ones stay unresolved", () => {
+    useApp.setState({ sidebar: { ...sidebar([row("cutex.relay2", "peer-relay")]), retired: [row("cutex.relay1", "peer-relay")] } as never });
+    render(h(Who, { id: null, name: "peer-relay" }));
+    expect(link()?.getAttribute("title")).toBe("peer-relay");
+    act(() => link()!.click());
+    expect(calls.select).toEqual([["cutex.relay2", "local"]]);
+    useApp.setState({ sidebar: sidebar([row("cutex.a", "twin"), row("cutex.b", "twin")]) as never });
+    render(h(Who, { id: null, name: "twin" }));
+    expect(link()).toBeNull();
+    // Only retired: that one.
+    useApp.setState({ sidebar: { ...sidebar([]), retired: [row("cutex.old", "old-one")] } as never });
+    render(h(Who, { id: null, name: "old-one" }));
+    act(() => link()!.click());
+    expect(calls.select.at(-1)).toEqual(["cutex.old", "local"]);
+  });
+});
+
+// Owner 2026-12-11: 「查看了 MP model-packaging」 for a Codex agent the owner had renamed. Tool text names it by its formal
+// name or short id; the row shows its current name and avatar, and a name it cannot resolve keeps the tool's name.
+describe("Who for a renamed agent", () => {
+  const renamed = { ...row("cutex.6e1f0a2b-0000-4000-8000-000000064750", "模型打包"), formalAgentName: "model-packaging" };
+  it("a short id resolves to the current display name", () => {
+    useApp.setState({ sidebar: sidebar([renamed as never]) as never });
+    render(h(Who, { id: "cutex.…064750", name: "model-packaging" }));
+    expect(host.querySelector("[data-who] .truncate")?.textContent).toBe("模型打包");
+    expect(link()).not.toBeNull();
+  });
+  it("the formal name resolves when no display name matches", () => {
+    useApp.setState({ sidebar: sidebar([renamed as never, row("cutex.other", "model-packaging-2")]) as never });
+    render(h(Who, { id: null, name: "model-packaging" }));
+    expect(host.querySelector("[data-who] .truncate")?.textContent).toBe("模型打包");
+    // A display name still wins over another agent's formal name.
+    useApp.setState({ sidebar: sidebar([renamed as never, row("cutex.shown", "model-packaging")]) as never });
+    render(h(Who, { id: null, name: "model-packaging" }));
+    act(() => link()!.click());
+    expect(calls.select.at(-1)).toEqual(["cutex.shown", "local"]);
+  });
+  it("an id this app does not hold keeps the tool's name, unlinked", () => {
+    render(h(Who, { id: "cutex.…a1b2c3", name: "release-notes", hint: { projectId: "waveline", model: "claude-opus-5-5" } }));
+    expect(host.querySelector("[data-who] .truncate")?.textContent).toBe("release-notes");
+    expect(link()).toBeNull();
+  });
+});
 
 describe("Who on a given host", () => {
   it("resolves on that host, shows its avatar and opens it there", () => {
@@ -97,6 +143,17 @@ describe("Who on a given host", () => {
     expect(link()).toBeNull();
     expect(host.querySelector("[data-who] .truncate")?.textContent).toBe("Gone");
     expect(host.querySelector("[data-who]")?.getAttribute("title")).toBe("Gone\ncutex.gone");
+  });
+
+  it("the conversation's own agent: no link, but the same agent face as its link elsewhere (never a person's round letter)", () => {
+    render(h(Who, { id: "cutex.alden", name: null }));
+    const face = host.querySelector("[data-who] [data-avatar]")!.outerHTML;
+    calls.self = "cutex.alden";
+    render(h(Who, { id: "cutex.alden", name: null }));
+    expect(link()).toBeNull();
+    expect(host.querySelector("[data-who] .truncate")?.textContent).toBe("Alden");
+    expect(host.querySelector("[data-who] [data-avatar]")!.outerHTML).toBe(face);
+    expect(host.querySelector("[data-who] .rounded-full[data-avatar=letter]")).toBeNull();
   });
 
   it("without a host it keeps the conversation behaviour", () => {

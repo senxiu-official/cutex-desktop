@@ -344,6 +344,32 @@ export function quotaWindowSeconds(label: string | null | undefined): number | n
   return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 }
 
+/** A window bar's ticks (owner 2026-12-12): segments at most, more in a window are grouped (24h → 12 of 2h). */
+export const QUOTA_TICK_SEGMENTS_MAX = 12;
+const UNIT_DOWN: Record<string, [string, number]> = { w: ["d", 7], d: ["h", 24], h: ["m", 60] };
+
+/**
+ * How many segments a window's bar is cut into by its ticks (owner 2026-12-12): one per unit of the window's own label
+ * (5h → 5, 7d / week → 7); a window of one unit or a fraction counts the next smaller unit (1d → 24h, 1.5h → 90m); more
+ * than QUOTA_TICK_SEGMENTS_MAX are grouped by the largest divisor that fits (24 → 12, 90 → 10). Null — no ticks — for an
+ * unknown length (no label, calendar months, arbitrary labels), as quotaWindowSeconds, or when no even grouping fits.
+ */
+export function quotaWindowSegments(label: string | null | undefined): number | null {
+  if (quotaWindowSeconds(label) === null) return null;
+  const window = label!.trim().toLowerCase();
+  const match = /(?:^|\s)(\d+(?:\.\d+)?)\s*([mhdw])$/.exec(window);
+  let [n, unit] = match ? [Number(match[1]), match[2]!] : [1, "w"];
+  while ((n <= 1 || !Number.isInteger(n)) && UNIT_DOWN[unit]) {
+    const [down, factor] = UNIT_DOWN[unit]!;
+    n = Math.round(n * factor * 1e6) / 1e6;
+    unit = down;
+  }
+  if (!Number.isInteger(n) || n < 2) return null;
+  if (n <= QUOTA_TICK_SEGMENTS_MAX) return n;
+  for (let s = QUOTA_TICK_SEGMENTS_MAX; s >= 2; s--) if (n % s === 0) return s;
+  return null;
+}
+
 /** Even-paced remaining share (0..1), using only the gauge's reset and explicit window. */
 export function quotaEvenPaceRemaining(g: Pick<QuotaGauge, "kind" | "resetAt" | "windowLabel" | "error">, now = Date.now()): number | null {
   if (g.kind !== "window" || g.error || g.resetAt === null || !Number.isFinite(g.resetAt) || !Number.isFinite(now)) return null;

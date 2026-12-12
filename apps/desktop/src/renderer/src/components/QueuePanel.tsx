@@ -1,3 +1,4 @@
+import { rowPreview } from "../lib/rowPreview";
 import { predictedOwnerSurface, type LedgerOwnerOutbox } from "../lib/inputLedger/owner";
 // Docked above the composer (pattern from ZCode's ConversationQueuePanel): first the steers sent
 // into the running turn that the native has not read yet (lib/pendingSteers; read-only, in send
@@ -26,15 +27,17 @@ import type { AgentRuntime } from "../lib/agentFeatures";
 import { agentState, featuresOf, useApp } from "../store";
 import { useConvHost } from "../lib/conversationScope";
 import { usesInputLedger } from "../lib/deliveryMode";
-import { planQueueMerge } from "../../../shared/queueMerge";
+import { carrierHasImages, planQueueMerge } from "../../../shared/queueMerge";
 import { queueActionNotice } from "../lib/queueSteer";
 import { clearableUncertain, ledgerQueue } from "../lib/inputLedger/nextUp";
 import { useNow } from "../lib/time";
 import { LedgerTurnQueue } from "./TurnQueue";
 import { LedgerPendingMessagesSection } from "./PendingMessagesSection";
 import { DeliveryStatus } from "./DeliveryStatus";
+import { HostBusyHoldRow } from "./HostBusyHoldRow";
+import { useSettled, useSettledFlag } from "../lib/steadyTray";
+import { useAgentMessages } from "../lib/agentMessageStore";
 import { showStandaloneDelivery } from "../lib/inputLedger/deliveryPresentation";
-import { mentionPlainText } from "../lib/mentionWire";
 import { Fragment, useCallback, useEffect, useMemo, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ArrowDownToLine, ChevronDown, ChevronRight, ChevronUp, CircleHelp, CornerDownRight, Info, Pencil, Trash2, UserRound, X } from "lucide-react";
 import { useShortPaneFold } from "../lib/shortPane";
@@ -45,7 +48,7 @@ import { useRowTime } from "../lib/queueRowTime";
 import { RowFullText } from "./RowFullText";
 import type { InputActionResult } from "../lib/inputLedger/actionResult";
 import { type NextUpPanelControlId, isLedgerPanelControl, NEXT_UP_PANEL_CONTROLS, fill, NEXT_UP_EFFECTS, NEXT_UP_STATES, langOf, stateLabelKey, type Lang, type NextUpEffectId, type NextUpStateId } from "../lib/inputLedger/nextUpRegistry";
-import { LEGACY_FAILED_SEND_EFFECTS, legacyItemState, legacyOutboxState, legacySteerState } from "../lib/inputLedger/legacyNextUp";
+import { LEGACY_FAILED_SEND_EFFECTS, legacyFailedEffects, legacyItemState, legacyOutboxState, legacySteerState } from "../lib/inputLedger/legacyNextUp";
 import { useModelOverloadRetry } from "../lib/modelOverloadRetryView";
 import { openMenuAt } from "../lib/contextMenu";
 import { panelGuideItem } from "../lib/panelGuideMenu";
@@ -56,7 +59,7 @@ import type { ImageSteering } from "../lib/imageSteer";
 import { queuedRowText, type PausedSection } from "../lib/queuePause";
 import { queueViewOf, setQueueView } from "../lib/queueView";
 import { autoCompact as startsCompact, mergeChips, openedThisRun, queueChips, setOpenedThisRun, turnCounts, type QueueChip } from "../lib/queueChips";
-import { META_YIELDS, QUEUE_ROW, ROW_ACTIONS, ROW_META, ROW_TEXT, rowText } from "../lib/queueRow";
+import { META_YIELDS, QUEUE_ROW, ROW_ACTIONS, ROW_META, ROW_TEXT } from "../lib/queueRow";
 import { LocalSendStatus } from "./LocalSendStatus";
 import { KindIcon, SteerDeliveryNote } from "./AdmissionRows";
 import { QueuedImages } from "./ImageThumbs";
@@ -153,13 +156,13 @@ function OutboxRow({ entry, kind, actions, hostId }: { entry: OutboxEntry; kind:
   return (
     <div className={`${QUEUE_ROW} min-h-6 max-h-6 shrink-0 ${failed ? "bg-danger/5" : ""}`} data-testid={failed ? "outbox-failed" : "outbox-sending"}>
       <KindIcon icon={kind === "steer" ? CornerDownRight : UserRound} label={t(kind === "steer" ? "queue.turn.inserting" : "queue.delivery.owner")} />
-      <span className={`${ROW_TEXT} ${failed ? "text-foreground" : "text-muted"}`}>{rowText(mentionPlainText(entry.text))}</span>
+      <span className={`${ROW_TEXT} ${failed ? "text-foreground" : "text-muted"}`}>{rowPreview(entry.text)}</span>
       <QueuedImages images={messageImages(entry.extra as { type: string }[])} hostId={hostId} />
       {failed ? (
         <>
           {/* Plain words only; a raw transport / backend error is the 详情 tooltip. */}
-          <span className="max-w-[40%] shrink truncate text-caption/[inherit] text-danger-text" title={entry.error ? (entry.errorRaw ? `${t("queue.insert.details")}: ${entry.error}` : entry.error) : NEXT_UP_STATES.failed.meaning[lang]} data-next-up-state="failed" data-testid="outbox-failed-text">
-            {t(stateLabelKey("failed") as MessageKey)}
+          <span className={`max-w-[40%] shrink truncate text-caption/[inherit] ${state === "unconfirmed" ? "text-warn-text" : "text-danger-text"}`} title={entry.error ? (entry.errorRaw ? `${t("queue.insert.details")}: ${entry.error}` : entry.error) : NEXT_UP_STATES[state === "unconfirmed" ? "unconfirmed" : "failed"].meaning[lang]} data-next-up-state={state} data-testid="outbox-failed-text">
+            {t(stateLabelKey(state === "unconfirmed" ? "unconfirmed" : "failed") as MessageKey)}
             {entry.error && !entry.errorRaw ? ` · ${entry.error}` : ""}
           </span>
           {entry.error && entry.errorRaw && (
@@ -167,7 +170,7 @@ function OutboxRow({ entry, kind, actions, hostId }: { entry: OutboxEntry; kind:
               <Info size={11} aria-hidden />
             </span>
           )}
-          {LEGACY_FAILED_SEND_EFFECTS.map(effect => { const w = effectWord(effect, lang); return effect === "retry"
+          {legacyFailedEffects(state).map(effect => { const w = effectWord(effect, lang); return effect === "retry"
             ? <button key={effect} onClick={run[effect]} title={w.tip} data-effect={effect} className="press shrink-0 rounded-md bg-surface-2 px-2 py-0.5 text-xs hover:text-accent">{w.label}</button>
             : <button key={effect} onClick={run[effect]} title={w.tip} aria-label={w.label} data-effect={effect} className={effect === "dismiss" ? ICON_BUTTON_DANGER : ICON_BUTTON}>{effect === "dismiss" ? <X size={12} aria-hidden /> : <Pencil size={12} aria-hidden />}</button>; })}
         </>
@@ -418,7 +421,16 @@ function LegacyQueuePanel({
       doc.removeEventListener("drop", end, true);
     };
   }, [drag]);
-  if (!(ordered && retry) && rest.length === 0 && orderedCount === 0 && waiting.length === 0 && paused.count === 0 && sendingSteers.length === 0 && sendingQueue.length === 0 && receipts.length === 0 && !sections.some(filled)) return null;
+  // A row that leaves takes its space at once, and an emptied tray goes at once (lib/steadyTray; quick 待读留言 notes are
+  // held back from the section by the composer).
+  const present = !!(ordered && retry) || rest.length > 0 || orderedCount > 0 || waiting.length > 0 || paused.count > 0 || sendingSteers.length > 0 || sendingQueue.length > 0 || receipts.length > 0 || sections.some(filled);
+  // Opening a conversation in a short pane: measure the fold as the tray mounts, before the first paint, with whatever
+  // the same commit put around it (a docked approval card) — not a frame later from the pane's observer (owner 2026-12-10:
+  // 「接下来」 showed expanded, then folded).
+  useLayoutEffect(() => {
+    if (present) shortPaneStore?.recheck();
+  }, [present, shortPaneStore]);
+  if (!present) return null;
   // The header count: what reaches the agent next (the extra sections are not counted).
   const count = (ordered ? orderedCount : rest.length + (paused.count - paused.steers.length)) + waiting.length + paused.steers.length + sendingSteers.length + sendingQueue.length;
   const extras = sections.filter(filled);
@@ -507,7 +519,7 @@ function LegacyQueuePanel({
     const row = (
       <div key={p.id} className={QUEUE_ROW} data-testid={ordered ? undefined : testId}>
         {steerDelivery(p, runtime, imageSteering) === "nextTurn" ? <KindIcon icon={ArrowDownToLine} label={t("queue.meta.nextTurn")} /> : <KindIcon icon={CornerDownRight} label={t("queue.turn.inserting")} />}
-        <span className={`${ROW_TEXT} text-muted`}>{rowText(mentionPlainText(p.text))}</span>
+        <span className={`${ROW_TEXT} text-muted`}>{rowPreview(p.text)}</span>
         <QueuedImages images={messageImages((p.extra ?? []) as { type: string }[])} total={p.imageCount} hostId={hostId} />
         {p.state === "checking" ? meta : insertStatus(p.id) ?? meta}
         {action && <span className={`${ROW_ACTIONS} h-5 max-h-5`}>{action}</span>}
@@ -738,7 +750,7 @@ function LegacyQueuePanel({
         {receipts.map((feedback) => <Fragment key={feedback.item.clientUserMessageId}>
           <div className={QUEUE_ROW} data-testid="queue-insert-receipt">
             <KindIcon icon={CornerDownRight} label={t("queue.sendNow")} />
-            <span className={`${ROW_TEXT} text-muted`}>{rowText(mentionPlainText(queuedRowText(feedback.item)))}</span>
+            <span className={`${ROW_TEXT} text-muted`}>{rowPreview(queuedRowText(feedback.item))}</span>
             {insertStatus(feedback.item.clientUserMessageId)}
           </div>
           {insertUnsure(feedback) && <QueueInsertUnsureHint feedback={feedback} />}
@@ -775,6 +787,17 @@ export function QueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>)
   return ledger ? <LedgerQueuePanel key={`${host}\n${props.sessionId ?? props.ordered?.sessionId}`} {...props} hostId={host} /> : <LegacyQueuePanel {...props} />;
 }
 
+/**
+ * When a 待读留言 note arrived: its Agent Bus send time, else the record's creation, whichever is earlier (a record can be
+ * backfilled later than the message). lib/steadyTray: a note older than SETTLE_MS shows at once.
+ */
+function noteBornAt(record: { createdAt?: string | null } | undefined, sentAt: number | null | undefined): number | null {
+  const created = record?.createdAt ? Date.parse(record.createdAt) : NaN;
+  const sent = typeof sentAt === "number" ? sentAt * 1000 : NaN;
+  const at = Math.min(Number.isFinite(created) ? created : Infinity, Number.isFinite(sent) ? sent : Infinity);
+  return Number.isFinite(at) ? at : null;
+}
+
 function LedgerQueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>) {
   const { t, locale } = useI18n();
   const sessionId = props.sessionId ?? props.ordered?.sessionId ?? "";
@@ -792,6 +815,8 @@ function LedgerQueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>) 
       return record.kind === "owner" && record.state === "waiting" && record.reason === "explicitQueue"
         && record.actions?.includes("sendNow") && record.actions.includes("cancel") && item?.state === "queued" ? [item] : [];
     });
+    // An image in the first message: the merged message could never be sent on r327 (shared/queueMerge carrierHasImages).
+    if (carrierHasImages(eligible)) return null;
     return planQueueMerge(eligible.slice(0, 20));
   }, [rows.nextUp, props.items]);
   const [merging, setMerging] = useState(false);
@@ -824,10 +849,25 @@ function LedgerQueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>) 
   };
   // Registry §三: only registered panel controls (no free sections).
   const sections = props.sections?.filter(filled).filter(section => isLedgerPanelControl(section.control)) ?? [];
-  const count = rows.nextUp.length + rows.notes.length + preResponse.length;
   const showDelivery = showStandaloneDelivery(ledger?.delivery) && (ledger?.delivery?.state === "held" || !!ledger?.delivery?.lease);
-  if (!count && !uncertain.length && !showDelivery && !sections.length) return null;
+  // The host-busy hold is one row of the list (components/HostBusyHoldRow), counted like the rest.
+  const hostBusy = showDelivery && ledger?.delivery?.state === "held" && ledger.delivery.reason === "hostBusy";
+  // A note the agent reads at its next step and a hold that flips while the host is busy usually go within a moment:
+  // they show once they have stayed (lib/steadyTray), so a quick one never moves the conversation.
+  const hostBusyRow = useSettledFlag(hostBusy);
+  const busById = useAgentMessages(s => s.byId);
+  const settledNotes = useSettled(rows.notes.map(record => record.inputId), undefined, id => noteBornAt(rows.notes.find(record => record.inputId === id), busById[id]?.sentAt));
+  const notes = rows.notes.filter(record => settledNotes.has(record.inputId));
+  const count = rows.nextUp.length + notes.length + preResponse.length + (hostBusyRow ? 1 : 0);
   const folded = collapsed || shortPane.fold;
+  // A row that leaves takes its space at once, and an emptied tray goes at once (lib/steadyTray).
+  const lines = count + uncertain.length + sections.length + (showDelivery && !hostBusy ? 1 : 0);
+  // The fold measured as the tray mounts, before the first paint (see LegacyQueuePanel).
+  const mounted = lines > 0;
+  useLayoutEffect(() => {
+    if (mounted) shortPane.store?.recheck();
+  }, [mounted, shortPane.store]);
+  if (lines === 0) return null;
   return <div ref={frame} className="relative flex min-h-0 flex-col rounded-t-inner border border-b-0 border-border bg-surface px-1 pt-0.5 pb-1" data-queue-tray="" data-testid="queue-tray" data-collapsed={folded || undefined} data-short-fold={shortPane.fold || undefined} onKeyDown={e => { if (e.key === "Escape") { setOverlay(false); setArmed(false); } }} onBlur={e => { if (isNode(e.relatedTarget) && !withinOwned(e.currentTarget, e.relatedTarget)) setOverlay(false); }}>
     <div className="flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-meta text-subtle" data-testid="queue-header">
       <span className="font-semibold text-foreground">{t("queue.header.title")}</span>
@@ -842,10 +882,11 @@ function LedgerQueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>) 
       <button type="button" className="press h-5 rounded px-1 hover:bg-surface-2" aria-label={t(folded ? "queue.header.expand" : "queue.header.collapse")} aria-expanded={!folded || overlay} data-testid="queue-collapse" onClick={() => { if (shortPane.fold) setOverlay(!overlay); else { setCollapsed(!collapsed); setQueueView(sessionId, { collapsed: !collapsed }); } }}>{folded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
     </div>
     {(!collapsed || shortPane.fold) && <div className={`flex min-h-0 flex-col overflow-y-auto overscroll-contain ${SECTION_RULES} ${shortPane.fold ? `absolute bottom-full left-[-1px] right-[-1px] z-20 max-h-[var(--short-pane-overlay-max,240px)] rounded-t-inner border border-border bg-surface p-1 shadow-lg ${overlay ? "" : "pointer-events-none invisible"}` : ""}`} {...(shortPane.fold ? { role: "dialog", "aria-label": t("queue.header.title"), "aria-hidden": !overlay || undefined } : {})} data-queue-body="" data-testid={shortPane.fold ? "queue-overlay" : undefined}>
-      {showDelivery && ledger?.delivery && <div className={HEADING}><DeliveryStatus delivery={ledger.delivery} sessionId={sessionId} hostId={hostId} /></div>}
+      {hostBusyRow && <HostBusyHoldRow heldUntil={ledger?.delivery?.heldUntil ?? null} />}
+      {showDelivery && !hostBusy && ledger?.delivery && <div className={HEADING}><DeliveryStatus delivery={ledger.delivery} sessionId={sessionId} hostId={hostId} /></div>}
       <LedgerTurnQueue records={rows.nextUp} items={props.items} sessionId={sessionId} hostId={hostId} canEdit={props.canEdit} onSendNow={props.onSendNow} sendNowStartsTurn={props.sendNowStartsTurn} onEdit={props.onEdit} onDelete={props.onDelete} />
       {preResponse.map(entry => <LedgerOutboxRow key={entry.inputId} entry={entry} sessionId={sessionId} hostId={hostId} />)}
-      {rows.notes.length > 0 && <LedgerPendingMessagesSection records={rows.notes} sessionId={sessionId} hostId={hostId} />}
+      {notes.length > 0 && <LedgerPendingMessagesSection records={notes} sessionId={sessionId} hostId={hostId} />}
       {sections.map((section, i) => <div key={i} className={SECTION} data-queue-section="">{section.node}</div>)}
     </div>}
   </div>;
@@ -856,7 +897,7 @@ function LedgerOutboxRow({ entry, sessionId, hostId }: { entry: LedgerOwnerOutbo
   const { t } = useI18n();
   return <div className={`${QUEUE_ROW} min-h-6 max-h-6 shrink-0 overflow-hidden`} data-testid="ledger-nextup-outbox" data-input-id={entry.inputId}>
     <KindIcon icon={UserRound} label={t("queue.delivery.owner")} />
-    <span className={`${ROW_TEXT} text-muted`}>{rowText(mentionPlainText(entry.text))}</span>
+    <span className={`${ROW_TEXT} text-muted`}>{rowPreview(entry.text)}</span>
     <QueuedImages images={messageImages(entry.extra)} hostId={hostId} />
     <LocalSendStatus entry={entry} sessionId={sessionId} hostId={hostId} />
   </div>;

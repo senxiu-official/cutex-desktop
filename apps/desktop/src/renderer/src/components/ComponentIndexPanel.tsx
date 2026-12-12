@@ -1,7 +1,7 @@
 // r269 (plan components-021 §3; contract frozen in shared/componentIndex.ts): a component's effective offers and adapter
 // candidate, under its runtime group in Settings → 运行时. Shows what cutex verified (lib/componentExternal): an adapter update
 // for new agents vs one that needs a newer cutex, a withdrawn (yanked) new-agent default and the safe version to go back to, the
-// versions existing agents stay on, where the offers come from / how fresh they are (检查更新 = index refresh, its own operation);
+// where the offers come from / how fresh they are (检查更新 = index refresh, its own operation);
 // a staged adapter version whose user-installed dependencies are not ready yet (the bundled one stays the default), and the
 // outcome of the last operation (`done` never means selected: cutex's `result.selected` / `outcome` do). Updating only asks cutex
 // (`install {version}`); existing agents keep their pins. Index part only with COMPONENT_INDEX_FEATURE, adapter part only with
@@ -124,13 +124,6 @@ function IndexPart({ name, hostId, component, view, entry, busy, title }: { name
       )}
       {offer.kind === "current" && !yanked && <p className="text-subtle">{t("modules.component.index.current", { version: offer.version })}</p>}
       {offer.kind === "none" && !yanked && <p className="text-subtle">{t("modules.component.index.noneRecommended")}</p>}
-      {view.pins.length > 0 && (
-        <ul className="space-y-0.5 text-subtle" data-index-pins="">
-          {view.pins.map((p) => (
-            <li key={p.version}>{t("modules.component.index.pinned", { n: p.agents, version: p.version })}</li>
-          ))}
-        </ul>
-      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="min-w-0 flex-1 text-subtle" data-index-source={view.source}>
           {/* Null channel / sequence: no signed index supplied these offers (manifest fallback, kit without one). */}

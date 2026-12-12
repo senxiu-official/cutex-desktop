@@ -18,11 +18,15 @@ import { MenuLayersContext, findMenuLayerElement, menuFlyoutRows, menuLayerConta
 import { AgentInfoDialog } from "./AgentInfoDialog";
 import { FolderLookDialog } from "./FolderLookDialog";
 import { StopIdleDialog } from "./StopIdleDialog";
+import { UninstallDialog } from "./UninstallDialog";
+import { openUninstallDialog, uninstallRequested } from "../lib/uninstallDialog";
+import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { BatchModelDialog } from "./BatchModelDialog";
 import { FolderBrowser } from "./FolderBrowser";
 import { OwnerLayer } from "./OwnerLayer";
 import { useOwnerDocument, useOwnerWindow } from "../lib/ownerContext";
 import { useStaggeredCount } from "../lib/useStagger";
+import { InfoTip } from "./settings/Form";
 
 /** The rows' on / off buttons (MenuToggle), flipped by a click or by Space on the active row. */
 interface Toggles {
@@ -445,7 +449,7 @@ function DialogCheckbox({ check }: { check: DialogCheck }) {
         }}
       />
       <span className="min-w-0">
-        <span className="block">{check.label}</span>
+        <span className="block">{check.label}{check.info && <span data-dialog-check-info="" onClick={(e) => e.preventDefault()}><InfoTip>{check.info}</InfoTip></span>}</span>
         {check.detail && <span className={`mt-0.5 block text-xs whitespace-pre-wrap ${on ? "text-muted" : "text-subtle opacity-60"}`}>{check.detail}</span>}
       </span>
     </label>
@@ -538,12 +542,17 @@ function ConfirmView({ message, danger, notice, safe, labels, check, resolve }: 
 
 export function Overlays() {
   const { menu, dialog, dialogDoc } = useOverlayState();
+  // Windows 「设置 → 应用 → 卸载」 starts the app with `?uninstall=1`: open 卸载 cutex at once.
+  useEffect(() => { if (uninstallRequested(window.location.search)) openUninstallDialog(); }, []);
   return (
     <>
       {/* In the window each was opened from (a desk window's menu / dialog renders in its document). */}
       {menu && <OwnerLayer doc={menu.doc}><ContextMenuView key={`${menu.x},${menu.y}`} {...menu} /></OwnerLayer>}
       {/* 停止空闲的智能体 (design 031): its own state (lib/stopIdle). */}
       <StopIdleDialog />
+      {/* 卸载 cutex (docs/deploy/UNINSTALL.md): its own state (lib/uninstallDialog). */}
+      <UninstallDialog />
+      <ProjectDeleteDialog />
       {/* 批量换模型 (owner 2026-11-18): its own state (lib/batchModel). */}
       <BatchModelDialog />
       {dialog && (

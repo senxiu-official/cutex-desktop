@@ -8,6 +8,7 @@ import { ArrowLeft, Bookmark, FileText, Layers, MessageSquare, MoreHorizontal, P
 import { ArmedRemove, Button, Checkbox, IconButton } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
 import { contextMenu, openMenuFrom, type MenuEntry } from "../../lib/contextMenu";
+import { openInZoneEntry } from "../../lib/publicZone";
 import { formatAbsolute, formatWhen, useClock } from "../../lib/time";
 import { agentHost, sidebarOf, useApp } from "../../store";
 import { services } from "../app";
@@ -43,6 +44,8 @@ function BookmarkRow({ record, onPicked }: { record: BookmarkRecord; onPicked?()
     void openBookmark(record, how).then(result => { if (result.status === "opened") onPicked?.(); }).catch((e) => services.ui.notice(String(e), "error"));
   };
   const menu = (): MenuEntry[] => [
+    // 公共区 (owner 2026-12-05): a bookmark that opens a page (not a turn: that jumps in the conversation).
+    record.ref.kind !== "turn" && openInZoneEntry(() => pick("page")),
     record.ref.kind === "turn" && { label: t("bookmarks.jump"), onSelect: () => pick("jump") },
     { label: t("bookmarks.peek"), onSelect: () => pick("peek") }, { label: t("bookmarks.page"), onSelect: () => pick("page") }, "separator",
     { label: t("bookmarks.rename"), disabled: !!storageError, onSelect: () => { setTitle(record.ref.title); setScope(initialScope); setEditing(true); } },

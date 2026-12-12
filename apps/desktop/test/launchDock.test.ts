@@ -45,6 +45,7 @@ it("keeps every intro layout above the measured dock", () => {
   const css = readFileSync(join(__dirname, "../src/renderer/src/components/LaunchPage.css"), "utf8");
   const bottoms = [...css.matchAll(/([^{}]*launch-intro[^{}]*)\{[^}]*\bbottom:\s*([^;]+);/g)].map((m) => [m[1]!.trim(), m[2]!.trim()]);
   // Each rule that anchors an intro's bottom must leave at least the dock's height free.
-  expect(bottoms.length).toBeGreaterThanOrEqual(5);
+  // One rule since the launcher portraits went (owner 2026-12-04): the icon intro and the Profile groups share it.
+  expect(bottoms.length).toBeGreaterThanOrEqual(1);
   for (const [selector, value] of bottoms) expect(value, selector).toMatch(/var\(--launch-dock-h/);
 });

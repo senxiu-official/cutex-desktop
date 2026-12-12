@@ -88,7 +88,10 @@ describe("one-time identities", () => {
     const f = agents();
     const once = Array.from({ length: MAX_ONCE_PER_AGENT }, () => f.ids.createOnce("local", "s"));
     expect(once[0]!.partition).toMatch(/^browser-once-[a-f0-9]{32}-local$/);
-    expect(() => f.ids.createOnce("local", "s")).toThrow("once_identity_limit");
+    // Every one in use (operated / opening right now): the only refusal left.
+    const inUse = new BrowserAgentIdentities({ ...f.options, onceInUse: () => true });
+    Array.from({ length: MAX_ONCE_PER_AGENT }, () => inUse.createOnce("local", "s"));
+    expect(() => inUse.createOnce("local", "s")).toThrow("once_identity_limit");
     expect(() => f.ids.createOnce("local", "other")).not.toThrow();
     expect(f.ids.agentOfPartition(once[0]!.partition)).toEqual({ key: once[0]!.key, hostId: "local" });
     expect(f.ids.onceOwner(once[0]!.key)).toEqual({ hostId: "local", sessionId: "s" });
@@ -102,6 +105,26 @@ describe("one-time identities", () => {
     expect(f.options.revoke).toHaveBeenCalledWith(once[0]!.partition);
     expect(f.session(once[0]!.partition).clearStorageData).toHaveBeenCalled();
     expect(() => f.ids.createOnce("local", "s")).not.toThrow(); // a slot is free again
+  });
+  it("rolls over at the limit: the agent's oldest one not in use is retired (tabs closed, data cleared), never another agent's", async () => {
+    const f = agents();
+    const busy = new Set<string>();
+    const ids = new BrowserAgentIdentities({ ...f.options, onceInUse: (key: string) => busy.has(key) });
+    const other = ids.createOnce("local", "other");
+    const once = Array.from({ length: MAX_ONCE_PER_AGENT }, () => ids.createOnce("local", "s"));
+    busy.add(once[0]!.key); // the oldest is being operated: the next oldest goes
+    const fifth = ids.createOnce("local", "s");
+    expect(f.options.close).toHaveBeenCalledWith(once[1]!.key, "local");
+    expect(ids.agentOfPartition(once[1]!.partition)).toBeUndefined();
+    expect(ids.agentOfPartition(once[0]!.partition)).toBeDefined();
+    expect(ids.agentOfPartition(other.partition)).toBeDefined();
+    expect(ids.agentOfPartition(fifth.partition)).toBeDefined();
+    await Promise.resolve();
+    expect(f.options.revoke).toHaveBeenCalledWith(once[1]!.partition);
+    expect(f.options.forgetAdmissions).toHaveBeenCalledWith(once[1]!.key);
+    // A later releaseOnce of the retired key (its tab-closed event) changes nothing.
+    await ids.releaseOnce(once[1]!.key);
+    expect(f.options.revoke).toHaveBeenCalledTimes(1);
   });
   it("a restored one-time tab is adopted with no agent", () => {
     const f = agents(), key = `once-${"c".repeat(32)}`;

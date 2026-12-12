@@ -15,6 +15,9 @@ const s10PagesScene = typeof location !== "undefined" && new URLSearchParams(loc
 // A loaded turn with no rendered rows reproduces a DOM lookup miss during a running turn.
 const focusScene = typeof location !== "undefined" && (new URLSearchParams(location.search).has("safetyfocus") || location.pathname === "/safety-focus");
 
+/** `?safetyanchor` (owner 2026-12-05): an approved, unused grant with unrelated commands after it in its turn (the card
+ *  must stay by its declined command) and a grant that expired unused (已过期). */
+const anchorScene = typeof location !== "undefined" && new URLSearchParams(location.search).has("safetyanchor");
 const oldGrantScene = typeof location !== "undefined" && new URLSearchParams(location.search).has("oldSafetyGrant");
 /** Seconds after 批准一次 until the mock agent reads the notice. */
 const READ_AFTER_SECS = 8;
@@ -92,7 +95,9 @@ function notice(s: Stop, b: SafetyBlock): OwnerNotification {
   };
 }
 
-const notes: OwnerNotification[] = [notice(STOPS[0]!, block(STOPS[0]!, "dismissed", 5300)), notice(STOPS[1]!, block(STOPS[1]!, "used", 2400)), notice(STOPS[2]!, block(STOPS[2]!, "blocked"))];
+const notes: OwnerNotification[] = anchorScene
+  ? [notice(STOPS[0]!, block(STOPS[0]!, "granted", 5300)), notice(STOPS[1]!, block(STOPS[1]!, "granted", 600)), notice(STOPS[2]!, block(STOPS[2]!, "blocked"))]
+  : [notice(STOPS[0]!, block(STOPS[0]!, "dismissed", 5300)), notice(STOPS[1]!, block(STOPS[1]!, "used", 2400)), notice(STOPS[2]!, block(STOPS[2]!, "blocked"))];
 if (focusScene) {
   notes[2]!.turnId = "ifm-plot-empty";
   notes[2]!.createdAt = at(1);
@@ -140,6 +145,11 @@ function plotThread() {
             { type: "userMessage", id: "ifm-plot-u2", content: [{ type: "text", text: "bootstrap 的临时文件太多了，清一下。" }] },
             declined(b),
             { type: "agentMessage", id: "ifm-plot-a2", text: "这条命令被安全检查拦下（`sh -c` 里的 rm 无法检查）。它需要在 `results/bootstrap` 里按通配符删除每轮的 tmp 目录，我没有换别的写法绕过。需要的话请批准一次，我原样再运行。" },
+            ...(anchorScene ? [
+              { type: "agentMessage", id: "ifm-plot-a2b", text: "一次性批准到了，但我已经用脚本文件删掉了这些目录，不再运行那条命令。接着看为什么重画失败。" },
+              { type: "commandExecution", id: "ifm-plot-c2b", command: "python plot.py --check", status: "completed", exitCode: 0, durationMs: 1200, aggregatedOutput: "" },
+              { type: "commandExecution", id: "ifm-plot-c2c", command: "sed -i 's/dpi=100/dpi=200/' plot.py", status: "completed", exitCode: 0, durationMs: 80, aggregatedOutput: "" },
+            ] : []),
           ],
         },
         {

@@ -93,6 +93,14 @@ describe("project menu", () => {
     expect(labels(staticSubmenu(open.submenu))).toEqual(["projects.page.overview", "projects.page.members", "projects.page.delegations", "projects.page.memory", "projects.page.settings"]);
   });
 
+  it("a project without a folder offers 选择项目目录… before 重命名 (owner 2026-12-09)", async () => {
+    await seed();
+    const { projectMenu } = await import("../src/renderer/src/lib/projectMenus");
+    const items = labels(projectMenu(group, null, false, () => {}, t));
+    expect(items.indexOf("menu.chooseProjectRoot")).toBe(items.indexOf("menu.renameProject") - 1);
+    expect(labels(projectMenu(group, "/w", false, () => {}, t))).not.toContain("menu.chooseProjectRoot");
+  });
+
   it("添加成员… / 更换主管… open the agent tab with its picker", async () => {
     const useApp = await seed(["owner-rotation"]);
     const openPage = vi.fn();

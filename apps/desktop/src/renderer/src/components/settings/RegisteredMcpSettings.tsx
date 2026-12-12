@@ -15,9 +15,11 @@ import { mcpAgentName, mcpOperators, mcpTargets } from "../../lib/registeredMcpA
 import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetSidebar } from "../../lib/targetHost";
 import { usePa } from "../../lib/personalAssistantStore";
 import { definitionProblems, REGISTERED_MCP_AUDIT_ACTIONS, REGISTERED_MCP_FEATURE, shortDigest, type RegisteredMcpAuditEntry, type RegisteredMcpGrant, type RegisteredMcpService, type RegisteredMcpState } from "../../../../shared/registeredMcp";
-import { AddButton, ArmedRemove, Button, Checkbox, EmptyState, ErrorNote, IconButton, InfoTip, ListRow, Loading, RefreshButton, Section, Segmented, Select, SettingRow, SettingsGroup, TextArea, TextInput } from "./Form";
+import { AddButton, ArmedRemove, Button, Checkbox, EmptyState, ErrorNote, IconButton, InfoTip, ListRow, Loading, RefreshButton, RemoveButton, Section, Segmented, Select, SettingRow, SettingsGroup, TextArea, TextInput } from "./Form";
+import { offerUndo } from "../../lib/undoToast";
 import { FieldBlock, MapEditor } from "./CapabilitiesSettings";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { codeAndMessage } from "../../lib/codeAndMessage";
 
 const KNOWN_ERRORS = new Set([
   "unsupported", "unreachable", "revision_conflict", "scoped_mcp_store_unavailable", "invalid_service_id", "invalid_service_metadata", "registry_full",
@@ -26,7 +28,7 @@ const KNOWN_ERRORS = new Set([
 
 function useErrorText() {
   const { t } = useI18n();
-  return (e: { code: string; message: string }) => (KNOWN_ERRORS.has(e.code) ? t(`codex-config.registered.error.${e.code}` as MessageKey) : t("codex-config.registered.error.other", { message: e.message || e.code }));
+  return (e: { code: string; message: string }) => (KNOWN_ERRORS.has(e.code) ? t(`codex-config.registered.error.${e.code}` as MessageKey) : t("codex-config.registered.error.other", { message: codeAndMessage(e) }));
 }
 
 export function RegisteredMcpPage() {
@@ -262,19 +264,27 @@ function GrantsEditor({ service, state, onSaved, onConflict }: { service: Regist
   const [disable, setDisable] = useState(true);
   const mine = state.grants.filter((g) => g.serviceId === service.id);
   const same = (a: RegisteredMcpGrant, b: RegisteredMcpGrant) => a.serviceId === b.serviceId && a.actorSessionId === b.actorSessionId && a.targetSessionId === b.targetSessionId;
-  const write = async (next: RegisteredMcpGrant[]) => {
+  /** The written list's new revision, or null when refused (reported here). */
+  const write = async (next: RegisteredMcpGrant[], revision = state.revision): Promise<number | null> => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.setRegisteredMcpGrants(next, state.revision);
-      if (r.ok) onSaved();
-      else if (r.code === "revision_conflict") onConflict();
+      const r = await api.setRegisteredMcpGrants(next, revision);
+      if (r.ok) { onSaved(); return r.value.revision; }
+      if (r.code === "revision_conflict") onConflict();
       else setError(errorText(r));
     } catch (e) {
       setError(errorText({ code: "other", message: String((e as Error)?.message ?? e) }));
     } finally {
       setBusy(false);
     }
+    return null;
+  };
+  /** Acts at once; 撤销 writes the list back over the revision this write made (a later change elsewhere is a conflict, not overwritten). */
+  const revoke = async (grant: RegisteredMcpGrant, name: string) => {
+    const before = state.grants;
+    const revision = await write(before.filter((x) => !same(x, grant)));
+    if (revision !== null) offerUndo(t("undoToast.revoked", { name }), () => write(before, revision));
   };
   const change = (grant: RegisteredMcpGrant, patch: Partial<Pick<RegisteredMcpGrant, "enable" | "disable">>) => {
     const next = { ...grant, ...patch };
@@ -311,7 +321,7 @@ function GrantsEditor({ service, state, onSaved, onConflict }: { service: Regist
               <Checkbox checked={g.disable} disabled={busy} onChange={(v) => change(g, { disable: v })} label={t("codex-config.registered.canDisable")} />
               {t("codex-config.registered.canDisable")}
             </label>
-            <ArmedRemove title={t("codex-config.registered.revoke")} label={t("codex-config.registered.revoke")} disabled={busy} onRemove={() => void write(state.grants.filter((x) => !same(x, g)))} />
+            <RemoveButton title={t("codex-config.registered.revoke")} label={t("codex-config.registered.revoke")} disabled={busy} onRemove={() => void revoke(g, `${operatorLabel(g.actorSessionId)} → ${mcpAgentName(sidebar, g.targetSessionId)}`)} />
           </li>
         ))}
       </ul>

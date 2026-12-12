@@ -4,6 +4,7 @@
 // and the built-in preview beside (wide) or below (narrow). All data from cutex workspace routes (fs/dir,
 // fs/file, fs/search, git/status, the watch), so remote hosts work the same; the only local action is
 // 在系统文件管理器中显示 (local host). Pure rules: ./model.ts; remembered state: ./store.ts.
+import { sessionCwd } from "../../../lib/sessionCwd";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, LayoutGrid, List, LocateFixed, MoreHorizontal, PanelBottom, PanelRight } from "lucide-react";
 import type { FsEntry, WorkspaceScope } from "../../../../../shared/ipc";
@@ -90,7 +91,8 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
   const cwd = useMemo(() => {
     if (!ws.scope || ws.scope.kind !== "project" || !sessionId || !sidebar) return null;
     const s = [...sidebar.active, ...sidebar.retired].find((x) => x.cutexSessionId === sessionId);
-    return s?.cwd && (!defaultAbs || norm(s.cwd) !== norm(defaultAbs)) ? s.cwd : null;
+    const own = sessionCwd(s);
+    return own && (!defaultAbs || norm(own) !== norm(defaultAbs)) ? own : null;
   }, [ws.scope, sessionId, sidebar, defaultAbs]);
   const cwdScope = useMemo<WorkspaceScope | null>(() => (cwd && sessionId ? { kind: "session", id: sessionId } : null), [cwd, sessionId]);
   const rootId: Root["id"] = instance.state.root === "cwd" && cwdScope ? "cwd" : "default";

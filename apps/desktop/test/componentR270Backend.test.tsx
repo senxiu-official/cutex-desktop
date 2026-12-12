@@ -184,8 +184,8 @@ describe("(d) issues: missing package.json is external_root_invalid; compact act
     expect(item.textContent).toContain(issue.steps[0]!);
     expect(item.textContent).not.toContain("upstream_version_mismatch");
     // The copy covers broken / missing metadata, not only a missing entry file.
-    expect(zhCN["modules.component.external.external_root_invalid.what"]).toContain("package.json");
-    expect(en["modules.component.external.external_root_invalid.what"]).toContain("package.json");
+    expect(zhCN["modules.component.external.external_root_invalid.what"]).toBe("无法在此目录中验证 {component} 所需的文件。请核对下方路径和安装步骤，或重新安装到新的版本目录。");
+    expect(en["modules.component.external.external_root_invalid.what"]).toBe("The files required by {component} could not be verified in this directory. Check the path and installation steps below, or reinstall in a new versioned directory.");
   });
 
   it("display-form actual (cutex shortens embedded paths now) is shown unchanged; verbatim forms are not rewritten either", () => {

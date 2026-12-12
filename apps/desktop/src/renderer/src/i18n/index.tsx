@@ -192,6 +192,14 @@ export function currentLocale(): Locale {
   return activeLocale;
 }
 
+/**
+ * Whether a key has words (the complete zh-CN catalog, or a pack's own messages). For codes from the backend that the
+ * app may not know yet: lib/unknownCode knownOr shows the code next to generic words instead of the key path.
+ */
+export function hasMessage(key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(zhCN, key) || packOverlay["zh-CN"]?.[key as MessageKey] !== undefined || packOverlay.en?.[key as MessageKey] !== undefined;
+}
+
 export function translate(key: MessageKey, vars?: Record<string, string | number>): string {
   return format(activeLocale, resolveTerms(getTermOverrides(), activeLocale), key, vars);
 }

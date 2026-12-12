@@ -8,8 +8,10 @@ export const RUNTIME_RESTORE_FEATURE = "runtime-restore-candidates";
 export interface RestoreCandidate {
   cutexSessionId: string;
   displayName: string;
-  /** When its runtime last went online, RFC 3339. */
-  lastOnlineAt: string;
+  /** When its runtime last went online, RFC 3339; null when it never came online (r331: an automatic start at boot failed first). */
+  lastOnlineAt: string | null;
+  /** r331: why the automatic start at boot failed (a cutex code, shown raw). */
+  autoOnlineFailure?: string | null;
 }
 
 export interface RestoreCandidates {

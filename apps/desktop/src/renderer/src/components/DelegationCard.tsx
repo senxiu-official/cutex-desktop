@@ -4,7 +4,9 @@
 // activity line. Expanded: brief, progress notes, questions, the result, actions. The state comes
 // from lib/delegationStore through selectors (MemoEntry only re-renders on entry changes), else
 // from what the transcript says (purged delegations).
+import { AgentProfileChip } from "./AgentProfileChip";
 import { ForwardedCount, ForwardedRefs } from "./ForwardedImages";
+import { statusWords } from "../lib/delegationStatusWords";
 import { forwardedRefsOf } from "../lib/taskRows";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
@@ -18,6 +20,7 @@ import { ActivityStepChip } from "./ActivityStepChip";
 import { attemptSeconds, delegateCallOf, delegationActions, delegationCanResume, delegationStatus, formatSpan, NO_DELEGATION_ACTIONS, openContinuationWait, peerPartyText, requesterSession, stopPending, waitSeconds, type DelegationStatus } from "../lib/delegations";
 import { canEndDelegationFollowUp, delegationMenu, endFollowUpShown, runDelegationCommand, runEndFollowUp } from "../lib/delegationMenu";
 import { delegationApi, hasDelegationViews, loadCardDelegation, loadDelegationDetail, useDelegations } from "../lib/delegationStore";
+import { deferWithUndo } from "../lib/undoToast";
 import { hostKey } from "../lib/hostKeys";
 import { useAgentNames, useAgentProfile, useCardDelegation, useDelegationContext, useOwnerSteered, useResolvedAskId } from "../lib/delegationsView";
 import { OwnerSteeredBadge } from "./DelegationComposer";
@@ -31,6 +34,7 @@ import { continueClock } from "../lib/quotaContinue";
 import { gateClosed, gateClosedCause, useDelegationQuota } from "../lib/delegationHoldText";
 import type { AskQuestion, AskSummary } from "../../../shared/ipc";
 import { DelegationHops, DelegationStatusMark, DelegationTag } from "./DelegationParts";
+import { DelegationStatusMarkFor } from "./DelegationStatusMarkFor";
 import { PeerParty } from "./PeerParty";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { DelegationPeerSection } from "./DelegationPeer";
@@ -41,10 +45,14 @@ import { Markdown } from "./Markdown";
 import { SelectionActions, SelectionSourceScope } from "./SelectionActions";
 import type { SelectionAttribution } from "../lib/selectionMenu";
 import { Who } from "./Parties";
+import { AgentLink } from "./AgentLink";
+import { tNodes } from "../lib/textNodes";
 import { useHoverCard } from "../lib/hoverCard";
 import { HoverPreview } from "./HoverCard";
 import { rawIdTitle, useModelName } from "../lib/modelDisplay";
 import { DelegationEndingSection, EndingBy, mayHaveEnding, useDelegationEnding, useEndingRequest } from "./DelegationEnding";
+import { requestPrefetch } from "../lib/conversationPrefetch";
+import { DelegationContextLines } from "./DelegationContext";
 
 const NO_NOTES: { text: string; at: string }[] = [];
 const NO_QUESTIONS: AskQuestion[] = [];
@@ -163,6 +171,18 @@ export function DelegationDetailBody({ d, brief, here, host, layout = "card", im
   const can = commands ? delegationActions(d) : NO_DELEGATION_ACTIONS;
   const followUpOk = useApp((s) => canEndDelegationFollowUp(featuresOf(s, host)));
   const followUpShown = useApp((s) => endFollowUpShown(featuresOf(s, host)));
+  // 结束跟进 clicked at this revision: its button is gone until the record changes (or 撤销).
+  const [endingAt, setEndingAt] = useState<number | null>(null);
+  // owner 2026-12-05 (「二次确认太过分」): one click, 撤销 in the toast. Ending follow-up cannot be taken back, so it is
+  // sent only when the toast goes, for the record as it is then: one that settled meanwhile (answered, closed, its stop
+  // confirmed) no longer offers it, and nothing is sent.
+  const endFollowUp = () => {
+    setEndingAt(d.revision);
+    deferWithUndo(t("undoToast.endedFollowUp"), async () => {
+      const latest = useDelegations.getState().byKey[hostKey(host, d.askId)] ?? d;
+      if (delegationActions(latest).endFollowUp) await runEndFollowUp(host, latest, t);
+    }, () => setEndingAt(null));
+  };
   const targetName = d.targetName ?? nameOf(d.target);
   const requester = requesterSession(d.requester);
   const artifact = detail?.body?.textArtifact ?? null;
@@ -217,7 +237,7 @@ export function DelegationDetailBody({ d, brief, here, host, layout = "card", im
             <div key={q.questionId} className="flex gap-2">
               <span className="selectable min-w-0 flex-1 whitespace-pre-wrap">{questionText(q)}</span>
               <span className={`min-w-0 max-w-[40%] ${q.state === "open" ? "text-warn" : "text-subtle"}`}>
-                {q.state !== "open" ? t("delegation.question.resolved") : q.route === "owner" || q.routedToOwnerAt ? t("delegation.question.owner") : t("delegation.question.requester", { name: requester ? nameOf(requester) : t("delegation.you") })}
+                {q.state !== "open" ? t("delegation.question.resolved") : q.route === "owner" || q.routedToOwnerAt ? t("delegation.question.owner") : requester ? tNodes(t, "delegation.question.requester", { name: <AgentLink id={requester} name={nameOf(requester)}>{nameOf(requester)}</AgentLink> }) : t("delegation.question.requester", { name: t("delegation.you") })}
               </span>
             </div>
           ))}
@@ -226,6 +246,8 @@ export function DelegationDetailBody({ d, brief, here, host, layout = "card", im
       <DelegationPeerSection d={d} hostId={host} detail={layout === "side"} />
       {/* r295: how it ended or failed (who / what and why), when the host records it. */}
       <DelegationEndingSection d={d} host={host} />
+      {/* Modules' lines beside the result (delegation.context, §34): the agenda it is filed under. */}
+      <DelegationContextLines hostId={host} askId={d.askId} projectId={d.projectId ?? null} place={layout === "side" ? "detail" : "card"} />
       {(d.answerPreview || d.answerId) && (
         <div data-delegation-result-section="" className="scroll-mt-2">
         <Section title={t("delegation.result")}>
@@ -271,10 +293,10 @@ export function DelegationDetailBody({ d, brief, here, host, layout = "card", im
           </ArmedButton>
         )}
         {/* 结束跟进 (N1/N2): stop waiting; nothing already sent is stopped. Greyed with the reason on an older host. */}
-        {can.endFollowUp && followUpShown && (
-          <ArmedButton shape={ACTION_SHAPE} idle={ACTION_IDLE} hint={armedHint(t("followUp.confirm"), t("delegation.again"))} resetKey={d.revision} disabled={!followUpOk} title={followUpOk ? t("followUp.confirm") : t("followUp.oldHost")} testId="delegation-end-follow-up" onConfirm={() => void runEndFollowUp(host, d, t)}>
+        {can.endFollowUp && followUpShown && endingAt !== d.revision && (
+          <button className={button} disabled={!followUpOk} title={followUpOk ? t("followUp.confirm") : t("followUp.oldHost")} data-testid="delegation-end-follow-up" onClick={endFollowUp}>
             {t("followUp.end")}
-          </ArmedButton>
+          </button>
         )}
         <button className={`${button} ml-auto`} title={t("delegation.more")} aria-label={t("delegation.more")} onClick={(e) => openMenuFrom(e.currentTarget, delegationMenu(d, t, nameOf, { host, here, views }))}>
           <MoreHorizontal size={13} />
@@ -304,6 +326,8 @@ export function DelegationCard({ item, sessionId }: { item: RawItem; sessionId: 
   const running = status.key === "running" || status.key === "question";
   const now = useNow(running || status.glyph === "hollow");
   const activity = useTargetActivity(d.target, running);
+  // Opened: its target's conversation is read ahead of 打开对方 (lib/conversationPrefetch); a peer's is not here.
+  useEffect(() => { if (open && d.target && !d.remote) requestPrefetch(host, d.target, "link"); }, [open, d.target, d.remote, host]);
   const profile = useAgentProfile(d.target || null);
   const modelName = useModelName();
   // The attempt model by the target profile's entry names (lib/modelDisplay); else the profile name.
@@ -339,7 +363,9 @@ export function DelegationCard({ item, sessionId }: { item: RawItem; sessionId: 
         <ArrowLeftRight size={13} className="shrink-0 text-subtle" />
         <span className="shrink-0">{t("delegation.label")}</span>
         <span className="inline-flex min-w-0 max-w-[30%] shrink-0">{d.remote ? <PeerParty text={peerPartyText(d.remote.targetName || targetName, d.target, d.remote.label)} label={d.remote.label} size={16} instanceId={asCrossHost(d.crossHost)?.peer.instanceId} hostId={host} /> : <Who id={d.target || null} name={targetName} size={16} />}</span>
-        {model && <span className="min-w-0 max-w-[25%] truncate text-subtle" title={d.attempt?.model ? rawIdTitle(d.attempt.model, model) : undefined}>· {model}</span>}
+        {/* The attempt's model as text; without one, the target's profile as its own chip (owner 2026-12-11: never plain text after the name). */}
+        {d.attempt?.model && model ? <span className="min-w-0 max-w-[25%] truncate text-subtle" title={rawIdTitle(d.attempt.model, model)}>· {model}</span>
+          : profile ? <span className="inline-flex min-w-0 max-w-[25%] shrink-0"><AgentProfileChip profile={profile} hostId={host} /></span> : null}
         <DelegationTag askId={askId} />
         <ForwardedCount item={item} />
         {/* Held (queued, waiting for quota …): why, on the card's one line — a second line under it went again when the
@@ -362,7 +388,7 @@ export function DelegationCard({ item, sessionId }: { item: RawItem; sessionId: 
           <DelegationHops hops={d.hops} />
           {!live && <span className="truncate text-subtle">{t("delegation.snapshot")}</span>}
           {ownerSteered && <OwnerSteeredBadge />}
-          {live || d.revision >= 0 || status.key !== "queued" ? <DelegationStatusMark status={shown} name={targetName} trailing={time} error={d.attempt?.lastError ?? d.remote?.lastError} /> : null}
+          {live || d.revision >= 0 || status.key !== "queued" ? <DelegationStatusMarkFor status={shown} name={targetName} trailing={time} error={d.attempt?.lastError ?? d.remote?.lastError} ask={d.remote ? undefined : { hostId: host, askId }} /> : null}
           {/* r295: who or what ended it (closed without an answer, or its attempt failed), beside the status word. */}
           {live && mayHaveEnding(d) && <CardEndingBy d={d} host={host} targetName={targetName} />}
           {open ? <ChevronDown size={13} className="shrink-0" /> : <ChevronRight size={13} className="shrink-0" />}
@@ -425,7 +451,7 @@ function DelegationHoldLine({ status, name, waited }: { status: DelegationStatus
   const { t } = useI18n();
   return (
     <>
-      {t(`delegation.status.${status.key}` as Parameters<typeof t>[0], { name, n: status.n ?? "", host: status.host ?? "" })}
+      {statusWords(t, status, name)}
       {waited && <span className="text-subtle"> · {t("delegation.waited", { t: waited })}</span>}
     </>
   );

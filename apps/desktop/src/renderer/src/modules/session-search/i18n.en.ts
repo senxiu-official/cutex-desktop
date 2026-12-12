@@ -2,8 +2,8 @@
 import type { zhCN } from "./i18n";
 
 export const en: Record<keyof typeof zhCN, string> = {
-  "session-search.title": "Search old tasks",
-  "session-search.description": "Search old tasks on a page: filter, preview, then open the conversation at that turn",
+  "session-search.title": "Message search",
+  "session-search.description": "Search the message history of every conversation: filter, preview, then open the conversation at that turn",
   "session-search.query": "Text to search for",
   "session-search.search": "Search",
   "session-search.allHosts": "All hosts",
@@ -22,10 +22,10 @@ export const en: Record<keyof typeof zhCN, string> = {
   "session-search.layout": "Result layout",
   "session-search.count": "{n} results",
   "session-search.start": "Type some text and press Enter to search",
-  "session-search.noHosts": "No host in the current view can search old tasks",
+  "session-search.noHosts": "No host in the current view can search message history",
   "session-search.pick": "Select a result to preview it here",
   "session-search.loading": "Reading this turn…",
-  "session-search.failed": "Couldn't read this turn: {error}",
+  "session-search.failed": "Unable to read this turn: {error}",
   "session-search.missing": "This turn is no longer there",
   "session-search.excerptOnly": "This host can't preview the whole turn; below is the excerpt from the search",
   "session-search.cut": "This turn is long; only the first part is shown",
@@ -38,7 +38,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "session-search.results": "Search results",
   "session-search.from": "From",
   "session-search.to": "To",
-  "session-search.orderPartial": "Results found so far, by turn time; searching on may still add newer ones",
+  "session-search.orderPartial": "Results found so far are sorted by turn time. Continuing the search may find newer results.",
   "session-search.matched.userMessage": "Found in the input",
   "session-search.matched.agentMessage": "Found in the reply",
   "session-search.matched.delegationBrief": "Found in the delegation brief",

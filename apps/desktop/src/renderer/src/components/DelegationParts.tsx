@@ -96,18 +96,30 @@ export function useDelegationStatusHint(status: DelegationStatus): string | unde
   return hintText(status, t);
 }
 
-export function DelegationStatusMark({ status, name, trailing, error, className = "" }: { status: DelegationStatus; name: string; trailing?: string | null; error?: string | null; className?: string }) {
+interface StatusMarkProps {
+  status: DelegationStatus;
+  name: string;
+  trailing?: string | null;
+  error?: string | null;
+  className?: string;
+  /** More hover lines after the status's own (components/DelegationStatusMarkFor: the children a wait is bound to). */
+  extraHint?: string | null;
+}
+
+export function DelegationStatusMark({ status, name, trailing, error, className = "", extraHint }: StatusMarkProps) {
   const word = useStatusWord()(status, name);
   // A delegation_await: what it waits for in place of any time (its attempt's run time is the finished turn's).
   const waitText = useWaitText()(status.wait);
   if (status.wait) trailing = waitText;
-  const hint = useDelegationStatusHint(status);
+  const own = useDelegationStatusHint(status);
+  const hint = [own, extraHint].filter(Boolean).join("\n") || undefined;
   // A yielded wait (r290 P14): when it continues in place of the ended attempt's run time.
   const cont = useContinuationText(status.cont, status.wait);
   if (status.cont) trailing = cont.trailing;
   const tip = [hint, error].filter(Boolean).join("\n") || undefined;
   // The word stays whole only beside a wait text (a bare 自动继续已到期 truncates like any word).
-  const long = (!!status.wait && !status.cont) || (!!status.cont && !!trailing);
+  // A code this app does not know stays whole too (owner 2026-12-06): the title gives way, not 「状态无法识别（telep…」.
+  const long = (!!status.wait && !status.cont) || (!!status.cont && !!trailing) || !!status.code;
   const wordTone = status.dangerText ? "text-danger" : status.tone === "danger" ? "text-danger" : status.tone === "warn" ? "text-warn" : "text-muted";
   return (
     <span className={`inline-flex min-w-0 items-center gap-1 ${className}`}>

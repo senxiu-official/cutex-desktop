@@ -29,7 +29,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "desk.openIn": "Open in desk {n}",
   "desk.openInMain": "Open in main window",
   "desk.openInNew": "Open in new window",
-  "desk.openInHint": "An {{agent}} is open once: it moves there from where it is now.",
+  "desk.openInHint": "Each {{agent}} opens in one window at a time. This moves it from its current window.",
   "desk.jumpDesk": "{name} is open in desk {n}: goes there, no second copy",
   "desk.jumpMain": "{name} is open in the main window: goes there, no second copy",
   "desk.setting": "Multiple windows",

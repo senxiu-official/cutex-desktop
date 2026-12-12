@@ -40,6 +40,25 @@ export function safeServicePath(path: string): boolean {
   return path.startsWith("/") && !path.startsWith("//") && !/[\\\x00-\x20\x7f#]/.test(path)
     && !/^\/__cutex(?:[/?]|$)/i.test(path) && path.length <= 2000;
 }
+/**
+ * 在系统浏览器打开 for a service on this machine (owner 2026-12-11): the service's own loopback port and the tab's
+ * path + query, never the ticketed *.svc.localhost proxy or a cutex credential. Null when it cannot be that.
+ */
+export function serviceDirectUrl(port: unknown, path: unknown): string | null {
+  if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  if (typeof path !== "string" || !safeServicePath(path) || /__cutex|cutex_ticket/i.test(path)) return null;
+  try {
+    const url = new URL(`http://127.0.0.1:${port}${path}`);
+    return url.hostname === "127.0.0.1" && Number(url.port) === port && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+/** The system browser never gets a service proxy address (its tickets and cookies belong to the app). */
+export function externalUrlAllowed(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return (url.protocol === "http:" || url.protocol === "https:") && !url.hostname.endsWith(".svc.localhost") && url.hostname !== "svc.localhost";
+  } catch { return false; }
+}
 export function serviceDisplayUrl(target: BrowserServiceTarget): string {
   // Query is encoded within the CutexRef key, never the cutex: URL's own query.
   return `cutex:service/${target.slug}${encodeURIComponent(target.path).replace(/%2F/g, "/")}`;

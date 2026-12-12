@@ -5,6 +5,7 @@ import type { OwnerJoinDelegation } from "@cutex-desktop/protocol";
 // the send menu's explicit choices (排队 / 加入此委托 / 打断委托). Pure, so it is unit-tested.
 import type { AskSummary } from "../../../shared/ipc";
 import { activeDelegationAsk, ASKS_FEATURE } from "./delegations";
+import { sameId } from "./shortIds";
 import type { ComposerKeyAction } from "./sendKeys";
 import type { TimelineState } from "./timeline";
 
@@ -85,6 +86,20 @@ export function queueSendNowMode(ctx: { delegation: boolean; allowSteerKeys: boo
 }
 
 export const OWNER_JOIN_FEATURE = "owner-join-delegation";
+
+/**
+ * Input ledger: whether the host's running turn (`delivery.turn`) is the delegation `askId` that the timeline's ASK row
+ * names. The host fills `turn.askId` from the delegation lease's input id: the ask id on its first admission,
+ * `askId::input-N` once the request was admitted again (continuation, revision, reopen or retry), and null while the
+ * lease is not yet bound to the turn. A strict `===` missed the later occurrences, so the composer saw no delegation
+ * turn: no 加入此委托 confirmation, and a plain 插入 that the host refused with delegationTurn (owner 2026-12-10). The
+ * host still checks every join (joinChanged), so a loose match here cannot join another turn.
+ */
+export function deliveryTurnIsAsk(turn: { kind: string; askId?: string | null } | null | undefined, askId: string | null | undefined): boolean {
+  if (turn?.kind !== "ask" || !askId) return false;
+  if (turn.askId == null) return true;
+  return sameId(turn.askId.replace(/::input-\d+$/, ""), askId);
+}
 
 /** Capture before a confirmation opens: never retarget an old owner consent to a newer turn. */
 export function delegationJoinIntent(turn: DelegationTurn | null, activeTurnId: string | null | undefined, runtimeGeneration: number, features: ReadonlySet<string>): OwnerJoinDelegation | undefined {

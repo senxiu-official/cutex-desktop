@@ -12,7 +12,7 @@ import { hostKey } from "./hostKeys";
 import { onHostSwitch } from "./hostSwitch";
 import { rootFor, scopeFor, scopeKey, workspaceErrorText } from "./workspace";
 import { ALL_DIRS, ChangeBatcher, changeForPaths, DirVersions, dirsForPaths, fileChangePaths, itemMayWrite } from "./workspaceRefresh";
-import { translate } from "../i18n";
+import { translate, type MessageKey } from "../i18n";
 
 /** A workspace read error for display (`workspace_root_too_broad` in words). */
 export function workspaceError(error: unknown): string {
@@ -206,13 +206,41 @@ export function useSelectedWorkspace(): SelectedWorkspace {
   return useContext(WorkspaceContext);
 }
 
-/** Sum of +/− over working-tree and staged changes. */
-export function diffTotals(git: GitStatus | null): { files: number; added: number; deleted: number } {
-  if (!git) return { files: 0, added: 0, deleted: 0 };
-  const paths = new Set(git.files.map((f) => f.path));
-  return {
-    files: paths.size,
-    added: git.files.reduce((a, f) => a + (f.added ?? 0), 0),
-    deleted: git.files.reduce((a, f) => a + (f.deleted ?? 0), 0),
-  };
+/**
+ * Changed files and the +/− of the tracked ones (working tree and staged). Untracked files are only counted as files
+ * (owner 2026-12-03: a repo with ~150k untracked files in an agent's folder showed 「+27880480 −0」 — the host
+ * counts the lines of each new file, which is not a change of the code).
+ */
+export function diffTotals(git: GitStatus | null): { files: number; added: number; deleted: number; tracked: number; untracked: number } {
+  if (!git) return { files: 0, added: 0, deleted: 0, tracked: 0, untracked: 0 };
+  const all = new Set<string>();
+  const tracked = new Set<string>();
+  const untracked = new Set<string>();
+  let added = 0;
+  let deleted = 0;
+  for (const f of git.files) {
+    all.add(f.path);
+    if (f.status === "untracked") {
+      untracked.add(f.path);
+      continue;
+    }
+    tracked.add(f.path);
+    added += f.added ?? 0;
+    deleted += f.deleted ?? 0;
+  }
+  return { files: all.size, added, deleted, tracked: tracked.size, untracked: untracked.size };
+}
+
+/**
+ * The branch chip's hover: 变更, then the tracked files' exact +/− and file count, then the untracked file count
+ * (not lines: a new file is not a change of the code).
+ */
+export function gitChipTip(d: ReturnType<typeof diffTotals> | null, t: (key: MessageKey, vars?: Record<string, string | number>) => string, locale: string): string {
+  if (!d?.files) return t("pane.changes");
+  const n = (v: number) => v.toLocaleString(locale);
+  return [
+    t("pane.changes"),
+    t("workspace.chip.tracked", { added: n(d.added), deleted: n(d.deleted), files: n(d.tracked) }),
+    ...(d.untracked ? [t("workspace.chip.untracked", { n: n(d.untracked) })] : []),
+  ].join("\n");
 }

@@ -6,7 +6,8 @@ import { useState, type ReactNode } from "react";
 import type { CutexRefusal } from "../../../../shared/ipc";
 import { USAGE_SOURCE_KIND_DEFAULTS, USAGE_SOURCES_FEATURE, type UsageSource, type UsageSourceBilling, type UsageSourceKind, type UsageSourceResult, type UsageSourcesView } from "../../../../shared/usageSources";
 import { useI18n } from "../../i18n";
-import { AddButton, ArmedRemove, Button, ErrorNote, Loading, Notice, RefreshButton, Select, TextInput, Toggle, SettingsGroup, Section, EmptyState } from "../../components/settings/Form";
+import { AddButton, Button, ErrorNote, Loading, NeedsHostCapability, Notice, RefreshButton, RemoveButton, Select, TextInput, Toggle, SettingsGroup, Section, EmptyState } from "../../components/settings/Form";
+import { deferWithUndo } from "../../lib/undoToast";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { modelProvider } from "../../lib/provider";
 import { useTargetApi } from "../../lib/targetHost";
@@ -124,21 +125,35 @@ function SourceRow({ source, onChanged }: { source: UsageSource; onChanged(): vo
   const refusal = useRefusalText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = async (call: () => Promise<UsageSourceResult | { ok: true; purged: boolean } | { ok: false; error: CutexRefusal }>) => {
+  const run = async (call: () => Promise<UsageSourceResult | { ok: true; purged: boolean } | { ok: false; error: CutexRefusal }>): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
       const r = await call();
       if (!r.ok) setError(refusal(r.error));
       onChanged();
+      return r.ok;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  /**
+   * owner 2026-12-05 (undo, not click-twice): 移除 hides the row (kept mounted) and the delete, with its imported rows,
+   * is sent when the 撤销 toast goes; 撤销 only shows it again (the purged rows have no inverse call). A refused or
+   * failed delete shows the row again with the reason; a done one stays hidden until the list read drops it.
+   */
+  const [hidden, setHidden] = useState(false);
+  const remove = () => {
+    setHidden(true);
+    deferWithUndo(t("undoToast.removed", { name: source.label }), async () => {
+      if (!(await run(() => api.deleteUsageSource(source.id, true)))) setHidden(false);
+    }, () => setHidden(false));
+  };
   return (
-    <SettingsGroup agents="none" source="host"><div className="-mx-4 border-t border-border px-4 py-2.5 first:border-t-0">
+    <SettingsGroup agents="none" source="host"><div hidden={hidden} className="-mx-4 border-t border-border px-4 py-2.5 first:border-t-0">
       <div className="flex min-h-7 items-center gap-2.5">
         <KindIcon kind={source.kind} />
         <div className="min-w-0 flex-1">
@@ -166,7 +181,7 @@ function SourceRow({ source, onChanged }: { source: UsageSource; onChanged(): vo
           />
           <Toggle checked={source.enabled} disabled={busy || !source.supported} onChange={(enabled) => void run(() => api.patchUsageSource(source.id, { enabled }))} label={t("usage.sources.enabled")} />
           <RefreshButton label={t("usage.sources.rescan")} disabled={busy || !source.enabled || !source.supported || source.status.scanning} onClick={() => run(() => api.rescanUsageSource(source.id))} />
-          <ArmedRemove title={t("usage.sources.remove")} armedLabel={t("usage.sources.removeArmed")} disabled={busy} onRemove={() => void run(() => api.deleteUsageSource(source.id, true))} />
+          <RemoveButton title={t("usage.sources.remove")} disabled={busy} onRemove={remove} />
         </div>
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
@@ -185,7 +200,7 @@ export function UsageSources({ view, error, unsupported, onChanged, host, hostHi
   if (view === null)
     return !unsupported ? null : (
       <Section title={t("usage.sources.title")} actions={host}>
-        <Notice tone="info">{t("modules.needsUpgrade", { feature: USAGE_SOURCES_FEATURE })}</Notice>
+        <Notice tone="info"><NeedsHostCapability text={t("modules.needsUpgrade")} capability={USAGE_SOURCES_FEATURE} /></Notice>
       </Section>
     );
   return (

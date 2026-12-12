@@ -3,6 +3,7 @@
 // project-actions list: 已建好 with the Director online or not and whether the first task is in its inbox. A receipt
 // that says the creation stopped before publishing (`state: "blocked"`, 39092455) shows its reason.
 import { useCallback, useEffect, useState } from "react";
+import { withCode } from "../../lib/unknownCode";
 import { FolderPlus } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { PaAssistant } from "../../../../shared/personalAssistants";
@@ -25,7 +26,7 @@ interface Row {
   key: string;
   projectId: string;
   name: string | null;
-  state: "building" | "built" | "blocked" | "failed" | string;
+  state: "building" | "built" | "blocked" | "failed" | "unresolved" | string;
   reason: string | null;
   directorSessionId: string | null;
   runtime: { status: string; code: string | null } | null;
@@ -37,6 +38,8 @@ const TONE: Record<string, [MessageKey, TagTone]> = {
   built: ["personal-assistants.projectAction.completed", "ok"],
   blocked: ["personal-assistants.projectAction.blocked", "danger"],
   failed: ["personal-assistants.projectAction.failed", "danger"],
+  // cutex could not tell whether the project was made: never 「创建失败」 (a retry could make it twice).
+  unresolved: ["personal-assistants.projectAction.unknown", "attention"],
 };
 const TASK: Record<string, MessageKey> = {
   notRequested: "personal-assistants.projectAction.task.notRequested",
@@ -48,7 +51,7 @@ const TASK: Record<string, MessageKey> = {
 function rowOf(item: PaProjectAction): Row {
   const raw = item.result && typeof item.result === "object" ? (item.result as Record<string, unknown>) : {};
   const status = raw.schema === PA_PROJECT_ACTION_SCHEMA ? readActionStatus(raw) : readActionStatus({ schema: PA_PROJECT_ACTION_SCHEMA, actionId: item.actionId, state: item.state, result: raw });
-  const state = item.state === "completed" ? "built" : item.state === "blocked" ? "blocked" : item.state === "failed" || item.state === "unresolved" ? "failed" : item.state === "pending" ? "building" : item.state;
+  const state = item.state === "completed" ? "built" : item.state === "blocked" ? "blocked" : item.state === "failed" ? "failed" : item.state === "unresolved" ? "unresolved" : item.state === "pending" ? "building" : item.state;
   return {
     key: item.actionId, projectId: item.projectRef.projectId, name: null, state, reason: item.reason ?? status?.blocked ?? null,
     directorSessionId: status?.directorSessionId ?? null, runtime: status?.runtime ?? null, firstTask: status?.firstTask ?? null,
@@ -104,10 +107,11 @@ export function CreationProgress({ hostId, host, assistant }: { hostId: string; 
               {r.directorSessionId && <><span className="text-subtle">·</span><Who id={r.directorSessionId} name={null} hostId={hostId} quiet /></>}
               {r.runtime && (
                 <span className={r.runtime.status === "blocked" ? "text-danger" : ""} title={r.runtime.code ?? undefined}>
-                  · {t(r.runtime.status === "ready" ? "personal-assistants.projectAction.runtime.ready" : "personal-assistants.projectAction.runtime.blocked")}
+                  · {r.runtime.status === "ready" ? t("personal-assistants.projectAction.runtime.ready") : r.runtime.status === "blocked" ? t("personal-assistants.projectAction.runtime.blocked") : withCode(t, t("personal-assistants.projectAction.runtime.other"), r.runtime.status)}
+                  {r.runtime.status === "blocked" && r.runtime.code && <span className="ml-1 font-mono">{r.runtime.code}</span>}
                 </span>
               )}
-              {r.firstTask && TASK[r.firstTask] && <span>· {t(TASK[r.firstTask]!)}</span>}
+              {r.firstTask && <span>· {TASK[r.firstTask] ? t(TASK[r.firstTask]!) : withCode(t, t("personal-assistants.projectAction.task.other"), r.firstTask)}</span>}
             </li>
           );
         })}

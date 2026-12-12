@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { BrowserTabMount } from "../src/shared/browser";
 import { restoreBrowser, safeBrowserThumbnail } from "../src/renderer/src/modules/browser/browserState";
 import { createGuestLifecycle } from "../src/renderer/src/modules/browser/guestLifecycle";
+import { createBrowserCache } from "../src/renderer/src/modules/browser/browserCache";
 import { browserThumbnails, createBrowserThumbnails } from "../src/renderer/src/modules/browser/thumbnails";
 import { zhCN } from "../src/renderer/src/modules/browser/i18n";
 import { en } from "../src/renderer/src/modules/browser/i18n.en";
@@ -17,6 +18,18 @@ async function flush() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
 const TAB = "12345678-1234-4234-8234-123456789abc";
 const JPEG = `data:image/jpeg;base64,${Buffer.from("frame").toString("base64")}`;
 const background = (): BrowserTabMount => ({ guestId: "browser-0123456789abcdef", tabKey: TAB, partition: "persist:browser-agent-local", pool: "agent", src: "", carrier: "background" });
+
+it("passes native thumbnail demand and return-to-card state through the browser cache", () => {
+  const cache = createBrowserCache();
+  const tab = { hostId: "local", tabKey: TAB, guestId: background().guestId, pageGeneration: 1, status: "attached" as const,
+    title: "Page", url: "https://example.com/", loading: false, canGoBack: false, canGoForward: false };
+  cache.update({ ...tab, carrier: "background", nativeThumbnail: true });
+  expect(cache.get("local", TAB)?.nativeThumbnail).toBe(true);
+  cache.update({ ...tab, nativeReturning: true });
+  expect(cache.get("local", TAB)).toMatchObject({ nativeThumbnail: undefined, nativeReturning: true });
+  cache.update(tab);
+  expect(cache.get("local", TAB)?.nativeReturning).toBeUndefined();
+});
 
 describe("background carrier mounts", () => {
   it("needs no webview receipt: attach runs once and open is never called again", async () => {

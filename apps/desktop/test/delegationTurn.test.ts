@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AskDetail, AskSummary } from "../src/shared/ipc";
 import { ownerSteeredOf } from "../src/renderer/src/lib/delegations";
-import { delegationJoinIntent, currentDelegationTurn, delegationKeyAction, delegationSendChoices, delegationTurnSeconds, sendHowFor } from "../src/renderer/src/lib/delegationTurn";
+import { delegationJoinIntent, deliveryTurnIsAsk, currentDelegationTurn, delegationKeyAction, delegationSendChoices, delegationTurnSeconds, sendHowFor } from "../src/renderer/src/lib/delegationTurn";
 import { emptyTimeline, type ExternalMessage, type TimelineEntry, type TimelineState } from "../src/renderer/src/lib/timeline";
 
 const NOW = Date.parse("2026-10-08T12:00:00Z");
@@ -116,5 +116,29 @@ describe("explicit owner join identity", () => {
     expect(delegationJoinIntent(turn, null, 7, new Set(["owner-join-delegation"]))).toBeUndefined();
     expect(delegationJoinIntent(turn, "t2", 0, new Set(["owner-join-delegation"]))).toBeUndefined();
     expect(delegationJoinIntent(null, "t2", 7, new Set(["owner-join-delegation"]))).toBeUndefined();
+  });
+});
+
+// Owner 2026-12-10: 插入 during a resumed delegation was refused (delegationTurn) without the 加入此委托 confirmation.
+// cutex r327 puts the lease's input id in delivery.turn.askId: `ask-X::input-N` after a re-admission, null before the
+// lease is bound to the turn.
+describe("deliveryTurnIsAsk", () => {
+  const turn = (askId: string | null, kind = "ask") => ({ turnId: "t2", kind, askId, startedAt: null, inputIds: [] });
+  it("matches the first admission and later occurrences of the same delegation", () => {
+    expect(deliveryTurnIsAsk(turn("ask-3"), "ask-3")).toBe(true);
+    expect(deliveryTurnIsAsk(turn("ask-3::input-1"), "ask-3")).toBe(true);
+    expect(deliveryTurnIsAsk(turn("ask-3::input-12"), "ask-3")).toBe(true);
+  });
+  it("matches a delegation turn whose lease is not bound yet (askId null)", () => {
+    expect(deliveryTurnIsAsk(turn(null), "ask-3")).toBe(true);
+  });
+  it("rejects another delegation, an owner / delivery turn and a missing ASK row", () => {
+    expect(deliveryTurnIsAsk(turn("ask-9::input-1"), "ask-3")).toBe(false);
+    expect(deliveryTurnIsAsk(turn("ask-691b5d2903684015b25d04167b75f007::input-2"), "ask-77aa5d2903684015b25d04167b75f007")).toBe(false);
+    expect(deliveryTurnIsAsk(turn("ask-691b5d2903684015b25d04167b75f007::input-2"), "ask-691b5d2903684015b25d04167b75f007")).toBe(true);
+    expect(deliveryTurnIsAsk(turn(null, "owner"), "ask-3")).toBe(false);
+    expect(deliveryTurnIsAsk(turn("ask-3", "delivery"), "ask-3")).toBe(false);
+    expect(deliveryTurnIsAsk(turn("ask-3"), undefined)).toBe(false);
+    expect(deliveryTurnIsAsk(null, "ask-3")).toBe(false);
   });
 });

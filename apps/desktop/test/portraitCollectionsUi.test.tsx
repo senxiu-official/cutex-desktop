@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // 完整头像主题 in the UI (owner 2026-11-27, docs/desktop-optional-collections.md): the library's states, download /
-// progress / error + 重试 on Settings → 外观; the quiet 「下载完整主题」 where a portrait is chosen; Claude Science's
+// progress / error + 重试 on Settings → 外观; the quiet 「下载完整主题」 where a portrait is chosen; a bundled module's
 // migration line on Settings → 模块. The bridge is a fake of main's service (state / install / retry + its event).
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -192,8 +192,8 @@ describe("「下载完整主题」 where a portrait is chosen", () => {
   });
 });
 
-describe("Settings → 模块: Claude Science moving to its signed pack", () => {
-  const row = (over: Partial<PackRow>): PackRow => ({ id: "claude-science", bundled: true, bundledVersion: "1.0.0", installed: null, activeVersion: null, decision: null, broken: null, offer: null, others: [], operation: null, error: null, available: [], ...over });
+describe("Settings → 模块: a bundled module moving to its signed pack", () => {
+  const row = (over: Partial<PackRow>): PackRow => ({ id: "nci", bundled: true, bundledVersion: "1.0.0", installed: null, activeVersion: null, decision: null, broken: null, offer: null, others: [], operation: null, error: null, available: [], ...over });
   const note = async (over: Partial<PackRow>) => {
     await mount(h(PackBelow, { row: row(over) }));
     const text = q("[data-pack-migration]")?.textContent ?? null;
@@ -211,9 +211,9 @@ describe("Settings → 模块: Claude Science moving to its signed pack", () => 
     expect(await note({ migration: "complete" })).toBeNull();
     expect(await note({ migration: null })).toBeNull();
     // kept may be the owner's own copy from a file: not a signed pack.
-    expect(await note({ migration: "kept", activeVersion: "1.0.2", installed: { id: "claude-science", version: "1.0.2", moduleApi: "^1.16", compat: "ok", entry: "", styles: [], host: {}, local: true } })).toBeNull();
+    expect(await note({ migration: "kept", activeVersion: "1.0.2", installed: { id: "nci", version: "1.0.2", moduleApi: "^1.16", compat: "ok", entry: "", styles: [], host: {}, local: true } })).toBeNull();
   });
   it("progress and errors still win", async () => {
-    expect(await note({ migration: "seed_missing", operation: { id: "claude-science", action: "install", version: "1.1.0", step: "download" } })).toBeNull();
+    expect(await note({ migration: "seed_missing", operation: { id: "nci", action: "install", version: "1.1.0", step: "download" } })).toBeNull();
   });
 });

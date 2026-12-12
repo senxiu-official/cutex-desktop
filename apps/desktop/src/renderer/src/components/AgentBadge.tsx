@@ -14,5 +14,5 @@ export const AgentBadge = memo(function AgentBadge({ badge, hostId, onAvatar }: 
   const enabled = useApp((s) => featuresOf(s, hostId ?? s.hosts?.active).has("session-badge"));
   if (!enabled || !badge) return null;
   if (onAvatar) return <span data-agent-badge="avatar" className="sr-only">{badge.text}</span>;
-  return <span data-agent-badge="" role="img" aria-label={badge.text} title={badge.text}><ProjectBadge badge={badge.text} color={badgeColor(badge.tint)} /></span>;
+  return <span data-agent-badge="" role="img" aria-label={badge.text} title={badge.text}><ProjectBadge badge={badge.text} color={badgeColor(badge.tint)} fit /></span>;
 });

@@ -1,5 +1,7 @@
 // Labels shared by the 待清理 tables (kept out of the .tsx files for Fast Refresh).
 import type { StuckBusMessage } from "../../../../shared/ipc";
+import { settlementWords } from "../../lib/settlementWords";
+import { withCode } from "../../lib/unknownCode";
 import type { MessageKey, useI18n } from "../../i18n";
 import { ageParts, senderLabel } from "./stuck";
 
@@ -22,7 +24,10 @@ export function stuckFrom(m: Pick<StuckBusMessage, "from" | "senderKind">, t: T)
   return !sender ? t("agent-bus.stuck.unknownParty") : "name" in sender ? sender.name : t(`agent-bus.stuck.sender.${sender.kind}` as MessageKey);
 }
 
+
+export { settlementWords };
+
 export function stuckState(m: StuckBusMessage, t: T): string {
-  if (m.settlement) return t(m.settlement.state === "closed" ? "agent-bus.settlement.closed" : "agent-bus.settlement.unknown");
-  return (["pending", "stale_held", "live_only"] as const).includes(m.state as "pending") ? t(`agent-bus.stuck.state.${m.state}` as MessageKey) : m.state;
+  if (m.settlement) return settlementWords(m.settlement.state, t);
+  return (["pending", "stale_held", "live_only"] as const).includes(m.state as "pending") ? t(`agent-bus.stuck.state.${m.state}` as MessageKey) : withCode(t, t("agent-bus.stuck.state.other"), m.state);
 }

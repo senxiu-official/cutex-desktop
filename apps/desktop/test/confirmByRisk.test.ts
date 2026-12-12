@@ -5,8 +5,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskSummary, ServiceView } from "../src/shared/ipc";
 
-const mock = vi.hoisted(() => ({ confirms: [] as boolean[], dialogs: [] as string[], deleteService: vi.fn(async () => ({})) }));
-vi.mock("../src/renderer/src/bridge", () => ({ api: { deleteService: mock.deleteService }, apiFor: () => ({ deleteService: mock.deleteService }), bridge: {}, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
+const mock = vi.hoisted(() => ({ confirms: [] as boolean[], dialogs: [] as string[], deleteService: vi.fn(async () => ({})), services: vi.fn(async () => ({ services: [] as unknown[] })) }));
+vi.mock("../src/renderer/src/bridge", () => ({ api: { deleteService: mock.deleteService, services: mock.services }, apiFor: () => ({ deleteService: mock.deleteService, services: mock.services }), bridge: {}, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
 vi.mock("../src/renderer/src/lib/contextMenu", async (orig) => ({
   ...(await orig<typeof import("../src/renderer/src/lib/contextMenu")>()),
   confirmDialog: vi.fn(async (message: string) => {
@@ -24,6 +24,7 @@ import { useApp } from "../src/renderer/src/store";
 import { agentMenu, archiveNeedsDialog, messageMenu } from "../src/renderer/src/lib/menus";
 import { delegationMenu } from "../src/renderer/src/lib/delegationMenu";
 import { serviceDeleteLevel, serviceMenu } from "../src/renderer/src/lib/services";
+import { dismissShelfToast, undoShelfToast } from "../src/renderer/src/lib/shelves";
 import { bulkConfirmLevel, START_CONFIRM_OVER } from "../src/renderer/src/lib/agentList";
 import { slashSpec } from "../src/renderer/src/lib/slashCommands";
 
@@ -49,13 +50,14 @@ describe("agent menu 归档", () => {
     return sessionAction;
   };
 
-  it("idle and owning no services: armed in place; the second click archives without a dialog", async () => {
+  // owner 2026-12-05: no armed row any more; an idle agent owning no services archives at once (撤销: confirmTrimBusy).
+  it("idle and owning no services: archives at once without a dialog", async () => {
     const s = session();
     const sessionAction = seed(s);
     const archive = row(agentMenu(s, t, "local"), "menu.archive")!;
-    expect(archive.armed).toBe("menu.archiveArmed(A)");
+    expect(archive.armed).toBeUndefined();
     expect(archive.confirm).toBeUndefined();
-    expect(selectStep(archive, null)).toBe("arm");
+    expect(selectStep(archive, null)).toBe("run");
     await archive.onSelect();
     expect(mock.dialogs).toEqual([]);
     expect(sessionAction).toHaveBeenCalledWith("a", "cutex/session/retire", expect.objectContaining({ expectedRevision: 1 }), "local");
@@ -77,11 +79,10 @@ describe("agent menu 归档", () => {
     expect(row(agentMenu(idle, t, "local"), "menu.archive")!.armed).toBeUndefined();
   });
 
-  it("an agent that started a turn after the row armed gets the dialog at the second click", async () => {
+  it("an agent that started a turn after the menu opened gets the dialog at the click", async () => {
     const s = session();
     const sessionAction = seed(s);
     const archive = row(agentMenu(s, t, "local"), "menu.archive")!;
-    expect(archive.armed).toBeDefined();
     seed(session({ busy: true }));
     await archive.onSelect();
     expect(mock.dialogs).toHaveLength(1);
@@ -143,16 +144,42 @@ describe("service 删除", () => {
     expect(serviceDeleteLevel(view({ runtime: "external", health: "unreachable" }))).toBe("armed");
   });
 
-  it("a stopped ephemeral registration: 移除登记 armed, removed on the second click without a dialog", async () => {
+  // owner 2026-12-05: one click with 撤销; the row goes at once, the deletion when the toast goes (confirmTrimPending).
+  it("a stopped ephemeral registration: 移除登记 on one click, removed when the toast goes, without a dialog", async () => {
     const s = view({});
     useApp.setState({ hosts: { active: "local", hosts: [] } as never, services: [s] as never });
+    mock.services.mockResolvedValueOnce({ services: [s] });
     const remove = deleteRow(s);
     expect(remove.label).toBe("services.removeRegistration");
-    expect(remove.armed).toBe("services.removeRegistrationArmed(Web)");
+    expect(remove.armed).toBeUndefined();
     await remove.onSelect();
+    await flush();
+    expect(useApp.getState().services).toEqual([]);
+    expect(mock.deleteService).not.toHaveBeenCalled();
+    dismissShelfToast();
     await flush();
     expect(mock.dialogs).toEqual([]);
     expect(mock.deleteService).toHaveBeenCalledWith("web");
+  });
+
+  it("移除登记: started meanwhile → nothing deleted, the row is back; 撤销 → nothing deleted, the row is back", async () => {
+    const s = view({});
+    useApp.setState({ hosts: { active: "local", hosts: [] } as never, services: [s] as never });
+    mock.services.mockResolvedValue({ services: [view({ health: "reachable" })] });
+    await deleteRow(s).onSelect();
+    dismissShelfToast();
+    await flush();
+    expect(mock.deleteService).not.toHaveBeenCalled();
+    expect(useApp.getState().services?.map((x) => x.slug)).toEqual(["web"]);
+    useApp.setState({ services: [s] as never });
+    await deleteRow(s).onSelect();
+    expect(useApp.getState().services).toEqual([]);
+    undoShelfToast();
+    await flush();
+    expect(mock.deleteService).not.toHaveBeenCalled();
+    expect(useApp.getState().services?.map((x) => x.slug)).toEqual(["web"]);
+    mock.services.mockReset();
+    mock.services.mockResolvedValue({ services: [] });
   });
 
   it("revalidates at the click: started since (or gone from the list) → the dialog", async () => {
@@ -183,13 +210,14 @@ describe("service 删除", () => {
 });
 
 describe("agent list bulk confirm levels", () => {
-  it("idle stop / archive arm; busy or owned services → dialog; detach arms; big starts arm", () => {
-    expect(bulkConfirmLevel("stop", { count: 3, busy: 0, owners: 0 })).toBe("armed");
+  // owner 2026-12-05: idle stop / archive and 移出项目 act at once (撤销 / deferred), see confirmTrimBusy.test.tsx.
+  it("idle stop / archive at once; busy or owned services → dialog; detach never asks; big starts arm", () => {
+    expect(bulkConfirmLevel("stop", { count: 3, busy: 0, owners: 0 })).toBe("none");
     expect(bulkConfirmLevel("stop", { count: 3, busy: 1, owners: 0 })).toBe("dialog");
-    expect(bulkConfirmLevel("archive", { count: 3, busy: 0, owners: 0 })).toBe("armed");
+    expect(bulkConfirmLevel("archive", { count: 3, busy: 0, owners: 0 })).toBe("none");
     expect(bulkConfirmLevel("archive", { count: 3, busy: 1, owners: 0 })).toBe("dialog");
     expect(bulkConfirmLevel("archive", { count: 3, busy: 0, owners: 1 })).toBe("dialog");
-    expect(bulkConfirmLevel("detach", { count: 3, busy: 2, owners: 0 })).toBe("armed");
+    expect(bulkConfirmLevel("detach", { count: 3, busy: 2, owners: 0 })).toBe("none");
     expect(bulkConfirmLevel("start", { count: START_CONFIRM_OVER, busy: 0, owners: 0 })).toBe("none");
     expect(bulkConfirmLevel("start", { count: START_CONFIRM_OVER + 1, busy: 0, owners: 0 })).toBe("armed");
     expect(bulkConfirmLevel("restoreStart", { count: START_CONFIRM_OVER + 1, busy: 0, owners: 0 })).toBe("armed");

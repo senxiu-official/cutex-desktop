@@ -20,6 +20,7 @@ import { bridge } from "../bridge";
 import { attentionChangedOn, attentionFeedOn, pruneHostAttention, refreshHostAttention, syncHostAttention } from "./hostAttention";
 import { ATTENTION_FEATURE } from "../../../shared/attention";
 import { hostEpoch } from "../../../shared/hosts";
+import { directorProjects } from "./approvalTier";
 
 export interface Attention {
   /** Every agent row of the sidebar (groups + quick chats). */
@@ -107,11 +108,12 @@ export function useAttention(): Attention {
   const ownerNotify = useApp((s) => s.features.has(OWNER_NOTIFY_FEATURE));
   const notes = useOwnerNotify((s) => s.byId);
   const marks = useTurnMarks();
+  const projects = useApp((s) => s.sidebar?.projects);
   const rows = useMemo(() => [...model.groups.flatMap((g) => [...g.online, ...g.offline]), ...model.chats], [model]);
   const needs = useMemo(() => {
     const pending = pendingByAgent(sessions, hostWaiting);
-    return needsYouByAgent({ pending, approvals, delegations: asks ? Object.values(byId) : null, ownerNotes: ownerNotify ? Object.values(notes) : null });
-  }, [sessions, hostWaiting, approvals, asks, byId, ownerNotify, notes]);
+    return needsYouByAgent({ pending, approvals, delegations: asks ? Object.values(byId) : null, ownerNotes: ownerNotify ? Object.values(notes) : null, directorProjects: directorProjects({ projects: projects ?? null }) });
+  }, [sessions, hostWaiting, approvals, asks, byId, ownerNotify, notes, projects]);
   const signals = useMemo(() => new Map(rows.map((r) => [r.id, agentSignal(r, needs.get(r.id), marks[r.id])])), [rows, needs, marks]);
   return useMemo(() => ({ rows, signals, needs, marks }), [rows, signals, needs, marks]);
 }

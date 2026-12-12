@@ -100,7 +100,7 @@ if (moduleUpgrade) {
   const entries = readdirSync(resolve(moduleUpgrade), { withFileTypes: true });
   const names = entries.map(entry => entry.name);
   const archives = names.filter(name => name !== "modules.json" && name !== "modules.json.minisig");
-  const ids = archives.map(name => /^(claude-science|nci|baidu-pan)-\d+\.\d+\.\d+\.tar\.gz$/.exec(name)?.[1]);
+  const ids = archives.map(name => /^(nci|baidu-pan)-\d+\.\d+\.\d+\.tar\.gz$/.exec(name)?.[1]);
   if (entries.some(entry => !entry.isFile() || entry.isSymbolicLink()) ||
       !names.includes("modules.json") || !names.includes("modules.json.minisig") || !ids.length ||
       ids.some(id => !id) || new Set(ids).size !== ids.length) {

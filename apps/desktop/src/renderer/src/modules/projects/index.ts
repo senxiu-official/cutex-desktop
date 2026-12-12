@@ -13,6 +13,8 @@ import { startProjectFollow } from "../../lib/projectFollow";
 import { setProjectPicker } from "../../lib/projectPickerSlot";
 import { MemoryEditRow } from "./MemoryEditRow";
 import { memoryEditsOf, memoryGatherKey } from "./memoryEdits";
+import { MemoryReadRow } from "./MemoryReadRow";
+import { memoryReadGatherKey, memoryReadOf } from "./memoryReads";
 
 // Loaded on first open (lib/lazyPage).
 const RotationSettingsSection = lazyPage(() => import("./RotationSettings").then((m) => m.RotationSettingsSection));
@@ -23,7 +25,7 @@ const projectPageRefParams = (params: PageParams): PageParams =>
 
 const ProjectsPage = lazyPage(() => import("./ProjectsPage").then((m) => m.ProjectsPage));
 // The page's title bar (project page v2): breadcrumb, project picker and page tabs in the bar it is shown in.
-registerPageHead("projects.page", lazyPage(() => import("./ProjectHead").then((m) => m.ProjectHead)));
+registerPageHead("projects.page", lazyPage(() => import("./ProjectHead").then((m) => m.ProjectHead)), { band: true });
 
 // The picker, for the 个人助理 page's head (lib/projectPickerSlot; stage 4).
 setProjectPicker(lazyPage(() => import("./ProjectHead").then((m) => m.ProjectPicker)));
@@ -42,7 +44,12 @@ export default defineModule({
     // 「更新项目记忆 · …」 (owner 2026-11-28): an agent's file edits inside a project memory directory, every one of a turn
     // in one row outside the work group. After safety-grants (400: a refused edit keeps its 已拦截 row), before the
     // standard file change row (460).
-    "timeline.tool": [{ id: "projects.memoryEdit", order: 420, match: (item) => memoryEditsOf(item) !== null, Row: MemoryEditRow, standalone: () => true, gather: memoryGatherKey }],
+    "timeline.tool": [
+      { id: "projects.memoryEdit", order: 420, match: (item) => memoryEditsOf(item) !== null, Row: MemoryEditRow, standalone: () => true, gather: memoryGatherKey },
+      // 「查看项目记忆」 / 「搜索项目记忆」 (owner 2026-12-06): reads and searches of a project memory directory, display only,
+      // gathered per turn apart from the edits. Before the standard read / search rows (450).
+      { id: "projects.memoryRead", order: 421, match: (item) => memoryReadOf(item) !== null, Row: MemoryReadRow, standalone: () => true, gather: memoryReadGatherKey },
+    ],
     "settings.section": [
       {
         id: "projects.rotation.settings",

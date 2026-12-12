@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { browserGuestKeyboardFocused, browserKeyboardFocusScript, browserVisibilityScript, ensureBrowserVisible } from "../src/main/browser/visibility";
+import { browserDrawingScript, browserGuestKeyboardFocused, browserKeyboardFocusScript, browserVisibilityScript, browserWindowDrawing, ensureBrowserVisible } from "../src/main/browser/visibility";
 
 const guestId = "browser-0123456789abcdef";
 function fixture() {
@@ -182,5 +182,19 @@ describe("app keyboard focus check for keyboard actions", () => {
     expect(await browserGuestKeyboardFocused(f.window as any, "bad id")).toBe(false);
     f.inspect.mockRejectedValueOnce(new Error("gone")); expect(await browserGuestKeyboardFocused(f.window as any, guestId)).toBe(false);
     f.window.isMinimized.mockReturnValue(true); expect(await browserGuestKeyboardFocused(f.window as any, guestId)).toBe(false);
+  });
+  it("drawing check: one animation frame of the app document in time; none (another virtual desktop) or a hidden window is false", async () => {
+    const run = (frame: boolean) => runInNewContext(browserDrawingScript(80), { setTimeout, clearTimeout,
+      requestAnimationFrame: (cb: () => void) => { if (frame) setTimeout(cb, 5); return 1; } }) as Promise<boolean>;
+    expect(await run(true)).toBe(true);
+    expect(await run(false)).toBe(false);
+    expect(browserDrawingScript(Number.NaN)).toContain("500");
+    expect(browserDrawingScript(1)).toContain("50");
+    const f = fixture();
+    f.inspect.mockResolvedValueOnce(true as any); expect(await browserWindowDrawing(f.window as any)).toBe(true);
+    expect(f.inspect).toHaveBeenLastCalledWith(1005, [{ code: browserDrawingScript(500) }], false);
+    f.inspect.mockResolvedValueOnce(false as any); expect(await browserWindowDrawing(f.window as any)).toBe(false);
+    f.inspect.mockRejectedValueOnce(new Error("gone")); expect(await browserWindowDrawing(f.window as any)).toBe(false);
+    f.window.isMinimized.mockReturnValue(true); expect(await browserWindowDrawing(f.window as any)).toBe(false);
   });
 });

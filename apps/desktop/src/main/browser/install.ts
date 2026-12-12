@@ -1,5 +1,7 @@
 import { createBrowserAudit } from "./audit";
-import { VIEW_READ_SCRIPT, VIEW_WORLD, ViewMemos, memoryPressure, readScroll, viewRestoreScript } from "./viewMemo";
+import { browserGuestKeyboard } from "./hostKeyboard";
+import { VIEW_READ_SCRIPT, VIEW_TRACK_SCRIPT, VIEW_WORLD, ViewMemos, readScroll, viewRestoreScript } from "./viewMemo";
+import { memoryPressureNow } from "../keepAliveSignals";
 import { BrowserCursorPreferencesStore } from "./cursorPreferences";
 import { BrowserCarrierPreferencesStore } from "./carrierPreferences";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -22,7 +24,7 @@ import type { CommitTarget } from "@cutex-desktop/browser-cdp";
 import { createBrowserPasswordService, createPlatformPasswordStore } from "./passwords";
 import { createOwnerGestures } from "./passwords/gesture";
 import { BrowserIdentitySync } from "./identity/sync";
-import { BROWSER_CHANNEL, DEFAULT_BROWSER_CONTROL_SETTINGS, type BrowserControlSettings, type BrowserEvent, type BrowserRequest, type BrowserMediaView, type BrowserSitePermissionPromptView, type BrowserOwnerNoticeKind, type BrowserTabMount, type BrowserTabView, type BrowserViewMemory, browserHistoryShortcut } from "../../shared/browser";
+import { BROWSER_CHANNEL, DEFAULT_BROWSER_CONTROL_SETTINGS, type BrowserControlSettings, type BrowserEvent, type BrowserRequest, type BrowserMediaView, type BrowserSitePermissionPromptView, type BrowserOwnerNoticeKind, type BrowserTabMount, type BrowserTabView, type BrowserViewMemory, browserHistoryShortcut, MAX_PENDING_AGENT_OPENS } from "../../shared/browser";
 import { browserClaimOrigin, browserClaimScore, type BrowserClaimAutoReason, type BrowserClaimTab } from "../../shared/browserClaim";
 import type { ApprovalRecord } from "../../shared/ipc";
 import type { HostBinding } from "../../shared/hosts";
@@ -49,14 +51,22 @@ import { BrowserSystemProxyStore, createBrowserSystemProxy } from "./systemProxy
 import { BrowserDesktopLoopbackChallenges, BrowserDesktopLoopbackStore } from "./desktopLoopback";
 import { BrowserOwnerNavigation, observeOwnerNavigation } from "./ownerNavigation";
 import { BrowserLanTargets } from "./lanTargets";
-import { browserGuestKeyboardFocused, ensureBrowserVisible, restoreBrowserAppFocus } from "./visibility";
+import { browserGuestKeyboardFocused, browserWindowDrawing, ensureBrowserVisible, restoreBrowserAppFocus } from "./visibility";
 import { BrowserRegistry, type BrowserGuestRecord } from "./registry";
+import { createNativeAudienceWindow, createNativeBrowserTab, nativeBrowserViewsEnabled, nativeBrowserViewsSupported, type NativeBrowserPlacement } from "./nativeTab";
+import { NativePresentations, parseNativeRequest } from "./nativePresentation";
+import { NativeInputHold, type HeldInput } from "./nativeInputHold";
+import type { BrowserNativeFeature, BrowserNativeHoldWait } from "../../shared/browserNativeTabs";
+import { BrowserNativeTabsStore } from "./nativeTabPreferences";
+import { browserThumbnail } from "./thumbnail";
+import { nativeEscape, nativeShortcutMatch } from "./nativeShortcuts";
+import { BROWSER_NATIVE_CHANNEL, BROWSER_NATIVE_THUMBNAIL_RENEW_MS } from "../../shared/browserNativeTabs";
 import { BrowserServiceSession, browserServiceError, parseBrowserServiceUrl, serviceDisplayUrl, serviceTargetForRawPort, subresourceReticketDue, type BrowserServiceTarget } from "./services";
 import { emulateGuestScheme, wantedScheme, type GuestSchemeEmulation } from "./pageScheme";
 import { appScheme, onSchemeChange, osScheme } from "../appScheme";
 import { BrowserRelay, type RelayExecutionContext } from "./relay";
 import { AgentPopups } from "./agentPopups";
-import { IDENTITIES_CAPABILITY, relayActor, relayErrorDetail, type RelayActor, type RelayCommand as RelayCommandShape, type RelayErrorDetail } from "./relayTypes";
+import { ACTION_BATCH_CAPABILITY, ACTION_BATCH_READBACK_CAPABILITY, IDENTITIES_CAPABILITY, relayActor, relayErrorDetail, type RelayActor, type RelayCommand as RelayCommandShape, type RelayErrorDetail } from "./relayTypes";
 import { BrowserRefusalError, BrowserRelayError, browserServiceRelayError, isBrowserRefusalCode, ERROR_DETAIL_CAPABILITY, OPEN_STAGES_CAPABILITY, PAGE_LINKS_CAPABILITY, POPUP_GRANT_CAPABILITY, REFUSAL_REASONS_CAPABILITY, SCROLL_OUTCOME_CAPABILITY, relayError, relayWireError, RELAY_CAPABILITY, type RelayCommand } from "./relayTypes";
 import { BrowserLeases } from "./leases";
 import { loadBrowserDeviceId } from "./device";
@@ -64,6 +74,8 @@ import { createBrowserTabIdentity, browserTabIdentityStorage } from "./tabIdenti
 import { createBrowserOwnerApi } from "./ownerApi";
 import { WhatsAppObserver } from "./whatsAppObserver";
 import { isWhatsAppWeb } from "./whatsAppUnread";
+import { siteLockNavigation, siteLockPopup, siteLockStart } from "./siteLock";
+import type { BrowserSiteLock } from "../../shared/browserSiteLock";
 import { modelScreenshot } from "./modelOutput";
 import { BrowserClaimAudit, BrowserClaimCoordinator, planDirectClaim, removeBrowserClaimPolicyFile, type BrowserDirectClaimTab } from "./claims";
 import { createBrowserAudienceCarrier, createBrowserCarrier, guardBrowserCarrierDialogs, type BrowserAudienceCarrier, type BrowserCarrier, type BrowserCarrierDialogGuard } from "./carrier";
@@ -77,7 +89,9 @@ import { validId } from "../../shared/presenter";
 type Reservation = BrowserAttachReservation & { guestId: string; epoch: string; tabKey: string; url: string; requestUrl: string; admitted: boolean; expires: number; actor: BrowserActor; post?: BrowserPopupPost; popupGrant?: PopupGrant; desktopLoopback?: true; ownerNavigation?: boolean; popupOrigin?: string; embedderId?: number };
 /** A popup main turned into an app tab: the exact URL (display URLs drop secrets) and form body,
  * redeemed once by that new tab's first open. */
-type PopupTarget = { url: string; post?: BrowserPopupPost; pool: "owner" | "agent"; expires: number; grant?: PopupGrant; ownerNavigation?: true; desktopLoopback?: true; popupOrigin?: string; byAgent?: true };
+type PopupTarget = { url: string; post?: BrowserPopupPost; pool: "owner" | "agent"; expires: number; grant?: PopupGrant; ownerNavigation?: true; desktopLoopback?: true; popupOrigin?: string; byAgent?: true;
+  /** 站点锁定: a locked tab's on-site popup — its new tab is locked the same way, whatever the renderer asks. */
+  siteLock?: BrowserSiteLock };
 /** The opener's active lease when its agent's own click opened the tab (host has browser-popup-grant). */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type PopupGrant = { openerLeaseId: string; sessionId: string };
@@ -175,6 +189,16 @@ function displayService(target: BrowserServiceTarget): string {
   return serviceDisplayUrl({ slug: target.slug, path: safe.pathname + safe.search });
 }
 
+/** A KeyboardEvent.code as an Electron accelerator key code (route C shortcut pass-through); null for others. */
+function nativeKeyCode(code: string): string | null {
+  const simple = /^Key([A-Z])$/.exec(code) ?? /^Digit([0-9])$/.exec(code);
+  if (simple) return simple[1]!;
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+  const named: Record<string, string> = { Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
+    Semicolon: ";", Quote: "'", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", Enter: "Enter", Tab: "Tab", Space: "Space",
+    Backspace: "Backspace", Delete: "Delete", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown" };
+  return named[code] ?? null;
+}
 function refusalError(reason: BrowserRefusal | null): Error {
   return !reason || reason === "invalid_url" ? new BrowserRelayError("invalid_request") : new BrowserRefusalError(reason);
 }
@@ -183,14 +207,39 @@ function refusalError(reason: BrowserRefusal | null): Error {
  * only IPC sender and event receiver; its desk windows (multi-window P5, addBrowserWindow) are further embedders:
  * a tab drawn in a desk has its <webview> embedded by that desk's webContents, under the same hardening.
  */
+interface NativeTabRequest {
+  binding: HostBinding;
+  tabKey: string;
+  url: string;
+  identityId?: string;
+  window?: BrowserWindow;
+}
 export function installBrowser(window: BrowserWindow, getHosts: () => HostManager | null,
-  isAppSender: (event: IpcMainInvokeEvent) => boolean, emit: (event: "browserEvent", payload: BrowserEvent) => void, locale: () => string | undefined = () => undefined): void {
+  isAppSender: (event: IpcMainInvokeEvent) => boolean, emit: (event: "browserEvent", payload: BrowserEvent) => void,
+  locale: () => string | undefined = () => undefined,
+  internal: { nativeViews?: boolean; nativeHeldTabs?: boolean; resolveDesk?(senderId: number, deskId: string): BrowserWindow | null } = {}) {
   previousWindow?.();
   const owner = window.webContents;
+  // Route C phase 2: 「原生网页标签」 (Settings, Windows only, off by default) for new ordinary owner tabs; the main-only
+  // flag of phase 1 still turns it on for tests. Read on each open, so the setting applies to the next new tab.
+  const nativeViewsOn = () => nativeBrowserViewsEnabled(internal.nativeViews === true || nativeTabsEnabled());
+  let nativeTabPreferences: BrowserNativeTabsStore | undefined;
+  const nativeTabsStore = () => nativeTabPreferences ??= new BrowserNativeTabsStore(join(app.getPath("userData"), "browser-native-tabs.json"));
+  function nativeTabsEnabled(): boolean {
+    try { return nativeTabsStore().get().enabled; } catch { return false; }
+  }
+  function nativeHeldOn(): boolean {
+    try { return nativeViewsOn() && (internal.nativeHeldTabs === true || nativeTabsStore().get().held); } catch { return false; }
+  }
+  function nativeFeature(feature: BrowserNativeFeature): boolean {
+    try { return nativeViewsOn() && nativeTabsStore().get().features[feature] === true; } catch { return false; }
+  }
+  const nativeViews = nativeViewsOn();
   // The app windows that may embed browser guests: the main window and each desk added after its hardening
   // (P5). Keyed by webContents id; a guest's window is its embedder's (guest.hostWebContents), decided here.
-  type Embedder = { window: BrowserWindow; contents: WebContents; remove(): void };
+  type Embedder = { window: BrowserWindow; contents: WebContents; revision: number; remove(): void };
   const embedders = new Map<number, Embedder>();
+  const crashedEmbedders = new WeakSet<WebContents>();
   const embedderOf = (contents: WebContents | null | undefined): Embedder | undefined => {
     const entry = contents ? embedders.get(contents.id) : undefined;
     // A window's webContents is destroyed with it: its liveness is the embedder's.
@@ -198,10 +247,17 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   };
   /** The window a tab is drawn in: its embedder's (main's for a background carrier); null when none is admitted. */
   const windowOf = (guestId: string): BrowserWindow | null => {
+    const native = presentations.windowOf(guestId) ?? registry.nativePlacement(guestId)?.window;
+    if (native) return nativeWindowAdmitted(native) || nativeAudiences.get(guestId)?.carrier.window === native && !native.isDestroyed() ? native : null;
     if (isBackground(guestId)) return window;
     const guest = registry.getWebContents(guestId);
     return guest && !guest.isDestroyed() ? embedderOf(guest.hostWebContents)?.window ?? null : null;
   };
+  function nativeWindowAdmitted(target: BrowserWindow): boolean {
+    if (target.isDestroyed()) return false;
+    const contents = target.webContents;
+    return embedderOf(contents)?.window === target && !crashedEmbedders.has(contents);
+  }
   // Saved passwords (E1 + the secure store, ./passwords): owner identity tabs only; Windows Hello before any read.
   let passwordGrace = false, lockWatch = false;
   // The owner's native presses / keys on the app windows (main + desks), observed here: copy, show, fill and turning
@@ -269,6 +325,16 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   // are off and dials them alone (with LAN DNS answers); the URL policy keeps other tabs away.
   const lanTargets = new BrowserLanTargets();
   const popupTargets = new Map<string, PopupTarget>();
+  /** 站点锁定浏览器 (shared/browserSiteLock): owner tabs main keeps on one site's addresses, by guest id. Set at the tab's
+   *  first open (the renderer's request, or the locked opener's popup); never lifted while the tab lives. */
+  const siteLocks = new Map<string, BrowserSiteLock>();
+  /** A new tab's place for the renderer and its lock: a locked opener's on-site address stays in its site's browser;
+   *  an off-site one goes to the ordinary browser (owner's default identity). Not locked: nothing. */
+  const siteTab = (record: BrowserGuestRecord, url: string): { lock?: BrowserSiteLock; flags: { newTabSite?: BrowserSiteLock; newTabOutside?: true } } => {
+    const lock = siteLocks.get(record.guestId);
+    if (!lock) return { flags: {} };
+    return siteLockPopup(lock, url) === "site" ? { lock, flags: { newTabSite: lock } } : { flags: { newTabOutside: true } };
+  };
   const agentPopups = new AgentPopups();
   const ownerGestures = new Map<string, number>();
   const ownerNavigations = new WeakMap<object, BrowserOwnerNavigation>();
@@ -282,17 +348,20 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       if (!moduleEnabled || disposed || networkHost(hostId)?.kind !== "local") return null;
       const record = registry.getByTab(hostId, tabKey);
       if (!record || record.pool !== "owner" || record.status !== "attached" || isBackground(record.guestId)) return null;
+      const native = record.engine === "native";
+      if (native && (!nativeCards.has(record.guestId) || !nativeFeature("whatsApp"))) return null;
       const guest = registry.getWebContents(record.guestId), tab = data.get(record.guestId);
       if (!guest || guest.isDestroyed() || guest.isLoadingMainFrame() || !tab || !isWhatsAppWeb(guest.getURL())) return null;
       const document = tab.documentEpoch, navigation = tab.navigation, generation = record.pageGeneration;
       const current = () => moduleEnabled && !disposed && !guest.isDestroyed() && !guest.isLoadingMainFrame()
+        && (!native || nativeFeature("whatsApp"))
         && registry.getWebContents(record.guestId) === guest && data.get(record.guestId) === tab
         && registry.get(record.guestId)?.pageGeneration === generation && tab.documentEpoch === document && tab.navigation === navigation
         && isWhatsAppWeb(guest.getURL()) && !leases.forGuest(record.guestId) && !provider.hasGrant(record.guestId);
       if (!current()) return null;
       return { guest, current, reading: () => {
         const target = windowOf(record.guestId);
-        return windowVisible(target) && !!target?.isFocused() && guest.isFocused()
+        return (!native || nativeSurface(record.guestId)) && windowVisible(target) && !!target?.isFocused() && guest.isFocused()
           && Date.now() - (ownerGestures.get(record.guestId) ?? -Infinity) < 45_000;
       } };
     },
@@ -310,6 +379,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   const reservations = new Map<string, Reservation>();
   const unbound = new Map<number, { guest: WebContents; expires: number; embedderId: number }>();
   const data = new Map<string, TabData>();
+  const mainNavigationStarts = new WeakMap<TabData, number>();
   const policies = new Map<string, Promise<BrowserSessionPolicy>>();
   const hostGenerations = new Map<string, number>();
   const hostEpochs = new Map<string, string>();
@@ -337,7 +407,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   const relays = new Map<string, HostRelay>();
   const relayRetryAfter = new Map<string, number>();
   let browserAudit: ReturnType<typeof createBrowserAudit> | undefined;
-  type PendingOpen = { command: RelayCommand; context: RelayExecutionContext; record: BrowserGuestRecord; confirmed?: boolean; cancelled?: boolean; ready(): void; committed?(): void; reject(error: unknown): void };
+  type PendingOpen = { command: RelayCommand; context: RelayExecutionContext; record: BrowserGuestRecord; confirmed?: boolean; cancelled?: boolean; ready(): void; committed?(): void; cleanupCommit?(): void; reject(error: unknown): void };
   const pendingOpens = new Map<string, PendingOpen>();
   const openKey = (hostId: string, requestId: string) => JSON.stringify([hostId, requestId]);
   const adapters = new Map<string, ReturnType<typeof createBrowserModelAdapter>>();
@@ -387,12 +457,59 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   let moduleEnabled = false;
   let resettingRegistry = false;
   let lifecycle = 0;
+  const nativeOwners = new Map<string, Embedder>();
+  /** Where each native tab is shown (route C phase 2): window, bounds, parking and app-overlay occlusion. */
+  const presentations = new NativePresentations<BrowserWindow>({
+    contentSize: target => { if (target.isDestroyed()) return undefined; const [width, height] = target.getContentSize(); return { width: width!, height: height! }; },
+    zoom: target => target.isDestroyed() ? NaN : target.webContents.getZoomFactor(),
+    visible: target => windowVisible(target),
+    focusApp: target => { if (!target.isDestroyed()) target.webContents.focus(); },
+    scale: target => { try { return target.isDestroyed() ? 1 : screen.getDisplayMatching(target.getBounds()).scaleFactor; } catch { return 1; } },
+  }, guestId => {
+    const record = registry.get(guestId);
+    if (!record) return;
+    if (presentations.shown(guestId) && nativeReturning.delete(guestId)) {
+      const tab = data.get(guestId);
+      if (tab) clearNotices(tab, ["show"]);
+    }
+    publish(record);
+  });
+  /**
+   * The owner's presses on a native page right after app input in the same window wait for the app's reaction
+   * (nativeInputHold.ts): dropped when an overlay hid the page meanwhile, else replayed. The app renderer keeps one
+   * hold-wait long poll per window open; a held press answers it with a probe nonce.
+   */
+  const holdWaits = new Map<BrowserWindow, { resolve(value: BrowserNativeHoldWait): void; timer: ReturnType<typeof setTimeout> }>();
+  const answerHoldWait = (target: BrowserWindow, value: BrowserNativeHoldWait): boolean => {
+    const wait = holdWaits.get(target);
+    if (!wait) return false;
+    holdWaits.delete(target); clearTimeout(wait.timer); wait.resolve(value);
+    return true;
+  };
+  const holds = new NativeInputHold<BrowserWindow>({
+    now: () => Date.now(),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    occluded: target => presentations.occluded(target),
+    probe: (target, nonce) => answerHoldWait(target, { nonce }),
+    replay: (guestId, input) => {
+      const guest = registry.getWebContents(guestId);
+      if (guest && !guest.isDestroyed() && presentations.shown(guestId)) guest.sendInputEvent(input as unknown as Electron.MouseInputEvent);
+    },
+  });
+  const holdWindowGone = (target: BrowserWindow) => { holds.windowGone(target); answerHoldWait(target, null); };
+  // A display's scale or arrangement changed (r49 P3 3): every app window places its views on whole pixels again.
+  const displaysChanged = () => { for (const entry of embedders.values()) if (!entry.window.isDestroyed()) presentations.windowRescaled(entry.window); };
+  try { screen.on("display-metrics-changed", displaysChanged); } catch { /* No screen module (tests). */ }
+  /** A native tab the owner can see right now (shown in its window, not parked or occluded). */
+  const nativeSurface = (guestId: string): boolean => presentations.shown(guestId);
   const registry = new BrowserRegistry<WebContents>({
     onRevoke(record, reason, guest) {
       // A carrier hand-over keeps the tab's lease (same tab, same agent pool, same agent); every
       // other detach ends it. Control on the old guest ends either way.
       const replaced = reason === "replaced";
-      if (!replaced && (audienceRecords.has(record.guestId) || reason !== "unmounted" && pageShows.has(record.guestId))) queueMicrotask(() => presenterHost?.end());
+      if (!replaced && (nativeAudiences.has(record.guestId) || audienceRecords.has(record.guestId)
+        || reason !== "unmounted" && pageShows.has(record.guestId))) queueMicrotask(() => presenterHost?.end());
       if (!replaced) {
         const oldLease = leases.forGuest(record.guestId); if (oldLease) adapters.delete(oldLease.leaseId);
         leases.revokeGuest(record.guestId);
@@ -419,7 +536,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       if (!registry.list().some(current => current.partition === record.partition)) egress.revokeSession(session.fromPartition(record.partition));
       if (registry.list().length === 0) egress.stop();
       const retired = record.kind === "closed" || record.kind === "host_changed" || record.kind === "host_removed";
+      if (retired) nativeOwners.delete(record.guestId);
       if (retired && !resettingRegistry) whatsApp.retire(record.hostId, record.tabKey);
+      if (retired) siteLocks.delete(record.guestId);
       if ((record.identityId || record.agentIdentity) && (retired || record.kind === "created")) identitiesService.changed();
       // A one-time identity is cleared and forgotten when its last tab is gone (after the registry dropped this one).
       if (retired && record.agentIdentity && ONCE_IDENTITY_KEY.test(record.agentIdentity)) { const key = record.agentIdentity; queueMicrotask(() => { void agentsService.releaseOnce(key).catch(() => {}); }); }
@@ -498,6 +617,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     session: partition => session.fromPartition(partition),
     tabs: () => registry.list(),
     close: (key, hostId) => { for (const record of registry.list(hostId)) if (record.agentIdentity === key) registry.close(record.guestId); },
+    // A one-time identity is in use while one of its tabs is being operated or still opening (rollover keeps it).
+    onceInUse: key => registry.list().some(record => record.agentIdentity === key
+      && (!!provider.controlView(record.guestId)?.operating || [...pendingOpens.values()].some(p => p.record.guestId === record.guestId))),
     revoke: partition => revokePartition(partition),
     forgetAdmissions: key => sitePermissionsStore().forgetIdentity(key),
     changed: () => { if (!disposed) browserIdentityServices.emit({ kind: "agentIdentities" }); },
@@ -533,7 +655,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     },
     nextPageGeneration: guestId => registry.nextPageGeneration(guestId),
     // A tab in a desk: that desk's document and native visibility (P5); no admitted window = hidden.
-    ensureVisible: (guestId, settings, operation) => isBackground(guestId) ? backgroundBounds(settings, operation) : ensureBrowserVisible({ window: windowOf(guestId) ?? nowhere, guestId, hiddenTarget: settings.hiddenTarget, ...operation,
+    ensureVisible: (guestId, settings, operation) => nativeHeld.has(guestId)
+      ? nativeGuestBounds(guestId, !nativeBackgroundAllowed(guestId) || operation?.hiddenTarget === "reject")
+      : isBackground(guestId) ? backgroundBounds(settings, operation) : ensureBrowserVisible({ window: windowOf(guestId) ?? nowhere, guestId, hiddenTarget: settings.hiddenTarget, ...operation,
       reveal: () => {
         const record = registry.get(guestId);
         if (!record || !moduleEnabled || disposed || owner.isDestroyed() || provider.controlView(guestId)?.state !== "granted") return;
@@ -557,22 +681,34 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     onChanged(guestId) { const record = registry.get(guestId); if (record) publish(record); },
     // A background carrier is its own widget: CDP key input reaches only that page, never the
     // app's composer, so it needs no app focus (and the app's focus is never touched).
-    keyboardFocused: guestId => isBackground(guestId) ? Promise.resolve(true) : browserGuestKeyboardFocused(windowOf(guestId) ?? nowhere, guestId),
-    restoreFocus: guestId => isBackground(guestId) ? Promise.resolve() : restoreBrowserAppFocus(windowOf(guestId) ?? nowhere, guestId),
-    isolated: guestId => isBackground(guestId),
+    keyboardFocused: guestId => {
+      if (nativeHeld.has(guestId)) return Promise.resolve(nativeBackgroundAllowed(guestId) && !nativeSurface(guestId) || registry.getWebContents(guestId)?.isFocused() === true);
+      return isBackground(guestId) ? Promise.resolve(true) : browserGuestKeyboardFocused(windowOf(guestId) ?? nowhere, guestId);
+    },
+    async restoreFocus(guestId) {
+      if (isolatedGuest(guestId)) return;
+      const target = windowOf(guestId);
+      if (!nativeHeld.has(guestId)) return restoreBrowserAppFocus(target ?? nowhere, guestId);
+      // Restore focus within the current app window only if the agent action brought this page into focus.
+      if (target?.isFocused() && registry.getWebContents(guestId)?.isFocused()) target.webContents.focus();
+    },
+    isolated: isolatedGuest,
+    preserveLayoutRefs: guestId => nativeHeld.has(guestId),
+    // Linux only: Wayland gives no occlusion signal (Windows marks such a window hidden, and the gate refuses at once).
+    ...(process.platform === "linux" ? { drawing: (guestId: string) => browserWindowDrawing(windowOf(guestId) ?? nowhere) } : {}),
+    // Route B (owner 2026-12-08): a card's page on screen without the app's focus takes fill / press through its own
+    // input path; the owner keeps the composer and both see the same page. Not the carrier (its keys already go there).
+    hostKeyboard: guestId => {
+      const guest = registry.getWebContents(guestId);
+      return guest && !guest.isDestroyed() && !isBackground(guestId) ? browserGuestKeyboard(guest) : undefined;
+    },
     // Owner 2026-12-02 (short-term fix for 「能读不能填」): an owner-pool page that is not shown / focused asks the owner
     // to show it, once per refusal, instead of failing silently. The agent's error says the owner was asked.
     // Owner 2026-12-02: every agent may click and type in a tab it holds that is not on screen. An owner tab moves to the
-    // background carrier (a reload); the write answers busy (moving_to_background) and the agent retries there.
+    // background carrier (a reload); the write answers busy (moving_to_background) and the agent retries there. A page on
+    // screen no longer moves for keys (hostKeyboard above), so a tab the owner brought to the front stays there.
     toBackground: guestId => carryOwnerTab(guestId),
-    needsShow(guestId) {
-      const record = registry.get(guestId), lease = leases.forGuest(guestId);
-      if (!record || isBackground(guestId) || !lease) return false;
-      const url = data.get(guestId)?.url;
-      if (!url) return false;
-      ownerNotice(record, { kind: "show", url, agentName: lease.agentName }, previous => previous.kind === "show");
-      return true;
-    },
+    needsShow: askOwnerToShow,
     shown(guestId) {
       const record = registry.get(guestId), tab = data.get(guestId);
       if (record && tab && clearNotices(tab, ["show"])) publish(record);
@@ -587,13 +723,47 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     if (operation?.deadline !== undefined && (!Number.isFinite(operation.deadline) || Date.now() >= operation.deadline)) throw new BrowserRelayError("deadline_exceeded");
     return { width: settings.viewport.width, height: settings.viewport.height };
   }
+  function isolatedGuest(guestId: string): boolean {
+    return isBackground(guestId) || nativeHeld.has(guestId) && nativeBackgroundAllowed(guestId) && !nativeSurface(guestId);
+  }
+  function askOwnerToShow(guestId: string): boolean {
+    const record = registry.get(guestId), lease = leases.forGuest(guestId);
+    const url = data.get(guestId)?.url;
+    if (!record || isBackground(guestId) || !lease || !url) return false;
+    ownerNotice(record, { kind: "show", url, agentName: lease.agentName }, previous => previous.kind === "show");
+    return true;
+  }
+  async function nativeGuestBounds(guestId: string, requireShown: boolean) {
+    const guest = registry.getWebContents(guestId);
+    if (!guest || guest.isDestroyed()) throw new BrowserRelayError("target_closed");
+    const checkShown = () => {
+      if (nativeSurface(guestId)) return;
+      if (nativeReturning.has(guestId) && askOwnerToShow(guestId))
+        throw new BrowserRelayError("target_hidden", undefined, undefined, { reason: "owner_asked_to_show" });
+      if (requireShown) throw new BrowserRelayError("target_hidden");
+    };
+    checkShown();
+    const bounds = await guest.executeJavaScriptInIsolatedWorld(94, [{ code: "({ width: innerWidth, height: innerHeight })" }]);
+    if (registry.getWebContents(guestId) !== guest || guest.isDestroyed()) throw new BrowserRelayError("target_closed");
+    checkShown();
+    return bounds;
+  }
   const leases = new BrowserLeases({
     current(lease) {
       const record = registry.get(lease.target.guestId), relay = relays.get(lease.target.hostId);
       return moduleEnabled && !disposed && !!record && record.status === "attached" && record.hostId === lease.target.hostId && record.epoch === relay?.epoch
         && relay.relay?.online === true && relay.relay.binding()?.deviceId === lease.target.deviceId && !!registry.getWebContents(record.guestId);
     },
-    prepare: (lease, settings) => provider.grant(lease.target.guestId, settings, { grantee: lease.agentName, deferBinding: lease.origin === "agent" }),
+    prepare: (lease, settings) => {
+      const record = registry.get(lease.target.guestId);
+      if (record?.engine === "native") {
+        if (!nativeGrantAllowed(record, true)) throw new BrowserRelayError("unsupported_operation");
+        nativeHeld.add(record.guestId);
+      }
+      return provider.grant(lease.target.guestId, settings, {
+        grantee: lease.agentName, deferBinding: lease.origin === "agent" || record?.engine === "native" && !nativeBackgroundAllowed(record.guestId),
+      });
+    },
     releaseProvider(guestId, leaseId) { adapters.delete(leaseId); cancelPendingGuest(guestId); provider.release(guestId); },
     changed(guestId) { syncThrottling(guestId); const record = registry.get(guestId); if (record) publish(record); },
   });
@@ -607,10 +777,12 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     const guest = registry.getWebContents(guestId);
     if (!guest || guest.isDestroyed() || isBackground(guestId)) return;
     const record = registry.get(guestId);
-    const leased = !!leases.forGuest(guestId) || !!record && whatsApp.observing(record.hostId, record.tabKey);
-    if (leased === unthrottled.has(guest) && !(renew && leased)) return;
-    if (leased) unthrottled.add(guest); else unthrottled.delete(guest);
-    try { guest.setBackgroundThrottling(!leased); } catch { /* Destroyed meanwhile. */ }
+    const watching = !!record && (record.engine !== "native" || nativeFeature("whatsApp")) && whatsApp.observing(record.hostId, record.tabKey);
+    const fullSpeed = nativeParked.has(guestId) || nativeAudiences.has(guestId)
+      || !!leases.forGuest(guestId) || watching;
+    if (fullSpeed === unthrottled.has(guest) && !(renew && fullSpeed)) return;
+    if (fullSpeed) unthrottled.add(guest); else unthrottled.delete(guest);
+    try { guest.setBackgroundThrottling(!fullSpeed); } catch { /* Destroyed meanwhile. */ }
   }
   // Lease id → why main granted a claim without the owner's click (shown on the control banner).
   const autoReasons = new Map<string, BrowserClaimAutoReason>();
@@ -643,7 +815,10 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       ...(tab && networkHost(record.hostId)?.kind === "ssh" && desktopLoopbackUrl(tab.url) ? { desktopLoopback: true as const } : {}),
       ...(tab?.sitePermission ? { sitePermission: { ...tab.sitePermission, permissions: [...tab.sitePermission.permissions] } } : {}),
       ...(tab?.error ? { error: tab.error } : {}), ...(tab?.favicon ? { favicon: tab.favicon } : {}), ...(tab?.zoom && tab.zoom !== 1 ? { zoom: tab.zoom } : {}),
-      ...(isBackground(record.guestId) ? { carrier: "background" as const } : {}), ...(handovers.has(record.guestId) ? { handover: true as const } : {}),
+      ...(isBackground(record.guestId) || nativeParked.has(record.guestId) || nativeAudiences.has(record.guestId)
+        ? { carrier: "background" as const } : {}), ...(handovers.has(record.guestId) ? { handover: true as const } : {}),
+      ...(nativeParked.has(record.guestId) && nativeFeature("thumbnails") ? { nativeThumbnail: true as const } : {}),
+      ...(nativeReturning.has(record.guestId) ? { nativeReturning: true as const } : {}),
       ...presenterView(record, tab),
       ...mediaView(tab, alive ? guest : undefined) };
   }
@@ -651,8 +826,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     if (record.pool !== "owner") return {};
     const show = pageShows.get(record.guestId);
     if (show) return { presenter: "page", ...(show.presenterCarrier ? { presenterWindow: true as const } : {}), ...(show.displayLost ? { presenterDisplayLost: true as const } : {}) };
-    if (presenting.has(record.guestId) && isBackground(record.guestId)) return { presenter: "active" };
-    if (tab?.presentReturn && isBackground(record.guestId)) return { presenter: "returning" };
+    if (nativeAudiences.has(record.guestId) || presenting.has(record.guestId) && isBackground(record.guestId)) return { presenter: "active" };
+    if (tab?.presentReturn && (isBackground(record.guestId) || nativeParked.has(record.guestId))) return { presenter: "returning" };
+    if (record.engine === "native" && !nativeFeature("presenter")) return {};
     return tab?.presentable && !isBackground(record.guestId) && !leases.forGuest(record.guestId) ? { presenter: "available" } : {};
   }
   /** The identity a tab runs in, for its label (「小爱 · 工作邮箱」; the driving agent is the lease's). */
@@ -681,6 +857,8 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   }
   function publish(record: BrowserGuestRecord, status?: BrowserTabView["status"], newTabUrl?: string): void {
     if (disposed || owner.isDestroyed() || audienceRecords.has(record.guestId)) return;
+    // A native tab created outside a card (phase 1's internal entry) has no card to tell.
+    if (record.engine === "native" && !nativeCards.has(record.guestId)) return;
     scheduleClaimRetry(record.hostId);
     emit("browserEvent", { ...view(record, status), epoch: record.epoch, kind: newTabUrl ? "new-tab" : "changed", ...(newTabUrl ? { newTabUrl } : {}) });
   }
@@ -824,7 +1002,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
           revokeLocal(id) { adapters.delete(id); leases.revoke(id, "stale_connection", false); },
           execute: (command, context) => executeRelay(command, context),
           errorDetail: () => hostCapabilities.get(host.id)?.has(ERROR_DETAIL_CAPABILITY) === true,
-          capabilities: () => hostCapabilities.get(host.id)?.has(IDENTITIES_CAPABILITY) ? [IDENTITIES_CAPABILITY] : [],
+          capabilities: () => [IDENTITIES_CAPABILITY, ACTION_BATCH_CAPABILITY, ACTION_BATCH_READBACK_CAPABILITY].filter(capability => hostCapabilities.get(host.id)?.has(capability)),
         });
         entry.relay = relay; await relay.start();
         void scanClaims(host.id).catch(() => {});
@@ -922,7 +1100,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   }
   async function executeRelayCommand(command: RelayCommand, context: RelayExecutionContext): Promise<BrowserOperationResult> {
     syncHosts();
-    if (!moduleEnabled || disposed || context.signal.aborted) throw new BrowserRelayError("browser_disabled");
+    if (!moduleEnabled || disposed) throw new BrowserRelayError("browser_disabled");
+    // The command itself was withdrawn (its connection dropped or the host cancelled it): not the module.
+    if (context.signal.aborted) throw new BrowserRelayError("cancelled");
     if (command.operation.kind === "tabs.open") return openForAgent(command, context);
     if (command.operation.kind === "identities.list") return listIdentities(command);
     if (command.operation.kind === "tabs.claim" && "reason" in command.operation) return claimForAgent(command, context);
@@ -936,12 +1116,24 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     const record = registry.get(lease.target.guestId);
     if (!record || record.status !== "attached") throw new BrowserRelayError("target_closed");
     if (command.operation.kind === "tab.release") { accessLeases.delete(lease.leaseId); leases.revoke(lease.leaseId, "lease_revoked"); adapters.delete(lease.leaseId); return { kind: "tab.release" }; }
-    // An access-admitted lease is re-checked on every command: removed from the identity's list = refused (and revoked).
-    if (accessLeases.has(lease.leaseId) && !tabUsableBy(record, relayActor(command.actor), command.cutexSessionId)) { revokeForAccess(lease.leaseId); throw new BrowserRelayError("identity_not_allowed"); }
-    // The owner is moving this tab between background and front: nothing was dispatched; retry.
-    if (handovers.has(record.guestId)) throw new BrowserRelayError("busy", undefined, undefined, { reason: "tab_moving" });
+    const startingDocument = data.get(record.guestId)?.documentEpoch;
+    const checkAccess = () => {
+      if (!moduleEnabled || disposed || context.signal.aborted) throw new BrowserRelayError("cancelled");
+      if (context.remainingMs() <= 0) throw new BrowserRelayError("deadline_exceeded");
+      const target = registry.get(record.guestId);
+      if (!target || target.status !== "attached") throw new BrowserRelayError("target_closed");
+      if (accessRevoked.has(lease.leaseId)) throw new BrowserRelayError("identity_not_allowed");
+      if (accessLeases.has(lease.leaseId) && !tabUsableBy(target, relayActor(command.actor), command.cutexSessionId)) {
+        revokeForAccess(lease.leaseId);
+        throw new BrowserRelayError("identity_not_allowed");
+      }
+      if (handovers.has(record.guestId)) throw new BrowserRelayError("busy", undefined, undefined, { reason: "tab_moving" });
+      if (provider.controlView(record.guestId)?.state === "paused") throw new BrowserRelayError("owner_paused");
+      if (command.operation.kind === "tab.actBatch" && data.get(record.guestId)?.documentEpoch !== startingDocument)
+        throw new BrowserRelayError("stale_ref");
+    };
     if (!command.operation.kind.startsWith("tab.")) throw new BrowserRelayError("unsupported_operation");
-    if (provider.controlView(record.guestId)?.state === "paused") throw new BrowserRelayError("owner_paused");
+    checkAccess();
     if (command.purpose === "owner-turn-shot") {
       if (command.operation.kind !== "tab.screenshot") throw new BrowserRelayError("permission_denied");
       const image = await provider.screenshot(record.guestId, { signal: context.signal, deadline: context.deadline, hiddenTarget: "reject", format: "png" });
@@ -952,6 +1144,11 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       const leaseId = lease.leaseId;
       const hostId = record.hostId;
       adapter = createBrowserModelAdapter({ provider, decodeImage: bytes => nativeImage.createFromBuffer(bytes),
+        batchReadback: () => relays.get(hostId)?.relay?.negotiated?.(ACTION_BATCH_READBACK_CAPABILITY) === true,
+        mainNavigationStarts: guestId => {
+          const tab = data.get(guestId);
+          return tab ? mainNavigationStarts.get(tab) ?? 0 : 0;
+        },
         scrollOutcome: () => hostCapabilities.get(hostId)?.has(SCROLL_OUTCOME_CAPABILITY) === true,
         pageLinks: () => hostCapabilities.get(hostId)?.has(PAGE_LINKS_CAPABILITY) === true,
         linkUrl: raw => { const url = browserDisplayUrl(raw); return url === "about:blank" ? "" : url; },
@@ -962,17 +1159,19 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
         return desktopLoopbackPage(target) ? [] : [publicSummary(target)];
       } }); adapters.set(leaseId, adapter);
     }
-    const operation = command.operation.kind === "tab.navigate" && command.operation.url.startsWith("cutex:service/")
-      ? { ...command.operation, url: publicBrowserServiceUrl(command.operation.url, networkHost(record.hostId)?.connectionPort) }
-      : command.operation.kind === "tab.act" && command.operation.action.kind === "wait" && command.operation.action.condition.kind === "url"
-        && command.operation.action.condition.url.startsWith("cutex:service/")
-        ? { ...command.operation, action: { ...command.operation.action, condition: { ...command.operation.action.condition,
-          url: publicBrowserServiceUrl(command.operation.action.condition.url, networkHost(record.hostId)?.connectionPort) } } }
-      : command.operation;
-    return adapter.execute(record.guestId, operation as Parameters<typeof adapter.execute>[1], { signal: context.signal, deadline: context.deadline });
+    const resolveUrl = (url: string) => publicBrowserServiceUrl(url, networkHost(record.hostId)?.connectionPort);
+    const resolveAction = (action: BrowserAction): BrowserAction => action.kind === "wait" && action.condition.kind === "url"
+      ? { ...action, condition: { ...action.condition, url: resolveUrl(action.condition.url) } } : action;
+    const input = command.operation;
+    const operation = input.kind === "tab.navigate" ? { ...input, url: resolveUrl(input.url) }
+      : input.kind === "tab.act" ? { ...input, action: resolveAction(input.action) }
+      : input.kind === "tab.actBatch" ? { ...input, actions: input.actions.map(resolveAction) } : input;
+    return adapter.execute(record.guestId, operation as Parameters<typeof adapter.execute>[1],
+      { signal: context.signal, deadline: context.deadline }, checkAccess);
   }
   async function openForAgent(command: RelayCommand, context: RelayExecutionContext): Promise<BrowserOperationResult> {
-    if (command.operation.kind !== "tabs.open" || pendingOpens.size >= 16) throw new BrowserRelayError("lease_limit");
+    if (command.operation.kind !== "tabs.open") throw new BrowserRelayError("lease_limit");
+    if (pendingOpens.size >= MAX_PENDING_AGENT_OPENS) throw new BrowserRelayError("lease_limit", undefined, undefined, { reason: "pending_open_limit" });
     const hostId = command.target.hostId, peer = relayFor(hostId), epoch = relays.get(hostId)!.epoch;
     assertPublicBrowserNavigation(publicBrowserServiceUrl(command.operation.url, networkHost(hostId)?.connectionPort));
     const tabKey = randomUUID();
@@ -985,7 +1184,10 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     if (target.pool === "agent") registered = tabIdentities().register(hostId, tabKey, target.key);
     else tabIdentities().registerOwner(hostId, tabKey, target.identityId);
     let record: BrowserGuestRecord;
-    try { record = target.pool === "agent" ? registry.ensure(hostId, tabKey, "agent", undefined, target.key) : registry.ensure(hostId, tabKey, "owner", target.identityId); }
+    try {
+      record = target.pool === "agent" ? registry.ensure(hostId, tabKey, "agent", undefined, target.key)
+        : registry.ensure(hostId, tabKey, "owner", target.identityId, undefined, nativeHeldOn() && nativeHeldUrl(hostId, command.operation.url) ? "native" : "webview");
+    }
     catch (error) { if (registered) { try { tabIdentities().rollback(hostId, tabKey); } catch { /* Preserve safe tombstone. */ } } throw error; }
     const url = command.operation.url, serviceTarget = parseBrowserServiceUrl(url, networkHost(hostId)?.connectionPort);
     const displayUrl = serviceTarget ? displayService(serviceTarget) : browserDisplayUrl(url);
@@ -1032,7 +1234,12 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       // A failed cleanup retains a safe tombstone rather than crossing cookie pools.
       if (registered && !pending.confirmed) { try { tabIdentities().rollback(hostId, tabKey); } catch { /* Preserve safe provenance on disk failure. */ } }
       throw error;
-    } finally { if (pendingOpens.get(key) === pending) pendingOpens.delete(key); clearTimeout(timer); context.signal.removeEventListener("abort", abort); }
+    } finally {
+      pending.cleanupCommit?.();
+      if (pendingOpens.get(key) === pending) pendingOpens.delete(key);
+      clearTimeout(timer);
+      context.signal.removeEventListener("abort", abort);
+    }
   }
   /**
    * The exact owner-tab selection (the 「交给…」 menu, the claim card and main's automatic grant all
@@ -1040,7 +1247,8 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
    */
   async function grantRecord(hostId: string, record: BrowserGuestRecord, sessionId: string, settings: BrowserControlSettings, approvalId: string | undefined,
     options: { auto?: BrowserClaimAutoReason } = {}): Promise<void> {
-    if (whatsApp.protected(hostId, record.tabKey)) throw new BrowserRelayError("permission_denied");
+    if (whatsApp.protected(hostId, record.tabKey) || siteLocks.has(record.guestId)) throw new BrowserRelayError("permission_denied");
+    if (record.engine === "native" && !nativeGrantAllowed(record)) throw new BrowserRelayError("unsupported_operation");
     const guest = registry.getWebContents(record.guestId), tab = data.get(record.guestId);
     if (registry.get(record.guestId) !== record || record.status !== "attached" || !guest || guest.isDestroyed() || guest.isLoading() || !tab) throw new BrowserRelayError("stale_request");
     const documentEpoch = tab.documentEpoch, navigation = tab.navigation, consentUrl = guest.getURL();
@@ -1056,8 +1264,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   }
   function claimTab(record: BrowserGuestRecord): BrowserClaimTab | null {
     if (audienceRecords.has(record.guestId)) return null;
+    if (record.engine === "native" && !nativeGrantAllowed(record)) return null;
     const guest = registry.getWebContents(record.guestId), tab = data.get(record.guestId);
-    if (whatsApp.protected(record.hostId, record.tabKey) || desktopLoopbackPage(record) || record.status !== "attached" || !guest || guest.isDestroyed() || guest.isLoading() || !tab || tab.error || leases.forGuest(record.guestId)
+    if (whatsApp.protected(record.hostId, record.tabKey) || siteLocks.has(record.guestId) || desktopLoopbackPage(record) || record.status !== "attached" || !guest || guest.isDestroyed() || guest.isLoading() || !tab || tab.error || leases.forGuest(record.guestId)
       || provider.hasGrant(record.guestId) || [...pendingOpens.values()].some(p => p.record.guestId === record.guestId)) return null;
     return { guestId: record.guestId, tabKey: record.tabKey, url: tab.url, title: tab.title, pageGeneration: record.pageGeneration, pool: record.pool ?? "owner" };
   }
@@ -1418,6 +1627,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   const anyWindowVisible = () => [...embedders.values()].some(entry => windowVisible(entry.window));
   /** Something main stopped without the owner's action: one notice per tab and kind per 10 s. */
   function blockedNotice(record: BrowserGuestRecord, kind: NonNullable<BrowserEvent["blocked"]>): void {
+    if (record.engine === "native" && !nativeCards.has(record.guestId)) return;
     const asked = data.get(record.guestId)?.sitePermission;
     const key = `${record.guestId}\n${kind}\n${kind.startsWith("permission-") && asked ? `${asked.origin} ${asked.permissions.join()}` : ""}`, now = Date.now();
     if ((blockedNotices.get(key) ?? -Infinity) > now - 10_000 || disposed || owner.isDestroyed()) return;
@@ -1436,6 +1646,8 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   function decideDownload(webContentsId: number | undefined, item: DownloadItem): boolean {
     const record = webContentsId === undefined ? undefined : registry.getByWebContentsId(webContentsId);
     if (!record || disposed || !moduleEnabled) return false;
+    // A native page offers downloads to the owner only while it is shown (the owner's gesture rule below still applies).
+    if (record.engine === "native" && !nativeSurface(record.guestId)) return false;
     const lease = leases.forGuest(record.guestId);
     const agent = !!lease && lease.state === "active" && provider.controlView(record.guestId)?.state !== "paused" && provider.agentInput(record.guestId);
     const ownerGesture = !agent && Date.now() - (ownerGestures.get(record.guestId) ?? -Infinity) <= OWNER_DOWNLOAD_GESTURE_MS;
@@ -1487,14 +1699,15 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   function openImageTab(record: BrowserGuestRecord, url: string): void {
     if (disposed || !moduleEnabled || owner.isDestroyed()) return;
     const tabKey = randomUUID();
+    const site = siteTab(record, url);
     if (record.pool === "agent") tabIdentities().register(record.hostId, tabKey, record.agentIdentity);
-    else tabIdentities().registerOwner(record.hostId, tabKey, record.identityId);
+    else tabIdentities().registerOwner(record.hostId, tabKey, site.flags.newTabOutside ? DEFAULT_ID : record.identityId);
     const now = Date.now();
     for (const [key, value] of popupTargets) if (value.expires < now) popupTargets.delete(key);
     if (popupTargets.size >= 16) popupTargets.delete(popupTargets.keys().next().value!);
-    popupTargets.set(JSON.stringify([record.hostId, tabKey]), { url, pool: record.pool ?? "owner", ...(record.pool !== "agent" ? { ownerNavigation: true as const } : {}), expires: now + 30_000 });
+    popupTargets.set(JSON.stringify([record.hostId, tabKey]), { url, pool: record.pool ?? "owner", ...(record.pool !== "agent" ? { ownerNavigation: true as const } : {}), ...(site.lock ? { siteLock: site.lock } : {}), expires: now + 30_000 });
     scheduleClaimRetry(record.hostId);
-    emit("browserEvent", { ...view(record), epoch: record.epoch, kind: "new-tab", newTabUrl: browserDisplayUrl(url), newTabKey: tabKey });
+    emit("browserEvent", { ...view(record), epoch: record.epoch, kind: "new-tab", newTabUrl: browserDisplayUrl(url), newTabKey: tabKey, ...site.flags });
   }
   // Site permissions: the page's own top-level origin asks; the owner answers in main's native
   // dialog (no page, renderer or agent can click it); 「记住」 stores it per login pool + origin.
@@ -1504,7 +1717,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       const record = registry.getByWebContentsId(webContentsId), guest = record && registry.getWebContents(record.guestId);
       if (!record || !guest || guest.isDestroyed() || disposed || !moduleEnabled) return undefined;
       const lease = leases.forGuest(record.guestId);
-      return { guestId: record.guestId, pool: record.pool, identityId: record.pool === "agent" ? record.agentIdentity : record.identityId, url: guest.getURL(), ...(lease ? { agentName: lease.agentName } : {}) };
+      return { guestId: record.guestId, pool: record.pool, identityId: record.pool === "agent" ? record.agentIdentity : record.identityId, url: guest.getURL(), ...(lease ? { agentName: lease.agentName } : {}),
+        // Route C review P2: a native tab asks (and uses remembered or automatic grants) only while it is shown.
+        ...(record.engine === "native" ? { surface: nativeSurface(record.guestId) } : {}) };
     },
     agentInput: guestId => provider.agentInput(guestId),
     // The tab shows the open dialog (and how the last one ended without the owner) next to the page.
@@ -1532,7 +1747,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   // The native dialog, plus what the owner sees in the app when it cannot be (window hidden) or
   // may not be (window behind another app) noticed, and a bounded wait (permissionPrompt.ts).
   // Parented to the asking tab's window (a desk for a tab drawn there, P5), decided here from its embedder.
-  const permissionPrompt = createBrowserPermissionPrompt({ window: request => windowOf(request.guestId), locale, closed: () => disposed || !moduleEnabled,
+  const permissionPrompt = createBrowserPermissionPrompt({ window: request => registry.nativePlacement(request.guestId) && !nativeSurface(request.guestId) ? null : windowOf(request.guestId), locale, closed: () => disposed || !moduleEnabled,
     showMessageBox: (target, options) => dialog.showMessageBox(target, options),
     notice(kind, request) {
       const record = registry.get(request.guestId), tab = data.get(request.guestId);
@@ -1545,13 +1760,16 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   /** A popup becomes an app tab beside its opener (an owner click, the leased agent's own click, or the owner's 「打开」 on a
    * blocked popup's notice). */
   function popupTab(record: BrowserGuestRecord, guest: WebContents, { url, post, agent, ownerNavigation }: BrowserPopupRequest): void {
+    if (record.engine === "native" && !nativeCards.has(record.guestId)) return;
     currentFence(record).check();
     // A controlled app tab in the opener's own login pool (no opener relationship, no
     // native window). Main mints and records the new tab's provenance; the renderer only
     // ever sees the display URL, the exact URL and form body wait here for that tab.
     const newTabKey = randomUUID();
+    // 站点锁定: an off-site popup of a locked tab opens in the ordinary browser in the owner's default identity.
+    const site = siteTab(record, url);
     if (record.pool === "agent") tabIdentities().register(record.hostId, newTabKey, record.agentIdentity);
-    else tabIdentities().registerOwner(record.hostId, newTabKey, record.identityId);
+    else tabIdentities().registerOwner(record.hostId, newTabKey, site.flags.newTabOutside ? DEFAULT_ID : record.identityId);
     const now = Date.now();
     // A same-origin owner popup carries only the opener's existing admission. It gets
     // no receipt or redirect authority and cannot mint a different private origin.
@@ -1571,9 +1789,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     for (const [key, value] of popupTargets) if (value.expires < now) popupTargets.delete(key);
     if (popupTargets.size >= 16) popupTargets.delete(popupTargets.keys().next().value!);
     popupTargets.set(JSON.stringify([record.hostId, newTabKey]), { url, ...(post ? { post } : {}), ...(grant ? { grant } : {}), ...(ownerNavigation ? { ownerNavigation } : {}),
-      ...(agent ? { byAgent: true } : {}), ...inherited, pool: record.pool, expires: now + 30_000 });
+      ...(agent ? { byAgent: true } : {}), ...inherited, ...(site.lock ? { siteLock: site.lock } : {}), pool: record.pool, expires: now + 30_000 });
     scheduleClaimRetry(record.hostId);
-    emit("browserEvent", { ...view(record), epoch: record.epoch, kind: "new-tab", newTabUrl: popupDisplayUrl(record.hostId, url), newTabKey, ...(agent ? { newTabAgent: true as const } : {}), ...(grant ? { newTabGranted: true as const } : {}) });
+    emit("browserEvent", { ...view(record), epoch: record.epoch, kind: "new-tab", newTabUrl: popupDisplayUrl(record.hostId, url), newTabKey, ...(agent ? { newTabAgent: true as const } : {}), ...(grant ? { newTabGranted: true as const } : {}), ...site.flags });
   }
   // Installed in web-contents-created, before any page can run or navigate. did-attach only
   // verifies the proof; it must never be the first place a popup handler is installed.
@@ -1610,7 +1828,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
         const code = reason === "no_owner_gesture" ? input.rejection : reason;
         // An agent-controlled tab's click result says the page's popup was blocked (fixed reason).
         if (record && leases.forGuest(record.guestId)?.state === "active") agentPopups.blocked(record.guestId, code);
-        if (record && !disposed && !owner.isDestroyed()) {
+        if (record && (record.engine === "webview" || nativeCards.has(record.guestId)) && !disposed && !owner.isDestroyed()) {
           emit("browserEvent", { ...view(record), epoch: record.epoch, kind: "diagnostic", popupDiscardReason: code });
           // A page opening windows on its own (no owner click) is blocked like Chromium's popup
           // blocker: the owner hears it once, then can click the link themselves.
@@ -1633,9 +1851,12 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     let credentials: Readonly<{ username: string; password: string }> | undefined;
     try {
       if (moduleEnabled && !disposed && contents && !contents.isDestroyed() && record?.status === "attached"
-        && registry.getWebContents(record.guestId) === contents && (!!embedderOf(contents.hostWebContents) || (isBackground(record.guestId) && carriers.get(record.guestId)?.guest === contents))
+        && registry.getWebContents(record.guestId) === contents &&
+        (record.engine === "native" ? windowOf(record.guestId) !== null
+          : !!embedderOf(contents.hostWebContents) || (isBackground(record.guestId) && carriers.get(record.guestId)?.guest === contents))
         && contents.session === session.fromPartition(record.partition) && networkHost(record.hostId)) {
-        currentFence(record).check(); credentials = egress.credentialsFor(contents.session, info);
+        currentFence(record).check();
+        if (record.engine !== "native" || identityOfPartition(record.partition)) credentials = egress.credentialsFor(contents.session, info);
       }
     } catch { /* Deny stale identities without exposing the error. */ }
     if (credentials) callback(credentials.username, credentials.password); else callback();
@@ -1721,7 +1942,14 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     if (!pending) {
       pending = installBrowserSessionPolicy(target, { partition: record.partition, registeredHostIds: registry.hostIds(), identityOfPartition, agentOfPartition, policy: policy(record.hostId, record.partition),
         onWriteRequest: (id, method, url) => noteWriteRequest(id, method, url),
-        acceptWebContents: id => registry.getByWebContentsId(id)?.partition === record.partition && !!networkHost(record.hostId),
+        acceptWebContents: id => {
+          const current = registry.getByWebContentsId(id);
+          if (!current || current.partition !== record.partition || !networkHost(current.hostId)) return false;
+          if (current.engine !== "native") return true;
+          const guest = registry.getWebContents(current.guestId);
+          return moduleEnabled && !disposed && !!guest && !guest.isDestroyed()
+            && guest.session === target && windowOf(current.guestId) !== null && !!identityOfPartition(current.partition);
+        },
         download: (id, item) => decideDownload(id, item), permissions: sitePermissions,
         // B5: a refused LAN / loopback certificate in the owner's pool goes to the tab (certificateError); never the agent's.
         ...(record.pool !== "agent" ? { certificateOverridable: isBrowserPrivateCertificateHost } : {}),
@@ -1872,6 +2100,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       tab.service = service;
       preparedService = service;
       tab.url = displayService(serviceTarget);
+      if (record.engine === "native" && !nativeFeature("services")) returnParkedNativeTab(record.guestId);
       try {
         operation?.markEffect();
         target = await service.start(!authenticationRetry, posting ? "/" : undefined);
@@ -1892,7 +2121,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   }
   async function navigate(record: BrowserGuestRecord, url: string, authenticationRetry = false, actor: BrowserActor = "owner", post?: BrowserPopupPost, allowDesktopLoopback = false, stage = "navigation", ownerIntent = true, popupOrigin?: string, transition?: BrowserHistoryTransition): Promise<void> {
     const { target, check, guest, servicePost } = await prepareNavigation(record, url, authenticationRetry, undefined, actor, allowDesktopLoopback, ownerIntent, popupOrigin, post !== undefined);
-    if (actor === "owner") { ownerGestures.set(record.guestId, Date.now()); if (ownerIntent) ownerNavigations.get(guest)?.ownerNavigation(target); else ownerNavigations.get(guest)?.reset(); }
+    if (actor === "owner" && (record.engine === "webview" || nativeCards.has(record.guestId))) { ownerGestures.set(record.guestId, Date.now()); if (ownerIntent) ownerNavigations.get(guest)?.ownerNavigation(target); else ownerNavigations.get(guest)?.reset(); }
     // A popup's form body is replayed once, only to the exact target it was submitted to, never to a ticket / auth URL.
     // A service form first takes the auth hop (its ticket lands on the service's root), then the body goes to its address.
     const body = post && { postData: [{ type: "rawData" as const, bytes: post.data }], extraHeaders: `Content-Type: ${post.contentType}\n` };
@@ -1912,6 +2141,233 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       if (tab) tab.loadFailure = detail;
       throw new BrowserRelayError("navigation_failed", undefined, undefined, detail);
     }
+  }
+
+  const nativeOpens = new Set<string>();
+  /** Native tabs a card shows (opened through the browser channel); phase 1's internal entry has none. */
+  const nativeCards = new Set<string>();
+  const nativeHeld = new Set<string>();
+  const nativeParked = new Set<string>();
+  const nativeReturning = new Set<string>();
+  const nativeAudiences = new Map<string, { carrier: BrowserAudienceCarrier; from: BrowserWindow }>();
+  function returnParkedNativeTab(guestId: string): void {
+    if (data.get(guestId)?.presentReturn || !nativeParked.delete(guestId)) return;
+    const record = registry.get(guestId);
+    syncThrottling(guestId);
+    if (record) {
+      nativeReturning.add(guestId);
+      askOwnerToShow(guestId);
+      emit("browserEvent", { ...view(record), epoch: record.epoch, kind: "reveal" });
+    }
+  }
+  function nativeIsService(guestId: string): boolean {
+    const tab = data.get(guestId), record = registry.get(guestId);
+    return !!tab && !!record && (!!tab.service || !!parseBrowserServiceUrl(tab.url, networkHost(record.hostId)?.connectionPort));
+  }
+  function nativeBackgroundAllowed(guestId: string): boolean {
+    return nativeHeldOn() && (nativeFeature("services") || !nativeIsService(guestId));
+  }
+  const thumbnailDemand = new Map<string, { embedder: Embedder; revision: number; until: number }>();
+  const capturingNative = new Map<string, { until: number; guest: WebContents }>();
+  const thumbnailBackoff = new WeakMap<WebContents, { failures: number; until: number }>();
+  let nextNativeThumbnail = 0;
+  function backOffThumbnail(guest: WebContents, now: number): void {
+    const failures = Math.min((thumbnailBackoff.get(guest)?.failures ?? 0) + 1, 8);
+    thumbnailBackoff.set(guest, { failures, until: now + Math.min(30_000, 250 * 2 ** (failures - 1)) });
+  }
+  function thumbnailDisplayed(guestId: string, now: number): boolean {
+    const demand = thumbnailDemand.get(guestId);
+    if (!demand) return false;
+    const { embedder, revision, until } = demand;
+    if (until <= now || !nativeParked.has(guestId) || !nativeWindowAdmitted(embedder.window) || embedder.revision !== revision) {
+      thumbnailDemand.delete(guestId);
+      return false;
+    }
+    return windowVisible(embedder.window);
+  }
+  function refreshNativeThumbnail(): void {
+    const now = Date.now();
+    for (const [guestId, capture] of capturingNative) {
+      if (capture.until > now) continue;
+      capturingNative.delete(guestId);
+      backOffThumbnail(capture.guest, now);
+      if (nativeParked.has(guestId)) syncThrottling(guestId, true);
+    }
+    if (!nativeFeature("thumbnails") || capturingNative.size >= 2) return;
+    const targets = [...thumbnailDemand.keys()].filter(guestId => thumbnailDisplayed(guestId, now));
+    for (let i = 0; i < targets.length; i++) {
+      const guestId = targets[nextNativeThumbnail++ % targets.length]!;
+      const record = registry.get(guestId), guest = registry.getWebContents(guestId), tab = data.get(guestId);
+      if (!record || !guest || !tab || capturingNative.has(guestId) || guest.isDestroyed() || guest.isLoading()) continue;
+      // Electron cannot cancel a capture. Back off on repeated failures without permanently excluding the tab.
+      if ((thumbnailBackoff.get(guest)?.until ?? 0) > now) continue;
+      const navigation = tab.navigation, documentEpoch = tab.documentEpoch;
+      const capture = { until: now + 1250, guest };
+      capturingNative.set(guestId, capture);
+      void Promise.resolve().then(() => guest.capturePage(undefined, { stayHidden: true })).then(image => {
+        if (disposed || !moduleEnabled || capturingNative.get(guestId) !== capture
+          || !nativeFeature("thumbnails") || !thumbnailDisplayed(guestId, Date.now())
+          || registry.getWebContents(guestId) !== guest || data.get(guestId) !== tab || tab.navigation !== navigation || tab.documentEpoch !== documentEpoch) return;
+        const current = registry.get(guestId), thumbnail = browserThumbnail(image, 480);
+        if (current && thumbnail) {
+          thumbnailBackoff.delete(guest);
+          emit("browserEvent", { ...view(current), epoch: current.epoch, kind: "thumbnail", thumbnail });
+        } else backOffThumbnail(guest, Date.now());
+      }).catch(() => {
+        if (capturingNative.get(guestId) === capture) backOffThumbnail(guest, Date.now());
+      }).finally(() => {
+        if (capturingNative.get(guestId) === capture) capturingNative.delete(guestId);
+      });
+      return;
+    }
+  }
+  function nativeHeldUrl(hostId: string, url: string): boolean {
+    return (nativeFeature("services") || !parseBrowserServiceUrl(url, networkHost(hostId)?.connectionPort)) && !isWhatsAppWeb(url);
+  }
+  function nativeGrantAllowed(record: BrowserGuestRecord, resumeOrAdmittedOpen = false): boolean {
+    if (!nativeCards.has(record.guestId) || record.pool !== "owner" || nativeAudiences.has(record.guestId) || presenterStarting.has(record.guestId)) return false;
+    if (!nativeBackgroundAllowed(record.guestId) && !(resumeOrAdmittedOpen && nativeHeld.has(record.guestId))) return false;
+    const url = registry.getWebContents(record.guestId)?.getURL();
+    return !!url && !isWhatsAppWeb(url) && !desktopLoopbackPage(record);
+  }
+  /** The registry's placement of a native tab: removing it also ends its presentation. */
+  function presentedPlacement(guestId: string, placement: NativeBrowserPlacement): NativeBrowserPlacement {
+    return { get window() { return placement.window; }, surface: placement.surface,
+      remove() {
+        presentations.remove(guestId);
+        nativeCards.delete(guestId); nativeHeld.delete(guestId); nativeParked.delete(guestId); nativeReturning.delete(guestId);
+        capturingNative.delete(guestId); thumbnailDemand.delete(guestId); placement.remove();
+        const audience = nativeAudiences.get(guestId);
+        if (audience) { nativeAudiences.delete(guestId); presenting.delete(guestId); audience.carrier.destroy(); }
+      } };
+  }
+  function nativeMount(record: BrowserGuestRecord): BrowserTabMount {
+    return { guestId: record.guestId, tabKey: record.tabKey, partition: record.partition, pool: record.pool,
+      ...(record.identityId ? { browserIdentityId: record.identityId } : {}), src: "", engine: "native",
+      ...(nativeParked.has(record.guestId) || nativeAudiences.has(record.guestId) ? { carrier: "background" as const } : {}) };
+  }
+  /** The app window a card is drawn in: main's, or one of its desks (resolved by main's own desk registry). */
+  function nativeCardWindow(desk: string | null): BrowserWindow | null {
+    const target = desk === null ? window : internal.resolveDesk?.(owner.id, desk) ?? null;
+    return target && nativeWindowAdmitted(target) ? target : null;
+  }
+  /** Each app window's app shortcuts (the renderer's current key scheme), so a native page passes them to the app. */
+  const nativeShortcuts = new Map<number, string[]>();
+  /** BROWSER_NATIVE_CHANNEL: the cards' layout and app overlays, from the main window's app frame only. */
+  function nativeRequest(value: unknown): unknown {
+    const request = parseNativeRequest(value);
+    if (!request) throw new BrowserRelayError("invalid_request");
+    if (request.op === "shortcuts") {
+      const target = nativeCardWindow(request.desk);
+      if (target) nativeShortcuts.set(target.webContents.id, request.combos);
+      return null;
+    }
+    if (request.op === "occlusion") {
+      const target = nativeCardWindow(request.desk);
+      // An unknown window has no native view to hide: the overlay may open.
+      if (!target) return true;
+      const answer = presentations.occlusion(target, request.reason, request.open);
+      // Presses held in this window were aimed at what this overlay now covers: never replay them into the page.
+      if (request.open && answer) holds.occluded(target);
+      return answer;
+    }
+    if (request.op === "hold-wait") {
+      const target = nativeCardWindow(request.desk);
+      if (!target) return null;
+      answerHoldWait(target, { idle: true });
+      return new Promise<BrowserNativeHoldWait>(resolve => {
+        const timer = setTimeout(() => answerHoldWait(target, { idle: true }), 30_000);
+        holdWaits.set(target, { resolve, timer });
+      });
+    }
+    if (request.op === "settled") {
+      const target = nativeCardWindow(request.desk);
+      if (target) holds.settled(target, request.nonce);
+      return null;
+    }
+    const record = registry.getByTab(request.hostId, request.tabKey);
+    if (!record || record.engine !== "native" || !nativeCards.has(record.guestId) || !registry.getWebContents(record.guestId)) return null;
+    if (request.op === "thumbnail") {
+      const target = nativeCardWindow(request.desk);
+      if (!target) return null;
+      const embedder = embedderOf(target.webContents);
+      if (!embedder) return null;
+      if (!request.visible) {
+        if (thumbnailDemand.get(record.guestId)?.embedder === embedder) thumbnailDemand.delete(record.guestId);
+      } else if (nativeFeature("thumbnails") && nativeParked.has(record.guestId)) {
+        thumbnailDemand.set(record.guestId, { embedder, revision: embedder.revision, until: Date.now() + 3 * BROWSER_NATIVE_THUMBNAIL_RENEW_MS });
+      }
+      return null;
+    }
+    if (request.op === "present") {
+      if (nativeParked.has(record.guestId) || nativeAudiences.has(record.guestId)) return null;
+      const target = nativeCardWindow(request.desk);
+      if (!target) return null;
+      const source = presentations.windowOf(record.guestId);
+      if (source && source !== target) {
+        if (nativeHeld.has(record.guestId) && leases.forGuest(record.guestId)
+          && !nativeReturning.has(record.guestId) && !nativeFeature("deskMoves")) return null;
+        if (nativeFeature("deskMoves")) holds.occluded(source);
+      }
+      const generation = presentations.present(record.guestId, target);
+      return generation === undefined ? null : { generation };
+    }
+    const target = presentations.windowOf(record.guestId);
+    if (!target) return null;
+    if (request.op === "park") return presentations.unpresent(record.guestId, target, request.generation, request.seq);
+    return presentations.report(record.guestId, target, request.generation, request.seq, request.rect, request.clip);
+  }
+  /** Main-only phase 1 entry. No browser request, relay, or preload code selects this engine. */
+  async function openNativeTab(request: NativeTabRequest): Promise<{ guestId: string; webContentsId: number }> {
+    if (!nativeViews) throw new BrowserRelayError("unsupported_operation");
+    if (!moduleEnabled || disposed) throw new BrowserRelayError("browser_disabled");
+    const target = request.window ?? window;
+    if (!nativeWindowAdmitted(target)) throw new BrowserRelayError("stale_request");
+    const embedder = embedderOf(target.webContents)!;
+    const revision = embedder.revision;
+    const binding = { ...request.binding };
+    const fence = admitHostBinding(getHosts, binding);
+    const expectedLifecycle = lifecycle;
+    const check = () => {
+      fence.check();
+      if (!moduleEnabled || disposed || lifecycle !== expectedLifecycle || !nativeWindowAdmitted(target)
+        || embedderOf(embedder.contents) !== embedder || embedder.revision !== revision)
+        throw new BrowserRelayError("stale_request");
+    };
+    check();
+    await prepareHost(binding.hostId, fence, false);
+    check();
+    const { hostId } = binding;
+    const identityId = request.identityId ?? identitiesService.current();
+    identitiesService.partition(identityId, hostId);
+    const record = registry.ensure(hostId, request.tabKey, "owner", identityId, undefined, "native");
+    const { guestId } = record;
+    if (nativeOpens.has(guestId) || registry.getWebContents(guestId)) throw new BrowserRelayError("busy");
+    if (nativeOwners.has(guestId) && nativeOwners.get(guestId) !== embedder) throw new BrowserRelayError("stale_request");
+    nativeOwners.set(guestId, embedder);
+    nativeOpens.add(guestId);
+    let surface: ReturnType<typeof createNativeBrowserTab> | undefined;
+    try {
+      const admittedSession = await ensureSession(record);
+      check();
+      if (registry.get(guestId) !== record) throw new BrowserRelayError("stale_request");
+      data.set(guestId, freshTab(undefined));
+      surface = createNativeBrowserTab(record, admittedSession, target, guardGuest);
+      registry.attach(guestId, surface.guest, { placement: presentedPlacement(guestId, surface.placement) });
+      presentations.add(guestId, surface.placement.surface, target);
+      wireGuest(record, surface.guest);
+      await navigate(registry.get(guestId)!, request.url);
+      check();
+      if (registry.getWebContents(guestId) !== surface.guest) throw new BrowserRelayError("target_closed");
+      return { guestId, webContentsId: surface.guest.id };
+    } catch (error) {
+      // Even if attachment failed partway, the only unregistered surface here is the one this call made.
+      registry.close(guestId);
+      if (surface && !surface.guest.isDestroyed()) {
+        try { surface.placement.remove(); } finally { surface.guest.close({ waitForBeforeUnload: false }); }
+      }
+      throw error;
+    } finally { nativeOpens.delete(guestId); }
   }
   /** A hand-over's new page starts with the tab's title / open correlation, fresh page state. */
   function freshTab(previous: TabData | undefined): TabData {
@@ -1993,6 +2449,17 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   async function moveToBackground(record: BrowserGuestRecord): Promise<void> {
     if (isBackground(record.guestId)) return;
     if (record.status !== "attached" || (record.pool !== "agent" && !ownerCarryable(record))) throw new BrowserRelayError("permission_denied");
+    if (record.engine === "native") {
+      if (!nativeBackgroundAllowed(record.guestId) || !nativeHeld.has(record.guestId)) throw new BrowserRelayError("unsupported_operation");
+      nativeReturning.delete(record.guestId);
+      const source = presentations.windowOf(record.guestId);
+      if (source && nativeFeature("deskMoves")) holds.occluded(source);
+      nativeParked.add(record.guestId);
+      presentations.parkForOwner(record.guestId);
+      syncThrottling(record.guestId);
+      publish(record);
+      return;
+    }
     const handover = await beginHandover(record, "background");
     let carrier: BrowserCarrier | undefined;
     try {
@@ -2021,7 +2488,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
    */
   async function startPresenter(record: BrowserGuestRecord): Promise<void> {
     const host = presenterHost, tab = data.get(record.guestId), old = registry.getWebContents(record.guestId);
-    if (!host) throw new BrowserRelayError("browser_disabled");
+    if (!host) throw new BrowserRelayError("unsupported_operation");
     if (presenting.has(record.guestId) || pageShows.has(record.guestId)) { host.focus(); return; }
     if (host.active || presenterStarting.size) throw new BrowserRelayError("busy");
     if (record.pool !== "owner" || record.status !== "attached" || !record.identityId || isBackground(record.guestId) || leases.forGuest(record.guestId)
@@ -2033,6 +2500,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     // The slide on screen now: the audience window opens the page anew and goes back to it.
     let initialId: string | null = null;
     try { const id = await old.mainFrame.executeJavaScript(PRESENTER_CURRENT_SCRIPT, false); initialId = validId(id) ? id : null; } catch { /* Starts at the page's own first slide. */ }
+    if (record.engine === "native") return startNativePresenter(record, old, host, initialId);
     presenterStarting.add(record.guestId);
     let handover: Handover;
     try { handover = await beginHandover(record, "background"); }
@@ -2074,6 +2542,44 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     try { url = new URL(href); } catch { endPresenting(record.guestId, audience); throw new BrowserRelayError("navigation_failed"); }
     if (url.protocol !== "http:" && url.protocol !== "https:") { endPresenting(record.guestId, audience); throw new BrowserRelayError("navigation_failed"); }
     host.start(audienceHandle(record.guestId, audience), href, initialId);
+  }
+  function startNativePresenter(record: BrowserGuestRecord, guest: WebContents, host: BrowserPresenterHost, initialId: string | null): void {
+    const { guestId } = record;
+    const from = presentations.windowOf(guestId), placement = registry.nativePlacement(guestId) as NativeBrowserPlacement | undefined;
+    if (!nativeFeature("presenter") || !placement?.surface || !from || !nativeWindowAdmitted(from)
+      || registry.getWebContents(guestId) !== guest || guest.isDestroyed() || leases.forGuest(guestId) || provider.hasGrant(guestId)
+      || nativeParked.has(guestId) || host.active || presenterStarting.size) throw new BrowserRelayError("stale_request");
+    const href = guest.getURL(), url = new URL(href);
+    if (url.protocol !== "http:" && url.protocol !== "https:") throw new BrowserRelayError("navigation_failed");
+    const target = createNativeAudienceWindow(data.get(guestId)?.title ?? "");
+    const carrier: BrowserAudienceCarrier = { guest, window: target, partition: record.partition,
+      setFrameRate: () => {}, destroy: () => { if (!target.isDestroyed()) target.destroy(); } };
+    nativeAudiences.set(guestId, { carrier, from });
+    presenting.set(guestId, carrier);
+    const fit = () => {
+      if (target.isDestroyed() || presenting.get(guestId) !== carrier) return;
+      const [width, height] = target.getContentSize();
+      placement.surface.setBounds({ x: 0, y: 0, width: width!, height: height! });
+    };
+    target.on("resize", fit);
+    target.on("enter-full-screen", fit);
+    target.on("leave-full-screen", fit);
+    target.on("close", event => { event.preventDefault(); host.end(); });
+    target.once("closed", () => {
+      if (presenting.get(guestId) === carrier) { endPresenting(guestId, carrier); host.end(); }
+    });
+    holds.occluded(from);
+    try {
+      presentations.parkIn(guestId, target);
+      fit();
+      placement.surface.setVisible(true);
+      host.start(audienceHandle(guestId, carrier), href, initialId);
+      syncThrottling(guestId);
+      publish(record);
+    } catch (error) {
+      endPresenting(guestId, carrier);
+      throw error;
+    }
   }
   /**
    * 演讲者页 (docs/design/presenter-view.md): the deck tab stays in the app window and opens the deck's presenter page (or
@@ -2226,9 +2732,25 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   function endPresenting(guestId: string, audience: BrowserAudienceCarrier): void {
     if (presenting.get(guestId) !== audience) return;
     presenting.delete(guestId);
-    const window = audience.window;
-    if (!window.isDestroyed()) { if (window.isFullScreen()) window.setFullScreen(false); window.hide(); }
+    const audienceWindow = audience.window;
+    if (!audienceWindow.isDestroyed()) {
+      if (audienceWindow.isFullScreen()) audienceWindow.setFullScreen(false);
+      audienceWindow.hide();
+    }
     const tab = data.get(guestId), record = registry.get(guestId);
+    const native = nativeAudiences.get(guestId);
+    if (native?.carrier === audience) {
+      nativeAudiences.delete(guestId);
+      const target = nativeWindowAdmitted(native.from) ? native.from : nativeWindowAdmitted(window) ? window : null;
+      if (record && tab) {
+        tab.presentReturn = true;
+        nativeParked.add(guestId);
+        syncThrottling(guestId);
+      }
+      if (record && tab && target) presentations.parkIn(guestId, target);
+      else presentations.windowClosed(audienceWindow);
+      native.carrier.destroy();
+    }
     if (tab && carriers.get(guestId) === audience) tab.presentReturn = true;
     if (record) publish(record);
   }
@@ -2255,7 +2777,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   /** A write on an owner tab an agent holds that is not on screen / not focused: carry it in the background. */
   function carryOwnerTab(guestId: string): boolean {
     const record = registry.get(guestId);
-    if (!record || isBackground(guestId) || !ownerCarryable(record)) return false;
+    if (!record || record.engine === "native" || isBackground(guestId) || !ownerCarryable(record)) return false;
     if (carrying.has(guestId)) return true;
     if (handovers.has(guestId)) return false;
     carrying.add(guestId);
@@ -2275,7 +2797,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     ownerNavigations.set(guest, ownerIntent);
     // Main's carrier has no owner input: no owner navigation intent and no password prompts there.
     const carried = carriers.get(record.guestId)?.guest === guest;
-    const stopOwnerIntent = record.pool !== "agent" && !carried ? observeOwnerNavigation(guest, ownerIntent) : () => {};
+    const stopOwnerIntent = (record.engine === "webview" || nativeCards.has(record.guestId)) && record.pool !== "agent" && !carried ? observeOwnerNavigation(guest, ownerIntent) : () => {};
     let faviconSequence = 0;
     let loginProbePending = false;
     let loginDocumentEpoch = 0;
@@ -2319,6 +2841,16 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       if (["mouseDown", "mouseUp", "keyDown"].includes(value.type) && !provider.agentInput(record.guestId)) ownerGestures.set(record.guestId, Date.now());
     };
     const mouseInput = (event: unknown, value: { type: string }) => {
+      if (record.engine === "native" && !nativeCards.has(record.guestId)) return;
+      // Route C: the owner's press right after app input in this window waits for the app's reaction (an overlay
+      // opening there must not let it into the page). Replays come back through here and pass.
+      if (record.engine === "native" && !provider.agentInput(record.guestId) && registry.getWebContents(record.guestId) === guest) {
+        const target = presentations.windowOf(record.guestId);
+        if (target && !target.isDestroyed() && holds.pageMouse(target, record.guestId, value as HeldInput) === "hold") {
+          (event as { preventDefault?(): void }).preventDefault?.();
+          return;
+        }
+      }
       popupInput(event, value);
       if (value.type === "mouseDown" || value.type === "mouseUp") loginInput(false);
       // Co-control: an owner click / scroll never pauses; it only makes the agent read again.
@@ -2330,7 +2862,25 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
         emit("browserEvent", { ...view(record), epoch: record.epoch, kind: "pressed" });
     };
     const keyboardInput = (event: unknown, value: { type: string; key?: string; code?: string; control?: boolean; meta?: boolean; alt?: boolean; shift?: boolean }) => {
+      if (record.engine === "native" && !nativeCards.has(record.guestId)) return;
       popupInput(event, value);
+      // Route C: a focused native page holds real OS focus, so the app never sees these keys. The owner's Esc returns
+      // focus to the app; the app's own shortcuts (its current key scheme) go to the app instead of the page.
+      // Never the agent's dispatch (provider.agentInput): synthetic input does not reach app shortcuts.
+      if (record.engine === "native" && nativeCards.has(record.guestId) && !provider.agentInput(record.guestId) && registry.getWebContents(record.guestId) === guest) {
+        const target = presentations.windowOf(record.guestId);
+        if (target && !target.isDestroyed()) {
+          if (nativeEscape(value)) { target.webContents.focus(); return; }
+          if (nativeShortcutMatch(nativeShortcuts.get(target.webContents.id) ?? [], value)) {
+            (event as { preventDefault?(): void }).preventDefault?.();
+            target.webContents.focus();
+            const modifiers = [value.control && "control", value.meta && "meta", value.alt && "alt", value.shift && "shift"].filter(Boolean) as Array<"control" | "meta" | "alt" | "shift">;
+            const keyCode = nativeKeyCode(value.code ?? "");
+            if (keyCode) { target.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers }); target.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers }); }
+            return;
+          }
+        }
+      }
       // Ctrl+H in an owner-identity page (never an agent-pool or service tab, never the agent's own dispatched key):
       // the renderer opens 浏览历史 of this tab's identity. The page does not see the key (as in Chrome); it still
       // counts as the owner's gesture above. The app window's own gesture observer (passwords/gesture) is separate.
@@ -2399,7 +2949,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     };
     guest.on("before-input-event", keyboardInput); guest.on("before-mouse-event", mouseInput);
     // Saved passwords: capture on the owner's submit, fill offers on the owner's click; never while any lease holds the tab.
-    const stopPasswords = record.pool === "agent" || carried ? () => {} : passwords.attach({
+    const stopPasswords = record.engine === "native" || record.pool === "agent" || carried ? () => {} : passwords.attach({
       hostId: record.hostId, tabKey: record.tabKey, guestId: record.guestId, guest,
       identityId: () => (tab.service ? null : passwordIdentity(record)),
       grantedTo: () => { const lease = leases.view(record.guestId); return lease ? { agentName: lease.agentName } : provider.controlView(record.guestId) ? { agentName: "" } : null; },
@@ -2408,14 +2958,29 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       documentEpoch: () => tab.documentEpoch ?? 0,
       window: () => windowOf(record.guestId) ?? (window.isDestroyed() ? null : window),
     });
-    guest.on("zoom-changed", zoomWheel); guest.on("context-menu", contextMenu);
+    if (record.engine === "webview" || nativeCards.has(record.guestId)) {
+      guest.on("zoom-changed", zoomWheel);
+      guest.on("context-menu", contextMenu);
+    }
     const stopPolicy = hardenBrowserGuest(guest, { hostId: record.hostId, policy: policy(record.hostId, record.partition),
       ownerNavigation: (url, kind) => ownerIntent.navigation(url, kind),
       ownServiceRedirect: url => {
         const held = data.get(record.guestId)?.service?.target, target = parseBrowserServiceUrl(url, networkHost(record.hostId)?.connectionPort);
         return !!held && !!target && target.slug === held.slug;
       },
-      takeOver: url => {
+      takeOver: (url, kind) => {
+        // 站点锁定: an off-site top-level navigation never loads here. With the owner's click / typing behind it the
+        // address opens in a new tab of the ordinary browser (popupTab); without one it waits in this tab's notice.
+        const lock = siteLocks.get(record.guestId);
+        if (lock && siteLockNavigation(lock, url, false) !== "allow") {
+          // The registry's current record (this closure's `record` is the one at attach: an old pageGeneration the
+          // renderer would drop as stale).
+          const now = registry.get(record.guestId);
+          if (!now) return true;
+          if (siteLockNavigation(lock, url, ownerIntent.navigation(url, kind)) === "outside") popupTab(now, guest, { hostId: now.hostId, url, ownerNavigation: true });
+          else ownerNotice(now, { kind: "popup", url }, previous => previous.kind === "popup" && previous.url === url);
+          return true;
+        }
         // A raw loopback address in a service tab (a link or redirect of its page) never loads the desktop's own loopback:
         // the service's own port (its record, asked once) goes back through the service in this tab; any other is refused.
         const service = data.get(record.guestId)?.service, current = registry.get(record.guestId);
@@ -2455,10 +3020,13 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       tab.title = guest.getTitle().slice(0, 200);
       publish(current);
     };
-    const documentStarted = (_event: unknown, url: string, inPlace: boolean, mainFrame: boolean) => {
+    const documentStarted = (event: { url?: string; isSameDocument?: boolean; isMainFrame?: boolean }, legacyUrl: string, legacyInPlace: boolean, legacyMainFrame: boolean) => {
       queuedLoginInput = undefined;
       ++loginDocumentEpoch; // A same-URL child-frame navigation also invalidates an in-flight probe.
-      if (!mainFrame) return;
+      if (!(event.isMainFrame ?? legacyMainFrame)) return;
+      mainNavigationStarts.set(tab, (mainNavigationStarts.get(tab) ?? 0) + 1);
+      const url = event.url ?? legacyUrl;
+      const inPlace = event.isSameDocument ?? legacyInPlace;
       tab.historyVisit = undefined;
       const historyIntent = tab.historyIntent;
       tab.historyIntent = undefined;
@@ -2468,6 +3036,13 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       if (!inPlace) { tab.blockedNavigation = null; clearNotices(tab, ["certificate"]); }
       tab.documentEpoch = (tab.documentEpoch ?? 0) + 1;
       tab.loginOrigin = undefined;
+      if (nativeParked.has(record.guestId) || nativeReturning.has(record.guestId)) {
+        for (const confirm of sendConfirms.values()) {
+          if (confirm.guestId !== record.guestId) continue;
+          confirm.answer?.("cancelled");
+          endSendConfirm(confirm, "expired");
+        }
+      }
       const current = registry.get(record.guestId); if (current) publish(current);
       // Before the new document paints: an own page starts in the app's scheme, a site leaving one drops it.
       if (!inPlace && typeof url === "string") { ownPage = !!parseBrowserServiceUrl(url, networkHost(record.hostId)?.connectionPort); rescheme(); }
@@ -2547,6 +3122,10 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     const presenterLoaded = () => presenterProbe(Date.now());
     const presenterNavigated = () => { if (tab.presentable) { tab.presentable = false; } };
     guest.on("did-stop-loading", presenterLoaded); guest.on("did-navigate", presenterNavigated);
+    // 后台页面保留's place memo (viewMemo.ts): each owner document keeps its last laid-out scroll position (fixed script,
+    // isolated world), so a page read while hidden in its 1×1 box still answers where the owner left it.
+    const viewTrack = () => { if (record.pool === "agent" && !tab.service) return; void Promise.resolve().then(() => guest.executeJavaScriptInIsolatedWorld(VIEW_WORLD, [{ code: VIEW_TRACK_SCRIPT }], false)).catch(() => {}); };
+    guest.on("dom-ready", viewTrack);
     guest.on("did-start-navigation", documentStarted); guest.on("did-navigate", navigated); guest.on("did-navigate-in-page", inPage);
     guest.on("page-favicon-updated", favicon);
     guest.on("page-title-updated", title); guest.on("did-start-loading", loading); guest.on("did-stop-loading", loading);
@@ -2561,7 +3140,11 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     };
     guest.on("media-started-playing", mediaStarted); guest.on("media-paused", mediaPaused); guest.on("audio-state-changed", audioState);
     // The audience / background window's page goes full screen in its own window only; the app window is never touched.
-    guest.on("enter-html-full-screen", () => { if (carriers.get(record.guestId)?.guest === guest) return; const shown = windowOf(record.guestId); if (shown && !shown.isDestroyed() && shown.isFullScreen()) shown.setFullScreen(false); });
+    guest.on("enter-html-full-screen", () => {
+      if (carriers.get(record.guestId)?.guest === guest || nativeAudiences.has(record.guestId)) return;
+      const shown = windowOf(record.guestId);
+      if (shown && !shown.isDestroyed() && shown.isFullScreen()) shown.setFullScreen(false);
+    });
     // A hand-over guest is already at its URL; a fresh one syncs on its first navigation (changed).
     syncZoom();
     let wired = true;
@@ -2572,7 +3155,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       guest.removeListener("zoom-changed", zoomWheel); guest.removeListener("context-menu", contextMenu);
       guest.removeListener("did-start-navigation", documentStarted); guest.removeListener("did-navigate", navigated); guest.removeListener("did-navigate-in-page", inPage);
       guest.removeListener("page-favicon-updated", favicon);
-      guest.removeListener("did-stop-loading", presenterLoaded); guest.removeListener("did-navigate", presenterNavigated);
+      guest.removeListener("did-stop-loading", presenterLoaded); guest.removeListener("did-navigate", presenterNavigated); guest.removeListener("dom-ready", viewTrack);
       if (presenterProbeTimer) clearTimeout(presenterProbeTimer);
       guest.removeListener("page-title-updated", title); guest.removeListener("did-start-loading", loading); guest.removeListener("did-stop-loading", loading);
       guest.removeListener("media-started-playing", mediaStarted); guest.removeListener("media-paused", mediaPaused); guest.removeListener("audio-state-changed", audioState);
@@ -2581,11 +3164,17 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     guestDisposers.set(guest, tab.dispose);
     syncThrottling(record.guestId);
   }
-  async function execute(request: Exclude<BrowserRequest, { op: "setEnabled" | "resetOrigins" | "externalPages" | "systemProxy" | "sitePermissions" | "cursorColor" | "carrierFrameRate" | "whatsAppModule" }>, hostId: string, fence?: HostFence<DaemonService>): Promise<unknown> {
+  async function execute(request: Exclude<BrowserRequest, { op: "setEnabled" | "resetOrigins" | "externalPages" | "systemProxy" | "sitePermissions" | "cursorColor" | "carrierFrameRate" | "nativeTabs" | "whatsAppModule" }>, hostId: string, fence?: HostFence<DaemonService>): Promise<unknown> {
     if (!moduleEnabled || disposed) throw new BrowserRelayError("browser_disabled");
     const admittedLifecycle = lifecycle;
     const checkLifecycle = () => { if (!moduleEnabled || disposed || admittedLifecycle !== lifecycle) throw new BrowserRelayError("browser_disabled"); };
     syncHosts();
+    if ("tabKey" in request) {
+      const record = registry.getByTab(hostId, request.tabKey);
+      const pending = request.op === "open" && request.identity?.pendingOpen && pendingOpens.get(openKey(hostId, request.identity.pendingOpen));
+      if (record?.engine === "native" && !nativeCards.has(record.guestId) && (!pending || pending.record !== record))
+        throw new BrowserRelayError("target_closed");
+    }
     if (request.op === "whatsAppWatch") return whatsApp.view(hostId);
     if (request.op === "setWhatsAppWatch" || request.op === "unbindWhatsAppWatch") {
       if (!fence) throw new BrowserRelayError("stale_connection");
@@ -2620,7 +3209,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       registry.ensure(hostId, tabKey, "owner", id);
       return { tabKey };
     }
-    if (request.op === "list") return registry.list(hostId).filter(record => !audienceRecords.has(record.guestId)).map(record => view(record));
+    if (request.op === "list") return registry.list(hostId).filter(record => !audienceRecords.has(record.guestId)).filter(record => record.engine === "webview" || nativeCards.has(record.guestId)).map(record => view(record));
     if (request.op === "turnShots" || request.op === "turnShot" || request.op === "toolItem" || request.op === "agents" || request.op === "settings" || request.op === "clearIdempotency" || request.op === "profileTools") {
       const client = fence?.daemon.activeClient(); if (!client || !fence) throw new BrowserRelayError("browser_unavailable");
       const api = createBrowserOwnerApi({ client, check() { checkLifecycle(); fence.check(); }, decodeImage: bytes => nativeImage.createFromBuffer(bytes) });
@@ -2769,7 +3358,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       return;
     }
     if (request.op === "rememberView" || request.op === "restoreView" || request.op === "viewMemory") {
-      // Service view cache (viewMemo.ts): owner UI only, service pages only; fixed scripts in an isolated world.
+      // Web page view cache (viewMemo.ts; 后台页面保留, owner 2026-12-06): owner UI only, owner tabs only (service pages,
+      // 网站专页, 普通浏览器标签 — never an agent's); fixed scripts in an isolated world; a place is put back only for the same
+      // tab (same host, identity and partition) at the same address.
       const record = registry.getByTab(hostId, request.tabKey);
       const guest = record && registry.getWebContents(record.guestId), tab = record && data.get(record.guestId);
       if (!record || !guest || guest.isDestroyed() || !tab) throw new BrowserRelayError("target_closed");
@@ -2777,9 +3368,9 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
         const pid = guest.getOSProcessId?.() || null;
         const metric = pid ? app.getAppMetrics().find(m => m.pid === pid) : undefined;
         const privateKB = metric?.memory.privateBytes ?? metric?.memory.workingSetSize;
-        return { pid, privateMB: typeof privateKB === "number" ? Math.round(privateKB / 1024) : null, pressure: memoryPressure() } satisfies BrowserViewMemory;
+        return { pid, privateMB: typeof privateKB === "number" ? Math.round(privateKB / 1024) : null, pressure: memoryPressureNow() } satisfies BrowserViewMemory;
       }
-      if (!tab.service) return;
+      if (!tab.service && record.pool === "agent") return;
       if (request.op === "rememberView") {
         const at = readScroll(await guest.executeJavaScriptInIsolatedWorld(VIEW_WORLD, [{ code: VIEW_READ_SCRIPT }], false).catch(() => null));
         if (at) viewMemos.set(hostId, request.tabKey, { display: tab.url, ...at });
@@ -2812,6 +3403,11 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       }
       for (const [key, value] of reservations) if (value.guestId === record.guestId) reservations.delete(key);
       const pending = [...pendingOpens.values()].find(value => value.record.guestId === record.guestId && !value.confirmed);
+      // Main keeps an admitted held page across card remounts. Pending opens still cancel.
+      // The native card's generation-scoped park request handles visibility.
+      if (!pending && request.op === "close" && request.unmount && (nativeAudiences.has(record.guestId)
+        || nativeParked.has(record.guestId) || nativeReturning.has(record.guestId)
+        || nativeHeld.has(record.guestId) && leases.forGuest(record.guestId))) return;
       // An agent's open still waiting for its card: the owner closing that tab is target_closed; the card merely
       // unmounting first (the shell let it go before it mounted) is the desktop dropping the request before it ran,
       // which the agent may simply send again (stale_request), not a tab that was closed.
@@ -2831,6 +3427,13 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     if (request.op === "open") {
       if (!moduleEnabled) throw new BrowserRelayError("browser_disabled");
       if (!fence) throw new BrowserRelayError("stale_connection");
+      if (request.identity?.recoverGuestId) {
+        const existing = registry.getByTab(hostId, request.tabKey);
+        if (!existing || existing.guestId !== request.identity.recoverGuestId || existing.pool !== "owner"
+          || !nativeCards.has(existing.guestId) || !registry.getWebContents(existing.guestId))
+          throw new BrowserRelayError("target_closed");
+        return nativeMount(existing);
+      }
       if (request.receipt) {
         const key = browserAttachId(request.receipt.src), reservation = key && reservations.get(key);
         const pending = unbound.get(request.receipt.webContentsId);
@@ -2899,7 +3502,11 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       const popupKey = JSON.stringify([hostId, request.tabKey]), popup = popupTargets.get(popupKey);
       if (popup) popupTargets.delete(popupKey);
       const fromPopup = popup && popup.expires >= Date.now() && popup.pool === (agentOrigin ? "agent" : "owner") && !agentOpen ? popup : undefined;
-      const url = agentOpen && agentOpen.command.operation.kind === "tabs.open" ? agentOpen.command.operation.url : fromPopup ? fromPopup.url : request.url;
+      // 站点锁定: the locked opener's popup decides (main's own record), else the renderer's request; owner tabs only.
+      const siteLock = (known ? siteLocks.get(known.guestId) : undefined) ?? fromPopup?.siteLock ?? request.identity?.siteLock;
+      if (siteLock && (agentOrigin || agentOpen)) throw new BrowserRelayError("permission_denied");
+      const openUrl = agentOpen && agentOpen.command.operation.kind === "tabs.open" ? agentOpen.command.operation.url : fromPopup ? fromPopup.url : request.url;
+      const url = siteLock ? siteLockStart(siteLock, openUrl) : openUrl;
       // An agent chose this URL (agent pool / agent-open / a claim's local page): agent actor.
       const actor: BrowserActor = agentOrigin || !!agentOpen || fromPopup?.byAgent || claimTabs.has(JSON.stringify([hostId, request.tabKey])) ? "agent" : "owner";
       // An owner LAN / tailnet URL is admitted (and its proxy started) by the mount's own navigation.
@@ -2909,7 +3516,25 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       if (!egress.isEnabled() && !lanUrl) checkTarget(hostId, url, partition, actor, allowDesktopLoopback, request.tabKey);
       fence.check();
       checkLifecycle();
-      const record = registry.ensure(hostId, request.tabKey, agentOrigin ? "agent" : "owner", identityId, agentOrigin ? agentKey : undefined);
+      // Route C phase 2: a NEW ordinary owner tab, opened by the owner, takes the native engine while the setting is on.
+      // Agent-held / agent-opened tabs, services, popups, LAN / desktop loopback pages, site locks, claims and WhatsApp keep
+      // the webview path in this phase; an existing tab keeps its engine until it is closed.
+      const native = known ? known.engine === "native"
+        : nativeViewsOn() && !agentOrigin && !agentOpen && !request.identity?.pendingOpen && !request.identity?.agentOpened && !request.identity?.carrier
+          && actor === "owner" && !siteLock && !fromPopup && !lanUrl && !allowDesktopLoopback && !recovery
+          && (nativeFeature("services") || !parseBrowserServiceUrl(url, networkHost(hostId)?.connectionPort))
+          && (nativeFeature("whatsApp") || !isWhatsAppWeb(url)) && !claimTabs.has(JSON.stringify([hostId, request.tabKey]));
+      if (native && known && registry.getWebContents(known.guestId)) {
+        if (!agentOpen && request.identity?.carrier !== "background" && nativeParked.delete(known.guestId)) {
+          const tab = data.get(known.guestId);
+          if (tab) tab.presentReturn = false;
+          syncThrottling(known.guestId);
+          publish(known);
+        }
+        return nativeMount(known);
+      }
+      const record = registry.ensure(hostId, request.tabKey, agentOrigin ? "agent" : "owner", identityId, agentOrigin ? agentKey : undefined, native ? "native" : undefined);
+      if (siteLock) siteLocks.set(record.guestId, siteLock);
       // The background carrier: agent-pool tabs; an agent's own open into an owner identity it may use (owner
       // 2026-12-02); and an owner tab main already carries for an agent. Any other owner tab is refused the carrier.
       const background = request.identity?.carrier === "background";
@@ -2938,10 +3563,56 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       try {
         await ensureSession(record); fence.check(); checkLifecycle(); if (!lanUrl || handover) checkTarget(hostId, target, record.partition, targetActor, allowDesktopLoopback, request.tabKey);
       } catch (error) { if (handover) cancelHandover(record.guestId, handover); else registry.close(record.guestId); throw error; }
-      if (!registry.get(record.guestId)) throw new BrowserRelayError("browser_disabled");
+      // Closed while it was being opened (the tab, its host or the module went): the renderer reopens a closed tab once.
+      if (!registry.get(record.guestId)) throw new BrowserRelayError(moduleEnabled && !disposed ? "target_closed" : "browser_disabled");
       const serviceTarget = parseBrowserServiceUrl(url, networkHost(hostId)?.connectionPort);
       const initialTab = (): TabData => ({ url: serviceTarget ? displayService(serviceTarget) : browserDisplayUrl(url), title: "", navigation: 0, authRetries: 0,
         ...(recovery ? { error: "browser_identity_recovered" } : {}) });
+      if (record.engine === "native") {
+        // Main's own view, created hidden in the main window; the card presents it (BROWSER_NATIVE_CHANNEL) where it is drawn.
+        if (registry.getWebContents(record.guestId)) return nativeMount(record);
+        if (nativeOpens.has(record.guestId)) throw new BrowserRelayError("busy");
+        const mainEmbedder = embedderOf(owner);
+        if (!mainEmbedder || !nativeWindowAdmitted(window)) { registry.close(record.guestId); throw new BrowserRelayError("stale_request"); }
+        nativeOpens.add(record.guestId);
+        let surface: ReturnType<typeof createNativeBrowserTab> | undefined;
+        try {
+          surface = createNativeBrowserTab(record, session.fromPartition(record.partition), window, guardGuest);
+          registry.attach(record.guestId, surface.guest, { placement: presentedPlacement(record.guestId, surface.placement) });
+          nativeOwners.set(record.guestId, mainEmbedder);
+          nativeCards.add(record.guestId);
+          presentations.add(record.guestId, surface.placement.surface, window);
+          // Until a card reports its geometry, the hidden page has a real viewport of its own.
+          if (nativeHeldOn()) surface.placement.surface.setBounds({ x: 0, y: 0, ...DEFAULT_BROWSER_CONTROL_SETTINGS.viewport });
+          if (ownerOpen) {
+            nativeHeld.add(record.guestId);
+            if (nativeBackgroundAllowed(record.guestId)) nativeParked.add(record.guestId);
+            else nativeReturning.add(record.guestId);
+          }
+          data.set(record.guestId, initialTab());
+          wireGuest(record, surface.guest);
+        } catch {
+          registry.close(record.guestId);
+          if (surface && !surface.guest.isDestroyed()) { try { surface.placement.remove(); } finally { surface.guest.close({ waitForBeforeUnload: false }); } }
+          throw new BrowserRelayError("invalid_request");
+        } finally { nativeOpens.delete(record.guestId); }
+        publish(registry.get(record.guestId)!);
+        if (agentOpen) {
+          agentOpen.context.stage?.("navigation");
+          const guest = surface.guest;
+          const committed = () => agentOpen.committed?.();
+          guest.once("did-navigate", committed);
+          agentOpen.cleanupCommit = () => { if (!guest.isDestroyed()) guest.removeListener("did-navigate", committed); };
+        }
+        void navigate(registry.get(record.guestId)!, url, false, actor, undefined, false).then(() => {
+          if (agentOpen) agentOpen.ready();
+        }).catch(error => {
+          const code = relayError(error);
+          if (code === "private_address_blocked" || code === "remote_loopback") navigationRefused(record, url, code); else fail(record, browserServiceError(error));
+          if (agentOpen) agentOpen.reject(new BrowserRelayError(code, undefined, undefined, relayErrorDetail(error)));
+        });
+        return nativeMount(record);
+      }
       if (background) {
         // Main's own offscreen carrier: no webview, reservation or renderer receipt. Same partition,
         // session hooks and per-guest hardening as a webview of this pool (registry attribution).
@@ -2979,11 +3650,17 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     const record = registry.getByTab(hostId, request.tabKey), guest = record && registry.getWebContents(record.guestId);
     if (!record || !guest || guest.isDestroyed()) throw new BrowserRelayError("target_closed");
     if (request.op === "navigate") {
+      // 站点锁定: an off-site address the owner asked for opens in the ordinary browser; this tab stays.
+      const lock = siteLocks.get(record.guestId);
+      if (lock && siteLockNavigation(lock, request.url, true) === "outside") { popupTab(record, guest, { hostId, url: request.url, ownerNavigation: true }); return; }
       const allow = !!request.desktopLoopback && desktopLoopbackChallenges.consume(hostId, request.tabKey, request.url, request.desktopLoopback);
       return navigate(record, request.url, false, "owner", undefined, allow, "navigation", true, undefined, "typed");
     }
     if (request.op === "toBackground") return moveToBackground(record);
-    if (request.op === "presenterStart") return startPresenter(record);
+    if (request.op === "presenterStart") {
+      if (record.engine === "native" && !nativeFeature("presenter")) throw new BrowserRelayError("unsupported_operation");
+      return startPresenter(record);
+    }
     if (request.op === "presenterEnd") { if (presenting.has(record.guestId) || pageShows.has(record.guestId)) presenterHost?.end(); return; }
     if (request.op === "presenterFocus") { if (presenting.has(record.guestId) || pageShows.has(record.guestId)) presenterHost?.focus(); return; }
     if (request.op === "reload") {
@@ -3037,6 +3714,20 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
       const store = cursorPreferencesStore();
       if (color !== undefined) { store.set(color); for (const record of registry.list()) publish(record); }
       return store.get();
+    }, nativeTabs(enabled, held, features) {
+      const preferences = enabled !== undefined || held !== undefined || features !== undefined
+        ? nativeTabsStore().set(enabled, held, features) : nativeTabsStore().get();
+      if (enabled !== undefined || held !== undefined || features?.services !== undefined) {
+        for (const guestId of nativeParked) if (!nativeBackgroundAllowed(guestId)) returnParkedNativeTab(guestId);
+      }
+      if (enabled !== undefined || features !== undefined) {
+        if (!nativeFeature("thumbnails")) thumbnailDemand.clear();
+        for (const record of registry.list()) if (nativeCards.has(record.guestId)) {
+          if (enabled !== undefined || features?.whatsApp !== undefined) syncThrottling(record.guestId);
+          publish(record);
+        }
+      }
+      return { ...preferences, supported: nativeBrowserViewsSupported() };
     }, carrierFrameRate(frameRate) {
       const store = carrierPreferencesStore();
       if (frameRate !== undefined) { store.set(frameRate); for (const carrier of carriers.values()) carrier.setFrameRate(frameRate); }
@@ -3075,6 +3766,12 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     },
   });
   ipcMain.handle(BROWSER_CHANNEL, (event, request: unknown, binding: HostBinding | null) => handle(event, request, binding));
+  // Route C phase 2: the same sender rule as the browser channel (the main window's own app frame).
+  ipcMain.handle(BROWSER_NATIVE_CHANNEL, (event, request: unknown) => {
+    if (disposed || owner.isDestroyed() || event.sender !== owner || event.senderFrame !== owner.mainFrame || !isAppSender(event)) throw new BrowserRelayError("permission_denied");
+    if (!moduleEnabled) return null;
+    return nativeRequest(request);
+  });
   // 浏览器身份 (identities, history, search prefs, passwords): same sender rule as the browser channel.
   const identityHandle = createBrowserIdentityChannel({
     isAppSender: (event: IpcMainInvokeEvent) => !disposed && !owner.isDestroyed() && event.sender === owner && event.senderFrame === owner.mainFrame && isAppSender(event),
@@ -3134,7 +3831,7 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   }
   const timer = setInterval(() => {
     syncHosts();
-    if (moduleEnabled && !disposed) whatsApp.tick(Date.now());
+    if (moduleEnabled && !disposed) { whatsApp.tick(Date.now()); refreshNativeThumbnail(); }
     for (const [key, value] of reservations) if (value.expires < Date.now()) reservations.delete(key);
     for (const [id, value] of unbound) if (value.expires < Date.now()) { unbound.delete(id); if (!value.guest.isDestroyed()) value.guest.close({ waitForBeforeUnload: false }); }
   }, 250);
@@ -3150,11 +3847,55 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     const contents = target.webContents;
     // The main window is added at install, as it is created (its own teardown is dispose()).
     if (disposed || !contents || embedders.has(contents.id) || (contents !== owner && contents.isDestroyed())) return false;
+    const retireNative = () => {
+      for (const [guestId, embedder] of nativeOwners) if (embedder === entry) registry.close(guestId);
+    };
+    const leaveDesk = () => {
+      const held = contents !== owner ? registry.list().filter(record => nativeHeld.has(record.guestId) && presentations.windowOf(record.guestId) === target) : [];
+      presentations.windowClosed(target);
+      if (nativeFeature("deskMoves") && nativeWindowAdmitted(window))
+        for (const record of held) presentations.parkIn(record.guestId, window);
+    };
+    const crashed = () => {
+      entry.revision++; crashedEmbedders.add(contents); holdWindowGone(target);
+      presentations.clearOcclusions();
+      retireNative();
+    };
+    const navigated = (_event: unknown, _url: string, inPlace: boolean, mainFrame: boolean) => {
+      if (mainFrame && !inPlace) {
+        entry.revision++; crashedEmbedders.delete(contents); holdWindowGone(target); nativeShortcuts.delete(contents.id);
+        presentations.clearOcclusions();
+        retireNative();
+      }
+    };
+    // Native views in this window (route C): shown only while the window is; they leave it when it closes.
+    const windowChanged = () => presentations.windowChanged(target);
+    const windowEvents = ["show", "hide", "minimize", "restore", "resize", "maximize", "unmaximize"] as const;
+    for (const name of windowEvents) target.on(name as "show", windowChanged);
+    const windowClosed = () => { leaveDesk(); holdWindowGone(target); nativeShortcuts.delete(contents.id); };
+    target.on("closed", windowClosed);
+    // The owner's presses and keys in the app document (main sees them before the page's next press).
+    const appMouse = (_event: unknown, input: { type?: string }) => { if (input?.type === "mouseDown" || input?.type === "mouseUp") holds.appInput(target); };
+    const appKey = (_event: unknown, input: { type?: string }) => { if (input?.type === "keyDown" || input?.type === "rawKeyDown") holds.appInput(target); };
+    contents.on("before-mouse-event", appMouse as never);
+    contents.on("before-input-event", appKey as never);
+    // Another display or scale: the view's edges are placed on that display's physical pixels again.
+    const rescaled = () => presentations.windowRescaled(target);
+    target.on("moved", rescaled);
+    const zoomed = () => windowChanged();
+    contents.on("zoom-changed", zoomed);
     const removeHooks = [...embedderHooks(contents), appGestures.listen(contents, target)];
+    contents.on("render-process-gone", crashed);
+    contents.on("did-start-navigation", navigated);
+    removeHooks.push(() => contents.removeListener("render-process-gone", crashed), () => contents.removeListener("did-start-navigation", navigated),
+      ...windowEvents.map(name => () => { target.removeListener(name as "show", windowChanged); }), () => target.removeListener("closed", windowClosed), () => contents.removeListener("zoom-changed", zoomed),
+      () => contents.removeListener("before-mouse-event", appMouse as never), () => contents.removeListener("before-input-event", appKey as never), () => target.removeListener("moved", rescaled),
+      () => { if (contents !== owner) leaveDesk(); });
     target.on("focus", ownerActivity);
-    const entry: Embedder = { window: target, contents, remove: () => {
+    const entry: Embedder = { window: target, contents, revision: 0, remove: () => {
       if (embedders.get(contents.id) !== entry) return;
       embedders.delete(contents.id);
+      retireNative();
       for (const remove of [...removeHooks, () => target.removeListener("focus", ownerActivity), () => contents.removeListener("destroyed", entry.remove), () => target.removeListener("closed", entry.remove)]) {
         try { remove(); } catch { /* Already destroyed: continue the authority-reducing cleanup. */ }
       }
@@ -3207,7 +3948,10 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     }
   };
   currentAppZoom = appZoomChanged;
-  owner.on("did-start-navigation", (_event, _url, _inPlace, mainFrame) => { if (mainFrame) { moduleEnabled = false; reset(); } });
+  // A reload of the app document ends the module's run (the renderer enables it again when it starts). An in-page
+  // navigation of the same document (a #anchor link, a hash change) is not one: nothing re-enables after it, so main
+  // would refuse every tab as 浏览器模块已关闭 while the module stays on (owner 2026-12-12).
+  owner.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { moduleEnabled = false; reset(); } });
   owner.on("render-process-gone", () => { moduleEnabled = false; reset(); });
   const dispose = () => {
     if (disposed) return;
@@ -3230,7 +3974,11 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
     // Admission is already revoked. Teardown of one native listener must not stop
     // other listener/session cleanup (including an already-destroyed embedder).
     // Every embedder's hooks go; the early guards of other windows stay and refuse every attach from now on.
+    // Held presses and open hold-waits end with the module (r49 P3 4): no timer outlives it.
+    holds.dispose();
+    for (const target of [...holdWaits.keys()]) answerHoldWait(target, null);
     for (const remove of [stopLoginWarningNotifications, () => app.removeListener("web-contents-created", guardCreatedGuest),
+      () => screen.removeListener("display-metrics-changed", displaysChanged),
       ...[...embedders.values()].map(entry => entry.remove),
       () => app.removeListener("login", proxyLogin), () => app.removeListener("before-quit", dispose)]) {
       try { remove(); } catch { /* Continue the remaining authority-reducing cleanup. */ }
@@ -3241,4 +3989,5 @@ export function installBrowser(window: BrowserWindow, getHosts: () => HostManage
   currentAddWindow = addEmbedder;
   syncCurrentHosts = syncHosts;
   owner.on("destroyed", dispose); app.on("before-quit", dispose);
+  return { openNativeTab, closeNativeTab(guestId: string) { if (registry.get(guestId)?.engine === "native") registry.close(guestId); } };
 }

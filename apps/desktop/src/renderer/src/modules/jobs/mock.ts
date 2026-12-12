@@ -340,7 +340,10 @@ function mockExternal(name: string, mode: string, windowsHost: boolean, selected
 }
 
 function mockIndex(name: string, selected: string | null): Record<string, unknown> {
-  if (!CINDEX || name === "job-service") return {};
+  // `?cindexNoClaude` (EVA 2026-12-09): the checked signed index (private-r269 seq 3) lists DSH and Kimi only.
+  if (name === "claude-runtime" && QUERY.has("cindexNoClaude"))
+    return { index: { source: "componentIndex", channel: "private-r269", sequence: 3, publishedAt: "2026-12-03T11:34:59Z", fetchedAt: isoAgo(2 * 86400), stale: false, staleReason: null, recommended: null, selectedYanked: false, releases: [] } };
+  if (!CINDEX || name === "job-service" || !INDEX_VERSIONS[name]) return {};
   const cur = selected ?? INDEX_VERSIONS[name]![0]!;
   const prev = INDEX_VERSIONS[name]![1]!;
   const next = name === "dsh-runtime" ? "dsh-r3" : name === "kimi-runtime" ? "kimi-r3" : "claude-r12";

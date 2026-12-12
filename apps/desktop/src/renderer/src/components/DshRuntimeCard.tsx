@@ -23,14 +23,6 @@ const TEXT: Record<AcpRuntime, { notRecommended: MessageKey; usage: MessageKey; 
   antigravity: { notRecommended: "antigravity.notRecommended", usage: "runtimes.antigravityUsage", profile: "runtimes.antigravityProfile" },
 };
 
-/** Every ACP runtime the host can start, in lib/acpRuntimes order. */
-export function AcpRuntimeSettings() {
-  const hostId = useTargetHostId();
-  const features = useTargetFeatures();
-  const names = useHostComponents(hostId).list?.components.map((c) => c.name);
-  return <>{(Object.keys(ACP_RUNTIME_INFO) as AcpRuntime[]).filter((r) => acpRuntimeShown(r, features, names)).map((r) => <AcpRuntimeCard key={r} runtime={r} hostId={hostId} />)}</>;
-}
-
 export function DshRuntimeSettings() {
   const hostId = useTargetHostId();
   const features = useTargetFeatures();

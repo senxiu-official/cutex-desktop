@@ -9,6 +9,7 @@
 import { useState, type ReactNode } from "react";
 import { AtSign, BookOpen, Brain, ChevronRight, Download, Flag, FolderKanban, ImagePlus, ListChecks, Plug, Plus, Sparkles, Wand2 } from "lucide-react";
 import type { ListMcpServerStatusResponse, McpServerStatus, SkillMetadata } from "@cutex-desktop/protocol/codex/v2";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
 import { mcpState, mcpSummary, skillsSummary, sortSkills, type McpTone } from "../lib/composerTools";
 import { Popover } from "./Menu";
@@ -80,6 +81,11 @@ export interface ComposerToolsProps {
   /** Why @file is unavailable (default: the cutex has no workspace browsing), e.g. "available once created". */
   filesDisabledReason?: string;
   onPickImages(): void;
+  /**
+   * 上传文件 (shared file transfer 1C: PDFs, archives… to the agent's host). Omitted: no row (a new-chat draft without a
+   * session yet). `disabledReason`: the host cannot take plain files, said in the row.
+   */
+  uploadFiles?: { disabledReason: string | null; onClick(): void };
   onMention(): void;
   /** All skills (enabled and disabled) from `skills/list`; null while loading / not loaded. */
   skills: SkillMetadata[] | null;
@@ -112,7 +118,7 @@ export interface ComposerToolsProps {
   onManage(tab: "skills" | "mcp"): void;
 }
 
-export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisabledReason, onPickImages, onMention, skills, skillsError, onLoadSkills, onInsertSkill, skillRefDisabledReason, skillsManaged, onImportSkills, plan, goal, memory, onManage }: ComposerToolsProps) {
+export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisabledReason, onPickImages, uploadFiles, onMention, skills, skillsError, onLoadSkills, onInsertSkill, skillRefDisabledReason, skillsManaged, onImportSkills, plan, goal, memory, onManage }: ComposerToolsProps) {
   const { t } = useI18n();
   const [fly, setFly] = useState<FlyoutId | null>(null);
   const [mcp, setMcp] = useState<McpServerStatus[] | null>(null);
@@ -179,6 +185,18 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
               onPickImages();
             }}
           />
+          {uploadFiles && (
+            <Row
+              icon={<Icon name="attach" size="sm" />}
+              label={t("composer.uploadFile")}
+              hint={uploadFiles.disabledReason ?? t("composer.uploadFileHint")}
+              disabled={!!uploadFiles.disabledReason}
+              onClick={() => {
+                close();
+                uploadFiles.onClick();
+              }}
+            />
+          )}
           <Row
             icon={<AtSign size={14} />}
             label={t("composer.attachFile")}

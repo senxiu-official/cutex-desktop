@@ -65,3 +65,14 @@ it("never keeps Claude diagnostics (r295: facts of a live connection, not across
   const kept = await cachedSidebar("remote", owner("REMOTE"));
   expect(kept?.active[0]!.runtime).toEqual({ status: "online", runtimeGeneration: 1 });
 });
+
+it("keeps no message text: an agent's last reply and tool line keep their times only (load speed #3)", async () => {
+  const said = { ...row("a"), activity: { lastOutput: { displayText: "the secret reply", updatedAt: "2026-12-09T10:00:00Z" }, lastToolCall: { displayText: "$ cat notes.txt", updatedAt: "2026-12-09T09:00:00Z" }, other: 1 } } as unknown as SidebarSnapshot["active"][number];
+  await cachedSidebar("remote", owner("REMOTE"));
+  saveSidebar("remote", { ...list([]), active: [said] });
+  await flush();
+  const kept = await cachedSidebar("remote", owner("REMOTE"));
+  expect(JSON.stringify(kept)).not.toContain("secret reply");
+  expect(JSON.stringify(kept)).not.toContain("notes.txt");
+  expect(kept?.active[0]?.activity).toEqual({ lastOutput: { updatedAt: "2026-12-09T10:00:00Z" }, lastToolCall: { updatedAt: "2026-12-09T09:00:00Z" }, other: 1 });
+});

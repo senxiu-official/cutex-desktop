@@ -89,6 +89,9 @@ beforeEach(async () => {
     ownerWindow: () => null,
     openInApp,
     openEvent: vi.fn(),
+    alertDisplay: () => ({ mode: "follow" }),
+    setAlertDisplay: vi.fn(),
+    openNotifySettings: vi.fn(),
   });
   alerts.start();
   alerts.onDaemonState("local", connected("HOST-A"));

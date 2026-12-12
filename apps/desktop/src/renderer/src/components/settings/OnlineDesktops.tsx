@@ -14,8 +14,9 @@ import { apiFor } from "../../bridge";
 import { useI18n, type MessageKey } from "../../i18n";
 import { confirmDialog } from "../../lib/contextMenu";
 import { useHostAccess } from "../../lib/hostAccess";
-import { ONLINE_DESKTOPS_ANCHOR, useOnlineClients, type OnlineClientRowView } from "../../lib/remoteClose";
+import { ONLINE_DESKTOPS_ANCHOR, useOnlineClients, type CloseOutcome, type OnlineClientRowView } from "../../lib/remoteClose";
 import { showShelfToast } from "../../lib/shelves";
+import { messageWithCode } from "../../lib/unknownCode";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
 import { formatAbsolute, formatWhen, useClock } from "../../lib/time";
@@ -28,8 +29,15 @@ type T = ReturnType<typeof useI18n>["t"];
 function remoteCloseRefusalText(t: T, refusal: RemoteCloseRefusal): string {
   if (["remote_close_timeout", "remote_close_cancelled", "remote_close_disconnected"].includes(refusal.code)) return t(`remoteClose.refusal.${refusal.code}` as MessageKey);
   if (isKnownRemoteCloseRefusal(refusal.code)) return t(`remoteClose.refusal.${refusal.code}` as MessageKey);
-  return t("remoteClose.refusal.other", { message: refusal.message || refusal.code });
+  return t("remoteClose.refusal.other", { message: messageWithCode(t, refusal.message, refusal.code) });
 }
+
+/** A confirmed close says what was seen: the exit started, the exit, or only the row leaving the list. */
+const CLOSE_OUTCOME_KEYS: Record<CloseOutcome, MessageKey> = {
+  started: "remoteClose.closeStarted",
+  exited: "remoteClose.closed",
+  gone: "remoteClose.closeGone",
+};
 
 const STATE_KEYS: Record<Exclude<ClientState, "online">, MessageKey> = {
   closeRequested: "remoteClose.state.closeRequested",
@@ -90,7 +98,7 @@ export function OnlineDesktopsSection() {
     setError(null);
     const r = await view.close(row.instanceId);
     if (context.current === started) setBusy(null);
-    if (r.ok) showShelfToast(t("remoteClose.closed", { device }));
+    if (r.ok) showShelfToast(t(CLOSE_OUTCOME_KEYS[r.value.outcome ?? "started"], { device }));
     else {
       const reason = remoteCloseRefusalText(t, r.error);
       showShelfToast(reason);

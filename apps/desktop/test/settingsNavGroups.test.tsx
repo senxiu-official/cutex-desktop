@@ -15,7 +15,7 @@ const { createModuleHost } = await import("../src/renderer/src/modules/host");
 const { SLOT_SPECS } = await import("../src/renderer/src/modules/slots");
 const { MOCK_NEW_FEATURES } = await import("../src/renderer/src/dev/mockFeatures");
 const { NAV_PAGE_GROUPS, SETTINGS_NAV_UNTITLED, navGroupOf, settingsNavGroups, settingsNavPage, settingsTab, subPageOfAnchor } = await import("../src/renderer/src/lib/settingsNav");
-const { OwnerNotifyLevelsContext, useOwnerNotifyLevels } = await import("../src/renderer/src/lib/ownerNotifyLevels");
+const { OwnerNotifyLevelsContext, useOwnerNotifyLevelsLink } = await import("../src/renderer/src/lib/ownerNotifyLevels");
 const { zhCN } = await import("../src/renderer/src/i18n/zh-CN");
 const { en } = await import("../src/renderer/src/i18n/en");
 
@@ -82,7 +82,7 @@ describe("settings nav groups (owner 2026-11-11)", () => {
   });
 });
 
-describe("one 主人通知 (lib/ownerNotifyLevels)", () => {
+describe("主人通知's levels row (lib/ownerNotifyLevels)", () => {
   const render = async (node: ReactNode) => {
     const box = document.createElement("div");
     const root = createRoot(box);
@@ -90,28 +90,22 @@ describe("one 主人通知 (lib/ownerNotifyLevels)", () => {
     return { box, unmount: () => act(() => root.unmount()) };
   };
   function Card({ show }: { show: boolean }) {
-    const rows = useOwnerNotifyLevels(show);
-    return h("div", { "data-card": "" }, rows);
+    return h("div", { "data-card": "" }, useOwnerNotifyLevelsLink(show));
   }
 
-  it("the card shows the level rows and tells 事件分级 to leave its band out, until it goes", async () => {
-    const shown: boolean[] = [];
-    const slot = { rows: h("span", { "data-rows": "" }, "levels"), onShown: (v: boolean) => void shown.push(v) };
-    const { box, unmount } = await render(h(OwnerNotifyLevelsContext, { value: slot }, h(Card, { show: true })));
-    expect(box.querySelector("[data-card] [data-rows]")).not.toBeNull();
-    expect(shown).toEqual([true]);
+  it("the card shows the notifications module's row while it shows its settings", async () => {
+    const { box, unmount } = await render(h(OwnerNotifyLevelsContext, { value: { link: h("span", { "data-link": "" }, "preset") } }, h(Card, { show: true })));
+    expect(box.querySelector("[data-card] [data-link]")).not.toBeNull();
     unmount();
-    expect(shown).toEqual([true, false]);
   });
 
-  it("no rows (host without levels) or the card not showing them: the band stays", async () => {
-    const shown: boolean[] = [];
-    const none = await render(h(OwnerNotifyLevelsContext, { value: { rows: null, onShown: (v: boolean) => void shown.push(v) } }, h(Card, { show: true })));
-    const off = await render(h(OwnerNotifyLevelsContext, { value: { rows: h("span", {}, "x"), onShown: (v: boolean) => void shown.push(v) } }, h(Card, { show: false })));
-    expect(none.box.textContent).toBe("");
-    expect(off.box.textContent).toBe("");
-    expect(shown).toEqual([]);
+  it("no row (host without levels, no provider) or the card not showing its settings: nothing", async () => {
+    const none = await render(h(OwnerNotifyLevelsContext, { value: { link: null } }, h(Card, { show: true })));
+    const off = await render(h(OwnerNotifyLevelsContext, { value: { link: h("span", {}, "x") } }, h(Card, { show: false })));
+    const bare = await render(h(Card, { show: true }));
+    expect([none.box.textContent, off.box.textContent, bare.box.textContent]).toEqual(["", "", ""]);
     none.unmount();
     off.unmount();
+    bare.unmount();
   });
 });

@@ -1,6 +1,6 @@
 /** Owner-only managed runtime cleanup. IDs are opaque daemon-issued handles. */
 export const RUNTIME_PRUNE_FEATURE = "runtime-prune-v1";
-export type RuntimePruneKind = "native" | "claude" | "dsh" | "kimi";
+export type RuntimePruneKind = "native" | "claude" | "dsh" | "kimi" | "antigravity";
 export interface RuntimePruneVersion {
   id: string;
   kind: RuntimePruneKind;

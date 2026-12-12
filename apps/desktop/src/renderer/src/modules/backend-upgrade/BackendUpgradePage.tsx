@@ -17,6 +17,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { confirmDialog } from "../../lib/contextMenu";
 import { cutexBuildText, settingsAnchorId } from "../../lib/settingsNav";
 import { useTargetApi, useTargetHostId } from "../../lib/targetHost";
+import { SettingsSections } from "../Outlet";
 import { useHostServiceInfo, useUpgradeAction } from "./hooks";
 import { applyRequest, intervalChoices, intervalWords, minutesOf, modeKeys, releaseNative, runActive, runDisplay, unixOf } from "./model";
 import { installedReleaseNotes } from "./releaseNotes";
@@ -537,7 +538,17 @@ function SettingsSection({ hostId, settings }: { hostId: string; settings: Upgra
 
 // ---------- page ----------
 
+/** The page: module cards first (维护升级 stays visible while the daemon restarts), then the update cards. */
 export function BackendUpgradePage() {
+  return (
+    <>
+      <SettingsSections page="backend" />
+      <BackendUpgradeBody />
+    </>
+  );
+}
+
+function BackendUpgradeBody() {
   const { t } = useI18n();
   const hostId = useTargetHostId();
   const api = useTargetApi();

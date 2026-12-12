@@ -31,7 +31,7 @@ import { useUpdateStatus } from "../../lib/update";
 import { MODULE_FILTERS, MODULE_SORTS, matchesModule, moduleFacts, noteInstalled, sortModules, type ModuleFilter, type ModuleListItem, type ModuleSort } from "../moduleTags";
 import { MODULE_PRESETS, currentPreset, groupModules, isKeptOn, moduleDependents, moduleGroup, moduleOrder, moduleParent, modulePlaces, nestChildren, presetChanges, switchPlan, type ModulePreset, type PresetModule } from "../moduleCatalog";
 import type { ModuleGroup } from "../../../../shared/moduleGroups";
-import { moduleMetadata } from "../../../../shared/moduleMetadata";
+import { hostSwitched, moduleMetadata } from "../../../../shared/moduleMetadata";
 import { ON_DEMAND_UPGRADE_PACKS } from "../../../../shared/modulePacks";
 
 const onDemandIds = new Set<string>(ON_DEMAND_UPGRADE_PACKS);
@@ -196,6 +196,8 @@ export function ModulesPage() {
     const others = rowNote ? rowNote.others.map(moduleTitle).join("、") : "";
     const places = modulePlaces(def.contributes as Readonly<Record<string, readonly unknown[] | undefined>> | undefined);
     const on = !!def.required || host.isEnabled(def.id);
+    // Turned on per project on its host (§34): no device switch, no 「你改过」; 设置 opens the per-project switches.
+    const perProject = hostSwitched(def.id);
     return (
       <div key={def.id} id={settingsAnchorId(`module-${def.id}`)} className={`${child ? "pl-6" : ""} ${parentOff ? "opacity-60" : ""}`} data-module-child={item.parent ?? undefined} data-module-nested={child ? "" : undefined}>
       {/* Only the browser module serves agents: off = its relay refuses agent browser calls at once (main/browser/install.ts moduleEnabled). */}
@@ -229,8 +231,8 @@ export function ModulesPage() {
                 </span>
               )}
               {kept && <span data-module-kept="">· {t(`modules.list.keptOn.${def.id}` as MessageKey)}</span>}
-              {!def.required && <span data-module-default={item.defaultOn ? "on" : "off"}>· {t(item.defaultOn ? "modules.list.default.on" : "modules.list.default.off")}</span>}
-              {!def.required && on !== item.defaultOn && <span className="text-accent" data-module-changed="">· {t("modules.list.changed")}</span>}
+              {perProject ? <span data-module-default="project">· {t("modules.list.default.perProject")}</span> : !def.required && <span data-module-default={item.defaultOn ? "on" : "off"}>· {t(item.defaultOn ? "modules.list.default.on" : "modules.list.default.off")}</span>}
+              {!def.required && !perProject && on !== item.defaultOn && <span className="text-accent" data-module-changed="">· {t("modules.list.changed")}</span>}
               {needed.length > 0 && (
                 <span title={t("modules.list.dependents.hint", { list: needed.join("、") })} data-module-dependents="">
                   · {t("modules.list.dependents", { list: needed.join("、") })}
@@ -278,7 +280,9 @@ export function ModulesPage() {
                 <Lock size={14} className="text-subtle" aria-hidden />
               </span>
             ) : (
-              <Toggle label={title} checked={host.isEnabled(def.id)} disabled={parentOff && !host.isEnabled(def.id)} onChange={(v) => setOne(def.id, v)} />
+              perProject ? (
+                <span className="inline-flex h-5 shrink-0 items-center text-xs text-subtle" data-module-per-project="" title={t("modules.list.perProject.hint")}>{t("modules.list.perProject")}</span>
+              ) : <Toggle label={title} checked={host.isEnabled(def.id)} disabled={parentOff && !host.isEnabled(def.id)} onChange={(v) => setOne(def.id, v)} />
             )}
           </>
         }

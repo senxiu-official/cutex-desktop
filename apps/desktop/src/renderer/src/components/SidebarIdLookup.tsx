@@ -10,6 +10,7 @@ import { openDelegationDetail } from "../lib/delegationOpen";
 import { focusDelegation } from "../lib/focusRequest";
 import { LIST_LIMIT, useDelegationIdSearch, type DelegationIdHit } from "../lib/delegationIdSearch";
 import { DelegationStatusMark, DelegationTag } from "./DelegationParts";
+import { delegationDisplayId } from "../lib/shortIds";
 
 /** The id lookup results in the sidebar (components/Sidebar names no feature). */
 export function IdLookupResults({ lookOf, multi }: { lookOf: (hostId: string) => HostLook | undefined; multi: boolean }) {
@@ -55,7 +56,7 @@ function DelegationIdRow({ hit, host }: { hit: DelegationIdHit; host: HostLook |
         <ArrowLeftRight size={13} className="shrink-0 text-accent" aria-hidden />
         <button type="button" onClick={openDetail} data-tip={t("sidebar.delegationId.openDetail")} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-ui">
           <DelegationTag askId={d.askId} />
-          <span className="min-w-0 truncate font-medium">{d.title || d.askId}</span>
+          <span className="min-w-0 truncate font-medium">{d.title || delegationDisplayId(d.askId)}</span>
         </button>
         <DelegationStatusMark status={delegationStatus(d)} name={targetName} className="shrink-0" />
       </div>

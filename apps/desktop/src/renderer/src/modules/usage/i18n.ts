@@ -8,6 +8,11 @@ export const zhCN = {
   "usage.window.hours": "{n} 小时",
   "usage.window.days": "{n} 天",
   "usage.balance": "余额",
+  "usage.original.rate": "按 1 USD = {rate} {currency} 换算（{date} 汇率）",
+  "usage.original.rateUndated": "按 1 USD = {rate} {currency} 换算",
+  "usage.original.rateConfig": "按 1 USD = {rate} {currency} 换算（设置中的汇率）",
+  "usage.original.rateMixed": "按各日汇率换算",
+  "usage.original.approx": "≈ {amount}",
   "usage.resetsIn": "{time} 后重置",
   "usage.remaining": "{n}%",
   "usage.noQuota": "{names} 没有额度信息",
@@ -35,7 +40,7 @@ export const zhCN = {
   "usage.perTurn": "每回合",
   "usage.perTurnHint": "平均每一回合送给模型的输入（这一回合所有步骤加起来）",
   "usage.perStep": "每步上下文",
-  "usage.perStepHint": "平均每一次模型请求带的上下文。很大又步数多，就是在反复重发一大段对话",
+  "usage.perStepHint": "每次模型请求包含的平均上下文量。请求次数较多时，较大的上下文可能被多次传入。",
   "usage.perStepTitle": "平均每回合 {steps} 步 · 最大一次 {peak}",
   "usage.perDay": "日均 {n}",
   "usage.cacheRate": "缓存命中",
@@ -89,7 +94,7 @@ export const zhCN = {
   "usage.sources.hint": "把不经过 cutex 的 Claude Code / Codex CLI / ZCode 运行也算进用量。cutex 只读用量记录（会话日志；ZCode 只读本地数据库里的用量表），约每 {min} 分钟扫描一次，导入的行和 cutex 自己的分开存。",
   "usage.sources.addDir": "添加目录",
   "usage.sources.add": "添加",
-  "usage.sources.empty": "还没有额外目录。比如本机的 ~/.claude 或 ~/.codex",
+  "usage.sources.empty": "暂无额外目录。可添加本机目录，如 ~/.claude 或 ~/.codex。",
   "usage.sources.kind": "类型",
   "usage.sources.kind.claude-code": "Claude Code",
   "usage.sources.kind.codex": "Codex CLI",
@@ -147,7 +152,3 @@ declare module "../i18nCatalog" {
   interface ModuleMessages extends Messages {}
 }
 type Messages = typeof zhCN;
-
-declare module "../i18nCatalog" {
-  interface ModuleZhHantMessages extends Record<keyof typeof zhCN, string> {}
-}

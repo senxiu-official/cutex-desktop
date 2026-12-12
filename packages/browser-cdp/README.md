@@ -76,7 +76,12 @@ executor.stop(); // Terminal revocation; host detaches transport separately.
   input. Offscreen or occluded elements are rejected; there is no automatic scrolling or retry.
 - Fill supports textarea and text/search/tel/url/password/email input, checks editable state,
   focuses/selects, and sends `Input.insertText` (Backspace for empty text). No synthetic input
-  event or DOM value assignment. Contenteditable, rich editors and other input types are deferred.
+  event or DOM value assignment for ordinary text. Numeric inputs use trimmed numeric text and
+  keyboard input. Contenteditable editing hosts use selection followed by keyboard input.
+  Date, time, datetime-local, month and week controls use the native setter with synthetic
+  input/change events. Readback is the value visible synchronously after those events.
+  On mismatch the setter restores the previous field value without emitting more events.
+  Page listeners can already have reacted, and asynchronous corrections can arrive later.
   Fill accepts at most the shared `MAX_FILL_TEXT_CODE_POINTS` (65,536 Unicode code points), not
   a UTF-16 code-unit approximation. Email chooses CDP Ctrl+A before insertText because the input
   type does not support setSelectionRange. A failing text selection never triggers a fallback
@@ -84,7 +89,7 @@ executor.stop(); // Terminal revocation; host detaches transport separately.
 - Press supports Enter/Tab/Backspace/Escape/arrows only. Enter includes `text: "\r"` and matching
   keyup. Keyboard shortcuts, IME, clipboard and drag are carrier acceptance items, not implemented
   as agent operations here.
-- Click/fill/press/hover/wheel require a trusted event receipt; no receipt means `outcome_unknown`, even if the CDP call
+- Click, keyboard fill, press, hover and wheel require a trusted event receipt; no receipt means `outcome_unknown`, even if the CDP call
   was acknowledged. `dispatched` + `observed: true` proves observed input, **not a business result**
   (for example, a saved form). The receipt closure, listeners and DOM wrappers live in the private
   isolated world; main-world API/expando overrides cannot forge those checks. The page still owns

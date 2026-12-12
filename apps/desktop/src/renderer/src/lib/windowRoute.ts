@@ -134,7 +134,7 @@ export function routeOpen(hostId: string, sessionId: string, opts?: AutoOpen): b
   if (useDesks.getState().desks.length === 0) return false;
   const here = currentWindow();
   const { jump, dropChips } = routeFor(agentPlaces(hostId, sessionId), here);
-  // An open the app makes for the owner (lib/services openOnItsHost, keepUnread) does not jump: going to that window
+  // An open the app makes for the owner (keepUnread; lib/services used it to switch hosts for a service until 2026-12-05) does not jump: going to that window
   // would show (and mark read) a conversation the owner did not ask for. Handled = not opened here either (one copy).
   if (jump && opts?.keepUnread) return true;
   if (jump) {

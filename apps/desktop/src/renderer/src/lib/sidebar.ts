@@ -1,4 +1,7 @@
+import { sessionCwd } from "./sessionCwd";
 import type { HostSessionRow, ProjectSummary, SessionResource } from "@cutex-desktop/protocol";
+import type { MessageKey } from "../i18n";
+import { withCode } from "./unknownCode";
 import type { SidebarSnapshot } from "../../../shared/ipc";
 import { hostKey, type HostKey } from "./hostKeys";
 import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
@@ -38,6 +41,12 @@ export interface AgentRow {
    * "demo-annotate-01" → "annotate-01"); absent = `name`. Tooltips, search and menus keep `name`.
    */
   shortName?: string;
+  /**
+   * The agent's project is not a live project of its host: archived (in `archived_projects`, or `lifecycle: "archived"`)
+   * or missing from a loaded project list. The agent is listed under 独立智能体 with a 「项目已归档」 / 「项目未列出」 tag,
+   * never under a project group rebuilt from its name (owner report 2026-12-06: archived projects in the sidebar).
+   */
+  leftProject?: { id: string; name: string; reason: "archived" | "unlisted" };
 }
 
 export interface ProjectGroup {
@@ -50,6 +59,8 @@ export interface ProjectGroup {
   name: string;
   badge: string;
   color: string;
+  /** A project lifecycle this app does not know (a newer host's): the project stays listed with this code on its header. */
+  lifecycleCode?: string;
   online: AgentRow[];
   offline: AgentRow[];
 }
@@ -178,6 +189,32 @@ export function onlineCount(group: Pick<SidebarGroup, "online">): number {
   return group.online.filter((r) => r.status !== "unknown").length;
 }
 
+/** The runtime statuses this app knows (cutex RuntimeStatus); another one (a newer host's) keeps its code on screen. */
+const KNOWN_RUNTIME = new Set(["online", "offline", "error", "starting"]);
+
+/**
+ * A runtime status this app does not know (e.g. a newer host's `hibernating`), else null. Such an agent still counts as
+ * not online (grouping, dot, actions: the safe side), but its words say the code: 「其他运行状态（hibernating）」.
+ */
+export function runtimeStatusCode(session: Pick<SessionResource, "runtime" | "lifecycle">): string | null {
+  const status = session.runtime?.status;
+  if (session.lifecycle === "retired" || typeof status !== "string" || KNOWN_RUNTIME.has(status)) return null;
+  return status;
+}
+
+type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
+
+/** A row's unknown runtime status code while nothing more telling (running, needs you, error) is its status. */
+export function unknownRuntimeCode(row: Pick<AgentRow, "status" | "session">): string | null {
+  return row.status === "running" || row.status === "needsInput" || row.status === "error" ? null : runtimeStatusCode(row.session);
+}
+
+/** A row's status in words: `status.<status>`, or 「其他运行状态（code）」 for a runtime status this app does not know. */
+export function rowStatusWords(t: T, row: Pick<AgentRow, "status" | "session">): string {
+  const code = unknownRuntimeCode(row);
+  return code !== null ? withCode(t, t("status.runtimeOther"), code) : t(`status.${row.status}`);
+}
+
 export function agentStatus(session: SessionResource, needsInput: boolean): AgentStatus {
   if (session.lifecycle === "retired") return "offline";
   if (needsInput) return "needsInput";
@@ -224,6 +261,8 @@ function rowStatus(session: SessionResource, options: SidebarOptions): AgentStat
 
 /** Whether a row goes to its group's offline list: offline, or unconfirmed and offline in its snapshot. */
 function listedOffline(row: AgentRow): boolean {
+  // A runtime status this app does not know stays in view with its code (rowStatusWords), not folded under 离线.
+  if (runtimeStatusCode(row.session) !== null) return false;
   return row.status === "offline" || (row.status === "unknown" && agentStatus(row.session, false) === "offline");
 }
 
@@ -237,7 +276,7 @@ function rowFor(
   return {
     id: session.cutexSessionId,
     name: session.displayName,
-    subtitle: session.threadName && session.threadName !== session.displayName ? session.threadName : session.cwd ?? "",
+    subtitle: session.threadName && session.threadName !== session.displayName ? session.threadName : sessionCwd(session) ?? "",
     status: rowStatus(session, options),
     isDirector: directors.has(session.cutexSessionId),
     pinned: options.pinned?.has(session.cutexSessionId) ?? false,
@@ -258,8 +297,20 @@ export interface SidebarModel {
 }
 
 /** Groups agents IM-style: project → online / offline; agents without a project last. */
+/** The project lifecycles this app knows (cutex ProjectSummary.lifecycle). */
+const KNOWN_PROJECT_LIFECYCLE = new Set(["active", "archived"]);
+
 export function buildSidebar(snapshot: SidebarSnapshot, options: SidebarOptions = {}): SidebarModel {
-  const summaries: ProjectSummary[] = snapshot.projects?.projects ?? [];
+  // Archived projects are never a group (owner report 2026-12-06): those in `archived_projects`, and those an older or
+  // mid-archive host still lists in `projects` with `lifecycle: "archived"`.
+  const archivedNames = new Map<string, string>();
+  for (const p of [...(snapshot.projects?.archived_projects ?? []), ...(snapshot.projects?.projects ?? []).filter((p) => p.lifecycle === "archived")]) {
+    archivedNames.set(p.project_id, p.presentation?.display_name || p.project_id);
+  }
+  const summaries: ProjectSummary[] = (snapshot.projects?.projects ?? []).filter((p) => !archivedNames.has(p.project_id));
+  // A loaded project list (its `projects` array): a project missing from it is not live; before it loads, the host row's
+  // project name still groups (older hosts without the project collection, first paint).
+  const listLoaded = Array.isArray(snapshot.projects?.projects);
   const directors = new Set(summaries.map((p) => p.director_cutex_session_id).filter((id): id is string => !!id));
   const projects = new Map<string, ProjectGroup>();
   const host = options.hostId;
@@ -270,7 +321,8 @@ export function buildSidebar(snapshot: SidebarSnapshot, options: SidebarOptions 
     return group;
   };
   for (const p of summaries) {
-    project(p.project_id, p.presentation.display_name || p.project_id, p.presentation.badge_label, p.presentation.color);
+    const group = project(p.project_id, p.presentation.display_name || p.project_id, p.presentation.badge_label, p.presentation.color);
+    if (typeof p.lifecycle === "string" && p.lifecycle && !KNOWN_PROJECT_LIFECYCLE.has(p.lifecycle)) group.lifecycleCode = p.lifecycle;
   }
   const independent: IndependentGroup = { kind: "independent", id: "__independent__", ...keyed("__independent__"), online: [], offline: [] };
   const chats: AgentRow[] = [];
@@ -287,8 +339,14 @@ export function buildSidebar(snapshot: SidebarSnapshot, options: SidebarOptions 
     const projectId = host?.projectId ?? null;
     let group: ProjectGroup | IndependentGroup = independent;
     if (projectId) {
-      // Unknown project id (e.g. archived project): still group by it if we know its name.
-      group = projects.get(projectId) ?? (host?.projectName ? project(projectId, host.projectName, "", "blue") : independent);
+      const live = projects.get(projectId);
+      const archivedName = archivedNames.get(projectId);
+      if (live) group = live;
+      // A member the host has not archived with its project: under 独立智能体, tagged 「项目已归档」.
+      else if (archivedName !== undefined) row.leftProject = { id: projectId, name: archivedName, reason: "archived" };
+      else if (listLoaded) row.leftProject = { id: projectId, name: host?.projectName || projectId, reason: "unlisted" };
+      // The project list not loaded yet: group by the host row's project name.
+      else if (host?.projectName) group = project(projectId, host.projectName, "", "blue");
     }
     (listedOffline(row) ? group.offline : group.online).push(row);
   }

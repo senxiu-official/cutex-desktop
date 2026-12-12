@@ -2,6 +2,35 @@
 // code spans, links, paths and ASCII product/API names are protected by the generator.
 // Keep regional wording here, rather than editing generated catalogs.
 export const reviewed = {
+  // zh-Hant-CN keeps mainland terms (設置, 文件, 加載): fix only OpenCC cn→t character choices here.
+  CN: {
+    phrases: [
+      // Modern forms used in every region: 核對 / 審核, 才, 個.
+      ["覈", "核"], ["纔", "才"], ["箇", "個"],
+      // 发 split from its word becomes 髮 (hair) or 后 (queen): 中斷發往, 包括發生, {n} 天後.
+      ["髮", "發"], ["天后", "天後"],
+      ["菸灰", "煙灰"], ["回復", "回覆"],
+      // Merge into (并进), not side by side.
+      ["並進", "併進"], ["會合並顯示", "會合併顯示"],
+      // 回合 + 并 (turn and …): 中斷當前回合並暫停.
+      ["回合併", "回合並"],
+      ["發布", "發佈"], ["布局", "佈局"],
+    ],
+    patterns: [
+      // OpenCC reads 并发送 as 併 (merge); in 打断并发送 / 创建并发送 it is 並 (and). 合併 stays.
+      // Also 并为 (and … as) and 并发 (concurrent: 並發數).
+      ["(?<!合)併(?=發|傳送|爲)", "並"],
+      ["隻(?=影響|有|能|讀|在|對|會|允許|需|用|顯示|保留|接受)", "只"],
+      // 复制 after a split: 上覆制 / 不復制 / 被複制.
+      ["[覆復複]制", "複製"],
+      // 里 left unconverted after a space or a split word (窗格里, 高級 里).
+      ["(?<![公英千海鄰])里(?!程)", "裏"],
+      // Weeks: {n} 周, 4 周, 周額度, 按周. 周圍 / 四周 stay.
+      // Prose is converted between placeholders, so "{n} 周" reaches here as " 周".
+      ["(?<=^ ?|\\d ?)周", "週"], ["周(?=額度)", "週"], ["按周", "按週"],
+    ],
+    keys: {},
+  },
   TW: {
     // Convert reload before OpenCC's ambiguous 重載→過載 mapping. Real 过载 stays 過載.
     sourcePhrases: [["重载", "重新加载"]],

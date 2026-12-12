@@ -157,6 +157,26 @@ export async function ensureBrowserVisible(options: BrowserVisibilityOptions): P
   throw hidden();
 }
 
+/** Fixed main-owned app-document script: does one animation frame come within `timeout` ms? */
+export function browserDrawingScript(timeout: number): string {
+  const ms = Math.max(50, Math.min(5_000, Math.round(Number.isFinite(timeout) ? timeout : 500)));
+  return `new Promise(resolve => { const timer = setTimeout(() => resolve(false), ${ms});
+    requestAnimationFrame(() => { clearTimeout(timer); resolve(true); }); })`;
+}
+/**
+ * Is the app window being drawn? On Linux (Wayland) a window on another virtual desktop (or a locked / switched-off
+ * screen) keeps document.visibilityState 'visible' and is not minimised, so the card's visibility gate passes, but the
+ * compositor sends it no frames (measured 2026-12-09, KWin 6: no animation frame in 3 s). Reads and the guest's own
+ * input still work; a screenshot waits for a frame that never comes, until its deadline. One animation frame of the
+ * app document within `timeout` ms says it is drawn. A window that is not visible at all answers false.
+ */
+export async function browserWindowDrawing(window: VisibilityWindow, timeout = 500): Promise<boolean> {
+  try {
+    if (!windowVisible(window)) return false;
+    return await window.webContents.executeJavaScriptInIsolatedWorld(1005, [{ code: browserDrawingScript(timeout) }], false) === true;
+  } catch { return false; }
+}
+
 /** Fixed main-owned app-document script: if this guest holds focus, return it to the element the
  * renderer marked as the owner's last focus outside it (data-browser-focus-return), else blur. */
 export function browserFocusRestoreScript(guestId: string): string {
@@ -184,8 +204,9 @@ export function browserKeyboardFocusScript(guestId: string): string {
       && active.getAttribute('data-browser-guest') === ${JSON.stringify(guestId)}; })()`;
 }
 /**
- * Read-only: does the app document's keyboard focus sit on this exact guest? CDP keyboard / text
- * input follows that focus (Electron 44), so the provider refuses fill / press without it.
+ * Read-only: does the app document's keyboard focus sit on this exact guest? CDP keyboard / text input of a webview
+ * guest (an inner WebContents) goes to the app's focused widget (Electron 44), so the provider uses CDP keys only with
+ * it; otherwise the guest's own input path (hostKeyboard.ts) or the background carrier.
  */
 export async function browserGuestKeyboardFocused(window: VisibilityWindow, guestId: string): Promise<boolean> {
   try {

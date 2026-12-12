@@ -58,12 +58,14 @@ export function BrowserClaimOverlay({ sessionId }: { sessionId: string; reserve(
   const firstId = first?.approvalId;
   const browser = first?.kind === "browser_claim" || first?.kind === "browser_open";
   useEffect(() => {
-    if (!firstId) return;
-    // Only browser requests may be granted by main itself within a second; the rest show at once.
-    const timer = setTimeout(() => setReady(firstId), browser ? CLAIM_CARD_DELAY_MS : 0);
+    if (!firstId || !browser) return;
+    // Only browser requests may be granted by main itself within a second; they wait CLAIM_CARD_DELAY_MS.
+    const timer = setTimeout(() => setReady(firstId), CLAIM_CARD_DELAY_MS);
     return () => clearTimeout(timer);
   }, [firstId, browser]);
-  if (!first || hidden.has(first.approvalId) || ready !== first.approvalId || !dock) return null;
+  // The rest show in the same commit as the conversation (owner 2026-12-10): a card that arrived a moment later moved
+  // the timeline and folded 「接下来」 a second time (lib/shortPane) when a short window opened the conversation.
+  if (!first || hidden.has(first.approvalId) || (browser && ready !== first.approvalId) || !dock) return null;
   return createPortal(<div className="side-col side-col-composer w-full px-4 pb-2"><div data-browser-claim-card data-approval-kind={first.kind} className="relative rounded-xl border border-border bg-surface px-4 py-3">
     <button type="button" aria-label={t("approvals.browser.cancel")} title={t("approvals.browser.cancel")} onClick={() => setHidden(set => new Set([...set, first.approvalId]))}
       className="absolute top-2 right-2 rounded p-0.5 text-subtle hover:bg-hover hover:text-foreground"><X size={13} /></button>

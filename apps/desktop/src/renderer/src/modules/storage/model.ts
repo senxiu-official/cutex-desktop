@@ -28,5 +28,7 @@ export function retentionText(retention: StorageRetention, t: StorageTranslate, 
   if (retention.rule === "rotate" && retention.minHours) return t("storage.retention.rotateHours", { n: retention.minHours });
   if (retention.rule === "size" && retention.maxBytes != null) return t("storage.retention.sizeLimit", { bytes: formatBytes(retention.maxBytes, locale) });
   const known = ["count", "size", "rotate", "internal", "derived", "native", "none"];
-  return t(known.includes(retention.rule) ? `storage.retention.${retention.rule}` : "storage.retention.unknown");
+  if (known.includes(retention.rule)) return t(`storage.retention.${retention.rule}`);
+  // A rule a newer cutex sent: 「保留规则无法识别（code）」.
+  return t("unknownCode.with", { words: t("storage.retention.unknown"), code: String(retention.rule) });
 }

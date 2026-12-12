@@ -58,7 +58,7 @@ export function AddressSuggestions({ input, text, open, identityId, hostId, engi
   }, [input, onPick, onClose]);
   if (!shown) return null;
   return (
-    <div role="listbox" data-browser-suggestions="" aria-label={t("browser.address")} onMouseDown={(e) => e.preventDefault()}
+    <div role="listbox" data-browser-suggestions="" data-native-occludes="" aria-label={t("browser.address")} onMouseDown={(e) => e.preventDefault()}
       className="float absolute top-full right-0 left-0 z-30 mt-1 overflow-hidden p-1">
       {items.map((item, i) => (
         <button key={item.key} type="button" role="option" aria-selected={i === cursor} data-browser-suggestion={item.icon} onClick={() => onPick(item.url)}

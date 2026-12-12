@@ -4,7 +4,7 @@
 // one in the agent's inbox (`inbox_accepted`) is refused by cutex (message_not_discardable), so it gets no button.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StuckBusMessage } from "../../../shared/ipc";
-import { STUCK_MESSAGES_FEATURE } from "../../../shared/agentBusStuck";
+import { STUCK_MESSAGES_FEATURE, withdrawUnconfirmed } from "../../../shared/agentBusStuck";
 import { hostApi } from "./hostLists";
 import { featuresOf, useApp } from "../store";
 
@@ -37,10 +37,16 @@ export function matchCancelable(candidates: readonly StuckBusMessage[], row: { f
   return null;
 }
 
+/**
+ * `unconfirmed`: cutex marked it discarded but could not take it out of the in-memory queue and has no durable
+ * record to stop it — it may still be delivered (the live withdrawal's error, if any).
+ */
+export type CancelSendResult = { ok: true; unconfirmed?: { error: string | null } } | { ok: false; error: string };
+
 export interface CancelSend {
   /** The cancellable messages to this agent (empty without the capability). */
   list: StuckBusMessage[];
-  cancel(m: StuckBusMessage): Promise<{ ok: true } | { ok: false; error: string }>;
+  cancel(m: StuckBusMessage): Promise<CancelSendResult>;
 }
 
 /** The host's cancellable messages to `sessionId`, read while `active` (a row that may be stuck is on screen). */
@@ -77,6 +83,7 @@ export function useCancelableSends(hostId: string, sessionId: string, active: bo
         const result = await hostApi(hostId).discardStuckBusMessage({ messageId: m.messageId, expectedSemanticSha256: m.semanticSha256, ...(m.protectedControl ? { allowProtected: true } : {}) });
         void load();
         if (!result.ok && !GONE_CODES.includes(result.error.code)) return { ok: false as const, error: `${result.error.code}: ${result.error.message}` };
+        if (result.ok && withdrawUnconfirmed(result.discarded, m.durable)) return { ok: true as const, unconfirmed: { error: result.discarded.liveWithdrawError } };
         return { ok: true as const };
       } catch (e) {
         return { ok: false as const, error: e instanceof Error ? e.message : String(e) };

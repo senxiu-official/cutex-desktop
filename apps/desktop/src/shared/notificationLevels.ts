@@ -132,6 +132,11 @@ export interface NotificationLevelsView {
     methodPreset: string;
     eventLevels: Record<string, NotificationLevel>;
     methods: MethodMatrix;
+    /**
+     * cutex r325 (docs/management/turn-completion-notifications.md): event → a complete method row used instead
+     * of its level's row (the recommended 回合完成: in-app mark only). Absent on older hosts and for other events.
+     */
+    eventMethods?: MethodMatrix;
     /** Legacy methods preset (older hosts): an owner_notify message without a channel does not count in Needs you. Always false since cutex removed legacy. */
     legacyNeedsYouRequiresChannel: boolean;
   };
@@ -253,6 +258,30 @@ export function cellValue(view: Pick<NotificationLevelsView, "fixedCells" | "eff
   return fixedCell(view, level, method) ?? view.effective.methods[level]?.[method] === true;
 }
 
+/** The method row an event at `level` uses: its own row (r325 `effective.eventMethods`) or its level's. */
+export function eventMethodRow(view: Pick<NotificationLevelsView, "fixedCells" | "effective" | "methods">, event: string, level: string): Record<string, boolean> {
+  const own = view.effective.eventMethods?.[event];
+  return Object.fromEntries(view.methods.map((m) => [m.id, own && isObject(own) ? (fixedCell(view, level, m.id) ?? own[m.id] === true) : cellValue(view, level, m.id)]));
+}
+
+/** The level the selected event preset recommends for an event (null: none). */
+export function recommendedLevel(view: Pick<NotificationLevelsView, "eventPresets" | "settings">, event: string): NotificationLevel | null {
+  return view.eventPresets.find((p) => p.id === view.settings.eventPreset)?.levels[event] ?? null;
+}
+
+/**
+ * The value to PATCH for a picked level: the recommended one restores the recommendation (`null`), so picking
+ * 记录 and back does not leave an explicit level (r325: an explicit inform uses the level row and its banner).
+ */
+export function pickedLevelValue(view: Pick<NotificationLevelsView, "eventPresets" | "settings">, event: string, level: NotificationLevel): NotificationLevel | null {
+  return level === recommendedLevel(view, event) ? null : level;
+}
+
+/** Whether an event has its own method row (r325 recommendation) rather than its level's. */
+export function hasEventMethods(view: Pick<NotificationLevelsView, "effective">, event: string): boolean {
+  return isObject(view.effective.eventMethods?.[event]);
+}
+
 /** The patch that switches one cell; null for a fixed cell. */
 export function cellPatch(view: Pick<NotificationLevelsView, "fixedCells" | "effective">, level: NotificationLevel, method: string, on: boolean): NotificationLevelsPatch | null {
   if (fixedCell(view, level, method) !== null) return null;
@@ -283,7 +312,9 @@ export function decideLocally(view: NotificationLevelsView, events: readonly str
   const project = scope.projectId === undefined ? undefined : (scope.projectId ?? INDEPENDENT_PROJECT);
   const muted = !!scope.agentMuted || (project !== undefined && view.settings.projectOverrides?.[project] === "mute");
   if (muted && !legacy && level === "inform") level = "record";
-  let actions = view.methods.map((m) => m.id).filter((m) => cellValue(view, level, m));
+  // r325: the event's own row, only when its level survived the mute (cutex applies it the same way).
+  const row = chosen && level === chosen.level && hasEventMethods(view, chosen.event) ? eventMethodRow(view, chosen.event, level) : null;
+  let actions = view.methods.map((m) => m.id).filter((m) => (row ? row[m] === true : cellValue(view, level, m)));
   if (muted) actions = actions.filter((a) => a !== "desktop" && a !== "phone" && a !== "sound" && a !== "bigAlert");
   const channels = ["desktop", "phone", "bigAlert"].filter((c) => actions.includes(c));
   return { level, event: chosen?.event ?? "", actions, channels, muted, needsYou: actions.includes("needsYou") };
@@ -320,11 +351,11 @@ export function devicePlan(actions: readonly string[], opts: { off: DeviceOff; l
 }
 
 /** Checked desktop notification from the renderer (main shows it; strings capped). */
-export function sanitizeShellNotification(raw: unknown): { key: string; title: string; body: string } {
+export function sanitizeShellNotification(raw: unknown): { key: string; title: string; body: string; urgent?: true } {
   const v = isObject(raw) ? raw : {};
   if (typeof v.key !== "string" || !/^[A-Za-z0-9._:@-]{1,160}$/.test(v.key)) throw new Error("bad notification key");
   const text = (s: unknown, max: number) => (typeof s === "string" ? s.slice(0, max) : "");
-  return { key: v.key, title: text(v.title, 200) || "Cutex", body: text(v.body, 1000) };
+  return { key: v.key, title: text(v.title, 200) || "Cutex", body: text(v.body, 1000), ...(v.urgent === true ? { urgent: true as const } : {}) };
 }
 
 /** Checked event big alert from the renderer. */

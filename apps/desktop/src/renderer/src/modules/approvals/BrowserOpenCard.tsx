@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Globe } from "lucide-react";
 import type { ApprovalRecord } from "../../../../shared/ipc";
-import { browserOwnerErrorKey } from "../../../../shared/browser";
+import { browserErrorText } from "../../lib/browserErrorText";
 import { bridge } from "../../bridge";
 import { useI18n, type MessageKey } from "../../i18n";
 import { approvalFacts } from "../../lib/approvals";
@@ -23,14 +23,14 @@ export function BrowserOpenCard({ hostId, approval }: { hostId: string; approval
     return t(k) === k ? key : t(k);
   };
   const decide = async (decision: "approve" | "deny") => {
-    if (!bridge.apiFor) return setError(t(browserOwnerErrorKey("browser_unavailable")));
+    if (!bridge.apiFor) return setError(browserErrorText(t, "browser_unavailable"));
     setBusy(true);
     setError(null);
     try {
       const r = await bridge.apiFor(hostId).decideApproval(approval.approvalId, decision);
-      if (!r.ok) setError(r.error.code === "approval_not_pending" ? t("approvals.alreadyDecided") : t(browserOwnerErrorKey(r.error.code)));
+      if (!r.ok) setError(r.error.code === "approval_not_pending" ? t("approvals.alreadyDecided") : browserErrorText(t, r.error.code));
     } catch (e) {
-      setError(t(browserOwnerErrorKey(e)));
+      setError(browserErrorText(t, e));
     } finally {
       setBusy(false);
     }

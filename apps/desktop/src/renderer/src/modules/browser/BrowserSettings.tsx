@@ -1,10 +1,12 @@
 import { BrowserCursorSettings } from "./BrowserCursorSettings";
 import { BrowserCarrierSettings } from "./BrowserCarrierSettings";
+import { BrowserNativeTabsSettings } from "./BrowserNativeTabsSettings";
 import { useEffect, useState } from "react";
 import { DEFAULT_BROWSER_CONTROL_SETTINGS, type BrowserControlSettings, type BrowserExternalPagesView, type BrowserSitePermissionForget, type BrowserSitePermissionView } from "../../../../shared/browser";
 import { Button, EmptyState, ErrorNote, LinkRow, ListFilter, ListRow, Loading, NumberField, ResetButton, Section, Select, SettingRow, SettingsGroup, SubPageRow, Toggle } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
-import { browserError, browserErrorKey } from "./browserState";
+import { browserError } from "./browserState";
+import { browserErrorText } from "../../lib/browserErrorText";
 import { bridge } from "../../bridge";
 import { useBrowserEnabled } from "./tabs";
 import { useBrowserControlSettings } from "./controlSettings";
@@ -68,7 +70,7 @@ function BrowserExternalPagesSettings() {
         <Toggle checked={proxy?.enabled ?? false} disabled={!bridge.browser?.systemProxy || !proxy || busy} label={t("browser.systemProxy.label")} onChange={value => void changeProxy(value)} />
       </span>
     </SettingRow>
-    {error && <ErrorNote>{t("browser.actionFailed", { reason: t(browserErrorKey(error)) })}</ErrorNote>}
+    {error && <ErrorNote>{t("browser.actionFailed", { reason: browserErrorText(t, error) })}</ErrorNote>}
   </Section>;
 }
 
@@ -121,7 +123,7 @@ export function BrowserSitePermissionSettings({ all = false, identityId }: { all
         actions={<Button disabled={busy} onClick={() => void forget({ pool: site.pool, origin: site.origin, ...(site.identity && site.identity !== DEFAULT_BROWSER_IDENTITY_ID ? { browserIdentityId: site.identity } : {}) })}>{t("browser.sitePermissions.forget")}</Button>} />)}
     </div></SettingsGroup>
     {!all && listed.length > SITES_ON_PAGE && <SubPageRow title={t("browser.sitePermissions.all", { n: listed.length })} onOpen={() => useApp.getState().openSettings("browser", { sub: "sites" })} />}
-    {error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: t(browserErrorKey(error)) })}</p>}
+    {error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: browserErrorText(t, error) })}</p>}
   </Section>;
 }
 
@@ -175,6 +177,7 @@ export function BrowserSettings() {
         onCommit={(idleDetachSeconds) => save({ ...settings, idleDetachSeconds: idleDetachSeconds ?? 30 })} />
     </SettingRow>
     <BrowserCarrierSettings />
+    <BrowserNativeTabsSettings />
     <div id={settingsAnchorId("site-origins")}>
       <SettingRow agents="none" source="local" label={t("browser.origins.reset")} hint={t("browser.origins.resetHint")}>
         <button type="button" data-browser-reset-origins disabled={!enabled || !bridge.browser || resetting} onClick={() => {
@@ -186,7 +189,7 @@ export function BrowserSettings() {
         onConfirm={() => void resetOrigins(resetApproval.valid)} />}
     </div>
     {resetDone && <p role="status" className="text-xs text-subtle">{t("browser.origins.resetDone")}</p>}
-    {error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: t(browserErrorKey(error)) })}</p>}
+    {error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: browserErrorText(t, error) })}</p>}
     <LinkRow agents="now" source="local" label={t("browser.hold.limit")} hint={t("browser.hold.hint")} link={t("browser.hold.link")}
       onClick={() => useApp.getState().openSettings("sides", { anchor: "sides" })} />
   </Section><BrowserExternalPagesSettings /><BrowserSitePermissionSettings /><BrowserResearchSection /></SettingsDevicePart>

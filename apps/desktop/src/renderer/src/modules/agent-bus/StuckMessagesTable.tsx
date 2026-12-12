@@ -149,7 +149,9 @@ function SummaryNotes({ state }: { state: StuckMessagesState }) {
   const lines: { tone: "info" | "warn" | "error"; text: string }[] = [];
   if (summary.bulk && summary.discarded > 0) lines.push({ tone: "info", text: t("agent-bus.stuck.summary.discarded", { n: summary.discarded }) });
   if (summary.gone > 0) lines.push({ tone: "info", text: t("agent-bus.stuck.summary.gone", { n: summary.gone }) });
-  if (summary.liveWarnings > 0) lines.push({ tone: "warn", text: t("agent-bus.stuck.summary.live", { n: summary.liveWarnings }) });
+  if (summary.liveWarnings > 0) lines.push({ tone: "warn", text: t("agent-bus.stuck.summary.liveDurable", { n: summary.liveWarnings }) });
+  // In-memory only and the withdrawal failed: not counted as discarded (copy audit §11).
+  if (summary.unconfirmed > 0) lines.push({ tone: "warn", text: t("agent-bus.stuck.summary.live", { n: summary.unconfirmed }) });
   if (summary.failed.length > 0) {
     const first = summary.failed[0]!;
     lines.push({ tone: "error", text: t("agent-bus.stuck.summary.failed", { n: summary.failed.length, detail: refusalText(first, knownError(t)) }) });

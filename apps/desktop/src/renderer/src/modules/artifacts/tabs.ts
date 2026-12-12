@@ -19,7 +19,7 @@ export function useViewTab({ instance, hostId }: SideTabProps<ViewState>): SideT
   const short = name.split("/").pop() || name;
   if (!parts) return { title: short };
   const latest = parts.version === "latest";
-  const tooltip = `${name} · ${latest ? t("artifacts.followsLatest") : t("artifacts.pinnedHint")}`;
   const newer = !latest && !!detail && detail.artifact.latestVersion > (parts.version as number);
+  const tooltip = [`${name} · ${latest ? t("artifacts.followsLatest") : t("artifacts.pinnedHint")}`, newer ? t("artifacts.oldBanner", { n: parts.version as number, latest: detail!.artifact.latestVersion }) : null].filter(Boolean).join("\n");
   return { title: latest ? `${short} · ${t("artifacts.latestTab")}` : `${short} v${parts.version}`, tooltip, ...(newer ? { unread: true } : {}) };
 }

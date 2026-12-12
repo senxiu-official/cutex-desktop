@@ -354,10 +354,16 @@ function pairingApi(): Partial<import("../../../../shared/ipc").DesktopApi> {
         if (liveInvites().length >= 20) throw new Refusal("bootstrap_rate_limited", "too many live invites");
         const inviteId = `rpi-${Math.random().toString(16).slice(2).padEnd(32, "0").slice(0, 32)}`;
         const invite: MockInvite = { inviteId, status: "invited", expiresAt: new Date(Date.now() + 300_000).toISOString(), userId: options.userId ?? "owner", scope: options.scope ?? "full", label: options.label ?? null, deviceId: options.deviceId ?? null, request: null };
-        invites.push(invite);
-        const directUrls = ["http://100.101.102.103:24270", "http://host-a.tail1234.ts.net:24270"];
+        // r327: the host's Tailscale addresses only when asked (`includeTailnet`); a LAN address otherwise.
+        // `?tailnetonly`: the host listens on Tailscale only (no LAN address); with `?norelay` too, an invite
+        // without `includeTailnet` has no route at all and cutex refuses it (409 no_pairing_route).
+        const tailnet = ["http://100.101.102.103:24270", "http://host-a.tail1234.ts.net:24270"];
+        const lan = q().has("tailnetonly") ? [] : ["http://10.0.0.20:24270"];
+        const directUrls = options.includeTailnet ? [...lan, ...tailnet] : lan;
         const bootstrapOrigin = NO_RELAY ? null : "https://eva-pair.example.love";
+        if (directUrls.length === 0 && !bootstrapOrigin) throw new Refusal("no_pairing_route", "no direct enrollment address and no relay bootstrap");
         const relayFields = bootstrapOrigin ? { bootstrapOrigin, workOrigin: "https://eva.example.love", caDer: "MIIBszCCAVmgAwIBAgIUQmock".padEnd(640, "A"), serverCaSha256: hex64("ca") } : {};
+        invites.push(invite);
         const payload = { v: 2, hostId: "ci-0f1e2d3c4b5a69788796a5b4c3d2e1f0", hostName: "HOST-A", directUrls, ...relayFields, inviteId, secret: "mock-secret-not-real-0000000000000000000000", expiresAt: invite.expiresAt, userId: invite.userId, scope: invite.scope };
         const demo = q().get("pairdemo");
         if (demo !== null) setTimeout(() => applyTo(invite, "Pixel 9 Pro", "android", NO_RELAY ? "direct" : "relay"), (Number(demo) || 6) * 1000);
@@ -426,7 +432,7 @@ export const mock: ModuleMock = {
       : {},
   // users-p2-access (r236): `?nop2` = an older host (a non-owner gets no files / images / delegation commands).
   // cutex C1 / C2 (user-own-token, user-own-devices): `?noown` = a host without them.
-  features: { new: [...(NO_IDENTITY ? ["users", "users-self-profile"] : ["users", "users-self-profile", "person-identity", "person-identity-ack"]), ...(NO_P2 ? [] : ["users-p2-access"]), ...(NO_OWN ? [] : ["user-own-token", "user-own-devices"]), ...(NO_OWNER_LOCAL ? [] : ["owner-local-only", "owner-device-notice", "device-scope"]), ...(NO_PAIR_V2 ? [] : ["relay-pairing-v2"]), ...(NO_RELAY_SWITCH ? [] : ["relay-pairing-switch-v1"]), ...(NO_RELAY_ENROLL ? [] : ["relay-enrollment-admin-v1"])] },
+  features: { new: [...(NO_IDENTITY ? ["users", "users-self-profile"] : ["users", "users-self-profile", "person-identity", "person-identity-ack"]), ...(NO_P2 ? [] : ["users-p2-access"]), ...(NO_OWN ? [] : ["user-own-token", "user-own-devices"]), ...(NO_OWNER_LOCAL ? [] : ["owner-local-only", "owner-device-notice", "device-scope"]), ...(NO_PAIR_V2 ? [] : ["relay-pairing-v2"]), ...(NO_RELAY_SWITCH ? [] : ["relay-pairing-switch-v1"]), ...(NO_RELAY_ENROLL ? [] : ["relay-enrollment-admin-v1"]), ...(NO_PAIR_V2 || q().has("notailnetopt") ? [] : ["pairing-include-tailnet-v1"])] },
   start(core) {
     const enrollDemo = q().get("relayenrolldemo");
     if (!NO_RELAY_ENROLL && enrollDemo !== null) setTimeout(() => relayEnrollments.push({ enrollmentId: "Qm9ja0VucjAy", deviceId: "mct-8091a2b3c4d5e6f7", csrSha256: "77aa0c9e15d3b2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c0e2b4d6f8a0c2e4b6d8f0", keySha256: "0d1c2b3a49586776a5b4c3d2e1f0ffeeddccbbaa99887766554433221100aabb", expiresAt: mins(10), status: "pending", deviceLabel: "Galaxy S25", deviceName: "Galaxy S25", userId: "owner", userName: "Sam", deviceScope: "full", requestedAt: mins(0) }), (Number(enrollDemo) || 10) * 1000);

@@ -35,7 +35,7 @@ const PREVIEWS = [
   "components/ChipTray.tsx", // the tray's dock edges
   "modules/home/trayReorder.tsx", // pinned-entry reorder boxes
   "modules/home/DeskSurface.tsx", // desk ghosts / 放到桌面
-  "modules/services/ServiceCards.tsx", // services page groups
+  "modules/services/overview/PinnedStrip.tsx", // services page 置顶 (a row dragged in / a pin reordered)
   "components/Composer.tsx", // the input box under a dragged file / workspace path
   "components/LaunchPage.tsx", // the launch composer (new chat / new agent) under a dragged file
   "components/TurnQueue.tsx", // the queue's 接下来 insert target (armed / refused)
@@ -196,7 +196,7 @@ describe("拖放落点预览 reaches every drop preview through DROP_TINT", () =
     expect(src("components/WorkspaceDndLayer.tsx")).not.toMatch(/background: fill|data-drop-fill/);
     expect(src("components/Sidebar.tsx")).not.toMatch(/"bg-accent\/10"/);
     expect(src("components/side/ShelfRail.tsx")).not.toMatch(/"bg-accent\/15"/);
-    expect(src("modules/services/ServiceCards.tsx")).not.toMatch(/"bg-accent\/5"/);
+    expect(src("modules/services/overview/PinnedStrip.tsx")).not.toMatch(/"bg-accent\/5"/);
     // The composer's input box: its drag state adds DROP_TINT (and the opaque tint), no bg of its own.
     expect(src("components/Composer.tsx")).toContain('dragOver ? `border-accent ${DROP_TINT}` : "border-border"');
     expect(src("components/Composer.tsx")).toContain("style={dragOver ? INPUT_DROP_TINT : undefined}");

@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { Download, LoaderCircle, RefreshCw } from "lucide-react";
 import type { ClaudeSkillsImportList, ClaudeSkillsImportResult } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
-import { formatBytes, initialSelection, namesToImport, reasonKey, resultCounts, selectable } from "../lib/claudeSkillsImport";
+import { formatBytes, initialSelection, namesToImport, reasonWords, resultCounts, selectable } from "../lib/claudeSkillsImport";
 import { hostApi } from "../store";
 import { Checkbox } from "./settings/Form";
 import { Tag } from "./Tag";
@@ -94,7 +94,7 @@ export function ClaudeSkillsImportDialog({ hostId, onClose, onImported }: { host
               <ul className="list-disc space-y-0.5 pl-5 text-xs text-warn-text">
                 {[...result.skipped.map((s) => ({ ...s, message: "" })), ...result.failed].map((f) => (
                   <li key={f.name}>
-                    <span className="font-mono">{f.name}</span>: {t(reasonKey(f.reason))}
+                    <span className="font-mono">{f.name}</span>: {reasonWords(t, f.reason)}
                   </li>
                 ))}
               </ul>
@@ -159,7 +159,7 @@ export function ClaudeSkillsImportDialog({ hostId, onClose, onImported }: { host
                             <span className="ml-auto shrink-0 text-caption/[inherit] text-subtle tabular-nums">{formatBytes(s.bytes)}</span>
                           </span>
                           {s.description && <span className="block truncate text-xs text-subtle" title={s.description}>{s.description}</span>}
-                          {!s.importable && <span className="block text-xs text-warn-text">{t(reasonKey(s.reason))}</span>}
+                          {!s.importable && <span className="block text-xs text-warn-text">{reasonWords(t, s.reason)}</span>}
                           {s.importable && s.skippedLinks > 0 && <span className="block text-xs text-subtle">{t("claudeSkillsImport.skippedLinks", { n: s.skippedLinks })}</span>}
                         </span>
                       </li>

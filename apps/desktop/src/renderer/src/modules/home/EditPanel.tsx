@@ -65,7 +65,7 @@ export function EditPanel({ className = "" }: { className?: string }) {
     noteCover(hostId, r.value.coverEtag, dataUrl);
     homeStore().noteView(hostId, r.value);
   };
-  const useArt = async () => {
+  const clearCover = async () => {
     setProblem(null);
     if (!home.hostId || !entry?.coverEtag) return;
     const hostId = home.hostId;
@@ -83,9 +83,9 @@ export function EditPanel({ className = "" }: { className?: string }) {
             <ImagePlus size={13} />
             {t("home.cover.pick")}
           </button>
-          <button disabled={local || !entry?.coverEtag} onClick={() => void useArt()} aria-pressed={!entry?.coverEtag} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-raised px-2.5 py-1 text-xs hover:bg-hover disabled:opacity-50 aria-pressed:border-accent aria-pressed:text-accent">
+          <button disabled={local || !entry?.coverEtag} onClick={() => void clearCover()} aria-pressed={!entry?.coverEtag} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-raised px-2.5 py-1 text-xs hover:bg-hover disabled:opacity-50 aria-pressed:border-accent aria-pressed:text-accent">
             <Sparkles size={13} />
-            {t("home.cover.art")}
+            {t("home.cover.none")}
           </button>
           <input ref={file} type="file" accept="image/*" className="hidden" onChange={(e) => void pickCover(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
         </div>

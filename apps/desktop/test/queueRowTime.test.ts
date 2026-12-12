@@ -1,7 +1,9 @@
 // 接下来 row age and tip text (owner report 2026-11-19; lib/queueRowTime).
 import { describe, expect, it } from "vitest";
 import { ROW_TIP_MAX, ledgerRowTime, rowAge, rowTip, timeMs } from "../src/renderer/src/lib/queueRowTime";
-import { zhCN, en, zhHant } from "../src/renderer/src/lib/queueRowTimeMessages";
+import { zhCN, en } from "../src/renderer/src/lib/queueRowTimeMessages";
+import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
+const zhHant = Object.fromEntries(Object.keys(zhCN).map((k) => [k, zhHantCN[k as keyof typeof zhHantCN]])) as Record<keyof typeof zhCN, string>;
 
 const NOW = Date.parse("2026-11-19T12:00:00.000Z");
 

@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import { openDelegationDetail } from "../../lib/delegationOpen";
 import { services } from "../app";
 import { unconfirmedSteps, type UnconfirmedStep } from "./workflowRetry";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 export function UnconfirmedSteps({ hostId, runId }: { hostId: string; runId: string }) {
   const { t } = useI18n();
@@ -42,7 +43,7 @@ export function UnconfirmedSteps({ hostId, runId }: { hostId: string; runId: str
                 {s.askIds.map((askId) => (
                   <span key={askId} className="inline-flex min-w-0 items-baseline gap-1">
                     {t("approvals.workflow.stepAsk")}
-                    <code className="selectable font-mono text-muted">{askId}</code>
+                    <code className="selectable font-mono text-muted">{delegationDisplayId(askId)}</code>
                     <button type="button" className="text-accent hover:underline" onClick={() => openDelegationDetail(hostId, askId)}>
                       {t("delegation.step.next.delegation")}
                     </button>

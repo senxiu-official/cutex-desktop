@@ -17,6 +17,7 @@ import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { forgetCatalogNames, noteCatalogNames } from "../src/renderer/src/lib/modelDisplay";
 vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key} ${JSON.stringify(vars)}` : key), locale: "zh-CN" }),
@@ -578,9 +579,19 @@ describe("v1 host (text-rewrite-v1 only): 提示词增强 in the input box", () 
     expect(host.querySelector("[data-testid=prompt-enhance-missing] input[type=checkbox]")).not.toBeNull();
     // v1: no 重新整理 (no follow-up round on an older cutex).
     expect(host.querySelector("[data-testid=input-refinement-regroup]")).toBeNull();
-    const used = host.querySelector("[data-testid=prompt-enhance-used]")!.textContent!;
+    const usedLine = host.querySelector<HTMLElement>("[data-testid=prompt-enhance-used]")!;
+    const used = usedLine.textContent!;
     expect(used).toContain("Claude 订阅");
+    // Not named anywhere yet: the id as it is, no hover.
     expect(used).toContain("claude-sonnet-5-5");
+    expect(usedLine.getAttribute("title")).toBeNull();
+    // Once the catalog names it, the line reads 「Sonnet 5.5」 and the raw id moves to the hover.
+    act(() => noteCatalogNames([{ id: "claude-sonnet-5-5", displayName: "Sonnet 5.5" }]));
+    act(() => root!.render(h(Box, { initial: "fix login", sends })));
+    expect(host.querySelector("[data-testid=prompt-enhance-used]")!.textContent).toContain("Sonnet 5.5");
+    expect(host.querySelector("[data-testid=prompt-enhance-used]")!.textContent).not.toContain("claude-sonnet-5-5");
+    expect(host.querySelector("[data-testid=prompt-enhance-used]")!.getAttribute("title")).toBe("claude-sonnet-5-5");
+    forgetCatalogNames();
     expect(used).toContain("input-refinement.fallbackUsed");
     await press(input(), { key: "Enter" });
     expect(input().value).toBe(OK.rewrittenText);

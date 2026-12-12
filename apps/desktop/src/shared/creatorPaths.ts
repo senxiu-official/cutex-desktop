@@ -84,17 +84,37 @@ function reapproveErrorCode(error: unknown): ReapproveErrorCode {
   return "failed";
 }
 
-/** Main: any reapprove failure as a fixed-shape message. */
+/** A host code safe to cross IPC and show: letters, digits and _ . : - only, or `HTTP nnn` (never a path or the host's text). */
+const RAW_CODE = /^(?:[A-Za-z][\w.:-]{0,63}|HTTP \d{3})$/;
+/** The host's own code (or HTTP status) behind a `failed`, for the owner to quote (memory feedback-show-unknown-codes). */
+function reapproveRawCode(error: unknown): string | null {
+  const e = error as { code?: unknown; status?: unknown } | null | undefined;
+  if (typeof e?.code === "string" && RAW_CODE.test(e.code) && !e.code.startsWith("HTTP")) return e.code;
+  if (typeof e?.status === "number" && Number.isSafeInteger(e.status)) return `HTTP ${e.status}`;
+  return null;
+}
+
+/** Main: any reapprove failure as a fixed-shape message; `failed` carries the host's code: `failed|internal`. */
 export function reapproveFailureWire(error: unknown): string {
-  return REAPPROVE_WIRE + reapproveErrorCode(error);
+  const code = reapproveErrorCode(error);
+  const raw = code === "failed" ? reapproveRawCode(error) : null;
+  return REAPPROVE_WIRE + code + (raw ? `|${raw}` : "");
 }
 
 /** Renderer: the failure code read back from an IPC error, else null (not a reapprove failure). */
 export function reapproveFailure(error: unknown): ReapproveErrorCode | null {
   const message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
   if (!message.startsWith(REAPPROVE_WIRE)) return null;
-  const code = message.slice(REAPPROVE_WIRE.length);
+  const code = message.slice(REAPPROVE_WIRE.length).split("|")[0]!;
   return (REAPPROVE_ERROR_CODES as readonly string[]).includes(code) ? (code as ReapproveErrorCode) : null;
+}
+
+/** Renderer: the host's code behind a `failed` reapprove (`HTTP 500`, `internal` …), else null. */
+export function reapproveFailureRaw(error: unknown): string | null {
+  if (reapproveFailure(error) !== "failed") return null;
+  const message = error instanceof Error ? error.message : String(error);
+  const raw = message.slice(message.indexOf(REAPPROVE_WIRE) + REAPPROVE_WIRE.length).split("|")[1];
+  return raw && RAW_CODE.test(raw) ? raw : null;
 }
 
 /**

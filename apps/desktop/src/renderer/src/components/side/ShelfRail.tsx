@@ -17,9 +17,9 @@ import { shelfAvatarHowTo, shelfAvatarMenu, shelfAvatarTip, shelfToggleEffect, t
 import { useForetell, withHandlers } from "../../lib/foretell";
 import { focusPeer } from "../../lib/shelfSource";
 import { toggleShelfGrow } from "../../lib/panelGrow";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pin, Plus, X } from "lucide-react";
+import { MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, X } from "lucide-react";
 import { PRESS_AVATAR, PRESS_ICON, PRESS_ROW, REVEAL_ON_FOCUS } from "../Button";
 import { useI18n } from "../../i18n";
 import type { ItemId } from "../../modules/types";
@@ -27,7 +27,7 @@ import { contextMenu, openMenuAt, openMenuFrom } from "../../lib/contextMenu";
 import { panelGuideTail } from "../../lib/panelGuideMenu";
 import { cardName, pageLabel, toggleShelfMode } from "../../lib/sideActions";
 import { useSideRegistry } from "../../lib/sideComponents";
-import { COLLAPSED_SHELF_WIDTH, MAX_SHELF_PAGES, PAGE_ICONS, findPage, pageAsShown, shownCards, type Shelf, type ShelfSide, type SidePage, type SideViewContext } from "../../lib/sideLayout";
+import { COLLAPSED_SHELF_WIDTH, MAX_SHELF_PAGES, findPage, pageAsShown, shownCards, type Shelf, type ShelfSide, type SidePage, type SideViewContext } from "../../lib/sideLayout";
 import { emptySlots, slotInfo } from "../../lib/hiddenPage";
 import { emptySlotsTip, ownerName } from "../../lib/hiddenPageNames";
 import { useApp } from "../../store";
@@ -39,9 +39,10 @@ import { useRailNews } from "../../lib/railNews";
 import { useShelfLayout } from "../../lib/shelfSource";
 import { sideDragHandle, useSideDnd } from "../../lib/sideDnd";
 import { DROP_TINT, dropTint } from "../../lib/dropTint";
-import { PAGE_ICON_COMPONENTS, pageIcon } from "../../lib/shelfIcons";
-import { pageMenu, shelfMenu, togglePagePin } from "../../lib/shelfMenus";
-import { addPage, closePagePopover, paneIconClick, railPageClickNow, renamePageTo, setPageIconTo, usePagePopover } from "../../lib/shelves";
+import { PAGE_ICON_COMPONENTS, PICKABLE_PAGE_ICONS, pageIcon } from "../../lib/shelfIcons";
+import { pageMenu, shelfMenu } from "../../lib/shelfMenus";
+import { useHostScope } from "../../lib/useHostScope";
+import { addPage, closePagePopover, deletePage, paneIconClick, railPageClickNow, renamePageTo, setPageIconTo, usePagePopover } from "../../lib/shelves";
 import { CountBadge } from "../../components/Tag";
 import { digitBindingLabel } from "../../lib/keybindings";
 import { SelectionMark } from "../SelectionMark";
@@ -128,7 +129,7 @@ function PagePopover({ page, index, anchor, toward }: { page: SidePage; index: n
         >
           {t("shelf.page.iconAutoShort")}
         </button>
-        {PAGE_ICONS.map((id) => {
+        {PICKABLE_PAGE_ICONS.map((id) => {
           const I = PAGE_ICON_COMPONENTS[id];
           const on = page.icon === id;
           return (
@@ -173,19 +174,19 @@ export function RailOwner({ hostId, sessionId, onClick }: { hostId: string; sess
 }
 
 /**
- * The avatar at the top of a Shelf's rail (design 009, owner 2026-10-22): whose Shelf this is (`owner`; a pinned
- * page in view: the pin; a Shelf of no agent: the Shelf's toggle icon — same behaviour) and its toggle: a click
+ * The avatar at the top of a Shelf's rail (design 009, owner 2026-10-22): whose Shelf this is (`owner`, a 公共区 page
+ * in view too — owner 2026-12-05; a Shelf of no agent: the Shelf's toggle icon — same behaviour) and its toggle: a click
  * folds the Shelf to its rail / expands it, right-click the Shelf's menu (lib/shelfAvatar). Another workspace's
  * Shelf (`peerKey`) becomes the live one on the press first. Both carry 动作预告 from the same effects.
  */
-export function ShelfAvatar({ shelfId, owner, collapsed, side = "right", pinned = false, peerKey = null }: { shelfId: string; owner: { hostId: string; sessionId: string } | null; collapsed: boolean; side?: ShelfSide; /** The page in view is pinned (固定, `shared`): no single agent's Shelf. */ pinned?: boolean; peerKey?: string | null }) {
+export function ShelfAvatar({ shelfId, owner, collapsed, side = "right", peerKey = null }: { shelfId: string; owner: { hostId: string; sessionId: string } | null; collapsed: boolean; side?: ShelfSide; peerKey?: string | null }) {
   const session = useConvSession(owner?.hostId ?? "", owner?.sessionId ?? null);
   const who: ShelfOwner | null = owner && session ? { hostId: owner.hostId, sessionId: owner.sessionId, name: session.displayName } : null;
   // Portrait (P4): a rail folded only for lack of room in the band — a click shows that Shelf (SideArea showRoomFolded),
   // so it previews that, not 「收成 Rail」 (its layout keeps it expanded).
   const roomFolded = useContext(RoomFoldedContext);
   const fh = useForetell(() => (roomFolded ? shelfCollapseForetell(side, true) : shelfToggleEffect(shelfId).foretell));
-  const tip = shelfAvatarTip(who, !who && pinned);
+  const tip = shelfAvatarTip(who);
   const Toggle = shelfToggleIcon(side, collapsed);
   const across = useRailEdge() !== null;
   return (
@@ -209,15 +210,44 @@ export function ShelfAvatar({ shelfId, owner, collapsed, side = "right", pinned 
       >
         {who && session ? (
           <Avatar name={session.displayName} avatar={session.avatar} seed={session.cutexSessionId} size={20} />
-        ) : pinned ? (
-          // Owner 2026-10-25: a pinned page in view (one pane or a group) is no single agent's — the pin says so.
-          <Pin data-shelf-avatar-pinned="" size={15} />
         ) : (
           <Toggle size={15} />
         )}
       </button>
       <span aria-hidden className={across ? "h-5 w-px bg-border" : "h-px w-5 bg-border"} />
     </span>
+  );
+}
+
+/** The host of a 公共区 page's host- or workspace-bound pane (a terminal) that is not `hostId` (the first; null: none). */
+function pageOtherHost(layout: { instances: Record<string, { binding: { kind: string; hostId?: string } }> }, page: SidePage, hostId: string): string | null {
+  for (const c of page.cards)
+    for (const id of c.tabs) {
+      const b = layout.instances[id]?.binding;
+      if (b && (b.kind === "host" || b.kind === "workspace") && b.hostId && b.hostId !== hostId) return b.hostId;
+    }
+  return null;
+}
+
+/**
+ * The rail's divider between the private zone and the 公共区 (owner 2026-12-05): a line with 「公共」 under it; while a
+ * page / pane is dragged a dashed drop box 「公共区」 (lib/sideDnd `data-shelf-zone`). Horizontal rail (portrait): a
+ * vertical line.
+ */
+function ZoneLine({ shelfId, across, dragging }: { shelfId: string; across: boolean; dragging: boolean }) {
+  const { t } = useI18n();
+  const hot = useSideDnd((s) => s.target?.kind === "zone" && s.target.shelfId === shelfId);
+  if (dragging)
+    return (
+      <div data-shelf-zone={shelfId} data-shelf-zone-armed="" className={`flex shrink-0 items-center justify-center rounded-ctl border-[1.5px] border-dashed text-center text-caption/[inherit] leading-tight ${across ? "mx-[3px] h-[30px] px-2" : "my-[3px] w-[34px] py-1.5"} ${hot ? `border-accent text-accent ${DROP_TINT}` : "border-accent/70 text-accent"}`}>
+        {t("shelf.zone.name")}
+      </div>
+    );
+  return (
+    <div data-shelf-zone={shelfId} role="separator" aria-label={t("shelf.zone.name")} data-tip={t("shelf.zone.publicTip")} className={`flex shrink-0 items-center gap-0.5 text-subtle ${across ? "mx-[3px] h-[30px] flex-row" : "my-[3px] w-[34px] flex-col"}`}>
+      <span aria-hidden className={across ? "h-5 w-px bg-border" : "h-px w-6 bg-border"} />
+      <span className="text-[9px] leading-none">{t("shelf.zone.short")}</span>
+    </div>
   );
 }
 
@@ -250,6 +280,44 @@ export function ShelfRail({ shelf, pages, shown, collapsed = false, at, owner, c
   useRailScroll(pageLane, shown, pages.map(p => `${p.id}:${p.cards.length}`).join("|"), !!edge, dragging);
   const toward: "left" | "right" | "up" | "down" = edge === "top" ? "down" : edge === "bottom" ? "up" : side === "right" ? "left" : "right";
   const kindIcon = (kind: string) => registry.get(kind as ItemId)?.item.icon ?? null;
+  // 公共区 (owner 2026-12-05): the private zone (this agent's own pages), ＋, the divider, then the 公共区.
+  const own = pages.filter((p) => !p.shared);
+  const pub = pages.filter((p) => p.shared);
+  const hosts = useHostScope();
+  const hereName = useApp((s) => (ctx?.sessionId ? ownerName(s, { hostId: ctx.hostId, sessionId: ctx.sessionId }) : null));
+  const zoneOn = pub.length > 0 || dragging;
+  // ＋ at the end of the private zone (a drop target while dragging: 新页面), and the 公共区's own ＋ at the end of the
+  // 公共区 (owner 2026-12-05 「给公共shelf也加一个「添加」按钮」): the same new empty page, made a 公共区 page. Hidden while
+  // a page / pane is dragged (the divider's 「公共区」 box takes those drops).
+  const addTile = (shared: boolean) => {
+    const label = t(shared ? "shelf.zone.addPage" : "shelf.addPage");
+    const armed = !shared && dragging;
+    const hotHere = !shared && hotAdd;
+    return (
+      <button
+        {...(shared ? { "data-shelf-add-public": shelf.id } : { "data-shelf-add": shelf.id })}
+        data-tip={label}
+        aria-label={label}
+        onClick={() => addPage(shelf.id, shared ? { shared: true } : {})}
+        data-shelf-add-armed={armed ? "" : undefined}
+        style={hotHere ? hotTint : undefined}
+        className={
+          edge
+            ? `ml-[3px] flex h-[30px] shrink-0 items-center justify-center rounded-ctl border-[1.5px] border-dashed text-subtle transition-[transform,width,border-color] hover:bg-hover hover:text-foreground ${PRESS_ICON} ${armed ? "border-accent/70 px-2 text-caption/[inherit] leading-tight text-accent" : "w-[30px] border-subtle/45"} ${hotHere ? `border-accent ${hotLook}` : ""}`
+            : `mt-[3px] flex w-[30px] shrink-0 items-center justify-center rounded-ctl border-[1.5px] border-dashed text-subtle transition-[transform,height,border-color] hover:bg-hover hover:text-foreground ${PRESS_ICON} ${armed ? "h-10 border-accent/70 text-caption/[inherit] leading-tight text-accent" : "h-[30px] border-subtle/45"} ${hotHere ? `border-accent ${hotLook}` : ""}`
+        }
+      >
+        {/* Design 038: while a page / pane is dragged the ＋ says what a drop there does. */}
+        {armed ? t("shelf.dnd.newPageSlot") : <Plus size={14} />}
+      </button>
+    );
+  };
+  const addAndZone = () => (
+    <>
+      {all < MAX_SHELF_PAGES && addTile(false)}
+      {zoneOn && <ZoneLine shelfId={shelf.id} across={!!edge} dragging={dragging} />}
+    </>
+  );
   const popPage = popover ? findPage(useSide.getState().layout, popover) : null;
   const popIndex = popPage ? pages.findIndex((p) => p.id === popPage.id) + 1 : 0;
   return (
@@ -273,7 +341,10 @@ export function ShelfRail({ shelf, pages, shown, collapsed = false, at, owner, c
       {owner}
       <div ref={pageLane} data-shelf-rail-pages data-native-scrollbar
         className={edge ? "shelf-rail-pages flex min-w-0 flex-[0_1_auto] items-center gap-[3px] overflow-x-auto overflow-y-hidden px-1" : "shelf-rail-pages flex min-h-0 w-full flex-[0_1_auto] flex-col items-center gap-[3px] overflow-x-hidden overflow-y-auto py-1"}>
-      {pages.map((page, k) => {
+      {[...own, null, ...pub, "publicAdd" as const].map((page) => {
+        if (!page) return <Fragment key="zone">{addAndZone()}</Fragment>;
+        if (page === "publicAdd") return pub.length > 0 && !dragging && all < MAX_SHELF_PAGES ? <Fragment key="publicAdd">{addTile(true)}</Fragment> : null;
+        const k = pages.indexOf(page);
         // Icon, name and tooltip: what opens (lib/sideLayout pageAsShown).
         const seen = ctx ? pageAsShown(layout, page, ctx) : page;
         const Icon = pageIcon(seen, kindIcon);
@@ -292,7 +363,11 @@ export function ShelfRail({ shelf, pages, shown, collapsed = false, at, owner, c
         const keyTip = pageKey ? `${name}  ·  ${pageKey}` : name;
         // Owner 2026-10-23: where the page shows (a shared page: every workspace), and — on hover only — which of its
         // panes are empty for this agent (empty slots, components/side/EmptySlot) and whose things they hold.
-        const scopeTip = t(page.shared ? "shelf.page.pinnedTip" : "shelf.page.scopeHere");
+        const scopeTip = page.shared ? t("shelf.zone.publicTip") : hereName ? t("shelf.zone.privateTip", { name: hereName }) : t("shelf.zone.privateTipNone");
+        // A 公共区 page holding another host's thing (a service page, a browser tab): that host's mark.
+        const otherHost = page.shared && ctx ? pageOtherHost(layout, page, ctx.hostId) : null;
+        const otherLook = otherHost ? hosts.host(otherHost) : null;
+        const hostTip = otherHost ? t("shelf.zone.hostTip", { host: otherLook?.label ?? otherHost }) : null;
         // Only a page that keeps its layout draws empty slots (a page made by placement leaves them out).
         const empty = ctx && (page.kept || page.shared) ? emptySlots(layout, page, ctx) : [];
         const emptyInfo = ctx && empty.length ? slotInfo(layout, empty, ctx) : null;
@@ -301,7 +376,7 @@ export function ShelfRail({ shelf, pages, shown, collapsed = false, at, owner, c
         // the panes the page draws for this agent (empty slots included).
         const cards = ctx ? shownCards(layout, page, ctx) : page.cards.filter((c) => c.tabs.length > 0);
         const multi = cards.length > 1;
-        const tip = [keyTip, scopeTip, emptyTip].filter(Boolean).join("\n");
+        const tip = [keyTip, scopeTip, hostTip, emptyTip].filter(Boolean).join("\n");
         return (
           // The page button and its pin (a sibling: no button inside a button).
           <div key={page.id} className="group/page relative flex shrink-0">
@@ -312,9 +387,10 @@ export function ShelfRail({ shelf, pages, shown, collapsed = false, at, owner, c
               data-shelf-page={page.id}
               data-shelf-page-on={on ? "" : undefined}
               data-shelf-page-news={news[page.id] !== undefined ? "" : undefined}
-              data-shelf-page-pinned={page.shared ? "" : undefined}
+              data-shelf-page-public={page.shared ? "" : undefined}
+              data-shelf-page-host={otherHost ?? undefined}
               data-tip={dragging ? undefined : tip}
-              aria-label={name}
+              aria-label={hostTip ? `${name} · ${hostTip}` : name}
               aria-current={on ? "page" : undefined}
               // Owner 2026-10-22: a page button drags its page (reorder in this rail, or to the other Shelf's rail); a
               // short press stays a click (lib/sideDnd), the click after a drop is swallowed.
@@ -375,48 +451,36 @@ export function ShelfRail({ shelf, pages, shown, collapsed = false, at, owner, c
               {news[page.id] !== undefined && <span key={news[page.id]} aria-hidden className="side-flash pointer-events-none absolute inset-0 rounded-ctl" style={{ animationIterationCount: 2 }} />}
               {news[page.id] !== undefined && !attention && <span aria-hidden className="absolute top-1 right-1 size-[7px] rounded-full bg-accent ring-2 ring-background" />}
             </button>
-            {/* Owner 2026-10-23: pinned = in every conversation (SidePage.shared), a quiet outline pin in the corner (not
-                the tray's red pushpin); unpinned pages show it on hover only, to pin them. */}
+            {/* 公共区: another host's page carries a short line in that host's colour inside the tile's left edge (owner
+                2026-12-05 「太丑了，改成左侧一个小的线段」, replacing the lettered badge); the host is named in the tooltip and the
+                label. Inside the tile, clear of the page-in-view bar just outside its edge. */}
+            {otherHost && (
+              <span aria-hidden data-shelf-page-host-mark={otherHost} className="pointer-events-none absolute top-1/2 left-[3px] h-[11px] w-[2px] -translate-y-1/2 rounded-full" style={{ background: otherLook?.color ?? "var(--muted)" }} />
+            )}
+            {/* Owner 2026-12-05: a quick close on hover — the page menu's 删除这一页 (deletePage: at once, 撤销 in the
+                toast; its panes' onClose — a terminal ending — waits for the toast to go). The corner across from the
+                pin; a sibling of the page button, so it never starts a drag or opens the page. Hidden while dragging. */}
             {!dragging && (
               <button
-                data-shelf-page-pin={page.id}
-                data-shelf-page-shared={page.shared ? "" : undefined}
-                aria-pressed={!!page.shared}
-                data-tip={t(page.shared ? "shelf.page.unpin" : "shelf.page.pin")}
-                aria-label={`${name}: ${t(page.shared ? "shelf.page.unpin" : "shelf.page.pin")}`}
-                onClick={() => togglePagePin(page.id)}
-                className={`absolute -bottom-0.5 -left-0.5 flex size-3.5 items-center justify-center rounded-full bg-background text-subtle ring-1 ring-border transition-opacity duration-(--motion-short) hover:text-foreground focus-visible:opacity-100 ${PRESS_ICON} ${page.shared ? "opacity-100" : `opacity-0 group-hover/page:opacity-100 group-focus-within/page:opacity-100 ${REVEAL_ON_FOCUS}`}`}
+                data-shelf-page-close={page.id}
+                data-side-nodrag
+                data-tip={t("shelf.page.delete")}
+                aria-label={`${name}: ${t("shelf.page.delete")}`}
+                onClick={() => deletePage(page.id)}
+                className={`absolute -top-1 -right-1 z-[1] flex size-4 items-center justify-center rounded-full bg-background text-subtle opacity-0 ring-1 ring-border transition-opacity duration-(--motion-short) group-hover/page:opacity-100 group-focus-within/page:opacity-100 hover:text-foreground focus-visible:opacity-100 ${PRESS_ICON} ${REVEAL_ON_FOCUS}`}
               >
-                <Pin size={8} />
+                <X size={12} />
               </button>
             )}
           </div>
         );
       })}
       </div>
-      {all < MAX_SHELF_PAGES && (
-        <button
-          data-shelf-add={shelf.id}
-          data-tip={t("shelf.addPage")}
-          aria-label={t("shelf.addPage")}
-          onClick={() => addPage(shelf.id)}
-          data-shelf-add-armed={dragging ? "" : undefined}
-          style={hotAdd ? hotTint : undefined}
-          className={
-            edge
-              ? `ml-[3px] flex h-[30px] shrink-0 items-center justify-center rounded-ctl border-[1.5px] border-dashed text-subtle transition-[transform,width,border-color] hover:bg-hover hover:text-foreground ${PRESS_ICON} ${dragging ? "border-accent/70 px-2 text-caption/[inherit] leading-tight text-accent" : "w-[30px] border-subtle/45"} ${hotAdd ? `border-accent ${hotLook}` : ""}`
-              : `mt-[3px] flex w-[30px] shrink-0 items-center justify-center rounded-ctl border-[1.5px] border-dashed text-subtle transition-[transform,height,border-color] hover:bg-hover hover:text-foreground ${PRESS_ICON} ${dragging ? "h-10 border-accent/70 text-caption/[inherit] leading-tight text-accent" : "h-[30px] border-subtle/45"} ${hotAdd ? `border-accent ${hotLook}` : ""}`
-          }
-        >
-          {/* Design 038: while a page / pane is dragged the ＋ says what a drop there does. */}
-          {dragging ? t("shelf.dnd.newPageSlot") : <Plus size={14} />}
-        </button>
-      )}
       <button data-shelf-menu={shelf.id} data-tip={t("shelf.menu")} aria-label={t("shelf.menu")} onClick={(e) => openMenuFrom(e.currentTarget, shelfMenu(shelf.id))} className={`${BTN} ${edge ? "ml-auto" : "mt-auto"}`}>
         <MoreHorizontal size={16} />
       </button>
       {/* How pages and panes move (design 040 §2.1: not in the tips). */}
-      <InfoMark text={[shelfAvatarHowTo(collapsed), t("shelf.page.capsuleTip")].join("\n")} className={`hover-info ${edge ? "px-0.5" : "py-0.5"}`} />
+      <InfoMark text={[shelfAvatarHowTo(collapsed), t("shelf.page.capsuleTip"), t("shelf.zone.info")].join("\n")} className={`hover-info ${edge ? "px-0.5" : "py-0.5"}`} />
       {popPage && popIndex > 0 && buttons.current[popPage.id] && <PagePopover key={popPage.id} page={popPage} index={popIndex} anchor={buttons.current[popPage.id]!} toward={toward} />}
     </nav>
   );

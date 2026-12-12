@@ -293,6 +293,22 @@ function mockFileKind(mediaType: string, path: string): ArtifactFileKind {
   if (["application/pdf", "text/markdown", "text/plain"].includes(mediaType) || ["md", "pdf", "txt", "docx"].includes(ext)) return "document";
   return "other";
 }
+/**
+ * artifact-version-notices (owner-approved 2026-12-11; `?nofeat=artifact-version-notices` = an older host): reads of
+ * regression.md. Helper read v1, Lead and demo-writer v2 (v2's notice already went out), Eva v3; v3's readers of older
+ * versions are not notified yet, so 「通知读过的人」 is on. One reader is not in the sidebar (shown by its raw id).
+ */
+const READS: Record<string, { sequence: number; readerSessionId: string; version: number; readAt: string }[]> = {
+  [REPORT]: [
+    { sequence: 6, readerSessionId: "eva", version: 3, readAt: ago(6) },
+    { sequence: 5, readerSessionId: "demo-done", version: 2, readAt: ago(30) },
+    { sequence: 4, readerSessionId: "lead", version: 2, readAt: ago(38) },
+    { sequence: 3, readerSessionId: "lead", version: 2, readAt: ago(39) },
+    { sequence: 2, readerSessionId: "cutex.7c1e0b3f9a2d", version: 1, readAt: ago(150) },
+    { sequence: 1, readerSessionId: "helper", version: 1, readAt: ago(170) },
+  ],
+};
+const NOTIFIED: Record<string, string> = { [`${REPORT}@2`]: ago(41) };
 const summaryOf = (s: Stored): ArtifactSummary => {
   const latest = strip(s.versions[s.versions.length - 1]!);
   return { audience: "team", purpose: null, ...s.summary, fileKind: mockFileKind(latest.mediaType, latest.sourcePath), latestVersion: s.versions.length, latest };
@@ -435,7 +451,7 @@ function remoteStoreOf(hostId: string): Map<string, Stored> {
 export const mock: ModuleMock = {
   // `artifact-show`: the mock host opens only what an agent asked to show (scripted publish below).
   // `artifact-audience`: 呈阅 / 全部 and the chips (`?nofeat=artifact-audience`: an older host, the full library only).
-  features: { new: [ARTIFACTS_FEATURE, ARTIFACT_SHOW_FEATURE, ARTIFACT_AUDIENCE_FEATURE] },
+  features: { new: [ARTIFACTS_FEATURE, ARTIFACT_SHOW_FEATURE, ARTIFACT_AUDIENCE_FEATURE, "artifact-version-notices"] },
   thread: (sessionId) => (sessionId === "demo-done" ? writerThread() : null),
   api: (core) => storeApi(store, SCOPE, SCP_SESSIONS, core.emitHost),
   remote: (hostId, emitHost) => storeApi(remoteStoreOf(hostId), REMOTE_SCOPE, REMOTE_SESSIONS, emitHost),
@@ -482,7 +498,22 @@ function storeApi(store: Map<string, Stored>, home: ArtifactScope, homeSessions:
     },
     async artifactStoreGet(id): Promise<ArtifactDetail | null> {
       const s = store.get(id);
-      return s ? structuredClone({ artifact: summaryOf(s), versions: s.versions.map(strip).reverse() }) : null;
+      return s ? structuredClone({ artifact: summaryOf(s), versions: s.versions.map(strip).map((v) => (NOTIFIED[`${id}@${v.version}`] ? { ...v, notifiedAt: NOTIFIED[`${id}@${v.version}`] } : v)).reverse() }) : null;
+    },
+    async artifactStoreReaders(id, cursor) {
+      const s = store.get(id);
+      if (!s) return null;
+      const all = READS[id] ?? [];
+      const page = all.filter((r) => cursor == null || r.sequence < cursor).slice(0, 200);
+      return structuredClone({ artifactId: id, latestVersion: s.versions.length, readers: page, nextCursor: null });
+    },
+    async artifactStoreNotifyReaders(id, version) {
+      if (!store.get(id)?.versions[version - 1]) return { ok: false as const, error: { code: "not_found", message: "no such version" } };
+      const key = `${id}@${version}`;
+      const already = !!NOTIFIED[key];
+      // cutex sends it from its worker a moment later; the detail's notifiedAt follows.
+      if (!already) setTimeout(() => { NOTIFIED[key] = new Date().toISOString(); const s = store.get(id); if (s) emitUpdated(s, "notified"); }, 3000);
+      return { ok: true as const, ref: key, enqueued: !already, pending: !already, notifiedAt: NOTIFIED[key] ?? null };
     },
     async artifactStoreContent(id, sel, opts): Promise<ArtifactContent | null> {
       const s = store.get(id);

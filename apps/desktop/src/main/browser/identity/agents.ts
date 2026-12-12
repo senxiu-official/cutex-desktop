@@ -87,6 +87,8 @@ export interface AgentIdentityOptions {
   tabs(): readonly { hostId: string; agentIdentity?: string }[];
   /** Closes the tabs of an agent-class identity (all hosts, or one). */
   close(key: string, hostId?: string): void;
+  /** A one-time identity's tab is being operated or opening now: createOnce's rollover leaves it alone. */
+  onceInUse?(key: string): boolean;
   revoke(partition: string): void;
   /** Site permissions remembered for it. */
   forgetAdmissions(key: string): void;
@@ -143,10 +145,19 @@ export class BrowserAgentIdentities {
     return { key, partition: browserAgentPartition(key, hostId) };
   }
 
-  /** A new one-time identity for this agent (at most MAX_ONCE_PER_AGENT live). */
+  /**
+   * A new one-time identity for this agent. At MAX_ONCE_PER_AGENT live it rolls over (owner 2026-12-10: no refusal for a
+   * count): the agent's oldest one not in use is retired first — its tabs closed (their leases end with target_closed),
+   * its data cleared. Only when every one is in use (operated or opening right now) does it refuse once_identity_limit.
+   */
   createOnce(hostId: string, sessionId: string): { key: string; partition: string } {
     if (!this.options.hostIds().includes(hostId)) throw Error("stale_connection");
-    if ([...this.once.values()].filter(o => o.hostId === hostId && o.sessionId === sessionId).length >= MAX_ONCE_PER_AGENT) throw Error("once_identity_limit");
+    const mine = [...this.once.values()].filter(o => o.hostId === hostId && o.sessionId === sessionId);
+    if (mine.length >= MAX_ONCE_PER_AGENT) {
+      const oldest = mine.find(o => !this.options.onceInUse?.(o.key));
+      if (!oldest) throw Error("once_identity_limit");
+      this.retireOnce(oldest);
+    }
     const key = `once-${randomBytes(16).toString("hex")}`;
     this.once.set(key, { key, hostId, sessionId });
     return { key, partition: browserAgentPartition(key, hostId) };
@@ -168,6 +179,18 @@ export class BrowserAgentIdentities {
     const o = this.once.get(key);
     if (!o) return;
     if (this.options.tabs().some(t => t.agentIdentity === key)) return;
+    await this.clearOnce(o);
+  }
+
+  /** Rollover: closes a one-time identity's tabs and forgets it now (its count frees at once); the data clears after. */
+  private retireOnce(o: Once): void {
+    this.options.close(o.key, o.hostId);
+    void this.clearOnce(o).catch(() => {});
+  }
+
+  private async clearOnce(o: Once): Promise<void> {
+    const key = o.key;
+    if (this.once.get(key) !== o) return;
     this.once.delete(key);
     const partition = browserAgentPartition(key, o.hostId);
     this.options.revoke(partition);

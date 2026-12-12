@@ -22,8 +22,18 @@ const RECEIPTS = typeof location === "undefined" || new URLSearchParams(location
 const PROJECT_PAUSE = typeof location !== "undefined" && new URLSearchParams(location.search).has("projectpause");
 /** `?projectpause=owner` / `=redacted`: who paused it (default: the Director Eva). */
 const PROJECT_PAUSE_BY = typeof location !== "undefined" ? new URLSearchParams(location.search).get("projectpause") : null;
+/** `?archiveSlow=8000`: 归档 / 恢复 / 下线 answer after that many ms (a busy host: the archive dialog while it waits). */
+const ARCHIVE_SLOW_MS = typeof location !== "undefined" ? Math.max(0, Number(new URLSearchParams(location.search).get("archiveSlow")) || 0) : 0;
 const digest = `sha256:${"a".repeat(64)}`;
 const records = new Map<string, UpgradeApprovalRead>();
+// The routing alarms in Eva's conversation (dev/mockBridge x31r / x31r2, owner 2026-12-05): one waiting for the Director,
+// one the Director (Eva) approved.
+if (ROUTING_SCENE) for (const [id, askId, decided] of [["routing-approval-7f3a", "ask-7f3a", false], ["routing-approval-alarm-ok", "ask-r297", true]] as const) {
+  records.set(id, { id, projectId: "desktop", delegationRef: { hostId: "local", id: askId }, state: decided ? "approved" : "pending", requestDigest: digest, revision: decided ? 2 : 1, policyRevision: 1, authorityEpoch: 1,
+    requestedBy: { kind: "agent", hostId: "local", sessionId: decided ? "mika" : "lead", name: null, redacted: false },
+    decidedBy: decided ? { kind: "agent", hostId: "local", sessionId: "eva", name: "Eva", redacted: false } : null, decisionAuthority: decided ? "director" : null, decisionNote: null,
+    createdAt: "2026-12-05T01:00:00Z", decidedAt: decided ? "2026-12-05T01:02:00Z" : null, allowedActions: { approve: !decided, deny: !decided } });
+}
 function routingRows(seed: AskSummary): AskSummary[] {
   const rows = [
     { id: "route-pending", title: "请 Kai 审批项目内的委托", state: "pending" as const },
@@ -134,6 +144,7 @@ function routingMockApi(base: Partial<DaemonApi>, asks: AskSummary[], core: Mock
       const stored = receipts.get(action.actionId), input = JSON.stringify(action);
       if (stored) { if (stored.input !== input) throw Error("action_id_conflict"); return structuredClone(stored.result); }
       const record = records.get(action.approvalId)!;
+      const fileAgenda = agendaHalf(project, record.delegationRef.id, action);
       if (record.projectId !== project || record.state !== "pending" || !record.allowedActions[action.decision] || record.requestDigest !== action.expectedDigest || record.revision !== action.expectedRevision) throw Error("approval_revision_conflict");
       record.state = action.decision === "approve" ? "approved" : "denied"; record.revision++;
       record.allowedActions = { approve: false, deny: false }; record.decisionNote = action.decisionNote ?? null;
@@ -143,12 +154,27 @@ function routingMockApi(base: Partial<DaemonApi>, asks: AskSummary[], core: Mock
       if (action.decision === "deny") { ask.closed = "cancelled"; ask.reviewDenialReason = action.decisionNote || "主人拒绝了本次项目路由。"; ask.revision++; }
       const result: UpgradeResult = { effectState: "committed", receipt: { schema: "cutex.delegation-operation.v1", actionId: action.actionId,
         operationId: `mock:${action.actionId}`, operation: "approval.decide", requestDigest: "b".repeat(64), status: "completed", effectState: "committed", outcomeUnknown: false, revision: 1, updatedAt: record.decidedAt } };
+      if (fileAgenda) result.rawResult = { agendaSelection: fileAgenda() };
       receipts.set(action.actionId, { input, result });
       core.emitHost("cutex/delegation/routingApprovalChanged", { projectId: project, resourceId: record.id, revision: record.revision });
       core.emitCutex(["lead", "kai"], "cutex/ask/stateChanged", { ...ask });
       return structuredClone(result);
     },
   };
+}
+
+/**
+ * A decision that carries an agenda (cutex project-agendas-v1: one request, agenda-api.md §批准): the agenda mock
+ * refuses it before the approval is decided (its code), else returns what files the delegation once the approval
+ * commits (the reply's `agendaSelection`). Deny never carries one.
+ */
+function agendaHalf(projectId: string, askId: string, action: UpgradeAction): (() => unknown) | null {
+  if (action.kind !== "decision" || (action.agenda === undefined && action.expectedBindingRevision === undefined)) return null;
+  if (action.decision !== "approve" || typeof action.agenda !== "string") throw Error("invalid_arguments");
+  const hook = window.__cutexMockAgendaApproval;
+  if (!hook) throw Error("agenda_unavailable");
+  const prepared = hook.prepare(projectId, askId, action.agenda, action.expectedBindingRevision);
+  return () => prepared.commit();
 }
 
 const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
@@ -300,6 +326,8 @@ function peerAsks(): AskSummary[] {
     ask("ask-px-review", "在 Workstation 上用完整权限重建 CUDA 镜像", worker, "pendingReview", { ago: 240, hops: 1, ...mirror(WORKSTATION_LAB, worker, "synced", { remoteState: { execution: "pendingReview" } }) }),
     ask("ask-px-late", "统计 Workstation 上一周的 GPU 占用", worker, "interrupted", { ago: 200000, hops: 1, closed: "stopped", closedAt: iso(110000), ...mirror(WORKSTATION_LAB, worker, "outcomeUnknown", { interruptReason: "outcomeUnknown", remoteState: { execution: "answered" } }), lateAnswer: { artifactId: LATE_ARTIFACT, preview: "一周 GPU 平均占用 63%，峰值在周三晚上（训练任务 proj-r12）。", execution: "answered" } }),
     // Incoming: agents on workstation-lab / alpha-home delegating to agents here.
+    // An execution a newer cutex sends that this app does not know (owner 2026-12-06): 「状态无法识别（teleporting）」 on the row.
+    ask("ask-unknown-exec", "试一下新的执行状态", HELPER, "teleporting" as AskSummary["execution"], { ago: 120 }),
     ask("ask-pin-review", "复现 host-a 上的 ws 断线", HELPER, "pendingReview", { ago: 90, hops: 1, ...fromPeer(WORKSTATION_LAB, "proj-research") }),
     ask("ask-pin-queued", "给 r225 的回滚脚本做一次 dry-run", HELPER, "queued", { ago: 400, hops: 2, queuePosition: 3, hold: { reason: "targetBusy", position: 3 }, ...fromPeer(WORKSTATION_LAB, "proj-director", { sandbox: "read-only", networkAccess: false, unrestrictedServices: false }) }),
     ask("ask-pin-done", "导出 Waveline 的测试截图", MIKA, "answered", { ago: 7000, hops: 1, attempt: ended(6900, 6500), answerId: "ans-pin", answerPreview: "截图在 docs/shots/waveline-20261011/。", closed: "completed", closedAt: iso(6400), resultUndeliverable: true, ...fromPeer(ALPHA, "phone-qa") }),
@@ -465,6 +493,52 @@ if (typeof location !== "undefined" && new URLSearchParams(location.search).has(
     ask("ask-cont-tomorrow", "明早再看夜间构建", MIKA, "running", { ago: 9500, attempts: 1, attempt: yielded(1, 600), continuationWait: cw("waiting", "after", 600, 30 * 3600) }),
   );
 }
+// `?askwait` (orca study, owner-approved 2026-12-11): yielded waits bound to child delegations, as the full record carries
+// them (`boundedContinuation.current.declaration.wake`, lib/childWait). Each child's state is its own record's: waiting on
+// all (mixed), on any, children that failed / were stopped / were accepted (still 已交回), children this host cannot read
+// (another host's id, a native child, a state this app does not know) and nine children (「+N」).
+const CHILD_WAITS: Record<string, { kind: "children"; children: { kind: string; id: string }[]; until: string }> = {};
+if (typeof location !== "undefined" && new URLSearchParams(location.search).has("askwait")) {
+  const hex = (prefix: string) => `ask-${prefix}${"0".repeat(32 - prefix.length)}`;
+  const by = (party: Party) => ({ requester: { kind: "agent" as const, cutexSessionId: party[0], cutex_session_id: party[0], name: party[1] } });
+  const yielded = { n: 1, state: "yielded", turnId: "t1", startedAt: iso(2400), endedAt: iso(1500), model: null, activity: { toolCalls: 12 } };
+  const waiting = { state: "waiting", kind: "children", since: iso(1500), nextWakeAt: null };
+  const done = (ago: number, preview: string, over: Partial<AskSummary> = {}) => ({ ago, attempt: ended(ago - 60, ago - 600), answerId: `ans-${ago}`, answerPreview: preview, ...over });
+  const parent = (askId: string, title: string, target: Party, until: string, children: { kind?: string; id: string }[]) => {
+    CHILD_WAITS[askId] = { kind: "children", until, children: children.map((c) => ({ kind: c.kind ?? "delegation", id: c.id })) };
+    return ask(askId, title, target, "running", { ago: 3000, attempts: 1, attempt: yielded, continuationWait: waiting });
+  };
+  const win = hex("7b2e41"), linux = hex("a90c3d"), mac = hex("4f18e6");
+  const mirrorA = hex("c3d5a0"), mirrorB = hex("e81f27"), mirrorC = hex("59b0d4");
+  const reviewA = hex("2d7c90"), reviewB = hex("b4e613"), reviewC = hex("6a0f5e");
+  const peer = hex("f0e1d2"), weird = hex("1c9b3a");
+  const batch = ["8e3a11", "3b7d22", "d1c033", "47fa44", "9c2e55", "e5b766", "0a4d77", "6f1388", "bb9299"].map(hex);
+  asks.unshift(
+    parent("ask-wait-all", "汇总 Windows / Linux / macOS 三平台验证", SORA, "all", [{ id: win }, { id: linux }, { id: mac }]),
+    ask(win, "Windows 安装包验证", ALDEN, "answered", { ...by(SORA), ...done(2200, "Windows 11 安装、升级、卸载都通过。"), review: "awaitingAcceptance" }),
+    ask(linux, "Linux 安装包验证", MIKA, "running", { ...by(SORA), ago: 2300, ran: 2100 }),
+    ask(mac, "macOS 安装包验证", REI, "queued", { ...by(SORA), ago: 2300, queuePosition: 2 }),
+
+    parent("ask-wait-any", "任一镜像源可用就开始同步", MIKA, "any", [{ id: mirrorA }, { id: mirrorB }, { id: mirrorC }]),
+    ask(mirrorA, "探测清华镜像", HELPER, "running", { ...by(MIKA), ago: 1400, ran: 1300 }),
+    ask(mirrorB, "探测阿里云镜像", ALDEN, "running", { ...by(MIKA), ago: 1400, ran: 1250 }),
+    ask(mirrorC, "探测官方源", EVA, "pendingReview", { ...by(MIKA), ago: 1400 }),
+
+    parent("ask-wait-failed", "两份复审都结束后再合并", ALDEN, "all", [{ id: reviewA }, { id: reviewB }, { id: reviewC }]),
+    ask(reviewA, "复审：存储迁移", REI, "failed", { ...by(ALDEN), ago: 2600, attempt: ended(2500, 2000, { state: "failed", lastError: "runtime exited: model quota exhausted (429)" }), closed: "completed", closedAt: iso(1990) }),
+    ask(reviewB, "复审：界面文案", SORA, "interrupted", { ...by(ALDEN), ago: 2600, attempt: ended(2500, 1800, { state: "interrupted" }), closed: "stopped", closedAt: iso(1790) }),
+    ask(reviewC, "复审：测试覆盖", MIKA, "answered", { ...by(ALDEN), ...done(2600, "覆盖足够，没有阻塞问题。"), review: "accepted", closed: "accepted", closedAt: iso(1700) }),
+
+    parent("ask-wait-odd", "等对端主机和原生子任务的结果", REI, "all", [{ id: peer }, { kind: "native", id: "thread-7f3a9c" }, { id: weird }]),
+    ask(weird, "整理旧版记录", HELPER, "telepathy" as AskSummary["execution"], { ...by(REI), ago: 1900 }),
+
+    parent("ask-wait-many", "批量重跑 9 组基准再出报告", HELPER, "all", batch.map((id) => ({ id }))),
+    ...batch.map((id, i) => i < 3
+      ? ask(id, `基准第 ${i + 1} 组`, [ALDEN, MIKA, REI][i % 3]!, "answered", { ...by(HELPER), ...done(3000 - i * 100, `第 ${i + 1} 组完成。`) })
+      : i < 7 ? ask(id, `基准第 ${i + 1} 组`, [ALDEN, MIKA, REI, SORA][i % 4]!, "running", { ...by(HELPER), ago: 2000, ran: 1800 - i * 60 })
+      : ask(id, `基准第 ${i + 1} 组`, EVA, "queued", { ...by(HELPER), ago: 2000, queuePosition: i - 6 })),
+  );
+}
 const byId = new Map(asks.map((a) => [a.askId, a]));
 /** r289 owner close receipts by actionId (askDispose replays). */
 const disposals = new Map<string, { askId: string; outcome: AskDisposeOutcome; result: AskDisposeResult }>();
@@ -563,6 +637,32 @@ const systemEvent = (id: string, sourceId: string, text: string) => ({
   externalInputView: null,
 });
 
+/** An agent's message as cutex agent-messages-v2 delivers it: a 留言 (note, does not wake) or a 消息 (wake). */
+const agentNote = (id: string, senderId: string, senderName: string, body: string, kind: "note" | "wake") => ({
+  type: "functionCallOutput",
+  id,
+  name: "external_event",
+  namespace: "external",
+  output: JSON.stringify({ source: { kind: "agent", id: senderId }, type: "MESSAGE", text: `Message Type: MESSAGE\nSender: ${senderName} (${senderId})\nPayload:\n${body}` }),
+  externalInputView: { schema: "cutex.agent-message.v1", data: { senderId, senderName, deliveryMode: kind === "note" ? "passive" : "after_turn", deliveryKind: kind, senderRuntime: "codex", body } },
+});
+/** cutex memory's index notice (Claude runtime shape: `eventType`): information only. */
+const memoryNotice = (id: string) => ({
+  type: "functionCallOutput",
+  id,
+  name: "external_event",
+  namespace: "external",
+  output: JSON.stringify({ eventType: "memory_index_changed", source: { id: "cutex-memory", kind: "service" }, text: [
+    "Cutex memory notice: MEMORY.md changed since the index you last saw.",
+    "Read the current index before relying on project memory: ~/.cutex/projects/demo/memory/MEMORY.md",
+    "Added/changed index lines (excerpt):",
+    "- [feedback-confirm-only-irreversible](feedback-confirm-only-irreversible.md) — 二次确认只给不可逆操作",
+    "- [project-team-roles](project-team-roles.md) — 主管席位与成员分工",
+    "- [reference-dev-daemon-timing](reference-dev-daemon-timing.md) — Isolated daemon and bus",
+  ].join("\n") }),
+  externalInputView: null,
+});
+
 const a = (id: string) => byId.get(id)!;
 
 function leadThread() {
@@ -639,8 +739,14 @@ function leadThread() {
               { kind: "state", askId: "ask-hf-stop", state: "interrupted", preview: "", notice: mockItemNotice("ask-hf-stop", "handlerTurnFailed@2") },
               { kind: "state", askId: "ask-hf-stop", state: "stopped", preview: "", notice: mockItemNotice("ask-hf-stop", "terminal@9") },
             ]),
-            systemEvent("lx1s", "cutex-asks", "委托 ask-review 已经 2 小时没有进展（状态 running）。需要的话追问或关闭它。"),
+            // The new delegation source name (cutex fix/delegation-visible-terms); the results event above keeps the older `cutex-asks`.
+            systemEvent("lx1s", "cutex-delegations", "委托 delegation-review 已经 2 小时没有进展（状态 running）。需要的话追问或关闭它。"),
             systemEvent("lx1a", "Cutex Alarm", "Alarm fired: check the nightly build."),
+            // Owner 2026-12-05 screenshot: notes that do not wake, a message that does, and a passive memory notice.
+            agentNote("lx1n1", "mika", "Mika", "[mika] r47 文件传输 P3 修好了：分支 fix/mobile-upload-retry @824247d6b，请审。", "note"),
+            agentNote("lx1n2", "mika", "Mika", "[mika] theme-gaps 审查里的 P3 已修，分支 fix/theme-gaps-p3 @180c16193。", "note"),
+            agentNote("lx1w", "alden", "Alden", "构建机磁盘满了，打包前先清一下 /tmp。", "wake"),
+            memoryNotice("lx1m"),
             { type: "agentMessage", id: "la4", text: "Linux 打包失败是磁盘满了；Mika 的提问我转给你了。" },
           ],
         },
@@ -804,6 +910,8 @@ function mockDelegationApi() {
         attempts: ATTEMPT_HISTORY[askId] && d.attempt ? [...ATTEMPT_HISTORY[askId]!.slice(0, -1), { ...d.attempt, attemptId: `${askId}#${d.attempt.n}` }] : d.attempt ? [{ ...d.attempt, attemptId: `${askId}#${d.attempt.n}` }] : [],
         answer: d.answerId ? { answerId: d.answerId, status: d.execution === "failed" ? "failed" : "completed", bytes: (ANSWERS[askId] ?? d.answerPreview ?? "").length * 3, metadata: OWNER_STEERED.has(askId) ? { ownerSteered: true } : null } : null,
         ...mockTerminalDetail(askId),
+        // `?askwait`: the declared wake as cutex serializes the record (asks/continuation.rs ContinuationData).
+        ...(CHILD_WAITS[askId] ? { boundedContinuation: { current: { state: "waiting", revision: 1, declaration: { note: "等子委托", wake: CHILD_WAITS[askId], revision: 1, yieldedAt: d.attempt?.endedAt ?? null } }, stages: [], childFacts: [], budgetResets: [] } } : {}),
         questions: askId === "ask-question" ? [{ questionId: "q-1", askId, attempt: 1, questions: [{ question: "队列面板要支持拖拽排序吗？cutex 目前还没有 reorder 接口。" }], route: "owner", routedToOwnerAt: iso(500), state: "open" }] : [],
       } as AskDetail);
     },
@@ -1360,7 +1468,7 @@ export function createUpgradeMock(hostId: string, options: UpgradeMockOptions = 
         break;
       }
       case "decision": {
-        exactFields(action, ["kind", "actionId", "approvalId", "decision", "expectedDigest", "expectedRevision", "decisionNote"]);
+        exactFields(action, ["kind", "actionId", "approvalId", "decision", "expectedDigest", "expectedRevision", "decisionNote", "agenda", "expectedBindingRevision"]);
         requireAllowed(canRoute);
         const node = upgradeNodes(state).find(n => n.routingApproval?.id === action.approvalId) ?? fail("approval_not_found");
         const approval = node.routingApproval as UpgradeApproval;
@@ -1590,8 +1698,22 @@ export function createUpgradeMock(hostId: string, options: UpgradeMockOptions = 
         }
         return cloneUpgrade(cached.result!);
       }
+      if (ARCHIVE_SLOW_MS && (action.kind === "archive" || action.kind === "restore" || action.kind === "offline")) await new Promise(resolve => setTimeout(resolve, ARCHIVE_SLOW_MS));
       try {
+        const fileAgenda = action.kind === "decision"
+          ? agendaHalf(projectId, upgradeNodes(stateFor(projectId)).find(n => n.routingApproval?.id === action.approvalId)?.ref.id ?? "", action) : null;
         const result = apply(stateFor(projectId), action);
+        if (fileAgenda) result.rawResult = { agendaSelection: fileAgenda() };
+        // The real adapter's lifecycle answer (shared/delegationUpgradeAdapter: the raw cutex request result, no
+        // delegation receipt): archive / restore / offline carry it as rawResult.
+        if (action.kind === "archive" || action.kind === "restore" || action.kind === "offline") {
+          const member = memberFor(stateFor(projectId), action.memberId);
+          const method = action.kind === "offline" ? "cutex/runtime/offline" : action.kind === "archive" ? "cutex/session/retire" : "cutex/session/restore";
+          result.rawResult = { contractVersion: 2, requestId: action.actionId, cutexSessionId: member.id, cutex: { method, result: action.kind === "offline"
+            ? { status: "offline", runtimeGeneration: 1 }
+            : { cutexSessionId: member.id, revision: occurrenceFor(stateFor(projectId), member).occurrence.revision, lifecycle: action.kind === "archive" ? "retired" : "active",
+              runtimeGeneration: 1, status: "offline", retiredAt: action.kind === "archive" ? nowIso() : null, archiveKind: member.archiveKind, restorable: member.restorable === true } } };
+        }
         if (action.kind === "retire") result.retirementReceipt = {
           request: { reason: "owner_permanent_retirement", action_id: action.actionId, review: {
             cutex_session_id: action.payload.cutex_session_id, formal_name: action.payload.confirmed_name, operation: "permanentRetire",

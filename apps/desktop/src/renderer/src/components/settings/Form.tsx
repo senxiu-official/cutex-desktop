@@ -664,7 +664,7 @@ export function InfoTip({ id, children }: { id?: string; children: ReactNode }) 
  * mark for 「改过」), and 「↺ 恢复默认」 appears after the label on hover / keyboard focus, so the control
  * never moves. In a narrow card (< 28rem) the controls drop under the label, left-aligned.
  */
-export function SettingRow({ label, hint, info, children, reset, sample, agents, source, allHosts, readOnly, navigation }: SettingEffect & { label: ReactNode; hint?: ReactNode; info?: ReactNode; children?: ReactNode; reset?: ReactNode; sample?: ReactNode }) {
+export function SettingRow({ label, hint, info, children, reset, sample, agents, source, allHosts, readOnly, navigation, anchorId }: SettingEffect & { label: ReactNode; hint?: ReactNode; info?: ReactNode; children?: ReactNode; reset?: ReactNode; sample?: ReactNode; /** A deep link's target (settingsAnchorId): one row revealed and flashed, e.g. an event's. */ anchorId?: string }) {
   const form = useContext(FormFieldsContext);
   const id = useId();
   const hostId = useRowMetadata({ agents, source, allHosts, readOnly, navigation });
@@ -683,6 +683,7 @@ export function SettingRow({ label, hint, info, children, reset, sample, agents,
   if (card?.only && !modified) return null;
   return (
     <div
+      id={anchorId}
       data-setting-row=""
       data-form-field={form ? "" : undefined}
       data-effect-timing={readOnly || navigation ? undefined : agents}
@@ -952,6 +953,20 @@ export function ArmedRemove({ title, disabled, onRemove, armedLabel, label }: { 
   );
 }
 
+/** Remove at once, ArmedRemove's look without the second click: for what the caller can put back (lib/undoToast
+ *  offerUndo) or that costs nothing (owner 2026-12-05: no click-twice for recoverable actions). */
+export function RemoveButton({ title, disabled, onRemove, label }: { title: string; disabled?: boolean; onRemove(): void; label?: string }) {
+  return label ? (
+    <Button title={title} disabled={disabled} onClick={onRemove}>
+      {label}
+    </Button>
+  ) : (
+    <IconButton label={title} danger disabled={disabled} onClick={onRemove}>
+      <X size={14} />
+    </IconButton>
+  );
+}
+
 /** "+ Add …" text button with the lucide Plus (`primary`: the main add action of a card). */
 export function AddButton({ children, onClick, disabled, title, primary }: { children: ReactNode; onClick(e: React.MouseEvent<HTMLButtonElement>): void; disabled?: boolean; title?: string; primary?: boolean }) {
   return (
@@ -1025,6 +1040,17 @@ export function Notice({ children, tone = "warn" }: { children: ReactNode; tone?
   return <p className={`py-2 text-xs ${tone === "warn" ? "text-warn" : "text-subtle"}`}>{children}</p>;
 }
 
+/**
+ * A host whose cutex lacks a capability: a formal sentence, then the capability's raw name in small mono type (also the
+ * hover), so the reason reads plainly and the exact code stays at hand. Used wherever a module or setting needs one.
+ */
+export function NeedsHostCapability({ text, capability }: { text: string; capability: string }) {
+  return <span className="inline-flex flex-wrap items-baseline gap-x-1.5" title={capability} data-needs-capability={capability}>
+    <span>{text}</span>
+    <span className="font-mono text-caption text-subtle opacity-80">{capability}</span>
+  </span>;
+}
+
 export function EmptyState({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex items-center gap-3 py-3">
@@ -1062,6 +1088,8 @@ export function Segmented<T extends string>({ value, options, onChange, disabled
             ref={(el) => {
               refs.current[i] = el;
             }}
+            // A choice, never a submit: Segmented also sits inside forms (分叉's 工作副本).
+            type="button"
             role="radio"
             aria-checked={on}
             title={o.title}
@@ -1351,7 +1379,7 @@ function optionRuns(options: readonly SelectOption[]): { group?: string; items: 
  * name a project, agent or Profile (`entity`) make it an EntitySelect, so each shows its icon (owner 2026-11-24/25);
  * keyboard (↑ / ↓ / type-ahead on the closed trigger), labels and the changed-marker stay a select's.
  */
-export function Select<T extends string>({ value, options, onChange, disabled, width = FIELD_W.generic, label }: { value: T; options: { value: NoInfer<T>; label: string; disabled?: boolean; group?: string; entity?: EntityRef | null; searchText?: string }[]; onChange(v: NoInfer<T>): void; disabled?: boolean; width?: string; label?: string }) {
+export function Select<T extends string>({ value, options, onChange, disabled, width = FIELD_W.generic, label }: { value: T; options: { value: NoInfer<T>; label: string; disabled?: boolean; group?: string; entity?: EntityRef | null; searchText?: string; pinned?: boolean; icon?: ReactNode }[]; onChange(v: NoInfer<T>): void; disabled?: boolean; width?: string; label?: string }) {
   const aria = useRowA11y(label);
   const current = options.find((o) => o.value === value)?.label;
   if (options.some((o) => o.entity)) {

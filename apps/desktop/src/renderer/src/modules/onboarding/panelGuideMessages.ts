@@ -1,13 +1,13 @@
 // The panel guides' text (lib/panelGuides, components/PanelGuideHost; design .claude/previews/panel-guides-design.md),
 // spread into the onboarding catalogs. zh-CN is the source; the names of controls quote the app's own labels
-// (「固定到所有工作区」, 「插话到当前回合」, 「启动运行时」…) so a guide never names a button that is not there.
+// (「移到公共区」, 「插话到当前回合」, 「启动运行时」…) so a guide never names a button that is not there.
 
 export const panelGuidesZhCN = {
   "onboarding.panel.menu": "使用小指南",
   "onboarding.panel.count": "{n}/{total}",
   "onboarding.panel.live": "第 {n} 步，共 {total} 步：{title}",
   "onboarding.panel.close": "关闭{title}",
-  "onboarding.panel.done": "知道了",
+  "onboarding.panel.done": "完成指南",
   "onboarding.panel.try": "试一试：{label}",
   "onboarding.panel.watching": "正在看：{label}",
   "onboarding.panel.resume": "继续指南",
@@ -21,7 +21,7 @@ export const panelGuidesZhCN = {
   "onboarding.panel.help.seen": "已看过",
 
   "onboarding.panel.shelf.title": "{{shelf}}小指南",
-  "onboarding.panel.shelf.text": "{{shelf}}放什么、怎么拖动、调整大小、整理页面和固定到所有工作区。",
+  "onboarding.panel.shelf.text": "{{shelf}}放什么、怎么拖动、调整大小、整理页面和公共区。",
   "onboarding.panel.shelf.home.title": "工具放在这里",
   "onboarding.panel.shelf.home.body": "{{shelf}}放文件、改动、网页等工具。左键点击最上面的头像或图标收起，再左键点击展开。收起后，左键点击一个页面也能直接打开它。",
   "onboarding.panel.shelf.drag.title": "拖动标题或标签",
@@ -32,8 +32,8 @@ export const panelGuidesZhCN = {
   "onboarding.panel.shelf.size.body": "拖动{{shelf}}与对话之间的边缘，调整宽度；同一页有多个窗格时，拖动它们之间的缝调整高度。双击横向分隔线，可以均分高度。",
   "onboarding.panel.shelf.pages.title": "页面也能整理",
   "onboarding.panel.shelf.pages.body": "左键点击 ＋ 新建页面。拖动侧边的页面按钮可以换顺序；把工具放到页面按钮或 ＋ 上，可以移进那一页或新的一页。",
-  "onboarding.panel.shelf.pin.title": "固定到所有工作区",
-  "onboarding.panel.shelf.pin.body": "没固定的页面只跟着当前对话。左键点击页面旁的图钉，或在页面按钮的右键菜单选「固定到所有工作区」，其他对话的{{shelf}}里也能看到它；取消固定后回到当前对话。固定的是整页。",
+  "onboarding.panel.shelf.pin.title": "公共区",
+  "onboarding.panel.shelf.pin.body": "新打开的页默认在私有区，只跟着当前对话。把页拖过 Rail 上的「公共」分隔线，或在页面按钮的右键菜单选「移到公共区」，它就在每个对话、每台主机都显示；选「移回私有区」放回当前对话。移动的是整页。",
 
   "onboarding.panel.tray.title": "托盘小指南",
   "onboarding.panel.tray.text": "托盘放什么、收起和回来、钉到托盘、换位置，以及放不下时去哪找。",

@@ -1,5 +1,6 @@
 // Native collaboration rows retain the baseline layout and sub-agent navigation.
 import { useState, type ReactNode } from "react";
+import { withCode } from "../../lib/unknownCode";
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, CircleStop, Hourglass, LoaderCircle } from "lucide-react";
 import { canOpenSubAgent, isClaudeTaskRef } from "../../lib/claudeTasks";
 import { useAgentFeatures } from "../../lib/agentFeaturesView";
@@ -94,7 +95,7 @@ export function CollabRow({ item }: { item: RawItem }) {
     <div className="my-0.5 text-xs">
       <ToggleRow onToggle={() => prompt && setOpen(!open)}>
         {running ? <LoaderCircle size={13} className="shrink-0 animate-spin text-accent" /> : <Icon size={13} className="shrink-0 text-subtle" />}
-        <span className="shrink-0">{t(COLLAB_VERB[tool] ?? "subagents.timeline.other")}</span>
+        <span className="shrink-0">{COLLAB_VERB[tool] ? t(COLLAB_VERB[tool]) : withCode(t, t("subagents.timeline.other"), tool)}</span>
         {receivers.map((id) => (
           <SubAgentChip key={id} threadId={id} />
         ))}

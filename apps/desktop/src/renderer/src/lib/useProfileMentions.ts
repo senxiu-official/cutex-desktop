@@ -4,9 +4,10 @@ import type { ProfileItem, ProfileModelsView } from "../../../shared/ipc";
 import { apiFor } from "../bridge";
 import { useI18n } from "../i18n";
 import { cachedProfile, cachedProfileList, loadProfileList } from "./profileSnapshot";
+import { useModelName } from "./modelDisplay";
 import { RUNTIME_LABEL } from "./profileVariants";import { defaultVariantOf, profileMentionModelChoices, type ProfileMentionModel } from "@cutex-desktop/cutex-client/models";
 import { profileProvider } from "./provider";
-import { AT_GROUP_ROWS, finishProfileCascade, profileCascadeQuery, profileMentionAt, profileMentionText, type ProfileMentionCascade } from "@cutex-desktop/cutex-client/mentions";
+import { AT_GROUP_ROWS, exactMatchFirst, finishProfileCascade, profileCascadeQuery, profileMentionAt, profileMentionText, type ProfileMentionCascade } from "@cutex-desktop/cutex-client/mentions";
 
 type ProfileList = NonNullable<ReturnType<typeof cachedProfileList>>;
 interface Cascade extends ProfileMentionCascade { item: ProfileItem; stage: "model" | "effort"; choice?: ProfileMentionModel; hostId: string; sessionId: string }
@@ -23,6 +24,8 @@ export function useProfileMentions(options: Options) {
   const at = enabled ? options.at ?? null : null;
   const { t } = useI18n();
   const [picked, setPicked] = useState<Cascade | null>(null);
+  // Model rows read as everywhere else (the profile's own model names, the catalog, aliases); the raw id is the row's second line.
+  const modelName = useModelName();
   const cascade = picked?.hostId === hostId && picked.sessionId === sessionId ? picked : null;
   const cascadeQuery = cascade ? profileCascadeQuery(text, caret, cascade) : null;
   const trigger = profileMentionAt(text, caret);
@@ -66,7 +69,8 @@ export function useProfileMentions(options: Options) {
     .map(profileRow).filter(row => !needle || [row.label, row.profile.id, row.description].some(value => value?.toLocaleLowerCase().includes(needle)));
   // Plain `@`: the host's profiles in the owner's name order (lib/rosterOrder), at most AT_GROUP_ROWS; none while the list is unavailable
   // (loading the first time, failed, or a host without profiles): then the panel is agents only, as before.
-  const atAll = useMemo(() => (at && !open ? profileMatches(at.query.toLocaleLowerCase()) : []), [at?.query, open, list, nameOrder]);
+  // An exact name match first (lib/names exactMatchFirst).
+  const atAll = useMemo(() => (at && !open ? exactMatchFirst(profileMatches(at.query.toLocaleLowerCase()), at.query, row => [row.label, row.profile.id]) : []), [at?.query, open, list, nameOrder]);
   const atRows = atAll.slice(0, AT_GROUP_ROWS);
   const rows = useMemo<ProfileMentionRow[]>(() => {
     if (!open) return [];
@@ -84,11 +88,12 @@ export function useProfileMentions(options: Options) {
     if (modelStep) {
       if (!target) return [];
       return profileMentionModelChoices(target, catalog, features, t, validCascade ? null : runtime)
-        .filter(model => (validCascade || model.id !== null) && (!needle || [model.id, model.name].some(value => value?.toLocaleLowerCase().includes(needle))))
-        .slice(0, 100).map(model => ({ key: `model:${model.id ?? "default"}`, label: model.name, description: model.id && model.id !== model.name ? model.id : undefined, tag: model.isDefault ? t("mention.defaultModel") : undefined, model }));
+        .map(model => ({ model, label: model.id ? modelName(model.id, model.name, target.id) || model.name : model.name }))
+        .filter(({ model, label }) => (validCascade || model.id !== null) && (!needle || [model.id, model.name, label].some(value => value?.toLocaleLowerCase().includes(needle))))
+        .slice(0, 100).map(({ model, label }) => ({ key: `model:${model.id ?? "default"}`, label, description: model.id && model.id !== label ? model.id : undefined, tag: model.isDefault ? t("mention.defaultModel") : undefined, model }));
     }
     return profileMatches(needle).slice(0, 100);
-  }, [open, query, effortStep, cascade, modelStep, target, catalog, features, t, validCascade, runtime, list, nameOrder]);
+  }, [open, query, effortStep, cascade, modelStep, target, catalog, features, t, validCascade, runtime, list, nameOrder, modelName]);
   const commit = (next: { text: string; caret: number }) => { options.onChange(next.text, next.caret); options.focusAt(next.caret); };
   /** A profile replaces the trigger text (`p@…` or `@…`) and opens its model step. */
   function pickProfile(profile: ProfileItem, range: { start: number; end: number }) {
@@ -147,7 +152,7 @@ export function useProfileMentions(options: Options) {
   return { open, modelStep, effortStep, cascade: validCascade, query, rows, pick, exit, change, empty, atRows, atTotal: atAll.length, pickAt,
     /** Every matching profile of the plain `@` (its Profile category; at most 100). */
     atAllRows: atAll.slice(0, 100),
-    title: effortStep ? t("mention.effortsFor", { model: cascade!.model ?? "—" }) : modelStep ? t("mention.modelsFor", { profile: target?.name ?? currentProfile ?? "—" }) : t("mention.profiles"),
+    title: effortStep ? t("mention.effortsFor", { model: cascade!.model ? modelName(cascade!.model, null, cascade!.item.id) || cascade!.model : "—" }) : modelStep ? t("mention.modelsFor", { profile: target?.name ?? currentProfile ?? "—" }) : t("mention.profiles"),
     footer: t(effortStep ? "mention.effortFooter" : validCascade ? "mention.modelFooter" : modelStep ? "mention.modelOnlyFooter" : "mention.footer"),
     sendText: () => validCascade ? finishProfileCascade(text, caret, cascade!, cascade!.model ?? null, false).text : text,
   };

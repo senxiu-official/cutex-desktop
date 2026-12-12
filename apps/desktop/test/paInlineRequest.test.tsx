@@ -11,7 +11,7 @@ const fx = vi.hoisted(() => ({
   paRequest: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), refresh: vi.fn(), scopeRules: vi.fn(), saveScopeRules: vi.fn(), ask: vi.fn(),
 }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "en", t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key}${JSON.stringify(vars)}` : key) }) }));
-vi.mock("../src/renderer/src/lib/conversationScope", () => ({ useConvHost: () => "h" }));
+vi.mock("../src/renderer/src/lib/conversationScope", () => ({ useConvHost: () => "h", useConvSession: () => null }));
 vi.mock("../src/renderer/src/lib/hostLists", () => ({ hostApi: () => ({ paRequest: fx.paRequest }) }));
 vi.mock("../src/renderer/src/lib/personalAssistantStore", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/renderer/src/lib/personalAssistantStore")>();

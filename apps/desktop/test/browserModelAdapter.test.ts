@@ -16,6 +16,119 @@ function fixture() {
   return { tab, snapshot, provider, tabs, adapter };
 }
 describe("relay internal model adapter", () => {
+  it("skips the final observation with less than 1.5 seconds remaining", async () => {
+    const f = fixture();
+    const adapter = createBrowserModelAdapter({ provider: f.provider, tabs: f.tabs, decodeImage: vi.fn(), batchReadback: () => true });
+    const action = { kind: "check", ref: "private-ref" } as const;
+    await adapter.execute(f.tab.guestId, { kind: "tab.snapshot" }, {});
+    f.provider.snapshot.mockClear();
+    const receipt = await adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [action], snapshot: true },
+      { deadline: Date.now() + 1499 });
+    expect(receipt).toMatchObject({ steps: [{ status: "done" }] });
+    expect(receipt).not.toHaveProperty("snapshot");
+    expect(f.provider.snapshot).not.toHaveBeenCalled();
+  });
+
+  it("returns completed steps when an observation stalls, before the batch deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      const adapter = createBrowserModelAdapter({ provider: f.provider, tabs: f.tabs, decodeImage: vi.fn(), batchReadback: () => true });
+      const action = { kind: "check", ref: "private-ref" } as const;
+      await adapter.execute(f.tab.guestId, { kind: "tab.snapshot" }, {});
+      f.provider.snapshot.mockClear();
+      f.provider.snapshot.mockImplementationOnce(() => new Promise(() => {}));
+      const deadline = Date.now() + 2000;
+      const running = adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [action], snapshot: true }, { deadline });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.provider.snapshot).toHaveBeenCalledWith(f.tab.guestId, expect.objectContaining({ deadline: deadline - 500 }));
+      await vi.advanceTimersByTimeAsync(1500);
+      const receipt = await running;
+      expect(Date.now()).toBe(deadline - 500);
+      expect(receipt).toMatchObject({ steps: [{ status: "done" }] });
+      expect(receipt).not.toHaveProperty("snapshot");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("omits oversized selection readback while keeping the successful step", async () => {
+    const f = fixture();
+    const adapter = createBrowserModelAdapter({ provider: f.provider, tabs: f.tabs, decodeImage: vi.fn(), batchReadback: () => true });
+    const action = { kind: "select", ref: "private-ref", by: "label", values: ["x"] } as const;
+    await adapter.execute(f.tab.guestId, { kind: "tab.snapshot" }, {});
+    f.provider.action.mockResolvedValueOnce(Object.assign({ status: "dispatched" as const, pageGeneration: 1 },
+      { readback: Array.from({ length: 101 }, () => "x") }));
+    const receipt = await adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [{ ...action, values: ["x"] }] }, {});
+    expect(receipt).toMatchObject({ steps: [{ status: "done" }] });
+    expect(receipt).not.toHaveProperty("steps.0.value");
+  });
+  it.each([[6000, 2000], [15000, 3000]])("caps a wait inside a %s ms batch to %s ms", async (total, share) => {
+    const f = fixture();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const wait = { kind: "wait", condition: { kind: "load", state: "load" } } as const;
+      const deadline = now + total;
+      await f.adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [wait] }, { deadline });
+      expect(f.provider.action).toHaveBeenCalledWith(f.tab.guestId, wait, expect.objectContaining({ deadline: now + share }));
+      const urlWait = { kind: "wait", condition: { kind: "url", url: f.tab.url } } as const;
+      await expect(f.adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [urlWait, wait] }, { deadline }))
+        .rejects.toMatchObject({ code: "invalid_request" });
+      expect(f.provider.action).toHaveBeenCalledTimes(1);
+    } finally { clock.mockRestore(); }
+  });
+
+  it("adds the readback, failed action and compact observation when negotiated", async () => {
+    const f = fixture();
+    const adapter = createBrowserModelAdapter({ provider: f.provider, tabs: f.tabs, decodeImage: vi.fn(), batchReadback: () => true });
+    const action = { kind: "check", ref: "private-ref" } as const;
+    f.provider.action.mockResolvedValueOnce(Object.assign({ status: "dispatched" as const, pageGeneration: 1 }, { readback: true }))
+      .mockRejectedValueOnce(Object.assign(new Error(), { code: "outcome_unknown" }));
+    await adapter.execute(f.tab.guestId, { kind: "tab.snapshot" }, {});
+    await expect(adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [action, action], snapshot: true }, {}))
+      .resolves.toMatchObject({ steps: [{ status: "done", value: true },
+        { status: "failed", code: "outcome_unknown", kind: "check", ref: "private-ref" }], snapshot: { kind: "tab.snapshot", url: f.tab.url } });
+  });
+  it("rejects over-budget UTF-8 fill text before dispatching any step", async () => {
+    const f = fixture();
+    const action = { kind: "fill" as const, ref: "private-ref", text: "😀".repeat(16_385) };
+    await expect(f.adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [action, action, action, action] }, {}))
+      .rejects.toMatchObject({ code: "message_too_large" });
+    expect(f.provider.action).not.toHaveBeenCalled();
+  });
+  it("stops a batch at an uncertain step, preserves progress, and uses the same gate and deadline", async () => {
+    const f = fixture();
+    const beforeAct = vi.fn(async () => {});
+    const adapter = createBrowserModelAdapter({ provider: f.provider, tabs: f.tabs, decodeImage: vi.fn(), beforeAct });
+    const control = { signal: new AbortController().signal, deadline: Date.now() + 5000 };
+    const action = { kind: "check" as const, ref: "private-ref" };
+    f.provider.action.mockResolvedValueOnce({ status: "dispatched", pageGeneration: 1 })
+      .mockRejectedValueOnce(Object.assign(new Error("private executor detail"), { code: "outcome_unknown" }));
+    await adapter.execute(f.tab.guestId, { kind: "tab.snapshot" }, control);
+    expect(await adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [action, action, action] }, control))
+      .toEqual({ kind: "tab.actBatch", steps: [{ status: "done" }, { status: "failed", code: "outcome_unknown" },
+        { status: "not_run" }], page: { pageGeneration: 1, url: f.tab.url } });
+    expect(beforeAct.mock.calls).toEqual([[f.tab.guestId, action, control], [f.tab.guestId, action, control]]);
+    expect(f.provider.action).toHaveBeenCalledTimes(2);
+    expect(f.provider.action).toHaveBeenLastCalledWith(f.tab.guestId, action, { ...control, checkTarget: expect.any(Function) });
+  });
+
+  it("validates a terminal step before dispatch and gates a final click after earlier steps", async () => {
+    const f = fixture();
+    const beforeAct = vi.fn(async (_id, action) => {
+      if (action.kind === "click") throw Object.assign(new Error(), { code: "approval_denied" });
+    });
+    const adapter = createBrowserModelAdapter({ provider: f.provider, tabs: f.tabs, decodeImage: vi.fn(), beforeAct });
+    const check = { kind: "check" as const, ref: "private-ref" };
+    const click = { kind: "click" as const, ref: "private-ref" };
+    await adapter.execute(f.tab.guestId, { kind: "tab.snapshot" }, {});
+    await expect(adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [click, check] }, {}))
+      .rejects.toMatchObject({ code: "invalid_request" });
+    expect(beforeAct).not.toHaveBeenCalled();
+    expect(await adapter.execute(f.tab.guestId, { kind: "tab.actBatch", actions: [check, click] }, {}))
+      .toMatchObject({ steps: [{ status: "done" }, { status: "failed", code: "approval_denied" }] });
+    expect(f.provider.action).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["tab.snapshot", "tab.find"] as const)("%s keeps executor output generation independent from the registry fence", async kind => {
     const f = fixture(); f.snapshot.pageGeneration = 7; f.tab.pageGeneration = 11;
     const result = await f.adapter.execute(f.tab.guestId, kind === "tab.snapshot" ? { kind } : { kind, query: { text: "Save" } }, {});

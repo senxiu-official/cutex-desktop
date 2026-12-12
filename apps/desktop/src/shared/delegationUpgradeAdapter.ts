@@ -100,7 +100,8 @@ export function delegationUpgradeRequest(projectId: string, action: UpgradeActio
       need("expectedRevision" in action && typeof action.expectedRevision === "number", "grant_revision_required");
       return {kind:action.kind,grantId:action.grantId,body:{actionId,expectedRevision:action.expectedRevision}};
     }
-    case "decision": return {kind:action.kind,approvalId:action.approvalId,body:{actionId,decision:action.decision,expectedDigest:action.expectedDigest,expectedRevision:action.expectedRevision,decisionNote:action.decisionNote ?? null}};
+    case "decision": return {kind:action.kind,approvalId:action.approvalId,body:{actionId,decision:action.decision,expectedDigest:action.expectedDigest,expectedRevision:action.expectedRevision,decisionNote:action.decisionNote ?? null,
+      ...(action.agenda!==undefined?{agenda:action.agenda,...(action.expectedBindingRevision!==undefined?{expectedBindingRevision:action.expectedBindingRevision}:{})}:{})}};
     case "stop": return {kind:action.kind,delegationId:action.nodeId,body:{actionId,cascade:action.cascade,stopJobs:action.stopJobs,expectedRevision:action.expectedRevision}};
     case "pause": return {kind:action.kind,projectId,body:{actionId,mode:action.mode,scope:action.scope,expectedEpoch:action.expectedEpoch}};
     case "resume": return {kind:action.kind,projectId,body:{actionId,pauseId:action.pauseId,expectedEpoch:action.expectedEpoch}};
@@ -184,6 +185,8 @@ export async function executeDelegationUpgrade(client: CutexClient, projectId: s
     if(action.kind==="policy") {
       const value=await client.delegationPolicy(projectId); need(value.allowedActions.update,"routing_not_authorized"); need(value.revision===action.expectedRevision,"policy_revision_conflict");
     } else if(action.kind==="decision") {
+      // An agenda in the decision only to a host that files it (project-agendas-v1); never a second call.
+      if(action.agenda!==undefined) need(features.has("project-agendas-v1"),"unsupported agenda selection");
       const value=await client.delegationApproval(action.approvalId);
       need(value.projectId===projectId,"routing_scope_mismatch"); need(value.allowedActions[action.decision],"delegation_approval_stale"); need(value.requestDigest===action.expectedDigest,"approval_digest_mismatch"); need(value.revision===action.expectedRevision,"approval_revision_conflict");
     } else if(action.kind==="grant"||action.kind==="revoke") {

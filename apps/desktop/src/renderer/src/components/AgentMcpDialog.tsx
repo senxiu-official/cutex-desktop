@@ -19,6 +19,7 @@ import { captureHostAction, onHostReset } from "../lib/hostSwitch";
 import { agentMcpKey, liveStatusOf, useAgentMcpLive } from "../lib/agentMcpLive";
 import { InfoTip, Select, Toggle } from "./settings/Form";
 import { Button } from "./Button";
+import { codeAndMessage } from "../lib/codeAndMessage";
 
 const LAYERS = new Set(["builtin", "global", "project", "agent"]);
 const ERRORS = new Set(["unsupported", "revision_conflict", "session_not_found", "scoped_mcp_store_unavailable", "unreachable", "registered_mcp_name_collision", "service_definition_changed", "service_not_registered", "runtime_not_supported", "target_retired", "registered_mcp_attachment_changed"]);
@@ -111,7 +112,7 @@ export function AgentMcpDialog({ sessionId, hostId, resolve }: { sessionId: stri
   const plain = view?.servers.filter((server) => !registeredNames.has(server.name)) ?? [];
   // A status seen for this run: a registered server the agent didn't report then was not launched with it.
   const liveSeen = !!live && !!session && live.generation === (session.runtime?.runtimeGeneration ?? null) && Object.keys(live.servers).length > 0;
-  const errorText = error && (ERRORS.has(error.code) ? t(`agent-config.mcp.error.${error.code}` as MessageKey) : t("agent-config.mcp.error.other", { message: error.message }));
+  const errorText = error && (ERRORS.has(error.code) ? t(`agent-config.mcp.error.${error.code}` as MessageKey) : t("agent-config.mcp.error.other", { message: codeAndMessage(error) }));
   return (
     <div className="space-y-3 text-sm" data-testid="agent-mcp-dialog">
       <div>

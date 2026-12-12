@@ -29,7 +29,7 @@ import { registerSideSlot } from "../../lib/sideSlots";
 import { useSideWidthHandle, type WidthTarget } from "../../lib/sideResize";
 import { sideDragHandle, useSideDnd } from "../../lib/sideDnd";
 import { ItemBoundary } from "../../modules/Outlet";
-import { pageHeadOf, type PageHeadProps } from "../../lib/pageHeads";
+import { PAGE_HEAD_BAND, pageHeadBand, pageHeadOf, type PageHeadProps } from "../../lib/pageHeads";
 import { isPageKind, PAGE_KIND_PREFIX } from "../../lib/paneLayout";
 import type { PageParams } from "../../modules/types";
 import { NarrowChip } from "./NarrowChip";
@@ -47,17 +47,20 @@ function PageHeadPart({ Head, id }: { Head: ComponentType<PageHeadProps>; id: st
   return <Head params={(inst.state ?? {}) as unknown as PageParams} where="shelf" />;
 }
 
-function Actions({ entry, id, card, page }: { entry: SideComponentEntry; id: string; card: string; page: string }) {
+/** The component's header controls: `Actions` (trailing, before the window controls) or `HeadLead` (after the icon). */
+type HeadPart = "Actions" | "HeadLead";
+
+function Actions({ entry, id, card, page, part = "Actions" }: { entry: SideComponentEntry; id: string; card: string; page: string; part?: HeadPart }) {
   const inst = useShelfLayout().instances[id];
   if (!inst) return null;
-  return <ActionsWith entry={entry} id={id} inst={inst} card={card} page={page} />;
+  return <ActionsWith entry={entry} id={id} inst={inst} card={card} page={page} part={part} />;
 }
 
-function ActionsWith({ entry, id, inst, card, page }: { entry: SideComponentEntry; id: string; inst: SideInstance; card: string; page: string }) {
+function ActionsWith({ entry, id, inst, card, page, part }: { entry: SideComponentEntry; id: string; inst: SideInstance; card: string; page: string; part: HeadPart }) {
   const props = useSideBodyProps(id, inst, { cardId: card, pageId: page });
-  const A = entry.item.Actions!;
+  const A = entry.item[part]!;
   return (
-    <span data-side-nodrag data-side-actions="" className="flex shrink-0 items-center gap-0.5">
+    <span data-side-nodrag data-side-actions={part === "Actions" ? "" : undefined} data-side-head-lead={part === "HeadLead" ? "" : undefined} className="flex shrink-0 items-center gap-0.5">
       <ItemBoundary moduleId={entry.moduleId} resetKey={id}>
         <A {...props} />
       </ItemBoundary>
@@ -93,7 +96,7 @@ const tabFavicon = (info: TabLook | undefined): string | null => (info?.favicon?
 
 const tabTooltip = (title: string, info: TabLook | undefined): string => (info?.tooltip && info.tooltip !== title ? `${title}\n${info.tooltip}` : title);
 
-function Tab({ id, active, title, transient, info }: { id: string; active: boolean; title: string; transient: boolean; info: TabLook | undefined }) {
+function Tab({ id, active, title, transient, info, squeeze }: { id: string; active: boolean; title: string; transient: boolean; info: TabLook | undefined; squeeze?: number }) {
   const { t } = useI18n();
   const dragged = useSideDnd((s) => s.drag?.type === "tab" && s.drag.instanceId === id);
   // × / middle click: closing what would end something (a running terminal) is confirmed in place;
@@ -122,8 +125,8 @@ function Tab({ id, active, title, transient, info }: { id: string; active: boole
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onAuxClick={(e) => e.button === 1 && pressClose()}
       // Full width when there is room; short of it, every tab gives way evenly down to TAB_MIN (equal bases shrink evenly),
-      // the active one from a larger base and to a larger minimum (lib/tabFit).
-      style={{ flex: `0 1 ${active ? TAB_ACTIVE_MAX : TAB_MAX}px`, minWidth: active ? TAB_ACTIVE_MIN : TAB_MIN, ...(info?.tint && !armed ? { "--tab-tint": info.tint } as CSSProperties : {}) }}
+      // the active one from a larger base and to a larger minimum (lib/tabFit); a lone tab short of even that squeezes.
+      style={{ flex: `0 1 ${active ? TAB_ACTIVE_MAX : TAB_MAX}px`, minWidth: squeeze ?? (active ? TAB_ACTIVE_MIN : TAB_MIN), ...(info?.tint && !armed ? { "--tab-tint": info.tint } as CSSProperties : {}) }}
       data-side-tab-tint={info?.tint && !armed ? "" : undefined}
       className={`group/tab flex h-6 items-center gap-1 overflow-hidden rounded-md pr-0.5 pl-1.5 text-xs ${armed ? "bg-danger/15 text-danger ring-1 ring-danger/70" : active ? `bg-surface-2 text-foreground ${PRESS_ROW}` : `text-muted hover:bg-hover hover:text-foreground ${PRESS_ROW}`} ${info?.tint && !armed ? "identity-tab" : ""} ${dragged ? "opacity-45" : ""}`}
     >
@@ -153,7 +156,8 @@ function Tab({ id, active, title, transient, info }: { id: string; active: boole
       {info?.attention ? <CountBadge tone="danger" count={info.attention} max={9} /> : null}
       {!info?.attention && info?.unread && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />}
       {info?.busy && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-ok" />}
-      <button
+      {/* Squeezed (lib/tabFit squeeze): the title keeps the room; middle click and the tab's menu still close it. */}
+      {(!squeeze || armed) && <button
         data-side-nodrag
         onClick={pressClose}
         aria-label={armed ? warning : t("side.close")}
@@ -161,7 +165,7 @@ function Tab({ id, active, title, transient, info }: { id: string; active: boole
         className={armed ? `${ARMED_COUNTDOWN} shrink-0 rounded bg-danger-solid p-0.5 text-white ${PRESS_SOLID}` : `shrink-0 rounded p-0.5 text-subtle hover:bg-surface hover:text-foreground ${PRESS_ICON} ${REVEAL_ON_FOCUS} ${active ? "opacity-70" : "opacity-0 group-hover/tab:opacity-70 group-focus-within/tab:opacity-70"}`}
       >
         <X size={11} />
-      </button>
+      </button>}
     </div>
   );
 }
@@ -192,7 +196,7 @@ function TabRow({ tabs, shown, label, transient, tabInfo, newTab, cardId, newTab
       <div role="tablist" className="flex min-w-0 items-center gap-0.5">
         {fit.shown.map((k) => {
           const id = tabs[k]!;
-          return <Tab key={id} id={id} active={id === shown} title={label(id)} transient={transient(id)} info={tabInfo[id]} />;
+          return <Tab key={id} id={id} active={id === shown} title={label(id)} transient={transient(id)} info={tabInfo[id]} squeeze={fit.squeeze} />;
         })}
       </div>
       {hidden.length > 0 && (
@@ -245,8 +249,10 @@ function useHeaderCompact(head: RefObject<HTMLDivElement | null>, count: number,
     const measure = () => {
       const row = el.querySelector<HTMLElement>("[data-side-tab-row]");
       const actions = el.querySelector<HTMLElement>("[data-side-actions]");
+      const modes = el.querySelector<HTMLElement>("[data-side-mode-buttons]");
       if (!row) return;
-      const a = actions?.offsetWidth ?? 0;
+      // The window's mode buttons count with the Actions: compact folds both (no flapping as they narrow).
+      const a = (actions?.offsetWidth ?? 0) + (modes?.offsetWidth ?? 0);
       if (!state.current) full.current = a;
       const fixed = el.clientWidth - row.offsetWidth - a;
       const next = headerCompact({ header: el.clientWidth, fixed, full: full.current, count, plus });
@@ -255,8 +261,7 @@ function useHeaderCompact(head: RefObject<HTMLDivElement | null>, count: number,
     measure();
     const ro = sharedResizeObserver(measure);
     ro.observe(el);
-    const actions = el.querySelector("[data-side-actions]");
-    if (actions) ro.observe(actions);
+    for (const part of el.querySelectorAll("[data-side-actions], [data-side-mode-buttons]")) ro.observe(part);
     return () => ro.disconnect();
   }, [head, count, plus]);
   return compact;
@@ -339,6 +344,8 @@ export function SideCardView({
   const alwaysTabs = entry.item.tabRow === "always" && tabs.length > 0;
   // A page pane whose page draws its own head (lib/pageHeads): it takes the label's place.
   const pageHead = entry.item.id && isPageKind(entry.item.id) ? pageHeadOf(entry.item.id.slice(PAGE_KIND_PREFIX.length)) : null;
+  // Its accent band (lib/pageHeads) while the head shows (no tab row).
+  const band = !!pageHead && !!shown && !(tabs.length > 1 || alwaysTabs) && pageHeadBand(entry.item.id!.slice(PAGE_KIND_PREFIX.length));
   const canNewTab = alwaysTabs && cardNewTabParams(entry.item) !== null;
   // Short of room for the tabs: the module's own buttons fold their secondary ones into a ⋯ (lib/paneHeader).
   const head = useRef<HTMLDivElement>(null);
@@ -377,7 +384,7 @@ export function SideCardView({
           if (onRestore) return onRestore();
           toggleMaximize({ area: "tools", id: card.id });
         }}
-        className="group/head flex h-9 shrink-0 cursor-grab items-center gap-0.5 rounded-t-inner pr-1.5 pl-1.5 active:cursor-grabbing"
+        className={`group/head flex h-9 shrink-0 cursor-grab items-center gap-0.5 rounded-t-inner pr-1.5 pl-1.5 active:cursor-grabbing ${band ? PAGE_HEAD_BAND : ""}`}
       >
         <button
           title={title}
@@ -389,6 +396,13 @@ export function SideCardView({
         >
           <Icon size={15} />
         </button>
+        {/* The page's own leading controls (HeadLead: a site page's back / reload), then a hairline before its tabs. */}
+        {!folded && shown && entry.item.HeadLead && (
+          <>
+            <Actions entry={entry} id={shown} card={card.id} page={page.id} part="HeadLead" />
+            {(tabs.length > 1 || alwaysTabs) && <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border" />}
+          </>
+        )}
         {/* Tab strip: no bar at all (not even an overlay thumb over the tabs); wheel / touchpad scroll it. */}
         {tabs.length > 1 || alwaysTabs ? (
           <>
@@ -416,9 +430,10 @@ export function SideCardView({
             <Actions entry={entry} id={shown} card={card.id} page={page.id} />
           </PaneHeaderCompact.Provider>
         )}
-        <span className={`flex shrink-0 items-center gap-0.5 transition-opacity ${inMode || grown ? "opacity-100" : "opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100"}`}>
-          {modeButton("maximised")}
-          {modeButton("fullscreen")}
+        <span data-side-mode-buttons="" className={`flex shrink-0 items-center gap-0.5 transition-opacity ${inMode || grown ? "opacity-100" : "opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100"}`}>
+          {/* Compact (short of room for the tabs): ⤢ and ⛶ are in ⋯ (cardMenu); shown while on, to restore. */}
+          {(!compact || inMode === "maximised" || grown) && modeButton("maximised")}
+          {(!compact || inMode === "fullscreen") && modeButton("fullscreen")}
           <button data-side-nodrag onClick={(e) => openMenuFrom(e.currentTarget, cardMenu(card.id))} title={t("side.cardMenu")} aria-label={t("side.cardMenu")} className={ICON_BTN}>
             <MoreHorizontal size={PANE_ICON} />
           </button>

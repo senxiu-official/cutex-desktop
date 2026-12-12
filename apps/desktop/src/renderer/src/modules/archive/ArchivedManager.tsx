@@ -14,7 +14,6 @@ import { RowCheck } from "../../components/RowCheck";
 import { Button, EmptyState, ErrorNote, IconButton, ListRow, Section, Select, SettingsGroup, TextInput, TextLink } from "../../components/settings/Form";
 import { agentFeaturesOf, lacks } from "../../lib/agentFeatures";
 import { agentFamilyNow } from "../../lib/agentLook";
-import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { archivedProjectOf, projectOfArchived } from "../../lib/archivedAgent";
 import { promptDialog } from "../../lib/contextMenu";
 import { hostApi } from "../../lib/hostLists";
@@ -59,7 +58,6 @@ export function ArchivedManager() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [batch, setBatch] = useState<Batch | null>(null);
-  const [restoreArmed, setRestoreArmed] = useArmed(`${hostId}:${selected.size}`);
   const now = Date.now();
 
   const sessions = useMemo(() => archived.map((row) => row.session), [archived]);
@@ -135,7 +133,6 @@ export function ArchivedManager() {
     void useApp.getState().refreshHostSidebar(hostId).catch(() => {});
   };
   const restoreSelected = () => {
-    setRestoreArmed(false);
     void run("restore", picked, (s) => restoreArchived(s, true, hostId));
   };
   const deleteSelected = async () => {
@@ -200,14 +197,10 @@ export function ArchivedManager() {
           onClick={() => { setSelected(allPicked ? new Set() : new Set(shownIds)); setAnchor(null); }} />
         <span className="text-xs text-muted">{picked.length ? (pickedTotals.measured ? t("archive.manage.selected", { n: picked.length, size: formatSize(pickedTotals.bytes, locale) }) : t("archive.manage.selectedNoSize", { n: picked.length })) : t("archive.manage.selectAll", { n: shown.length })}</span>
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
-          {restoreArmed && picked.length > 0 ? (
-            <SettingsGroup agents="now" source="host"><button type="button" className={ARMED_FORM_BUTTON.replace("border-danger-solid bg-danger-solid", "border-accent bg-accent")} data-archived-restore-armed="" disabled={running} onClick={restoreSelected}>{t("archive.manage.restoreArmed", { n: picked.length })}</button></SettingsGroup>
-          ) : (
-            <Button disabled={running || !picked.length} onClick={() => setRestoreArmed(true)}>{t("archive.manage.restore")}</Button>
-          )}
+          {/* Restoring is harmless: at once (owner 2026-12-05); the note rides on the tooltip. */}
+          <Button disabled={running || !picked.length} title={picked.length ? t("archive.manage.restoreNote") : undefined} onClick={restoreSelected}>{t("archive.manage.restore")}</Button>
           {canDelete && <Button disabled={running || !picked.length} onClick={() => void deleteSelected()}><span className="text-danger">{t("archive.manage.delete")}</span></Button>}
         </span>
-        {restoreArmed && picked.length > 0 && <p className="w-full text-xs text-subtle">{t("archive.manage.restoreNote")}</p>}
       </div>
 
       {batch && <BatchStatus batch={batch} onDismiss={() => setBatch(null)} />}

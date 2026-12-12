@@ -40,7 +40,7 @@ it.each(["zh-CN", "en"])("shows bundled brand marks and renamed labels in %s wit
   const kimi = host.querySelector('[data-provider-card="kimi"]')!;
   expect(kimi.querySelector('[data-experimental-runtime="kimi"]')).not.toBeNull();
   expect(kimi.textContent).toContain("Codex · Kimi");
-  expect(kimi.textContent).toContain("API key");
+  expect(kimi.textContent).toContain(locale === "zh-CN" ? "API 密钥" : "API key");
 });
 
 it("uses the same mark and label in the chosen header and preserves disabled actions", () => {

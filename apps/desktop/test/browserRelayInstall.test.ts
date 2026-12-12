@@ -11,8 +11,11 @@ import type { BrowserEvent, BrowserMountIdentity, BrowserTabMount, BrowserTabVie
 import { BROWSER_CHANNEL, BROWSER_OWNER_INPUT_KINDS, DEFAULT_BROWSER_CONTROL_SETTINGS } from "../src/shared/browser";
 import { BROWSER_IDENTITY_CHANNEL, DEFAULT_BROWSER_IDENTITY_ACCESS, type BrowserIdentityAccess } from "../src/shared/browserIdentity";
 import { browserHostEvent, installBrowser, syncBrowserHosts } from "../src/main/browser/install";
+import { nativeBrowserViewsEnabled } from "../src/main/browser/nativeTab";
+import { BROWSER_NATIVE_CHANNEL } from "../src/shared/browserNativeTabs";
 import { browserPartition } from "../src/main/browser/attachPolicy";
 import { InAppProvider } from "../src/main/browser/provider";
+import { WHATSAPP_WORLD } from "../src/main/browser/whatsAppUnread";
 import type { ApprovalRecord } from "../src/shared/ipc";
 
 // This suite exercises the installed owner IPC boundary and the real registry, lease
@@ -32,6 +35,8 @@ interface RelayStub {
 }
 const mocks = vi.hoisted(() => ({
   userData: "",
+  scale: 1.5,
+  displayListeners: [] as Array<() => void>,
   handlers: new Map<string, (...args: any[]) => Promise<any>>(),
   sessions: new Map<string, unknown>(),
   appListeners: new Map<string, Set<(...args: any[]) => void>>(),
@@ -46,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   createCarrier: vi.fn(),
   carriers: [] as { options: any; guest: any; destroy: Mock; setFrameRate: Mock }[],
   startProxy: vi.fn(),
+  encryptionAvailable: vi.fn(() => false),
 }));
 vi.mock("../src/main/browser/carrier", async importOriginal => ({ ...await importOriginal<typeof import("../src/main/browser/carrier")>(),
   createBrowserCarrier: (options: unknown) => mocks.createCarrier(options) }));
@@ -110,9 +116,22 @@ vi.mock("../src/main/browser/relay", () => ({ BrowserRelay: class {
   revokeLease = vi.fn(async (id: string) => { this.grants.delete(id); });
 } }));
 vi.mock("electron", () => ({
-  BrowserWindow: vi.fn(), screen: { getDisplayMatching: vi.fn(() => ({ scaleFactor: 1.5 })) }, nativeTheme: { shouldUseDarkColors: false, on: vi.fn(), off: vi.fn() }, nativeImage: { createFromBuffer: vi.fn(() => { throw Error("No image expected in wiring test"); }) },
+  WebContentsView: class {
+    readonly webContents: ContentsMock;
+    readonly setVisible = vi.fn();
+    readonly setBounds = vi.fn();
+    constructor(readonly options: { webPreferences: { partition: string } }) {
+      this.webContents = new ContentsMock(mocks.sessions.get(options.webPreferences.partition) as SessionMock);
+      this.webContents.getType = () => "webContentsView";
+    }
+  },
+  BrowserWindow: vi.fn(), screen: { getDisplayMatching: vi.fn(() => ({ scaleFactor: mocks.scale })),
+    on: (name: string, run: () => void) => { if (name === "display-metrics-changed") mocks.displayListeners.push(run); },
+    removeListener: (name: string, run: () => void) => { if (name === "display-metrics-changed") mocks.displayListeners.splice(mocks.displayListeners.indexOf(run) >>> 0, 1); } }, nativeTheme: { shouldUseDarkColors: false, on: vi.fn(), off: vi.fn() }, nativeImage: { createFromBuffer: vi.fn(() => { throw Error("No image expected in wiring test"); }) },
   ipcMain: { handle: (name: string, fn: (...args: any[]) => Promise<any>) => mocks.handlers.set(name, fn),
     removeHandler: (name: string) => mocks.handlers.delete(name) },
+  safeStorage: { isEncryptionAvailable: mocks.encryptionAvailable, encryptString: (value: string) => Buffer.from(value),
+    decryptString: (value: Buffer) => value.toString() },
   app: { isPackaged: false, getPath: (name: string) => name === "downloads" ? "memory-only-user-data" : mocks.userData,
     on(name: string, fn: (...args: any[]) => void) { let set = mocks.appListeners.get(name); if (!set) mocks.appListeners.set(name, set = new Set()); set.add(fn); },
     removeListener(name: string, fn: (...args: any[]) => void) { mocks.appListeners.get(name)?.delete(fn); } },
@@ -121,6 +140,10 @@ vi.mock("electron", () => ({
 }));
 
 class SessionMock extends EventEmitter {
+  clearData = vi.fn(async () => {});
+  clearStorageData = vi.fn(async () => {});
+  clearCache = vi.fn(async () => {});
+  clearAuthCache = vi.fn(async () => {});
   setProxy = vi.fn(async () => {});
   closeAllConnections = vi.fn(async () => {});
   setPermissionRequestHandler = vi.fn();
@@ -153,7 +176,7 @@ class ContentsMock extends EventEmitter {
   reload = vi.fn();
   setWindowOpenHandler = vi.fn();
   setWebRTCIPHandlingPolicy = vi.fn();
-  executeJavaScriptInIsolatedWorld = vi.fn(async (): Promise<any> => ({ width: 640, height: 360 }));
+  executeJavaScriptInIsolatedWorld = vi.fn(async (_world?: number): Promise<any> => ({ width: 640, height: 360 }));
   navigationHistory = { canGoBack: () => false, canGoForward: () => false, getAllEntries: () => [], getActiveIndex: () => 0, goToOffset: vi.fn() };
   constructor(readonly session: SessionMock) { super(); }
   isDestroyed() { return this.dead; }
@@ -163,8 +186,14 @@ class ContentsMock extends EventEmitter {
   isAudioMuted() { return false; }
   setBackgroundThrottling = vi.fn();
   isLoading() { return false; }
+  isLoadingMainFrame() { return this.isLoading(); }
   async loadURL(url: string) { this.loads.push(url); this.url = url; this.emit("did-navigate", {}, url); }
   close() { if (!this.dead) { this.dead = true; this.emit("destroyed"); } }
+  zoom = 1;
+  getZoomFactor() { return this.zoom; }
+  focus = vi.fn();
+  isFocused = vi.fn(() => false);
+  sendInputEvent = vi.fn();
 }
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (reason: unknown) => void;
@@ -177,7 +206,7 @@ async function until(predicate: () => boolean) {
   expect(predicate()).toBe(true);
 }
 const cleanups: (() => void)[] = [];
-function fixture(hostIds = ["local"], relayCapability = true, kinds: Record<string, "local" | "ssh" | "dev-direct"> = {}) {
+function fixture(hostIds = ["local"], relayCapability = true, kinds: Record<string, "local" | "ssh" | "dev-direct"> = {}, nativeViews = false) {
   const userData = mkdtempSync(join(tmpdir(), "cutex-browser-relay-install-"));
   mocks.userData = userData;
   cleanups.push(() => rmSync(userData, { recursive: true, force: true }));
@@ -191,13 +220,14 @@ function fixture(hostIds = ["local"], relayCapability = true, kinds: Record<stri
     return [id, connection] as const;
   }));
   const owner = new ContentsMock(new SessionMock()), events: BrowserEvent[] = [];
-  const window = Object.assign(new EventEmitter(), { webContents: owner, isDestroyed: () => owner.dead, isVisible: vi.fn(() => true), isMinimized: () => false, getBounds: () => ({ x: 0, y: 0, width: 1500, height: 940 }),
-    isFullScreen: () => false, setFullScreen: vi.fn() });
+  const contentView = { addChildView: vi.fn<(view: { webContents: ContentsMock; setVisible: Mock }) => void>(), removeChildView: vi.fn() };
+  const window = Object.assign(new EventEmitter(), { webContents: owner, isDestroyed: () => owner.dead, isVisible: vi.fn(() => true), isMinimized: () => false, getBounds: () => ({ x: 0, y: 0, width: 1500, height: 940 }), getContentSize: () => [1500, 900],
+    isFullScreen: () => false, setFullScreen: vi.fn(), contentView });
   const hosts = { connection: (id: string) => connections.get(id), focus: () => hostIds[0]!,
     state: () => ({ hosts: [...connections.keys()].map(id => ({ id, kind: kinds[id] ?? (id === "local" ? "local" : "dev-direct") })) }) };
   // The application predicate is intentionally permissive: install must independently
   // require this exact WebContents and mainFrame, including cleanup/hold IPC.
-  installBrowser(window as unknown as BrowserWindow, () => hosts as unknown as HostManager, () => true, (_name, event) => events.push(event));
+  const native = installBrowser(window as unknown as BrowserWindow, () => hosts as unknown as HostManager, () => true, (_name, event) => events.push(event), undefined, { nativeViews });
   const ipc = (request: unknown, options: { hostId?: string; epoch?: string; sender?: ContentsMock; frame?: unknown } = {}): Promise<any> => {
     const hostId = options.hostId ?? hostIds[0]!;
     const handler = mocks.handlers.get(BROWSER_CHANNEL); if (!handler) throw Error("Missing installed channel");
@@ -222,7 +252,11 @@ function fixture(hostIds = ["local"], relayCapability = true, kinds: Record<stri
   const enable = async () => { await ipc({ op: "setEnabled", enabled: true }); await until(() => hostIds.every(id => mocks.relays.some(peer => peer.options.hostId === id && peer.online))); };
   const peer = (hostId = hostIds[0]!) => { const value = mocks.relays.findLast(p => p.options.hostId === hostId); if (!value) throw Error("Relay not started"); return value; };
   cleanups.push(() => owner.close());
-  return { connections, owner, window, events, ipc, list, attach, mount, enable, peer };
+  const nativeIpc = (request: unknown, options: { sender?: ContentsMock; frame?: unknown } = {}): Promise<any> => {
+    const handler = mocks.handlers.get(BROWSER_NATIVE_CHANNEL); if (!handler) throw Error("Missing native channel");
+    return Promise.resolve().then(() => handler({ sender: options.sender ?? owner, senderFrame: Object.hasOwn(options, "frame") ? options.frame : owner.mainFrame } as unknown as IpcMainInvokeEvent, request));
+  };
+  return { connections, owner, window, events, ipc, nativeIpc, list, attach, mount, enable, peer, native, contentView };
 }
 function command(peer: RelayStub, operation: RelayCommand["operation"], overrides: Partial<RelayCommand> = {}): RelayCommand {
   return { version: 1, providerId: "browser", deviceId: peer.options.deviceId, connectionGeneration: peer.binding().connectionGeneration,
@@ -267,7 +301,8 @@ async function mountDesktopLoopback(f: ReturnType<typeof fixture>, remembered: b
 }
 beforeEach(() => {
   mocks.handlers.clear(); mocks.sessions.clear(); mocks.appListeners.clear(); mocks.relays.length = 0;
-  mocks.carriers.length = 0;
+  mocks.carriers.length = 0; mocks.scale = 1.5; mocks.displayListeners.length = 0;
+  mocks.encryptionAvailable.mockReset().mockReturnValue(false);
   mocks.createCarrier.mockReset().mockImplementation((options: any) => {
     // The tab's own partition: an agent identity's, or (owner 2026-12-02) an owner identity's for a tab an agent holds.
     const partition = options.identityId !== undefined ? browserPartition(options.hostId, "owner", options.identityId) : browserPartition(options.hostId, "agent", undefined, options.agentIdentity);
@@ -285,6 +320,414 @@ beforeEach(() => {
   vi.stubEnv("CUTEX_DESKTOP_BROWSER_EGRESS", "off");
 });
 afterEach(async () => { for (const dispose of cleanups.splice(0).reverse()) dispose(); await flush(); vi.useRealTimers(); vi.unstubAllEnvs(); });
+
+describe("relay refusals say what happened (owner 2026-12-12)", () => {
+  it("a withdrawn command is cancelled, not browser_disabled; a module that is off still says so", async () => {
+    const f = fixture(); await f.enable();
+    const peer = f.peer(), withdrawn = context(); withdrawn.controller.abort();
+    await expect(peer.options.execute(command(peer, { kind: "tabs.open", url: "http://localhost:26180/" }), withdrawn.value)).rejects.toMatchObject({ code: "cancelled" });
+    await f.ipc({ op: "setEnabled", enabled: false });
+    await expect(peer.options.execute(command(peer, { kind: "tabs.open", url: "http://localhost:26180/" }), context().value)).rejects.toMatchObject({ code: "browser_disabled" });
+  });
+});
+
+describe("native tab cards (route C phase 2)", () => {
+  const rect = { x: 10, y: 20, width: 400, height: 300 };
+  it("「原生网页标签」 is off by default; new tabs keep the webview path until it is turned on", async () => {
+    const f = fixture(); await f.enable();
+    await expect(f.ipc({ op: "nativeTabs" })).resolves.toEqual({ enabled: false, held: false, features: {}, supported: process.platform === "win32" });
+    await expect(f.ipc({ op: "nativeTabs", held: true })).resolves.toMatchObject({ enabled: false, held: false });
+    const mount = await f.ipc({ op: "open", tabKey: "plain", url: "http://localhost:26180/" }) as BrowserTabMount;
+    expect(mount.engine).toBeUndefined(); expect(mount.src).not.toBe("");
+    await expect(f.ipc({ op: "nativeTabs", enabled: true })).resolves.toEqual({ enabled: true, held: false, features: {}, supported: process.platform === "win32" });
+    const next = await f.ipc({ op: "open", tabKey: "next", url: "http://localhost:26180/" }) as BrowserTabMount;
+    expect(next.engine).toBe(process.platform === "win32" ? "native" : undefined);
+    await expect(f.ipc({ op: "nativeTabs", enabled: "yes" })).rejects.toThrow();
+    await expect(f.ipc({ op: "nativeTabs", held: "yes" })).rejects.toThrow();
+    await expect(f.ipc({ op: "nativeTabs", held: true })).resolves.toMatchObject({ enabled: true, held: true });
+    await expect(f.ipc({ op: "nativeTabs", enabled: false })).resolves.toMatchObject({ enabled: false, held: false });
+    await expect(f.ipc({ op: "nativeTabs", enabled: true })).resolves.toMatchObject({ enabled: true, held: false });
+    await expect(f.ipc({ op: "nativeTabs", features: { deskMoves: true } })).resolves.toMatchObject({ features: { deskMoves: true } });
+    await expect(f.ipc({ op: "nativeTabs", features: { services: true } })).resolves.toMatchObject({ features: { deskMoves: true, services: true } });
+    await expect(f.ipc({ op: "nativeTabs", features: { thumbnails: "yes" } })).rejects.toThrow();
+    await expect(f.ipc({ op: "nativeTabs", features: { arbitrary: true } })).rejects.toThrow();
+  });
+  it.runIf(process.platform === "win32")("a new owner tab opens in main's view; the card presents it, reports its area, and app overlays hide it first", async () => {
+    const f = fixture(["local"], true, {}, true); await f.enable();
+    const mount = await f.ipc({ op: "open", tabKey: "card-one", url: "http://localhost:26180/" }) as BrowserTabMount;
+    expect(mount).toMatchObject({ engine: "native", src: "", pool: "owner" });
+    const view = f.contentView.addChildView.mock.calls[0]![0] as unknown as { webContents: ContentsMock; setVisible: Mock; setBounds: Mock };
+    await until(() => view.webContents.loads.length === 1);
+    expect(view.setBounds).not.toHaveBeenCalled();
+    expect(view.webContents.loads).toEqual(["http://localhost:26180/"]);
+    expect((await f.list()).map(tab => tab.tabKey)).toContain("card-one");
+    // The card re-mounting (switching back) gets the same page, no new view or load.
+    await expect(f.ipc({ op: "open", tabKey: "card-one", url: "http://localhost:26180/" })).resolves.toMatchObject({ engine: "native", guestId: mount.guestId });
+    expect(f.contentView.addChildView).toHaveBeenCalledOnce();
+    const presented = await f.nativeIpc({ op: "present", hostId: "local", tabKey: "card-one", desk: null });
+    expect(presented).toEqual({ generation: expect.any(Number) });
+    const g = presented.generation;
+    f.owner.zoom = 1.25;
+    await expect(f.nativeIpc({ op: "report", hostId: "local", tabKey: "card-one", generation: g, seq: 1, rect, clip: rect })).resolves.toBe("shown");
+    // CSS × app zoom = DIP (13, 25, 500 × 375), then each edge inward to a whole pixel of this display (scale 1.5: even DIP).
+    expect(view.setBounds).toHaveBeenLastCalledWith({ x: 14, y: 26, width: 498, height: 374 });
+    expect(view.setVisible).toHaveBeenLastCalledWith(true);
+    // An app overlay: hidden before the reply; back when it closes.
+    view.setVisible.mockClear();
+    await expect(f.nativeIpc({ op: "occlusion", desk: null, reason: "menu:1", open: true })).resolves.toBe(true);
+    expect(view.setVisible).toHaveBeenLastCalledWith(false);
+    await f.nativeIpc({ op: "occlusion", desk: null, reason: "menu:1", open: false });
+    expect(view.setVisible).toHaveBeenLastCalledWith(true);
+    // Stale generation / repeated sequence: refused, nothing moves.
+    view.setBounds.mockClear();
+    await expect(f.nativeIpc({ op: "report", hostId: "local", tabKey: "card-one", generation: g + 99, seq: 2, rect, clip: rect })).resolves.toBe("refused");
+    await expect(f.nativeIpc({ op: "report", hostId: "local", tabKey: "card-one", generation: g, seq: 1, rect, clip: rect })).resolves.toBe("refused");
+    expect(view.setBounds).not.toHaveBeenCalled();
+    // Parked: hidden, same page (no reload).
+    await expect(f.nativeIpc({ op: "park", hostId: "local", tabKey: "card-one", generation: g, seq: 2 })).resolves.toBe(true);
+    expect(view.setVisible).toHaveBeenLastCalledWith(false);
+    expect(f.contentView.removeChildView).not.toHaveBeenCalled(); expect(view.webContents.loads).toHaveLength(1);
+    // Only the main window's app frame; exact shapes only.
+    await expect(f.nativeIpc({ op: "present", hostId: "local", tabKey: "card-one", desk: null }, { sender: new ContentsMock(new SessionMock()) })).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(f.nativeIpc({ op: "present", hostId: "local", tabKey: "card-one", desk: null }, { frame: {} })).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(f.nativeIpc({ op: "present", hostId: "local", tabKey: "card-one", desk: null, webContentsId: view.webContents.id })).rejects.toMatchObject({ code: "invalid_request" });
+    // An unknown desk / tab is not presented.
+    await expect(f.nativeIpc({ op: "present", hostId: "local", tabKey: "card-one", desk: "desk-x" })).resolves.toBeNull();
+    await expect(f.nativeIpc({ op: "present", hostId: "local", tabKey: "nope", desk: null })).resolves.toBeNull();
+    // Agents cannot hold it in this phase; the presenter keeps the webview path.
+    await expect(f.ipc({ op: "grantAgent", tabKey: "card-one", sessionId: "s", settings: DEFAULT_BROWSER_CONTROL_SETTINGS, expected: { guestId: mount.guestId, pageGeneration: (await f.list()).find(tab => tab.tabKey === "card-one")!.pageGeneration } })).rejects.toMatchObject({ code: "unsupported_operation" });
+    await expect(f.ipc({ op: "presenterStart", tabKey: "card-one" })).rejects.toMatchObject({ code: "unsupported_operation" });
+    // Closing the tab removes the view.
+    await f.ipc({ op: "close", tabKey: "card-one" });
+    expect(f.contentView.removeChildView).toHaveBeenCalledExactlyOnceWith(view); expect(view.webContents.dead).toBe(true);
+  });
+  it.runIf(process.platform === "win32").each([false, true])("turning held preview off returns the same native guest to its card (paused: %s)", async paused => {
+    const f = fixture(["local"], true, {}, true); await f.enable();
+    await f.ipc({ op: "nativeTabs", enabled: true, held: true });
+    const tabKey = "held-native", url = "http://localhost:26180/";
+    const mount = await f.ipc({ op: "open", tabKey, url }) as BrowserTabMount;
+    const view = f.contentView.addChildView.mock.calls[0]![0];
+    const guest = view.webContents;
+    await until(() => guest.loads.length === 1);
+    const card = await f.nativeIpc({ op: "present", hostId: "local", tabKey, desk: null });
+    const report = (generation: number, seq: number) => f.nativeIpc({ op: "report", hostId: "local", tabKey, generation, seq, rect, clip: rect });
+    await expect(report(card.generation, 1)).resolves.toBe("shown");
+    const pending = await pendingOwnerGrant(f, tabKey);
+    await f.ipc({ op: "holdReady", tabKey, leaseId: pending.leaseId, held: true });
+    await pending.grant;
+    guest.debugger.sendCommand.mockImplementation(async method => method === "Page.getFrameTree" ? { frameTree: { frame: { id: "main", url } } } : {});
+    const peer = f.peer(), target = { leaseId: pending.leaseId, target: { hostId: "local", deviceId: peer.options.deviceId, guestId: mount.guestId } };
+    const wait = () => peer.options.execute(command(peer, { kind: "tab.act", action: { kind: "wait", condition: { kind: "url", url } } }, target), context().value);
+    await expect(wait()).resolves.toMatchObject({ kind: "tab.act" });
+    await f.ipc({ op: "toBackground", tabKey });
+    await expect(report(card.generation, 2)).resolves.toBe("refused");
+    await expect(f.nativeIpc({ op: "present", hostId: "local", tabKey, desk: null })).resolves.toBeNull();
+    expect(view.setVisible).toHaveBeenLastCalledWith(false);
+    await f.ipc({ op: "close", tabKey, unmount: true });
+    await expect(f.ipc({ op: "open", tabKey, url, identity: { carrier: "background" } })).resolves.toMatchObject({ engine: "native", carrier: "background", guestId: mount.guestId });
+    if (paused) await f.ipc({ op: "pauseLease", tabKey, leaseId: pending.leaseId });
+    const generationBeforeOff = (await f.list()).find(tab => tab.tabKey === tabKey)!.pageGeneration;
+    await f.ipc({ op: "nativeTabs", held: false });
+    expect(f.events.findLast(event => event.tabKey === tabKey && event.kind === "reveal")).toMatchObject({ guestId: mount.guestId });
+    const returned = (await f.list()).find(tab => tab.tabKey === tabKey);
+    expect(returned?.carrier).toBeUndefined();
+    expect(returned).toMatchObject({ nativeReturning: true, ownerNotices: [expect.objectContaining({ kind: "show" })] });
+    expect(returned?.pageGeneration).toBe(generationBeforeOff);
+    if (paused) await f.ipc({ op: "resumeLease", tabKey, leaseId: pending.leaseId, settings: DEFAULT_BROWSER_CONTROL_SETTINGS });
+    await expect(f.ipc({ op: "toBackground", tabKey })).rejects.toMatchObject({ code: "unsupported_operation" });
+    await expect(wait()).rejects.toMatchObject({ code: "target_hidden", detail: { reason: "owner_asked_to_show" } });
+    await expect(f.ipc({ op: "open", tabKey, url, identity: { recoverGuestId: "browser-another-guest" } })).rejects.toMatchObject({ code: "target_closed" });
+    const front = await f.ipc({ op: "open", tabKey, url, identity: { recoverGuestId: mount.guestId } }) as BrowserTabMount;
+    expect(front).toMatchObject({ engine: "native", guestId: mount.guestId });
+    expect(front.carrier).toBeUndefined();
+    const shown = await f.nativeIpc({ op: "present", hostId: "local", tabKey, desk: null });
+    await expect(report(shown.generation, 1)).resolves.toBe("shown");
+    await expect(wait()).resolves.toMatchObject({ kind: "tab.act" });
+    expect((await f.list()).find(tab => tab.tabKey === tabKey)).toMatchObject({ lease: { leaseId: pending.leaseId, state: "active" } });
+    expect(view.setVisible).toHaveBeenLastCalledWith(true);
+    expect(guest.loads).toEqual([url]);
+    expect(guest.debugger.attach).toHaveBeenCalledTimes(paused ? 2 : 1);
+    expect(mocks.createCarrier).not.toHaveBeenCalled();
+    const remounted = await f.nativeIpc({ op: "present", hostId: "local", tabKey, desk: null });
+    await f.ipc({ op: "close", tabKey, unmount: true });
+    await expect(report(shown.generation, 2)).resolves.toBe("refused");
+    await expect(report(remounted.generation, 1)).resolves.toBe("shown");
+    await expect(f.nativeIpc({ op: "park", hostId: "local", tabKey, generation: remounted.generation, seq: 2 })).resolves.toBe(true);
+    expect(view.setVisible).toHaveBeenLastCalledWith(false);
+    expect(guest.dead).toBe(false);
+    await f.ipc({ op: "close", tabKey });
+    expect(guest.dead).toBe(true);
+  });
+  it.runIf(process.platform === "win32")("native host services use private tickets and independent owner identity partitions", async () => {
+    const f = fixture(["local"], true, {}, true);
+    const daemon = f.connections.get("local")!.daemon, client = daemon.activeClient();
+    daemon.capabilities.mockResolvedValue({ featureList: ["browser-relay-v1", "services-proxy", "services-lifetime"] });
+    let lease = 0, ticket = 0;
+    client.request.mockImplementation(async (method, path) => {
+      if (method === "POST" && path.endsWith("/lease")) return { leaseId: `lease-${++lease}` };
+      if (method === "POST" && path.endsWith("/view-ticket"))
+        return { hostLabel: `${path.split("/")[3]}.svc.localhost`, authPath: `/__cutex/auth?ticket=fixture-${++ticket}` };
+      return {};
+    });
+    await f.enable();
+    const url = "cutex:service/docs/overview", first = crypto.randomUUID(), second = crypto.randomUUID();
+    const open = (tabKey: string, identity?: BrowserMountIdentity) => f.ipc({ op: "open", tabKey, url, identity }) as Promise<BrowserTabMount>;
+    expect((await open("service-legacy")).engine).toBeUndefined();
+    await f.ipc({ op: "close", tabKey: "service-legacy" });
+    await f.ipc({ op: "open", tabKey: "native-web", url: "http://localhost:26180/" });
+    await f.ipc({ op: "navigate", tabKey: "native-web", url });
+    await f.ipc({ op: "navigate", tabKey: "native-web", url: "cutex:service/notes/overview" });
+    expect(client.request.mock.calls.some(([method, path]) => method === "POST" && path === "/v2/services/notes/view-ticket")).toBe(true);
+    await f.ipc({ op: "close", tabKey: "native-web" });
+    lease = 0; ticket = 0;
+    f.contentView.addChildView.mockClear();
+    await f.ipc({ op: "nativeTabs", features: { services: true } });
+    const identity = await mocks.handlers.get(BROWSER_IDENTITY_CHANNEL)!({ sender: f.owner, senderFrame: f.owner.mainFrame },
+      { op: "create", name: "Service fixture", color: "teal" });
+    await expect(open(first)).resolves.toMatchObject({ engine: "native", partition: "persist:browser-local" });
+    await expect(open(second, { browserIdentityId: identity.id })).resolves.toMatchObject({ engine: "native", partition: `persist:browser-id-${identity.id}-local` });
+    const [a, b] = f.contentView.addChildView.mock.calls.map(([view]) => view.webContents);
+    await until(() => !!a?.loads.length && !!b?.loads.length);
+    expect(a!.session).not.toBe(b!.session);
+    expect(a!.loads).toEqual(["http://docs.svc.localhost:26111/__cutex/auth?ticket=fixture-1"]);
+    expect(b!.loads).toEqual(["http://docs.svc.localhost:26111/__cutex/auth?ticket=fixture-2"]);
+    expect(JSON.stringify(f.events)).not.toContain("ticket=fixture");
+    expect(JSON.stringify(await f.list())).not.toContain("ticket=fixture");
+    await f.ipc({ op: "close", tabKey: first });
+    expect(client.request).toHaveBeenCalledWith("DELETE", "/v2/services/docs/lease/lease-1");
+    expect(b!.dead).toBe(false);
+  });
+  it.runIf(process.platform === "win32").each(["visible", "parked", "paused"])("services off preserves the native service when %s", async state => {
+    const f = fixture(["local"], true, {}, true);
+    const daemon = f.connections.get("local")!.daemon, client = daemon.activeClient();
+    daemon.capabilities.mockResolvedValue({ featureList: ["browser-relay-v1", "services-proxy"] });
+    client.request.mockResolvedValue({ hostLabel: "docs.svc.localhost", authPath: "/__cutex/auth?ticket=fixture" });
+    await f.enable();
+    await f.ipc({ op: "nativeTabs", enabled: true, held: true, features: { services: true } });
+    const tabKey = crypto.randomUUID(), url = "cutex:service/docs/overview";
+    const mount = await f.ipc({ op: "open", tabKey, url }) as BrowserTabMount;
+    const guest = f.contentView.addChildView.mock.lastCall![0].webContents;
+    await until(() => guest.loads.length === 1);
+    const pending = await pendingOwnerGrant(f, tabKey);
+    const leaseId = pending.leaseId;
+    await f.ipc({ op: "holdReady", tabKey, leaseId, held: true }); await pending.grant;
+    const present = () => f.nativeIpc({ op: "present", hostId: "local", tabKey, desk: null });
+    const report = (generation: number, seq: number) => f.nativeIpc({ op: "report", hostId: "local", tabKey, generation, seq, rect, clip: rect });
+    const shown = state === "visible" ? await present() : null;
+    if (shown) await expect(report(shown.generation, 1)).resolves.toBe("shown");
+    else await f.ipc({ op: "toBackground", tabKey });
+    if (state === "paused") await f.ipc({ op: "pauseLease", tabKey, leaseId });
+    await f.ipc({ op: "nativeTabs", features: { services: false } });
+    expect(f.events.findLast(event => event.tabKey === tabKey && event.kind === "reveal")?.guestId).toBe(shown ? undefined : mount.guestId);
+    if (state === "paused") await f.ipc({ op: "resumeLease", tabKey, leaseId, settings: DEFAULT_BROWSER_CONTROL_SETTINGS });
+    await expect(f.ipc({ op: "toBackground", tabKey })).rejects.toMatchObject({ code: "unsupported_operation" });
+    const front = shown ?? await present();
+    await expect(report(front.generation, shown ? 2 : 1)).resolves.toBe("shown");
+    expect((await f.list()).find(tab => tab.tabKey === tabKey)).toMatchObject({ guestId: mount.guestId, lease: { leaseId, state: "active" } });
+    expect(guest.loads).toHaveLength(1);
+    const legacy = await f.ipc({ op: "open", tabKey: crypto.randomUUID(), url }) as BrowserTabMount;
+    expect(legacy.engine).toBeUndefined();
+  });
+  it.runIf(process.platform === "win32")("native WhatsApp reads only its designated owner tab and stops when the preview is switched off", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("CUTEX_DESKTOP_BROWSER_EGRESS", "n2");
+    mocks.encryptionAvailable.mockReturnValue(true);
+    mocks.startProxy.mockResolvedValue({ port: 26391, credentials: { username: "fixture", password: "fixture", realm: "fixture" },
+      isPublicBrowserUrl: (url: string) => url === "https://web.whatsapp.com/", close: vi.fn(async () => {}) });
+    const f = fixture(["local"], true, {}, true), client = f.connections.get("local")!.daemon.activeClient();
+    client.request.mockImplementation(async (_method, path) => {
+      if (path.endsWith("/notification-settings")) return { settings: {}, credentialConfigured: false };
+      if (path.endsWith("/notification-credential")) return { token: "ctsvc1_" + "a".repeat(43) };
+      return { service: { runtime: "integration" } };
+    });
+    await f.enable();
+    const url = "https://web.whatsapp.com/";
+    expect((await f.ipc({ op: "open", tabKey: "wa-legacy", url })).engine).toBeUndefined();
+    await f.ipc({ op: "close", tabKey: "wa-legacy" });
+    await f.ipc({ op: "nativeTabs", features: { whatsApp: true } });
+    await f.ipc({ op: "whatsAppModule", enabled: true });
+    const watchKey = crypto.randomUUID(), otherKey = crypto.randomUUID();
+    for (const tabKey of [watchKey, otherKey])
+      await expect(f.ipc({ op: "open", tabKey, url })).resolves.toMatchObject({ engine: "native" });
+    const [watch, other] = f.contentView.addChildView.mock.calls.map(([view]) => view.webContents);
+    await until(() => watch?.getURL() === url && other?.getURL() === url);
+    watch!.executeJavaScriptInIsolatedWorld.mockResolvedValue({ state: "ready", total: 0, rows: [] });
+    await expect(f.ipc({ op: "setWhatsAppWatch", tabKey: watchKey, enabled: true, preview: false }))
+      .resolves.toMatchObject({ tabKey: watchKey, enabled: true });
+    await vi.advanceTimersByTimeAsync(300);
+    const reads = (guest: ContentsMock) =>
+      guest.executeJavaScriptInIsolatedWorld.mock.calls.filter(([world]) => world === WHATSAPP_WORLD).length;
+    const before = reads(watch!);
+    expect(before).toBeGreaterThan(0);
+    expect(reads(other!)).toBe(0);
+    expect(watch!.setBackgroundThrottling).toHaveBeenLastCalledWith(false);
+    await f.ipc({ op: "nativeTabs", features: { whatsApp: false } });
+    expect(watch!.setBackgroundThrottling).toHaveBeenLastCalledWith(true);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(reads(watch!)).toBe(before);
+    expect(reads(other!)).toBe(0);
+  });
+  it.runIf(process.platform === "win32")("Esc in a focused native page returns focus to the app; the app's shortcuts reach the app, not the page", async () => {
+    const f = fixture(["local"], true, {}, true); await f.enable();
+    await f.ipc({ op: "open", tabKey: "card-keys", url: "http://localhost:26180/" });
+    const view = f.contentView.addChildView.mock.calls[0]![0] as unknown as { webContents: ContentsMock };
+    await f.nativeIpc({ op: "shortcuts", desk: null, combos: ["Mod+KeyK", "Alt+Digits", "Slash"] });
+    const key = (input: Record<string, unknown>) => { const event = { preventDefault: vi.fn() }; view.webContents.emit("before-input-event", event, input); return event.preventDefault.mock.calls.length > 0; };
+    expect(key({ type: "keyDown", key: "k", code: "KeyK", control: true })).toBe(true);
+    expect(f.owner.focus).toHaveBeenCalled();
+    expect(f.owner.sendInputEvent).toHaveBeenCalledWith({ type: "keyDown", keyCode: "K", modifiers: ["control"] });
+    expect(key({ type: "keyDown", key: "3", code: "Digit3", alt: true })).toBe(true);
+    // Typing stays in the page: bare keys (a bare-key app binding included), Shift, editing combos.
+    f.owner.sendInputEvent.mockClear();
+    expect(key({ type: "keyDown", key: "/", code: "Slash" })).toBe(false);
+    expect(key({ type: "keyDown", key: "c", code: "KeyC", control: true })).toBe(false);
+    expect(key({ type: "keyDown", key: "K", code: "KeyK", shift: true })).toBe(false);
+    expect(f.owner.sendInputEvent).not.toHaveBeenCalled();
+    f.owner.focus.mockClear();
+    key({ type: "keyDown", key: "Escape", code: "Escape" });
+    expect(f.owner.focus).toHaveBeenCalledOnce();
+  });
+  it.runIf(process.platform === "win32")("a press on the page right after an app click waits for the app: dropped under its overlay, replayed otherwise (VM 2026-12-08)", async () => {
+    const f = fixture(["local"], true, {}, true); await f.enable();
+    await f.ipc({ op: "open", tabKey: "card-hold", url: "http://localhost:26180/" });
+    const view = f.contentView.addChildView.mock.calls[0]![0] as unknown as { webContents: ContentsMock };
+    const { generation } = await f.nativeIpc({ op: "present", hostId: "local", tabKey: "card-hold", desk: null });
+    await expect(f.nativeIpc({ op: "report", hostId: "local", tabKey: "card-hold", generation, seq: 1, rect, clip: rect })).resolves.toBe("shown");
+    const press = (type = "mouseDown") => { const event = { preventDefault: vi.fn() }; view.webContents.emit("before-mouse-event", event, { type, x: 30, y: 40, button: "left", clickCount: 1 }); return event.preventDefault.mock.calls.length > 0; };
+    // No app input just before: the page gets it at once.
+    expect(press()).toBe(false); expect(press("mouseUp")).toBe(false);
+    // The app renderer's long poll; an app click; a fast press on the page is held and the poll answers with a probe.
+    const wait = f.nativeIpc({ op: "hold-wait", desk: null }); await new Promise(resolve => setTimeout(resolve, 0));
+    f.owner.emit("before-mouse-event", {}, { type: "mouseDown" }); f.owner.emit("before-mouse-event", {}, { type: "mouseUp" });
+    expect(press()).toBe(true); expect(press("mouseUp")).toBe(true);
+    const { nonce } = await wait;
+    expect(nonce).toEqual(expect.any(Number));
+    // The app's overlay opened (main hid the page): the held click never reaches the page.
+    await f.nativeIpc({ op: "occlusion", desk: null, reason: "menu:9", open: true });
+    await f.nativeIpc({ op: "settled", desk: null, nonce });
+    expect(view.webContents.sendInputEvent).not.toHaveBeenCalled();
+    await f.nativeIpc({ op: "occlusion", desk: null, reason: "menu:9", open: false });
+    // Next time nothing opens: replayed in order once the app settled.
+    const next = f.nativeIpc({ op: "hold-wait", desk: null }); await new Promise(resolve => setTimeout(resolve, 0));
+    f.owner.emit("before-input-event", {}, { type: "keyDown" });
+    expect(press()).toBe(true); expect(press("mouseUp")).toBe(true);
+    const probe = await next;
+    await f.nativeIpc({ op: "settled", desk: null, nonce: probe.nonce });
+    expect(view.webContents.sendInputEvent.mock.calls.map(([input]) => (input as { type: string }).type)).toEqual(["mouseDown", "mouseUp"]);
+    expect(view.webContents.sendInputEvent).toHaveBeenCalledWith({ type: "mouseDown", x: 30, y: 40, button: "left", clickCount: 1 });
+    // Bad shapes are refused.
+    await expect(f.nativeIpc({ op: "settled", desk: null, nonce: "1" })).rejects.toMatchObject({ code: "invalid_request" });
+  });
+  // r49 P3 3 / 4: a display's scale changes under the window; the module goes away with a press held and a poll open.
+  it.runIf(process.platform === "win32")("re-snaps on display-metrics-changed; dispose ends the hold timers, the open poll and the display listener", async () => {
+    const f = fixture(["local"], true, {}, true); await f.enable();
+    await f.ipc({ op: "open", tabKey: "card-scale", url: "http://localhost:26180/" });
+    const view = f.contentView.addChildView.mock.calls[0]![0] as unknown as { webContents: ContentsMock; setBounds: Mock };
+    const { generation } = await f.nativeIpc({ op: "present", hostId: "local", tabKey: "card-scale", desk: null });
+    f.owner.zoom = 1.25;
+    await f.nativeIpc({ op: "report", hostId: "local", tabKey: "card-scale", generation, seq: 1, rect, clip: rect });
+    expect(view.setBounds).toHaveBeenLastCalledWith({ x: 14, y: 26, width: 498, height: 374 });
+    expect(mocks.displayListeners).toHaveLength(1);
+    // The display goes to 125 %: DIP (13, 25)–(513, 400) inward to multiples of 4.
+    mocks.scale = 1.25;
+    for (const run of mocks.displayListeners) run();
+    expect(view.setBounds).toHaveBeenLastCalledWith({ x: 16, y: 28, width: 496, height: 372 });
+    // A held press (the renderer never answers) and an open poll when the module is disposed.
+    const wait = f.nativeIpc({ op: "hold-wait", desk: null }); await new Promise(resolve => setTimeout(resolve, 0));
+    vi.useFakeTimers();
+    f.owner.emit("before-mouse-event", {}, { type: "mouseDown" });
+    const event = { preventDefault: vi.fn() };
+    view.webContents.emit("before-mouse-event", event, { type: "mouseDown", x: 30, y: 40, button: "left", clickCount: 1 });
+    expect(event.preventDefault).toHaveBeenCalled();
+    await expect(wait).resolves.toEqual({ nonce: expect.any(Number) });
+    const poll = f.nativeIpc({ op: "hold-wait", desk: null }); await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    f.owner.close();
+    await expect(poll).resolves.toBeNull();
+    expect(mocks.displayListeners).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(view.webContents.sendInputEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("internal native browser engine", () => {
+  const binding = { hostId: "local", epoch: "epoch-local" };
+  const request = { binding, tabKey: "native-test", url: "http://localhost:26180/" };
+
+  it("is Windows-only and preserves the default webview entry", async () => {
+    expect(nativeBrowserViewsEnabled(false, "win32")).toBe(false);
+    expect(nativeBrowserViewsEnabled(true, "win32")).toBe(true);
+    expect(nativeBrowserViewsEnabled(true, "linux")).toBe(false);
+    expect(nativeBrowserViewsEnabled(true, "darwin")).toBe(false);
+    const f = fixture();
+    await f.enable();
+    await expect(f.native.openNativeTab(request)).rejects.toMatchObject({ code: "unsupported_operation" });
+    expect((await f.mount()).guest.loads).toEqual([request.url]);
+    expect(f.contentView.addChildView).not.toHaveBeenCalled();
+  });
+
+  it.runIf(process.platform === "win32")("keeps native tabs private, authenticates exact guests, and retires the old epoch", async () => {
+    vi.stubEnv("CUTEX_DESKTOP_BROWSER_EGRESS", "n2");
+    const f = fixture(["local"], true, {}, true);
+    await f.enable();
+    const opened = await f.native.openNativeTab(request);
+    const view = f.contentView.addChildView.mock.calls[0]![0];
+    expect(view.setVisible).toHaveBeenCalledWith(false);
+    expect(view.webContents.id).toBe(opened.webContentsId);
+    expect(view.webContents.session).toBe(mocks.sessions.get("persist:browser-local"));
+    expect(await f.list()).toEqual([]);
+    expect(f.events.filter(event => event.tabKey === request.tabKey)).toEqual([]);
+    await expect(f.ipc({ op: "close", tabKey: request.tabKey })).rejects.toMatchObject({ code: "target_closed" });
+    const challenge = (contents: ContentsMock) => {
+      const callback = vi.fn();
+      const info = { isProxy: true, host: "127.0.0.1", port: 26391, scheme: "basic", realm: "test-realm" };
+      for (const fn of mocks.appListeners.get("login") ?? []) fn({ preventDefault() {} }, contents, {}, info, callback);
+      return callback.mock.calls;
+    };
+    expect(challenge(view.webContents)).toEqual([["test-only", "not-a-real-credential"]]);
+    expect(challenge(new ContentsMock(view.webContents.session))).toEqual([[]]);
+    expect(challenge(f.owner)).toEqual([[]]);
+    f.connections.get("local")!.routingEpoch = "epoch-next";
+    expect(challenge(view.webContents)).toEqual([]);
+    syncBrowserHosts();
+    expect(f.contentView.removeChildView).toHaveBeenCalledExactlyOnceWith(view);
+    expect(view.webContents.dead).toBe(true);
+    const next = await f.native.openNativeTab({ ...request, binding: { ...binding, epoch: "epoch-next" } });
+    expect(next.guestId).not.toBe(opened.guestId);
+    f.native.closeNativeTab(opened.guestId);
+    expect(f.contentView.addChildView.mock.lastCall![0].webContents.dead).toBe(false);
+  });
+
+  it.runIf(process.platform === "win32")("cancels deferred creation if the owning renderer crashes, and reclaims a crashed page", async () => {
+    const f = fixture(["local"], true, {}, true);
+    await f.enable();
+    const gate = deferred<void>();
+    const browserSession = mocks.sessions.get("persist:browser-local") as SessionMock;
+    browserSession.setProxy.mockImplementationOnce(() => gate.promise);
+    const pending = f.native.openNativeTab(request);
+    const rejected = expect(pending).rejects.toMatchObject({ code: "lease_revoked" });
+    await until(() => browserSession.setProxy.mock.calls.length > 0);
+    f.owner.emit("render-process-gone", {}, { reason: "crashed" });
+    gate.resolve();
+    await rejected;
+    expect(f.contentView.addChildView).not.toHaveBeenCalled();
+    f.owner.emit("did-start-navigation", {}, "app://desktop", false, true);
+    await f.enable();
+    const opened = await f.native.openNativeTab(request);
+    const first = f.contentView.addChildView.mock.lastCall![0];
+    first.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    expect(f.contentView.removeChildView).toHaveBeenCalledWith(first);
+    expect(first.webContents.dead).toBe(true);
+    const reclaimed = await f.native.openNativeTab(request);
+    expect(reclaimed.guestId).toBe(opened.guestId);
+    expect(reclaimed.webContentsId).not.toBe(opened.webContentsId);
+    const second = f.contentView.addChildView.mock.lastCall![0];
+    first.webContents.emit("destroyed");
+    expect(second.webContents.dead).toBe(false);
+    f.native.closeNativeTab(reclaimed.guestId);
+    expect(second.webContents.dead).toBe(true);
+  });
+});
 
 async function serviceModelFixture(kind: "local" | "ssh" | "dev-direct" = "local") {
   const f = fixture(["local"], true, { local: kind }), connection = f.connections.get("local")!, client = connection.daemon.activeClient();
@@ -315,6 +758,30 @@ async function serviceModelFixture(kind: "local" | "ssh" | "dev-direct" = "local
 }
 
 describe("model service navigation uses guarded main bootstrap", () => {
+  it.each([true, false])("a navigation start fences the batch before commit when mainFrame=%s", async isMainFrame => {
+    const f = await serviceModelFixture("local");
+    const originalUrl = f.guest.url;
+    const nextUrl = new URL("/next", originalUrl).href;
+    let emitted = false;
+    f.guest.debugger.sendCommand.mockImplementation(async method => {
+      if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
+      if (method === "Runtime.evaluate") return { result: { value: "complete" } };
+      if (method !== "Page.getFrameTree") return {};
+      if (!emitted) {
+        emitted = true;
+        f.guest.emit("did-start-navigation", { url: nextUrl, isSameDocument: false, isMainFrame });
+      }
+      return { frameTree: { frame: { id: "main", url: originalUrl } } };
+    });
+    const wait = { kind: "wait", condition: { kind: "load", state: "load" } } as const;
+    const result = await f.peer().options.execute(command(f.peer(), { kind: "tab.actBatch", actions: [wait, wait, wait] },
+      { leaseId: f.pending.leaseId, target: { hostId: "local", deviceId: f.peer().options.deviceId, guestId: f.reserved.guestId } }), context().value);
+    expect(f.guest.url).toBe(originalUrl);
+    expect(result).toMatchObject(isMainFrame ? { stopReason: "navigation_started",
+      steps: [{ status: "done" }, { status: "not_run" }, { status: "not_run" }] }
+      : { steps: [{ status: "done" }, { status: "done" }, { status: "done" }] });
+  });
+
   it.each(["local", "ssh", "dev-direct"] as const)("%s resolves a cutex:service wait URL to its live port without performing navigation", async kind => {
     const f = await serviceModelFixture(kind), alias="cutex:service/docs/encoded%252Fpart%3Fq%3Da%2526b";
     await f.run(alias).result;
@@ -1204,6 +1671,8 @@ describe("background carrier for agent tabs", () => {
     const target = { leaseId: pending.leaseId, target: { hostId: "local", deviceId: f.peer().options.deviceId, guestId: reserved.guestId } };
     await expect(f.peer().options.execute(command(f.peer(), { kind: "tab.act", action: { kind: "press", key: "Enter" } as never }, target), context().value)) // ref-less: a real agent read the page first (refs are checked before visibility)
       .rejects.toMatchObject({ code: "busy", reason: "moving_to_background" });
+    // Refused before any input (PA dr-7f73a5): the agent's retry on the moved page cannot act twice.
+    expect(guest.debugger.sendCommand.mock.calls.filter(([method]) => String(method).startsWith("Input."))).toEqual([]);
     await until(() => mocks.carriers.length === 1);
     const carrier = mocks.carriers[0]!;
     expect(carrier.options.identityId).toBe(reserved.browserIdentityId ?? "default"); expect(carrier.options.agentIdentity).toBeUndefined();
@@ -1214,6 +1683,41 @@ describe("background carrier for agent tabs", () => {
     // Its card re-renders as background (no webview); a plain owner tab nobody holds is still refused the carrier.
     await expect(f.ipc({ op: "open", tabKey: "owner-one", url: guest.url, identity: { carrier: "background" } })).resolves.toMatchObject({ carrier: "background", pool: "owner" });
     await expect(f.ipc({ op: "open", tabKey: "owner-x", url: "http://localhost:26180/", identity: { carrier: "background" } })).rejects.toMatchObject({ code: "permission_denied" });
+  });
+  // PA dr-9212239 / route B (owner 2026-12-08): the owner brought the carried tab to the front between two presses. The
+  // agent's next press used to carry it back (a second reload under the owner, the page's state lost each way). On screen
+  // without the app's focus, its keys now go through the page's own input path (hostKeyboard): no move, no reload. Only a
+  // page that is not on screen goes to the carrier again.
+  it("a held owner tab the owner brought to the front stays there for the agent's next keystroke while on screen", async () => {
+    const f = fixture(); await f.enable();
+    const { guest, reserved } = await f.mount();
+    const pending = await pendingOwnerGrant(f); await f.ipc({ op: "holdReady", tabKey: "owner-one", leaseId: pending.leaseId, held: true }); await pending.grant;
+    f.window.isVisible.mockReturnValue(false);
+    const target = { leaseId: pending.leaseId, target: { hostId: "local", deviceId: f.peer().options.deviceId, guestId: reserved.guestId } };
+    const press = () => f.peer().options.execute(command(f.peer(), { kind: "tab.act", action: { kind: "press", key: "ArrowUp" } as never }, target), context().value);
+    await expect(press()).rejects.toMatchObject({ code: "busy", reason: "moving_to_background" });
+    await until(() => mocks.carriers.length === 1); await flush();
+    await f.ipc({ op: "open", tabKey: "owner-one", url: guest.url, identity: { carrier: "background" } });
+    // The owner's 显示到前台 (the card is on screen): the card mounts a webview again (a front hand-over, the lease kept).
+    f.window.isVisible.mockReturnValue(true);
+    const front = await f.ipc({ op: "open", tabKey: "owner-one", url: guest.url }) as BrowserTabMount;
+    const webview = f.attach(front);
+    await f.ipc({ op: "open", tabKey: "owner-one", url: guest.url, receipt: { src: front.src, webContentsId: webview.id } });
+    await until(() => webview.loads.length === 1); await flush();
+    expect((await f.list())[0]).toMatchObject({ pool: "owner", lease: { leaseId: pending.leaseId, state: "active" } });
+    expect((await f.list())[0]!.carrier).toBeUndefined();
+    // On screen (the probe gives the card's size), not focused (not `true`): the press goes to the page itself. This
+    // ref-less press stops at the executor's own action check; it is never a move, a reload or a CDP key.
+    const onScreen = await press().then(() => null, (error: { code?: string; reason?: string }) => error);
+    expect(onScreen).toMatchObject({ code: "invalid_request" }); // the executor's own check: main let the press through
+    await flush();
+    expect(mocks.carriers.length).toBe(1);
+    expect(webview.loads).toEqual([guest.url]);
+    expect(webview.debugger.sendCommand.mock.calls.filter(([method]) => String(method).startsWith("Input."))).toEqual([]);
+    // The owner minimises / hides the window: the page is not on screen, so it is carried again.
+    f.window.isVisible.mockReturnValue(false);
+    await expect(press()).rejects.toMatchObject({ code: "busy", reason: "moving_to_background" });
+    await until(() => mocks.carriers.length === 2);
   });
   it("bring to front: the running action finishes first, new ones are busy, the lease survives and the webview reopens the exact URL", async () => {
     const f = fixture(); await f.enable();
@@ -1365,8 +1869,8 @@ describe("agent-pool login warning boundary", () => {
 // of an agent's new tab, the direct claim and the send confirmation, through the installed relay executor.
 describe("browser-identities-v1 (r308)", () => {
   const IDS = "browser-identities-v1";
-  async function identitiesFixture(listed = true) {
-    const f = fixture();
+  async function identitiesFixture(listed = true, nativeViews = false) {
+    const f = fixture(["local"], true, {}, nativeViews);
     f.connections.get("local")!.daemon.capabilities.mockResolvedValue({ featureList: ["browser-relay-v1", ...(listed ? [IDS] : [])] });
     await f.enable(); return f;
   }
@@ -1458,6 +1962,62 @@ describe("browser-identities-v1 (r308)", () => {
     await expect(f.ipc({ op: "open", tabKey: second.intent.tabKey, url: second.intent.url, identity: { pendingOpen: second.intent.requestId, carrier: "background" } }))
       .resolves.toMatchObject({ carrier: "background", pool: "owner", partition: "persist:browser-local" });
     expect(mocks.createCarrier).toHaveBeenCalledOnce(); expect(mocks.carriers[0]!.options.identityId).toBeDefined();
+  });
+  it.runIf(process.platform === "win32")("agent open in an allowed owner identity starts parked and access revocation keeps the native page for its owner", async () => {
+    const f = await identitiesFixture(true, true); await f.ipc({ op: "nativeTabs", enabled: true, held: true });
+    const name = await setAccess(f, { assistants: "all" });
+    const open = await openAs(f, "default", PA);
+    const { tabKey, url } = open.intent;
+    const identity = { pendingOpen: open.intent.requestId, carrier: "background" };
+    const mount = await f.ipc({ op: "open", tabKey, url, identity }) as BrowserTabMount;
+    expect(mount).toMatchObject({ pool: "owner", partition: "persist:browser-local", engine: "native", src: "", carrier: "background" });
+    const view = f.contentView.addChildView.mock.calls[0]![0];
+    await until(() => f.events.some(event => event.tabKey === tabKey && event.lease?.state === "pending"));
+    const leaseId = f.events.findLast(event => event.tabKey === tabKey && event.lease)!.lease!.leaseId;
+    await f.ipc({ op: "holdReady", tabKey, leaseId, held: true });
+    await expect(open.result).resolves.toMatchObject({ kind: "tabs.open", tab: { guestId: mount.guestId, identity: { kind: "owner", name } } });
+    expect(view.setVisible).toHaveBeenLastCalledWith(false);
+    expect(mocks.createCarrier).not.toHaveBeenCalled();
+    await setAccess(f, {});
+    await expect(run(f, { kind: "tab.snapshot" }, { actor: PA, leaseId,
+      target: { hostId: "local", deviceId: f.peer().options.deviceId, guestId: mount.guestId } })).rejects.toMatchObject({ code: "identity_not_allowed" });
+    expect(view.webContents.dead).toBe(false);
+    await expect(f.ipc({ op: "open", tabKey, url })).resolves.toMatchObject({ engine: "native", guestId: mount.guestId });
+    expect(view.webContents.loads).toEqual([url]);
+  });
+  it.runIf(process.platform === "win32")("unmount cancels a parked native open before the agent lease is confirmed", async () => {
+    const f = await identitiesFixture(true, true);
+    await f.ipc({ op: "nativeTabs", enabled: true, held: true });
+    await setAccess(f, { assistants: "all" });
+    const { intent, result } = await openAs(f, "default", PA);
+    await f.ipc({ op: "open", tabKey: intent.tabKey, url: intent.url, identity: { pendingOpen: intent.requestId, carrier: "background" } });
+    const view = f.contentView.addChildView.mock.lastCall![0];
+    await until(() => f.events.some(event => event.tabKey === intent.tabKey && event.lease?.state === "pending"));
+    await f.ipc({ op: "close", tabKey: intent.tabKey, unmount: true });
+    await expect(result).rejects.toMatchObject({ code: "stale_request" });
+    expect(view.webContents.dead).toBe(true);
+    expect(f.contentView.removeChildView).toHaveBeenCalledWith(view);
+  });
+  it.runIf(process.platform === "win32").each(["identity removed", "guest crashed"])("parked native page and lease are retired when %s", async reason => {
+    const f = await identitiesFixture(true, true);
+    await f.ipc({ op: "nativeTabs", enabled: true, held: true });
+    const identity = await identityIpc(f, { op: "create", name: "Work", color: "teal" });
+    await setAccess(f, { assistants: "all" }, identity.id);
+    const { intent, result } = await openAs(f, identity.id, PA);
+    const mount = await f.ipc({ op: "open", tabKey: intent.tabKey, url: intent.url,
+      identity: { pendingOpen: intent.requestId, carrier: "background" } }) as BrowserTabMount;
+    const view = f.contentView.addChildView.mock.lastCall![0];
+    await until(() => f.events.some(event => event.tabKey === intent.tabKey && event.lease?.state === "pending"));
+    const leaseId = f.events.findLast(event => event.tabKey === intent.tabKey && event.lease)!.lease!.leaseId;
+    await f.ipc({ op: "holdReady", tabKey: intent.tabKey, leaseId, held: true });
+    await result;
+    expect(mount.carrier).toBe("background");
+    expect(view.webContents.setBackgroundThrottling).toHaveBeenCalledWith(false);
+    if (reason === "identity removed") await identityIpc(f, { op: "remove", id: identity.id });
+    else view.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    await until(() => f.peer().revokeLease.mock.calls.some(([id]) => id === leaseId));
+    expect(view.webContents.dead).toBe(true);
+    expect(f.contentView.removeChildView).toHaveBeenCalledWith(view);
   });
   it("tabs.open refuses an owner identity the caller may not use, or a name that matches none, before any tab", async () => {
     const f = await identitiesFixture();

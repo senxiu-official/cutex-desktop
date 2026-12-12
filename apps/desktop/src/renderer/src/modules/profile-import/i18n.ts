@@ -16,7 +16,7 @@ export const zhCN = {
   "profile-import.existing": "已有 Profile：{name}",
   "profile-import.noKey": "没有 API key，无法导入",
   "profile-import.unsupported": "暂不支持导入",
-  "profile-import.note": "导入会把 API key 复制到 cutex 的 Profile 里；CC Switch 只会被读取，不会被修改。",
+  "profile-import.note": "导入会将 API 密钥复制到 cutex 的 Profile。CC Switch 数据保持原样。",
   "profile-import.import": "导入 {n} 个",
   "profile-import.importing": "正在导入…",
   "profile-import.created": "已导入 {n} 个 Profile：{names}",
@@ -24,7 +24,7 @@ export const zhCN = {
   "profile-import.failed": "{n} 个没有导入：",
   "profile-import.failedRow": "{name}：{message}",
   "profile-import.err.unsupportedVersion": "你的 CC Switch 比这台主机的 cutex 新，升级 cutex 后再导入",
-  "profile-import.err.unsupportedFormat": "读不懂这份 CC Switch 数据（格式不对）",
+  "profile-import.err.unsupportedFormat": "CC Switch 数据格式不受支持",
 };
 
 declare module "../i18nCatalog" {

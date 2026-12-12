@@ -51,7 +51,7 @@ const { record, delivery } = await import("../src/renderer/src/lib/inputLedger/t
 const { applyInputLedgerSnapshot, emptyInputLedgerSession } = await import("../src/renderer/src/lib/inputLedger/alignment");
 const { viewKey } = await import("../src/renderer/src/lib/viewKey");
 const { useFocusRequest } = await import("../src/renderer/src/lib/focusRequest");
-const { ALL_FIRST_TURNS, FILL_BATCH, FILL_QUIET_MS } = await import("../src/renderer/src/lib/allTurnsFill");
+const { ALL_FIRST_TURNS, FIRST_TURNS, FILL_BATCH, FILL_QUIET_MS } = await import("../src/renderer/src/lib/allTurnsFill");
 const { OWNER_NOTIFY_FEATURE } = await import("../src/shared/ownerNotify");
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const mounted: Array<{ root: ReturnType<typeof createRoot>; host: HTMLDivElement }> = [];
@@ -87,13 +87,25 @@ function mount(timeline: ReturnType<typeof emptyTimeline>, overrides: Partial<Re
 describe("native TimelineBody window path", () => {
   it.each([1, 10])("counts actual mounted derivation at %sx audit history", async scale => {
     const timeline = fixture(scale);
-    const { host, show } = mount(timeline, { readOnly: true });
-    const get = vi.spyOn(timeline.entries, "get");
-    await show();
-    expect(get).toHaveBeenCalledTimes(1219);
-    expect(host.textContent).not.toContain("reply 0");
-    get.mockClear();
-    await show();
+    vi.useFakeTimers();
+    try {
+      const { host, show } = mount(timeline, { readOnly: true });
+      const get = vi.spyOn(timeline.entries, "get");
+      await show();
+      // Load speed #1: the newest FIRST_TURNS turns first (the 50-turn window was 1219 reads at once)…
+      expect(get).toHaveBeenCalledTimes(195);
+      expect(host.textContent).not.toContain("reply 0");
+      // …then the rest of the window in idle batches, each deriving only its new turns.
+      get.mockClear();
+      for (let i = 0; i < 10; i++) await act(async () => { vi.advanceTimersByTime(20); });
+      expect(get).toHaveBeenCalledTimes(1219 - 195);
+      expect(host.textContent).not.toContain("reply 0");
+      get.mockClear();
+      await show();
+      await windowStable(get, show, timeline, host, scale);
+    } finally { vi.useRealTimers(); }
+  });
+  async function windowStable(get: ReturnType<typeof vi.spyOn>, show: () => Promise<void>, timeline: ReturnType<typeof fixture>, host: HTMLElement, scale: number) {
     expect(get).not.toHaveBeenCalled();
     const id = timeline.turns.at(-1)!.entryIds.at(-1)!;
     const previous = Map.prototype.get.call(timeline.entries, id);
@@ -103,7 +115,7 @@ describe("native TimelineBody window path", () => {
     expect(get).toHaveBeenCalledTimes(24);
     expect(host.textContent).toContain("changed last reply");
     expect(orderedEntries(timeline)).toHaveLength(7974 * scale);
-  });
+  }
 
   it("does not resurrect hidden native owner or received inputs at the tail", async () => {
     fx.limit = 2;
@@ -305,6 +317,62 @@ describe("「全部」 fills in the background", () => {
       await show({ sessionId: "s2" });
       expect(fx.markdown).toBeLessThan(200);
       expect(shownTurns(host)).toBe(ALL_FIRST_TURNS);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+// Load speed #1 (2026-12-09): every setting opens with the newest turns and fills its window in the same batches.
+describe("a numbered window opens with its newest turns, then fills to the setting", () => {
+  const shownTurns = (host: HTMLElement) => new Set([...host.querySelectorAll<HTMLElement>("[data-turn-id]")].map(el => el.dataset.turnId)).size;
+  const tick = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms); }); };
+
+  it("draws FIRST_TURNS at once and stops at the setting, with 「显示更早」 for the rest", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 30;
+      const { host, show } = mount(fixture(1, { turns: 100, replies: 200 }), { readOnly: true });
+      await show();
+      expect(shownTurns(host)).toBe(FIRST_TURNS);
+      await tick(20);
+      expect(shownTurns(host)).toBe(FIRST_TURNS + FILL_BATCH);
+      for (let i = 0; i < 10; i++) await tick(20);
+      expect(shownTurns(host)).toBe(30);
+      expect(host.textContent).toContain("conversation.showEarlier");
+      // 「显示更早」 once filled: one more window of the setting.
+      const button = [...host.querySelectorAll("button")].find(b => b.textContent?.includes("conversation.showEarlier"))!;
+      await act(async () => button.click());
+      expect(shownTurns(host)).toBe(60);
+      for (let i = 0; i < 10; i++) await tick(20);
+      expect(shownTurns(host)).toBe(60);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a short conversation shows every turn and stops filling", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 30;
+      const { host, show } = mount(fixture(1, { turns: 12, replies: 24 }), { readOnly: true });
+      await show();
+      expect(shownTurns(host)).toBe(FIRST_TURNS);
+      for (let i = 0; i < 5; i++) await tick(20);
+      expect(shownTurns(host)).toBe(12);
+      expect(host.textContent).not.toContain("conversation.showEarlier");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a selection fills the window at once, not past the setting", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 30;
+      const { host, show } = mount(fixture(1, { turns: 100, replies: 200 }), { readOnly: true });
+      host.setAttribute("data-timeline-root", "");
+      await show();
+      await act(async () => {
+        document.getSelection()!.selectAllChildren(host);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      expect(shownTurns(host)).toBe(30);
+      document.getSelection()!.removeAllRanges();
     } finally { vi.useRealTimers(); }
   });
 });

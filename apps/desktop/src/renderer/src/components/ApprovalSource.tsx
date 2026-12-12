@@ -1,15 +1,17 @@
 // Which component is asking (approval / question cards): Codex's own sandbox approvals, cutex's
 // approvals (managed services, browser, profiles, workflows), a question from the model, or an MCP
-// server. 「自动」 only changes the first: the others never go to the automatic reviewer.
+// server. 「自动」 only changes the first: the others never go to the automatic reviewer. cutex's chip wears cutex's
+// own mark (components/CutexMark; owner 2026-12-04), not a generic icon.
 import type { AgentRuntime } from "../lib/agentFeatures";
-import { Cpu, Plug, ShieldHalf } from "lucide-react";
+import { Plug, ShieldHalf } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { Tag } from "./Tag";
 import { AgentIcon } from "./AgentIcons";
+import { CutexMark } from "./CutexMark";
 
 export type ApprovalSourceKind = "native" | "cutex" | "model" | "mcp";
 
-const ICON = { native: ShieldHalf, cutex: Cpu, model: AgentIcon, mcp: Plug } as const;
+const ICON = { native: ShieldHalf, model: AgentIcon, mcp: Plug } as const;
 
 /** ACP runtimes' own approvals (r265 DSH, r266 Kimi Code, r308 Google Antigravity: no OS sandbox, its approval rules only). */
 const RUNTIME_APPROVAL: Partial<Record<AgentRuntime, { label: MessageKey; hint: MessageKey }>> = {
@@ -27,11 +29,11 @@ export function approvalSourceKeys(source: ApprovalSourceKind, runtime?: AgentRu
 
 export function ApprovalSource({ source, runtime, className = "" }: { source: ApprovalSourceKind; runtime?: AgentRuntime; className?: string }) {
   const { t } = useI18n();
-  const Icon = ICON[source];
   const keys = approvalSourceKeys(source, runtime);
+  const Icon = source === "cutex" ? null : ICON[source];
   return (
     <Tag title={t(keys.hint)} className={className}>
-      <Icon size={11} strokeWidth={1.75} />
+      {Icon ? <Icon size={11} strokeWidth={1.75} /> : <CutexMark />}
       {t(keys.label)}
     </Tag>
   );

@@ -16,6 +16,7 @@ import { openMenuFrom } from "../lib/contextMenu";
 import { hostKey } from "../lib/hostKeys";
 import { needFingerprint, useDismissals } from "../lib/needsYouDismiss";
 import { needItems } from "../lib/needItems";
+import { useOwnerNeed } from "../lib/ownerNeedFilter";
 import { useHostAttentionVersion } from "../lib/hostAttention";
 import { nowCards, stableOrder, type NowCard, type SinceMemo } from "../lib/nowCards";
 import { conversationPanes, paneBinding } from "../lib/paneLayout";
@@ -110,10 +111,11 @@ export function NowSection({ attention, focus, height, notice }: { attention: At
   const byHostKey = useMemo(() => new Map(rows.map((r) => [hostKey(r.hostId ?? focus, r.id), r])), [rows, focus]);
   const dismissals = useDismissals();
   const hostState = useHostAttentionVersion();
+  const ownerNeed = useOwnerNeed();
   const items = useMemo(() => {
     const markOf = (row: AgentRow) => ((row.hostId ?? focus) === focus ? marks[row.id] : turnMarksOn(row.hostId!)[row.id]);
-    return needItems({ rows, signals, needs, markOf, focus, dismissals });
-  }, [rows, signals, needs, marks, focus, dismissals, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
+    return needItems({ rows, signals, needs, markOf, focus, dismissals, ownerNeed });
+  }, [rows, signals, needs, marks, focus, dismissals, ownerNeed, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
   const chips = useMemo(() => items.map((i) => i.chip), [items]);
   // A host with cross-device read state words a card from its own items (lib/needItems); others from the row's needs.
   const needs2 = useMemo(() => {

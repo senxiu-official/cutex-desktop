@@ -8,7 +8,7 @@
 import type { AgentSignal } from "./agentAttention";
 import { agentSignal, wantsOwner } from "./agentAttention";
 import { showsBackgroundWork } from "./agentBackgroundWork";
-import { agentStatus, groupKey, rowKey, shownName, type AgentRow, type SidebarGroup } from "./sidebar";
+import { agentStatus, groupKey, rowKey, shownName, type AgentRow, type SidebarGroup, runtimeStatusCode } from "./sidebar";
 import { compareRoster } from "./rosterOrder";
 import type { NoOnlineProjects, ProjectGrouping, RunningAgents } from "./prefs";
 import { olderAfterMs, placeRoster, RECENT_MS, rosterTier, type OlderProjectsAfter, type RosterTier } from "./rosterTiers";
@@ -140,6 +140,8 @@ export function layoutGroup(group: SidebarGroup, ctx: LayoutContext, starred: bo
 
 /** A row's runtime is up (an unconfirmed row: as its snapshot says). */
 export function isOnlineRow(row: Pick<AgentRow, "status" | "session">): boolean {
+  // A runtime status this app does not know is listed with the online ones, so its code (rowStatusWords) is in view.
+  if (runtimeStatusCode(row.session) !== null) return true;
   if (row.status === "unknown") return row.session.runtime?.status === "online";
   return row.status !== "offline";
 }

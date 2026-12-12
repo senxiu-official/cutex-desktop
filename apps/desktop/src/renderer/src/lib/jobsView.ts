@@ -1,5 +1,6 @@
 // React hooks for the 作业 (Job Service jobs) components (kept out of components/*.tsx for Fast Refresh).
 import { useEffect, useMemo } from "react";
+import { withCode } from "./unknownCode";
 import { useI18n, type MessageKey } from "../i18n";
 import { useApp } from "../store";
 import { agentJobs, JOB_SERVICE_FEATURE, jobOperations, type AgentJobs, type JobStatus } from "./jobs";
@@ -69,5 +70,9 @@ export function useJobOps(): { cancel: boolean; output: boolean } {
 /** The status word: "运行中", "退出码 2", or the raw state for an unknown one. */
 export function useJobWord(): (status: JobStatus) => string {
   const { t } = useI18n();
-  return (status) => t(`jobs.status.${status.key}` as MessageKey, { code: status.exitCode ?? "", state: status.raw });
+  return (status) => {
+    const words = t(`jobs.status.${status.key}` as MessageKey, { code: status.exitCode ?? "", state: status.raw });
+    // A state a newer Job Service sent: 「未确认（state）」 on the line, not only in the hover (owner 2026-12-06).
+    return status.unrecognized && status.raw ? withCode(t, words, status.raw) : words;
+  };
 }

@@ -267,7 +267,7 @@ describe("copy round 2 guards (2026-11-25)", () => {
   const SCOPE_HINTS = [
     "settings.scope.local.body", "settings.source.localHint", "settings.pageHint.conversation", "settings.pageHint.general",
     "settings.pageHint.sides", "settings.pageHint.tray", "settings.pageHint.shortcuts", "settings.ia.pageDataLink", "settings.ia.homeLocal",
-    "bookmarks.localHint", "remark.hint", "debug.hint", "browser.claim.modeHint", "appearance.launchArtHint",
+    "bookmarks.localHint", "remark.hint", "debug.hint", "browser.claim.modeHint",
   ];
 
   it("the finalized turn keys say 回合, never 轮; a turn 开始", () => {
@@ -402,7 +402,7 @@ describe("copy round 3 guards (2026-11-25): verbs and states, docs/GLOSSARY.md �
     }
     expect(zh["queue.addedToPaused"]).toBe("已加入暂停的队列，继续后按顺序发送");
     expect(zh["paused.composerHintQueue"]).toBe("队列已暂停（{n} 条）。这条消息会加入队列，继续后按顺序发送");
-    expect(zh["alarms.messageNotFound"]).toBe("未找到这条消息。它可能已被处理，或当前没有可查看的记录。");
+    expect(zh["alarms.messageNotFound"]).toBe("未找到此闹钟的消息");
     expect(zh["agent-bus.stuck.hint.held"]).toBe("主机启动时发现这条消息等待过久，已将它暂缓。消息尚未交给运行时。");
     expect(zh["noteDelivery.release.recorded"]).toBe("已放行，系统会继续尝试发送，无需重复操作");
     expect(zh["delegation.status.outcomeUnknown"]).toBe("结果未确认");
@@ -423,8 +423,8 @@ describe("copy round 3 guards (2026-11-25): verbs and states, docs/GLOSSARY.md �
   it("the short labels say the glossary word", () => {
     expect(zh["queue.insert.resend"]).toBe("重新发送");
     expect(english["queue.insert.resend"]).toBe("Resend");
-    expect(zh["queue.delivery.other"]).toBe("待送达");
-    expect(zh["agent-bus.stuck.state.pending"]).toBe("等待送达");
+    expect(zh["queue.delivery.other"]).toBe("其他送达类型");
+    expect(zh["agent-bus.stuck.state.pending"]).toBe("待送达");
     expect(zh["agent-bus.stuck.state.stale_held"]).toBe("已暂缓");
     expect(english["agent-bus.stuck.state.stale_held"]).toBe("Held");
     expect(zh["inputLedger.record.failed"]).toBe("未发送");

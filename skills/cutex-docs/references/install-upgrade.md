@@ -2,7 +2,7 @@
 
 适用：用户问怎么装 cutex / 桌面端、怎么更新、更新失败怎么办、日志在哪里。界面引文写作「中文」（English）。
 
-**唯一的安装说明**是桌面仓库的 `docs/install/AGENT-INSTALL.md`（英文，写给人或 coding agent 逐步执行）；可选模块（Claude Science、NCI 远程作业）另见 `docs/install/ANU.md`；中文简版是 `docs/QUICKSTART.md`。本页只帮你理解和定位，**安装 / 升级的具体命令以 AGENT-INSTALL 为准**，不要自己拼命令，也不要编造下载地址或安装包：两种装法都以 AGENT-INSTALL 为准——用 GitHub Releases 上签名的发布二进制（§B，下载后用 minisign 验签），或从安装指南指定的公开源码引用在自己电脑上构建。
+**唯一的安装说明**是桌面仓库的 `docs/install/AGENT-INSTALL.md`（英文，写给人或 coding agent 逐步执行）；可选模块（NCI 远程作业、百度网盘）另见 `docs/install/OPTIONAL-MODULES.md`；中文简版是 `docs/QUICKSTART.md`。本页只帮你理解和定位，**安装 / 升级的具体命令以 AGENT-INSTALL 为准**，不要自己拼命令，也不要编造下载地址或安装包：两种装法都以 AGENT-INSTALL 为准——用 GitHub Releases 上签名的发布二进制（§B，下载后用 minisign 验签），或从安装指南指定的公开源码引用在自己电脑上构建。
 
 ## 平台
 
@@ -10,11 +10,11 @@
 |---|---|
 | Linux x64（systemd 用户会话） | cutex daemon、agent 运行时、桌面端 |
 | Windows 10 / 11 x64 | cutex daemon、agent 运行时、桌面端 |
-| macOS（Apple 芯片 / Intel） | 桌面端，连接远端 cutex 主机 |
+| macOS | 本版下载和安装说明随后提供 |
 
 ### macOS 安装
 
-macOS 目前仅提供 Cutex Desktop。请按 Mac 的芯片选择 Apple 芯片版或 Intel 版，解压后将 Cutex 移到「应用程序」，再用它连接已运行 cutex 的兼容远端主机。macOS 本地后端和 Native 运行时将在修复后提供。 下载和验签见 AGENT-INSTALL，使用「添加 SSH 主机…」连接远端主机。
+桌面端 0.2.11 和后端 0.2.7 首批发布 Windows x64 和 Linux x64 安装包。macOS 安装请等对应版本的公开说明。已有可用桌面端的 Mac 可以继续通过「添加 SSH 主机…」连接远程后端。
 
 ## 首次安装：两种装法
 

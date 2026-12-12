@@ -149,7 +149,7 @@ describe("「复制到…」 dialog", () => {
     await typeInto("[data-skill-copy-confirm]", "copy pdf");
     copy = async () => ({ ok: false, error: { code: "skill_copy_confirmation_required", message: "type it" } });
     await click("[data-skill-copy-apply=copy]");
-    expect($("[data-skill-copy-error]")!.textContent).toContain("确认短语不对");
+    expect($("[data-skill-copy-error]")!.textContent).toContain("输入内容与确认短语不符。请输入显示的短语。");
     copy = async (r) => ({ ok: true, result: { actionId: r.actionId, outcome: "copied", name: "pdf", destination: base.destination, replayed: false } });
     await click("[data-skill-copy-apply=copy]");
     expect(calls.copy[1]!.actionId).not.toBe(calls.copy[0]!.actionId);

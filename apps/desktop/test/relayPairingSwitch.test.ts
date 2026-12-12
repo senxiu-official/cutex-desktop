@@ -49,6 +49,8 @@ describe("relay pairing switch model", () => {
     }
     expect((zhCN as Record<string, string>)["users.relayPairing.title"]).toBe("公网扫码配对");
     expect((zhCN as Record<string, string>)["users.relayPairing.state.listening"]).toBe("已开启，正在监听");
-    expect((zhCN as Record<string, string>)["users.relayPairing.hint"]).toContain("已配对的设备不受影响");
+    // r327 (owner 2026-12-09): the switch is only the enrollment entry; paired devices keep sending data through the relay.
+    expect((zhCN as Record<string, string>)["users.relayPairing.hint"]).toContain("只控制新设备的登记入口");
+    expect((zhCN as Record<string, string>)["users.relayPairing.hint"]).toContain("不受这个开关影响");
   });
 });

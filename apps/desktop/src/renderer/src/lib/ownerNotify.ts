@@ -3,6 +3,8 @@
 // in lib/ownerNotifyStore, the card is components/OwnerNotifyCard.
 import type { OwnerNotification } from "@cutex-desktop/protocol";
 import { canReply, isAlerting, isOpenSafetyBlock, isPending, previewText } from "../../../shared/ownerNotify";
+import { previewRefsIn } from "./previewRefs";
+import { refWord } from "./refWords";
 
 /**
  * How a note sits in the timeline (quiet pass, owner 2026-10-14): a card only while it asks for a
@@ -27,7 +29,8 @@ export interface OwnerNotePlacement {
 const byCreated = (a: OwnerNotification, b: OwnerNotification) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.notificationId.localeCompare(b.notificationId);
 
 /**
- * Place an agent's records among the rendered rows (`rowTurnIds[i]` = turn of row i): after the last
+ * Place an agent's records among the rendered rows (`rowTurnIds[i]` = turn of row i): right after the row of
+ * the owner_notify call that made it (`calls`, lib/ownerNotifyCalls; owner 2026-12-04), else after the last
  * row of the record's turn (`turnId`), else of the latest turn started before it was created. A
  * record whose turn is loaded but outside the rendered window is left out (it shows when the window
  * widens); one older than every loaded turn goes to the head only when no older history is left.
@@ -36,7 +39,7 @@ export function placeOwnerNotes(
   records: readonly OwnerNotification[],
   rowTurnIds: readonly (string | null | undefined)[],
   turns: readonly { id: string; startedAt: number | null }[],
-  opts: { olderHistory: boolean },
+  opts: { olderHistory: boolean; calls?: ReadonlyMap<string, number> },
 ): OwnerNotePlacement {
   const head: OwnerNotification[] = [];
   const after = new Map<number, OwnerNotification[]>();
@@ -47,6 +50,11 @@ export function placeOwnerNotes(
   for (const r of [...records].sort(byCreated)) {
     if (rowTurnIds.length === 0) {
       head.push(r);
+      continue;
+    }
+    const call = opts.calls?.get(r.notificationId);
+    if (call !== undefined && call < rowTurnIds.length) {
+      put(call, r);
       continue;
     }
     const turn = noteTurnOf(r, turns, known);
@@ -99,7 +107,8 @@ export function pendingNoteLabel(n: Pick<OwnerNotification, "needsReply" | "orig
 /** The first non-empty line of a notice, without the usual Markdown marks (headings, emphasis, code ticks, list bullets), at most `max` characters. */
 export function noteFirstLine(text: string, max = 80): string {
   const line = text.split(/\r?\n/).find((l) => l.trim() && !/^\s*(```|~~~)/.test(l)) ?? "";
-  const plain = line
+  // References read as names / words first (lib/previewRefs), so the cut never lands inside one.
+  const plain = previewRefsIn(line, refWord)
     .replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, "")
     .replace(/(\*\*|__|`)/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
@@ -144,4 +153,13 @@ export function recordsOf(byId: Readonly<Record<string, OwnerNotification>>, age
 export function ownerNoteActions(record: Pick<OwnerNotification, "state" | "channels" | "origin" | "actions">): string[] {
   if (!isAlerting(record)) return [];
   return record.actions ?? record.channels;
+}
+
+/**
+ * The desktop notification title of an owner_notify record (owner 2026-12-07: told apart from 回合 notifications):
+ * 「主人通知 · {from} · {level}」, the host first when it is not the one shown.
+ */
+export function ownerNotifyToastTitle(translate: (key: "ownerNotify.toastTitle", vars: { from: string; level: string }) => string, parts: { host: string | null; from: string; level: string }): string {
+  const title = translate("ownerNotify.toastTitle", { from: parts.from, level: parts.level });
+  return parts.host ? `${parts.host} · ${title}` : title;
 }

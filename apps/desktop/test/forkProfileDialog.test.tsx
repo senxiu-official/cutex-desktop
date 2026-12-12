@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionForkPreview, SessionForkPreviewRequest } from "../src/shared/sessionFork";
 const env=vi.hoisted(()=>({features:new Set(["session-fork-profile","session-fork-preview","profile-auto-pick"]),live:true,preview:vi.fn(),profiles:vi.fn(),quota:vi.fn(),fork:vi.fn(),choose:vi.fn(),close:vi.fn(),resets:new Set<(host:string)=>void>()}));
-vi.mock("../src/renderer/src/bridge",()=>({apiFor:()=>({forkPreview:env.preview,profileAutoPick:env.quota})}));
+vi.mock("../src/renderer/src/bridge",()=>({api:{},bridge:{},apiFor:()=>({forkPreview:env.preview,profileAutoPick:env.quota})}));
 vi.mock("../src/renderer/src/store",()=>({featuresOf:()=>env.features,useApp:Object.assign((selector:(v:object)=>unknown)=>selector({}),{getState:()=>({forkSession:env.fork})})}));
 vi.mock("../src/renderer/src/lib/profileSnapshot",()=>({loadProfileList:env.profiles}));
 vi.mock("../src/renderer/src/lib/contextMenu",()=>({closeDialog:env.close,forkProfileDialog:env.choose}));

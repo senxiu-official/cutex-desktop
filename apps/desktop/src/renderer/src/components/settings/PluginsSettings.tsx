@@ -20,11 +20,12 @@ import {
   pluginComponents,
   pluginKeyPath,
   pluginRows,
+  type MarketplaceRow,
   type PluginRow,
 } from "../../lib/codexPlugins";
-import { ArmedRemove, Banner, Button, EmptyState, RowGroup, ErrorNote, IconButton, Loading, RefreshButton, Section, Segmented, SettingRow, TextInput, Toggle, SettingsGroup } from "./Form";
-import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
+import { RemoveButton, Banner, Button, EmptyState, RowGroup, ErrorNote, IconButton, Loading, RefreshButton, Section, Segmented, SettingRow, TextInput, Toggle, SettingsGroup } from "./Form";
 import { FollowSharedLink } from "./FollowShared";
+import { deferWithUndo } from "../../lib/undoToast";
 import { useTargetApi, useTargetFeatures } from "../../lib/targetHost";
 import { Tag } from "../../components/Tag";
 
@@ -49,7 +50,7 @@ function ComponentGroup({ label, items, warn }: { label: string; items: string[]
 }
 
 /** Inline detail (plugin/read) with components, warnings and install / uninstall. */
-function PluginDetailPanel({ row, onChanged, onNotice }: { row: PluginRow; onChanged(): void; onNotice(text: string): void }) {
+function PluginDetailPanel({ row, onChanged, onNotice, onUninstall }: { row: PluginRow; onChanged(): void; onNotice(text: string): void; onUninstall(row: PluginRow): void }) {
   const api = useTargetApi();
   const { t } = useI18n();
   const [detail, setDetail] = useState<PluginDetail | null>(null);
@@ -122,21 +123,6 @@ function PluginDetailPanel({ row, onChanged, onNotice }: { row: PluginRow; onCha
         }
       }
       onNotice([t("codex-config.plugins.installedNote", { name: row.displayName }), hookNote, apps.length ? t("codex-config.plugins.needsAuth", { apps: apps.join(", ") }) : ""].filter(Boolean).join(" "));
-      onChanged();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const [armed, setArmed] = useArmed(row.id);
-  const uninstall = async () => {
-    setArmed(false);
-    setBusy(true);
-    setError(null);
-    try {
-      await api.codexRequest("plugin/uninstall", { pluginId: row.id });
-      onNotice(t("codex-config.plugins.uninstalledNote", { name: row.displayName }));
       onChanged();
     } catch (e) {
       setError(errorText(e));
@@ -227,15 +213,9 @@ function PluginDetailPanel({ row, onChanged, onNotice }: { row: PluginRow; onCha
           )}
           <div className="flex justify-end gap-2">
             {row.installed ? (
-              armed ? (
-                <button className={ARMED_FORM_BUTTON} disabled={busy} onClick={() => void uninstall()}>
-                  {t("codex-config.plugins.uninstallArmed")}
-                </button>
-              ) : (
-                <Button disabled={busy} onClick={() => setArmed(true)}>
-                  {t("codex-config.plugins.uninstall")}
-                </Button>
-              )
+              <Button disabled={busy} onClick={() => onUninstall(row)}>
+                {t("codex-config.plugins.uninstall")}
+              </Button>
             ) : confirming ? null : (
               <Button primary disabled={busy || !row.installable} onClick={() => setConfirming(true)}>
                 {row.installable ? t("codex-config.plugins.install") : t("codex-config.plugins.unavailable")}
@@ -249,7 +229,7 @@ function PluginDetailPanel({ row, onChanged, onNotice }: { row: PluginRow; onCha
   );
 }
 
-function PluginList({ rows, open, setOpen, onToggle, onChanged, onNotice, showMarketplace }: { rows: PluginRow[]; open: string | null; setOpen(id: string | null): void; onToggle?(row: PluginRow, enabled: boolean): void; onChanged(): void; onNotice(text: string): void; showMarketplace?: boolean }) {
+function PluginList({ rows, open, setOpen, onToggle, onChanged, onNotice, onUninstall, showMarketplace }: { rows: PluginRow[]; open: string | null; setOpen(id: string | null): void; onToggle?(row: PluginRow, enabled: boolean): void; onChanged(): void; onNotice(text: string): void; onUninstall(row: PluginRow): void; showMarketplace?: boolean }) {
   const { t } = useI18n();
   return (
     <>
@@ -266,7 +246,7 @@ function PluginList({ rows, open, setOpen, onToggle, onChanged, onNotice, showMa
             </button>
             {onToggle && <Toggle label={r.displayName} checked={r.enabled} disabled={!!r.unavailable} onChange={(v) => { if (!r.unavailable) onToggle(r, v); }} />}
           </SettingRow>
-          {open === r.id && <PluginDetailPanel row={r} onChanged={onChanged} onNotice={onNotice} />}
+          {open === r.id && <PluginDetailPanel row={r} onChanged={onChanged} onNotice={onNotice} onUninstall={onUninstall} />}
         </div>
       ))}
     </>
@@ -331,10 +311,24 @@ export function PluginsPage() {
     reload();
   }, [supported, reload]);
 
-  const rows = useMemo(() => pluginRows(list), [list]);
+  /** Plugins uninstalled in the UI whose plugin/uninstall waits for the 撤销 toast (listed nowhere meanwhile). */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const all = useMemo(() => pluginRows(list), [list]);
+  // Forget ids the list no longer has installed, so the plugin shows (not installed) under 浏览 after the reload.
+  useEffect(() => {
+    setHidden((h) => (h.size && [...h].some((id) => !all.some((r) => r.id === id && r.installed)) ? new Set([...h].filter((id) => all.some((r) => r.id === id && r.installed))) : h));
+  }, [all]);
+  const rows = useMemo(() => all.filter((r) => !hidden.has(r.id)), [all, hidden]);
   const installed = useMemo(() => installedRows(rows), [rows]);
-  const markets = useMemo(() => marketplaceRows(list, marketplaceSources(config)), [list, config]);
-  const browse = useMemo(() => groupByMarketplace(filterPlugins(rows, query)), [rows, query]);
+  /** Marketplaces removed in the UI whose marketplace/remove waits for the 撤销 toast (and their plugins under 浏览). */
+  const [hiddenMarkets, setHiddenMarkets] = useState<ReadonlySet<string>>(() => new Set());
+  const allMarkets = useMemo(() => marketplaceRows(list, marketplaceSources(config)), [list, config]);
+  // Forget names the list no longer has, so a marketplace added again under the same name shows.
+  useEffect(() => {
+    setHiddenMarkets((h) => (h.size && [...h].some((n) => !allMarkets.some((m) => m.name === n)) ? new Set([...h].filter((n) => allMarkets.some((m) => m.name === n))) : h));
+  }, [allMarkets]);
+  const markets = useMemo(() => allMarkets.filter((m) => !hiddenMarkets.has(m.name)), [allMarkets, hiddenMarkets]);
+  const browse = useMemo(() => groupByMarketplace(filterPlugins(rows, query)).filter((g) => !hiddenMarkets.has(g.marketplace)), [rows, query, hiddenMarkets]);
 
   if (!supported) {
     return (
@@ -372,11 +366,43 @@ export function PluginsPage() {
       setNotice([t("codex-config.plugins.market.upgraded", { checked: r?.selectedMarketplaces?.length ?? 0, updated: r?.upgradedRoots?.length ?? 0 }), ...errors].join(" · "));
       reload();
     });
-  const remove = (name: string) =>
-    void run(async () => {
-      await api.codexRequest("marketplace/remove", { marketplaceName: name });
-      reload();
-    });
+  /**
+   * owner 2026-12-05 (undo, not click-twice): 卸载 hides the plugin at once and plugin/uninstall is sent when the 撤销
+   * toast goes; 撤销 only shows it again (installing again is no inverse: it fetches the marketplace's current version
+   * and loses this plugin's settings). A failed uninstall shows it again with the error.
+   */
+  const uninstall = (row: PluginRow) => {
+    const unhide = () => setHidden((h) => { const n = new Set(h); n.delete(row.id); return n; });
+    setHidden((h) => new Set(h).add(row.id));
+    setOpen(null);
+    deferWithUndo(t("undoToast.uninstalled", { name: row.displayName }), async () => {
+      try {
+        await api.codexRequest("plugin/uninstall", { pluginId: row.id });
+        reload();
+      } catch (e) {
+        unhide();
+        setError(errorText(e));
+      }
+    }, unhide);
+  };
+  /**
+   * owner 2026-12-05 (undo, not click-twice): 移除 hides the marketplace (and its plugins under 浏览) at once and
+   * marketplace/remove is sent when the 撤销 toast goes; 撤销 only shows it again. No marketplace/add as an inverse: its
+   * source comes from config/read, where a credential in it reads back as <redacted>. A failed remove shows it again.
+   */
+  const remove = (m: MarketplaceRow) => {
+    const unhide = () => setHiddenMarkets((h) => { const n = new Set(h); n.delete(m.name); return n; });
+    setHiddenMarkets((h) => new Set(h).add(m.name));
+    deferWithUndo(t("undoToast.removed", { name: m.display }), async () => {
+      try {
+        await api.codexRequest("marketplace/remove", { marketplaceName: m.name });
+        reload();
+      } catch (e) {
+        unhide();
+        setError(errorText(e));
+      }
+    }, unhide);
+  };
 
   const loadErrors = list?.marketplaceLoadErrors ?? [];
   const refresh = <RefreshButton disabled={busy} onClick={reload} />;
@@ -414,7 +440,7 @@ export function PluginsPage() {
       {list && tab === "installed" && (
         <Section tabs={tabs} actions={refresh}>
           {installed.length === 0 && <EmptyState>{t("codex-config.plugins.none")}</EmptyState>}
-          <PluginList rows={installed} open={open} setOpen={setOpen} onToggle={toggle} onChanged={reload} onNotice={setNotice} showMarketplace />
+          <PluginList rows={installed} open={open} setOpen={setOpen} onToggle={toggle} onChanged={reload} onNotice={setNotice} onUninstall={uninstall} showMarketplace />
         </Section>
       )}
 
@@ -425,7 +451,7 @@ export function PluginsPage() {
           {rows.length > 0 && browse.length === 0 && <EmptyState>{t("codex-config.plugins.noMatch")}</EmptyState>}
           {browse.map((g) => (
             <RowGroup key={g.marketplace} title={g.display} hint={g.display !== g.marketplace ? g.marketplace : undefined}>
-              <PluginList rows={g.rows} open={open} setOpen={setOpen} onChanged={reload} onNotice={setNotice} />
+              <PluginList rows={g.rows} open={open} setOpen={setOpen} onChanged={reload} onNotice={setNotice} onUninstall={uninstall} />
             </RowGroup>
           ))}
         </Section>
@@ -466,7 +492,7 @@ export function PluginsPage() {
                   </Button>
                 )}
                 {m.canRemove && (
-                  <ArmedRemove disabled={busy} title={t("codex-config.plugins.market.remove")} onRemove={() => remove(m.name)} />
+                  <RemoveButton disabled={busy} title={t("codex-config.plugins.market.remove")} onRemove={() => remove(m)} />
                 )}
               </SettingRow>
             ))}

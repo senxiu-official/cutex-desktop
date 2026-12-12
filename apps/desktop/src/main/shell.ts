@@ -16,6 +16,8 @@ import { readMemoryHost } from "@cutex-desktop/cutex-client";
 import type { CloseBehavior, DesktopPrefs, ShellCommand, ShellLocale, ShellState, ShellTermsPref } from "../shared/ipc";
 import { parseDeviceOff, type DeviceOff } from "../shared/notificationLevels";
 import { attentionCount, closeAction, editMenuLabels, effectiveCloseBehavior, multiWindowChange, openMultiWindowMigration, overlayDescription, parseNameHasOwner, parsePrefs, parseTerms, resolveLocale, trayMenuLabels, trayNoticeText, trayTooltip, type TrayHost } from "../shared/shell";
+import { FOLLOW_DISPLAY, parseAlertDisplay, type AlertDisplayPref } from "../shared/alertDisplay";
+import { DEFAULT_POPOUT_DISPLAY, parsePopoutDisplay, type PopoutDisplayPref } from "../shared/popoutDisplay";
 import icon16 from "../../resources/icons/icon-16.png?asset";
 import icon24 from "../../resources/icons/icon-24.png?asset";
 import icon32 from "../../resources/icons/icon-32.png?asset";
@@ -25,6 +27,7 @@ import icon256 from "../../resources/icons/icon-256.png?asset";
 import icon512 from "../../resources/icons/icon-512.png?asset";
 import { DEFAULT_APP_ICON, appIconDir, appIconMaxSize, isAppIconId } from "../shared/appIcons";
 import { addAttentionDot, overlayPng } from "./icon";
+import { OS_ALERTS } from "./osAlerts";
 
 /** The default style (螺钿, also the build's icon) at the sizes built by scripts/make-app-icons.mjs, bundled with main. */
 const LOGO: Record<number, string> = { 16: icon16, 24: icon24, 32: icon32, 48: icon48, 64: icon64, 256: icon256, 512: icon512 };
@@ -141,7 +144,7 @@ export class DesktopShell {
     return this.prefs.appIcon ?? DEFAULT_APP_ICON;
   }
 
-  /** Windows shortcuts showing the style (ShellState.appIcon.shortcuts); set by main/index.ts after it updates them. */
+  /** Windows shortcuts / the Linux app-menu entry showing the style (ShellState.appIcon.shortcuts); set by main/index.ts after it updates them. */
   appIconShortcuts: number | null = null;
   /** Called after the style changed (main/index.ts: Windows shortcuts + each window's taskbar relaunch icon). */
   onAppIconChanged: ((style: string) => void) | null = null;
@@ -311,7 +314,7 @@ export class DesktopShell {
     const trayHostMissing = process.platform === "linux" && this.trayHost === "absent";
     const { updateProxyAuth: _auth, ...stored } = this.prefs;
     const prefs = { ...stored, closeBehavior: effectiveCloseBehavior(this.prefs, process.platform, this.trayHost) };
-    return { prefs, trayAvailable: this.tray !== null, ...(trayHostMissing ? { trayHostMissing } : {}), notificationsSupported, osUserName: osUserName(), appIcon: { id: this.appIconStyle, shortcuts: this.appIconShortcuts } };
+    return { prefs, trayAvailable: this.tray !== null, ...(trayHostMissing ? { trayHostMissing } : {}), notificationsSupported, ...(OS_ALERTS ? {} : { osAlerts: false }), osUserName: osUserName(), appIcon: { id: this.appIconStyle, shortcuts: this.appIconShortcuts } };
   }
 
   /** This device's off switches (Settings → 通知 → 本设备). */
@@ -321,6 +324,36 @@ export class DesktopShell {
 
   setNotifyOff(value: unknown): ShellState {
     this.prefs = { ...this.prefs, notifyOff: parseDeviceOff(value) };
+    this.save();
+    return this.state();
+  }
+
+  /** Where the 置顶提醒窗 shows (shared/alertDisplay.ts; absent = follow the owner's window). */
+  get ownerAlertDisplay(): AlertDisplayPref {
+    return this.prefs.ownerAlertDisplay ?? FOLLOW_DISPLAY;
+  }
+
+  /** Settings / the alert's quick panel: refuses anything but a checked preference. */
+  setOwnerAlertDisplay(value: unknown): ShellState {
+    const pref = parseAlertDisplay(value);
+    if (!pref) throw new Error("bad alert display");
+    const { ownerAlertDisplay: _old, ...rest } = this.prefs;
+    this.prefs = pref.mode === "follow" ? rest : { ...rest, ownerAlertDisplay: pref };
+    this.save();
+    return this.state();
+  }
+
+  /** Where a message popout opens (shared/popoutDisplay.ts; absent = follow the owner's window). */
+  get messagePopoutDisplay(): PopoutDisplayPref {
+    return this.prefs.messagePopoutDisplay ?? DEFAULT_POPOUT_DISPLAY;
+  }
+
+  /** The 消息浮窗 module's setting: refuses anything but a checked preference. */
+  setMessagePopoutDisplay(value: unknown): ShellState {
+    const pref = parsePopoutDisplay(value);
+    if (!pref) throw new Error("bad popout display");
+    const { messagePopoutDisplay: _old, ...rest } = this.prefs;
+    this.prefs = pref.mode === "follow" ? rest : { ...rest, messagePopoutDisplay: pref };
     this.save();
     return this.state();
   }
@@ -370,6 +403,16 @@ export class DesktopShell {
     this.prefs = { ...this.prefs, debugMode: value };
     this.save();
     return this.state();
+  }
+
+  get loginStartHiddenMac(): boolean {
+    return this.prefs.loginStartHiddenMac === true;
+  }
+
+  setLoginStartHiddenMac(value: boolean): void {
+    if (this.loginStartHiddenMac === value) return;
+    this.prefs = value ? { ...this.prefs, loginStartHiddenMac: true } : (({ loginStartHiddenMac: _drop, ...rest }) => rest)(this.prefs);
+    this.save();
   }
 
   setCloseBehavior(value: CloseBehavior): ShellState {

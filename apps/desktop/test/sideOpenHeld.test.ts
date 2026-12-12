@@ -147,20 +147,21 @@ describe("openHeld: atomic refusals (no layout change, no hold)", () => {
     expect(useSideKeep.getState().holds).toBe(holds);
   }
 
-  it("full cap → hold-limit, the layout untouched", () => {
+  it("a full cap is no refusal: the open is held past it when nothing is trimmable (owner 2026-12-10)", () => {
     env.prefs.sideKeepMounted = 1;
     const first = sideOpenHeld("probe.tab", {}, { binding: BG });
     expect(first.status).toBe("opened");
-    refusedWith({ status: "unavailable", reason: "hold-limit" }, () => sideOpenHeld("probe.tab", {}, { binding: BG }));
-    expect(Object.keys(useSide.getState().layout.instances)).toHaveLength(1);
+    const second = sideOpenHeld("probe.tab", {}, { binding: BG });
+    expect(second.status).toBe("opened");
+    expect(Object.keys(useSideKeep.getState().holds)).toHaveLength(2);
   });
 
-  it("a hold the Body took itself counts against the same cap", () => {
+  it("a hold the Body took itself is no refusal either", () => {
     env.prefs.sideKeepMounted = 1;
     const opened = sideOpen("probe.tab", {}, { binding: BG });
     if (opened.status !== "opened") throw new Error("open");
     expect(setSideHold("host:local", opened.instanceId, useSide.getState().layout.instances[opened.instanceId]!, "hidden", true)).toBe(true);
-    refusedWith({ status: "unavailable", reason: "hold-limit" }, () => sideOpenHeld("probe.tab", {}, { binding: BG }));
+    expect(sideOpenHeld("probe.tab", {}, { binding: BG }).status).toBe("opened");
   });
 
   it("not keepAlive hidden → not-holdable", () => {
@@ -267,14 +268,10 @@ describe("holds per scope and the caller's release", () => {
 });
 
 describe("pure rules", () => {
-  it("admitHold: keepAlive hidden only, the shared cap, an already-held instance always admitted", () => {
-    expect(admitHold({}, "host:local", null, "unmount", 4)).toBe("not-holdable");
-    expect(admitHold({}, "host:local", null, undefined, 4)).toBe("not-holdable");
-    expect(admitHold({}, "host:local", null, "hidden", 4)).toBe("ok");
-    const holds = { [holdKey("host:local", "i1")]: { scope: "host:local", id: "i1", inst: {} as never, epoch: "e1", dirty: false } };
-    expect(admitHold(holds, "host:local", null, "hidden", 1)).toBe("hold-limit");
-    expect(admitHold(holds, "host:local", "i1", "hidden", 1)).toBe("ok");
-    expect(admitHold(holds, "host:ssh-a", "i1", "hidden", 1)).toBe("hold-limit");
+  it("admitHold: keepAlive hidden only; the cap is no refusal", () => {
+    expect(admitHold("unmount")).toBe("not-holdable");
+    expect(admitHold(undefined)).toBe("not-holdable");
+    expect(admitHold("hidden")).toBe("ok");
   });
 
   it("holdScopeCheck order", () => {

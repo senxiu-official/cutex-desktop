@@ -15,12 +15,14 @@
 //   「随第 N 轮」 = after a ride-along-started turn the owner's turn N goes first; this joins it
 //                  (a button: 让它先走 = cutex/userInput/queue/yield, then 「先于第 N 轮」)
 //   已暂停 (warn) = held (an owner stop / 暂停委托, lib/stopHold): the row is dimmed, no ring runs; ❚❚ is the group rail's
+import { previewRefText, rowPreview } from "../lib/rowPreview";
+import { withCode } from "../lib/unknownCode";
 import { useRef } from "react";
 import type { AgentRuntime } from "../lib/agentFeatures";
 import { MessageSettlementControl } from "./MessageSettlementControl";
-import { CornerDownLeft, Mail, Paperclip } from "lucide-react";
+import { CornerDownLeft, Paperclip, type LucideIcon } from "lucide-react";
 import { EVENT_ICONS } from "../lib/eventIcons";
-import { SYSTEM_SENDER_NAME, type SystemSender } from "../lib/systemSenders";
+import { ledgerSystemSender, SYSTEM_SENDER_NAME, systemSender } from "../lib/systemSenders";
 import type { AdmissionHeld, AdmissionNextStep } from "@cutex-desktop/protocol";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n, type MessageKey } from "../i18n";
@@ -35,7 +37,7 @@ import { openDelegationDetail } from "../lib/delegationOpen";
 import { heldKeys } from "../lib/stopHold";
 import { steerDelivery, type PendingSteer } from "../lib/legacyDelivery/pendingSteers";
 import type { ImageSteering } from "../lib/imageSteer";
-import { QUEUE_ROW, ROW_META, ROW_ACTIONS, rowText } from "../lib/queueRow";
+import { QUEUE_ROW, ROW_META, ROW_ACTIONS } from "../lib/queueRow";
 import { ledgerRowTime, rowTip, useRowTime } from "../lib/queueRowTime";
 import { useAgentMessages } from "../lib/agentMessageStore";
 import { RowAge, RowFullText } from "./RowFullText";
@@ -53,7 +55,7 @@ import { agentFeaturesOf } from "../lib/agentFeatures";
 import { runtimeOf } from "../lib/agentList";
 import { viewRow } from "../lib/viewHost";
 import { rowsOf } from "../lib/viewHost";
-import { SenderAvatar, SystemAvatar } from "./SystemAvatar";
+import { SenderAvatar, SystemSenderMark } from "./SystemAvatar";
 import { convFeaturesOf, useConvHost, useConvScope } from "../lib/conversationScope";
 import { DelegationTag } from "./DelegationParts";
 import { DelegationRow } from "./DelegationQueue";
@@ -67,10 +69,9 @@ import { dismissReceipt, isDismissibleReceipt } from "../lib/legacyDelivery/busR
 import { SteerRetryStatus } from "./SteerRetryStatus";
 import { useSteerRetrying } from "../lib/steerRetries";
 
-// The conversation's event icons (lib/eventIcons): the same as 历史 for every kind.
-const DELIVERY_ICONS: Record<RideAlongKind, typeof Mail> = { answer: EVENT_ICONS.delegationAnswer, question: EVENT_ICONS.delegationQuestion, status: EVENT_ICONS.delegationState, alarm: EVENT_ICONS.alarm, tell: EVENT_ICONS.message, peer: EVENT_ICONS.peerMessage, bus: Mail };
-/** A ledger sender that is cutex itself (闹钟, 作业, Cutex 系统): the app logo and name, as 历史 draws it (lib/systemSenders). */
-const SYSTEM_INPUT_SENDER: Partial<Record<InputRecord["sender"]["kind"], SystemSender>> = { alarm: "alarm", jobService: "job", management: "cutex", cutex: "cutex" };
+// The conversation's event icons (lib/eventIcons): the same as 历史 for every kind. A message of unknown kind is a 留言
+// (never the old envelope); one from cutex itself shows its system mark instead (lib/systemSenders SYSTEM_SENDER_EVENT).
+const DELIVERY_ICONS: Record<RideAlongKind, LucideIcon> = { answer: EVENT_ICONS.delegationAnswer, question: EVENT_ICONS.delegationQuestion, status: EVENT_ICONS.delegationState, alarm: EVENT_ICONS.alarm, tell: EVENT_ICONS.message, peer: EVENT_ICONS.peerMessage, bus: EVENT_ICONS.message };
 const DELIVERY_KEYS: Record<RideAlongKind, MessageKey> = {
   answer: "queue.delivery.answer",
   question: "queue.delivery.question",
@@ -102,7 +103,8 @@ export function LedgerAdmissionRow({ record, sessionId, hostId, body, queuedAt, 
   const senderId = record.sender.cutexSessionId ?? record.sender.id;
   // Only this host owns local sender ids; unknown/peer senders get the shared agent fallback.
   const senderAvatar = useApp(s => record.sender.kind === "agent" ? rowsOf(sidebarOf(s, rowHost)).find(r => r.cutexSessionId === senderId)?.avatar ?? null : null);
-  const systemKind = SYSTEM_INPUT_SENDER[record.sender.kind] ?? null;
+  // A sender that is cutex itself (闹钟, 委托系统, 作业, Cutex 系统): its system mark and name, as 历史 draws it.
+  const systemKind = agentSender ? null : ledgerSystemSender(record.sender, record.kind);
   const agentName = useApp(s => (record.sender.kind === "agent" ? rowsOf(sidebarOf(s, rowHost)).find(r => r.cutexSessionId === senderId)?.displayName : null) ?? record.sender.name);
   const senderName = systemKind ? t(SYSTEM_SENDER_NAME[systemKind]) : agentName;
   const statusNotice = record.kind === "delegationStatus";
@@ -125,20 +127,20 @@ export function LedgerAdmissionRow({ record, sessionId, hostId, body, queuedAt, 
   const messageAt = owner ? queuedAt : busAt !== null ? busAt * 1000 : record.kind === "delegationRequest" ? ask?.createdAt : null;
   const best = ledgerRowTime(messageAt, record.createdAt, owner ? "queued" : "sent");
   const time = useRowTime(best.at, best.kind);
-  const full = statusNotice ? text : body ?? record.preview ?? text;
+  const full = previewRefText(statusNotice ? text : body ?? record.preview ?? text);
   if (cleared) return null;
   return <div {...rowProps} className={`${QUEUE_ROW} min-h-6 max-h-6 shrink-0 overflow-hidden hover:bg-hover`} data-testid="ledger-queue-row" data-input-id={record.inputId} data-surface={record.surface}>
     {grip}
     {media}
     {agentSender ? <SenderAvatar id={senderId} name={senderName} avatar={senderAvatar} size={16} agent />
-      : systemKind ? <SystemAvatar kind={systemKind} size={16} />
-      : <KindIcon icon={record.kind === "owner" ? CornerDownLeft : record.kind === "alarm" ? EVENT_ICONS.alarm : Mail} label={t(record.kind === "owner" ? "queue.delivery.owner" : "queue.delivery.bus")} />}
+      : systemKind ? <SystemSenderMark kind={systemKind} label={senderName} />
+      : <KindIcon icon={record.kind === "owner" ? CornerDownLeft : EVENT_ICONS.message} label={t(record.kind === "owner" ? "queue.delivery.owner" : "queue.delivery.bus")} />}
     {record.kind !== "owner" && <span className="max-w-[25%] shrink truncate text-ui font-semibold" title={record.sender.host ?? undefined}>{senderName}</span>}
     {askId && <DelegationTag askId={askId} onJump={openAsk} />}
     {/* The text: the app tip on hover / focus; a status notice opens its delegation, any other row its whole text. */}
-    {statusNotice && openAsk ? <button type="button" onClick={openAsk} className="min-w-0 flex-1 truncate text-left text-ui hover:text-accent hover:underline" data-tip={rowTip(full, time.exact)} data-tip-overflow="" data-testid="row-text">{rowText(text)}</button>
+    {statusNotice && openAsk ? <button type="button" onClick={openAsk} className="min-w-0 flex-1 truncate text-left text-ui hover:text-accent hover:underline" data-tip={rowTip(full, time.exact)} data-tip-overflow="" data-testid="row-text">{rowPreview(text)}</button>
       : inline && !statusNotice ? inline((words) => <RowFullText full={full} exact={time.exact} className="flex shrink items-center gap-1 overflow-hidden">{words}</RowFullText>)
-      : <RowFullText full={full} exact={time.exact} className="flex-1 truncate text-ui">{rowText(text)}</RowFullText>}
+      : <RowFullText full={full} exact={time.exact} className="flex-1 truncate text-ui">{rowPreview(text)}</RowFullText>}
     {/* Registry 2.11 (§三之六): who / what ended the delegation (or failed its attempt), after its title. */}
     {statusNotice && ask && <NextUpEndingBy host={rowHost} ask={ask} preview={record.preview} />}
     {!owner && <RowAge age={time.age} exact={time.exact} />}
@@ -233,7 +235,7 @@ export function SteerDeliveryNote({ steer, runtime, imageSteering, className = "
   );
 }
 
-export function KindIcon({ icon: Icon, label, className = "text-subtle" }: { icon: typeof Mail; label: string; className?: string }) {
+export function KindIcon({ icon: Icon, label, className = "text-subtle" }: { icon: LucideIcon; label: string; className?: string }) {
   return (
     <span role="img" aria-label={label} title={label} className={`flex h-4 w-4 shrink-0 items-center justify-center ${className}`} data-testid="queue-kind-icon">
       <Icon size={14} aria-hidden />
@@ -412,7 +414,12 @@ export function NextStepRow({ item, running, held, order, sessionId, idleNote, s
   const { t } = useI18n();
   const view = rideAlongView(item);
   const Icon = DELIVERY_ICONS[view.kind];
-  const kindWord = t(view.kind === "bus" && !KNOWN_KINDS.has(item.deliveryKind) ? "queue.delivery.other" : DELIVERY_KEYS[view.kind]);
+  // From cutex itself (an alarm; a service id such as `Cutex Alarm` / `cutex-delegations` as the sender): its system mark
+  // and name; a delegation's own rows keep their answer / question / state icons.
+  const system = view.kind === "alarm" ? "alarm" : view.kind === "bus" || view.kind === "tell" ? systemSender(view.from, null) : null;
+  // A delivery kind a newer cutex sent: 「投递（code）」, the code on the row.
+  const kindWord = view.kind === "bus" && !KNOWN_KINDS.has(item.deliveryKind) ? withCode(t, t("queue.delivery.other"), item.deliveryKind) : t(DELIVERY_KEYS[view.kind]);
+  const fromName = system && view.from ? t(SYSTEM_SENDER_NAME[system]) : view.from;
   const ago = useEnqueuedAgo(item.enqueuedAt);
   const time = useRowTime(item.enqueuedAt, "queued");
   // The queue is the open agent's: its host's record (a peers delegation has one per host).
@@ -427,7 +434,7 @@ export function NextStepRow({ item, running, held, order, sessionId, idleNote, s
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1" data-testid="queue-next-step" data-held={held} data-ask-id={info?.askId} data-kind={view.kind}>
       <div className={`${QUEUE_ROW} min-h-6 max-h-6 shrink-0 text-ui text-muted ${held ? "opacity-60" : ""}`}>
-        <KindIcon icon={Icon} label={kindWord} />
+        {system ? <SystemSenderMark kind={system} label={kindWord} /> : <KindIcon icon={Icon} label={kindWord} />}
         {d && info && sessionId ? (
           <RideAlongAskParts d={d} info={info} sessionId={sessionId} />
         ) : view.text ? (
@@ -444,8 +451,8 @@ export function NextStepRow({ item, running, held, order, sessionId, idleNote, s
                   <PeerParty text={view.from} label={item.fromHost?.trim() ?? ""} size={16} instanceId={item.fromPeerInstanceId} hostId={host} />
                 </span>
               ) : (
-                <span className="max-w-[min(16em,50%)] shrink-0 truncate whitespace-nowrap font-semibold text-foreground" data-testid="ride-along-from">
-                  {view.from}
+                <span className="max-w-[min(16em,50%)] shrink-0 truncate whitespace-nowrap font-semibold text-foreground" data-testid="ride-along-from" data-system-sender={system ?? undefined}>
+                  {fromName}
                 </span>
               ))}
             <RowFullText full={full} exact={time.exact} className="flex-1 truncate text-muted"><span data-testid="ride-along-text">{view.text}</span></RowFullText>
@@ -455,7 +462,7 @@ export function NextStepRow({ item, running, held, order, sessionId, idleNote, s
           // Nothing specific (an older cutex): kind · sender · when — never a lone kind word.
           <span className="min-w-0 flex-1 truncate" data-testid="ride-along-fallback">
             <span className="text-foreground/80">{kindWord}</span>
-            {view.from && <span> · {view.from}</span>}
+            {view.from && <span> · {fromName}</span>}
             {ago && <span className="text-subtle"> · {ago}</span>}
           </span>
         )}

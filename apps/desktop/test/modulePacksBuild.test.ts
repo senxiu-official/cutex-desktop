@@ -40,7 +40,7 @@ const tmp = mkdtempSync(join(tmpdir(), "cutex-pack-build-test-"));
 let pilot: BuiltPack;
 
 beforeAll(async () => {
-  pilot = await buildPack("claude-science", join(tmp, "a"), { logLevel: "silent" });
+  pilot = await buildPack("nci", join(tmp, "a"), { logLevel: "silent" });
 }, 120_000);
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -52,7 +52,7 @@ describe("pack builder", () => {
   });
 
   it("the packable modules are named here", () => {
-    expect(packableModules()).toEqual(["baidu-pan", "claude-science", "desk-pet", "nci"]);
+    expect(packableModules()).toEqual(["baidu-pan", "desk-pet", "nci"]);
   });
 
   it("builds the pilot as one ES module that reads shared code from the host only", () => {
@@ -65,15 +65,15 @@ describe("pack builder", () => {
     // No second React: no React internals are bundled.
     expect(js).not.toMatch(/__CLIENT_INTERNALS_DO_NOT_USE|react\.production|ReactCurrentDispatcher/);
     expect(entry.host["react"]).toContain("useState");
-    expect(entry.host["@cutex-desktop/app/store"]).toEqual(["useApp"]);
+    expect(entry.host["@cutex-desktop/app/lib/lazyPage"]).toEqual(["lazyPage"]);
     expect(entry.host["@cutex-desktop/app/modules/slots"]).toEqual(["defineModule"]);
     // Every recorded name exists in this app's host table.
     expect(checkHostImports(entry.host)).toEqual([]);
     const manifest = JSON.parse(files.find((f) => f.path === "pack.json")!.data.toString("utf8"));
-    expect(manifest).toEqual({ id: "claude-science", version: entry.version, moduleApi: entry.moduleApi, entry: "index.js", styles: [], host: entry.host });
-    expect(entry.title?.en).toBe("Claude Science");
+    expect(manifest).toEqual({ id: "nci", version: entry.version, moduleApi: entry.moduleApi, entry: "index.js", styles: [], host: entry.host });
+    expect(entry.title?.en).toBe("NCI remote jobs");
     // The index entry passes the app's strict parser once it has a URL.
-    expect(parseIndexPack({ ...entry, archive: { ...entry.archive, url: `${GH}/${entry.archive.name}` } }, () => true).id).toBe("claude-science");
+    expect(parseIndexPack({ ...entry, archive: { ...entry.archive, url: `${GH}/${entry.archive.name}` } }, () => true).id).toBe("nci");
     // The archive holds exactly those files, byte for byte.
     const tar = readTar(gunzipSync(readFileSync(pilot.archivePath)));
     expect([...tar.keys()].sort()).toEqual(["index.js", "pack.json"]);
@@ -81,7 +81,7 @@ describe("pack builder", () => {
   });
 
   it("is deterministic", async () => {
-    const again = await buildPack("claude-science", join(tmp, "b"), { logLevel: "silent" });
+    const again = await buildPack("nci", join(tmp, "b"), { logLevel: "silent" });
     expect(again.entry.archive.sha256).toBe(pilot.entry.archive.sha256);
     expect(readFileSync(again.archivePath).equals(readFileSync(pilot.archivePath))).toBe(true);
   }, 120_000);
@@ -115,7 +115,7 @@ describe("index generator", () => {
   it("merges the previous index, keeps published entries, refuses changed bytes for a published version", async () => {
     const first = await makeIndex({ packsDir: join(tmp, "a"), baseUrl: GH, now: 1_800_000_000 });
     expect(first.added).toHaveLength(1);
-    expect(first.index.packs[0]!.archive.url).toBe(`${GH}/claude-science-${pilot.entry.version}.tar.gz`);
+    expect(first.index.packs[0]!.archive.url).toBe(`${GH}/nci-${pilot.entry.version}.tar.gz`);
     expect(parseModuleIndex(first.index, () => true).serial).toBe(1_800_000_000);
     // Rebuilt identical: nothing new; serial still moves forward even with an earlier clock.
     const second = await makeIndex({ packsDir: join(tmp, "b"), baseUrl: GH, previous: first.index, now: 1_700_000_000 });
@@ -123,7 +123,7 @@ describe("index generator", () => {
     expect(second.index.serial).toBe(1_800_000_001);
     expect(second.index.packs).toEqual(first.index.packs);
     // Different bytes under a published version: stop.
-    const changed = await buildPack("claude-science", join(tmp, "c"), { styles: true, logLevel: "silent" });
+    const changed = await buildPack("nci", join(tmp, "c"), { styles: true, logLevel: "silent" });
     expect(changed.files.map((f) => f.path)).toEqual(["index.css", "index.js", "pack.json"]);
     expect(readTar(gunzipSync(readFileSync(changed.archivePath))).get("index.css")!.toString("utf8")).toMatch(/^@layer properties|@layer cutex-pack\{/);
     await expect(makeIndex({ packsDir: join(tmp, "c"), baseUrl: GH, previous: first.index })).rejects.toThrow(/already published with different contents/);
@@ -160,21 +160,21 @@ describe("end to end: build → sign (test key) → serve → download → verif
     // An unpackaged app (dev / test): trusts the test key and the loopback index.
     const env = { CUTEX_DESKTOP_MODULES_INDEX: `${base}/r/modules.json` };
     const root = join(tmp, "userData", "modules");
-    const service = new ModulePackService({ root, source: modulePackSource({ releasePage: null, packaged: false, env }), transport: nodeTransport(), appModuleApi: "1.16" });
+    const service = new ModulePackService({ root, source: modulePackSource({ releasePage: null, packaged: false, env }), transport: nodeTransport(), appModuleApi: MODULE_API_VERSION });
     const checked = await service.check();
     expect(checked.check).toBeNull();
-    expect(checked.index?.packs.map((p) => `${p.id}@${p.version}:${p.compat}`)).toEqual([`claude-science@${pilot.entry.version}:ok`]);
-    const view = await service.install({ id: "claude-science" });
+    expect(checked.index?.packs.map((p) => `${p.id}@${p.version}:${p.compat}`)).toEqual([`nci@${pilot.entry.version}:ok`]);
+    const view = await service.install({ id: "nci" });
     expect(view.lastError).toBeNull();
-    expect(view.installed.map((p) => p.id)).toEqual(["claude-science"]);
+    expect(view.installed.map((p) => p.id)).toEqual(["nci"]);
     const installed = view.installed[0]!;
 
     // A packaged app never trusts the test key: the same index does not verify.
-    const packaged = new ModulePackService({ root: join(tmp, "packaged"), source: { ...modulePackSource({ releasePage: null, packaged: true }), indexUrl: `${base}/r/modules.json`, signatureUrl: `${base}/r/modules.json.minisig`, extraOrigins: [base] }, transport: nodeTransport(), appModuleApi: "1.16" });
+    const packaged = new ModulePackService({ root: join(tmp, "packaged"), source: { ...modulePackSource({ releasePage: null, packaged: true }), indexUrl: `${base}/r/modules.json`, signatureUrl: `${base}/r/modules.json.minisig`, extraOrigins: [base] }, transport: nodeTransport(), appModuleApi: MODULE_API_VERSION });
     expect((await packaged.check()).check).toMatchObject({ kind: "invalid", error: expect.stringMatching(/signature does not verify: signed with an unknown key/) });
 
     // After a restart the store is verified again and served through cutex-module://.
-    const restarted = new ModulePackService({ root, source: modulePackSource({ releasePage: null, packaged: false, env }), transport: nodeTransport(), appModuleApi: "1.16" });
+    const restarted = new ModulePackService({ root, source: modulePackSource({ releasePage: null, packaged: false, env }), transport: nodeTransport(), appModuleApi: MODULE_API_VERSION });
     expect(restarted.view().installed.map((p) => p.entry)).toEqual([installed.entry]);
     const res = restarted.respond(new Request(installed.entry));
     expect(res.status).toBe(200);
@@ -189,7 +189,7 @@ describe("end to end: build → sign (test key) → serve → download → verif
     const storage: KeyValueStorage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
     const host = createModuleHost({ modules: MODULES, slots: SLOT_SPECS, host: { id: "local", kind: "local", features: new Set<string>() }, storage, services: () => stubServices(), log() {} });
     await host.idle();
-    const bundledDef = host.modules.find((m) => m.id === "claude-science");
+    const bundledDef = host.modules.find((m) => m.id === "nci");
     expect(bundledDef).toBeDefined();
     const listeners = new Set<(v: ModulePacksView) => void>();
     const bridge: ModulePacksBridge = { state: async () => restarted.view(), check: async () => restarted.view(), install: async () => restarted.view(), remove: async () => restarted.view(), installLocal: async () => restarted.view(), allowLocal: async () => restarted.view(), localFailed: async () => restarted.view(), onState: (l) => (listeners.add(l), () => listeners.delete(l)) };
@@ -198,7 +198,7 @@ describe("end to end: build → sign (test key) → serve → download → verif
       host,
       bundled: MODULES,
       // The bundled copy is older than the pack in this test (in the app a pack only wins when newer).
-      bundledVersions: { "claude-science": "0.9.0" },
+      bundledVersions: { "nci": "0.9.0" },
       bridge,
       importEntry: async (url) => {
         imported.push(url);
@@ -208,13 +208,13 @@ describe("end to end: build → sign (test key) → serve → download → verif
     try {
       await loader.start();
       await loader.idle();
+      expect(packRuntime().decisions["nci"]).toEqual({ use: true, version: pilot.entry.version });
       expect(imported).toEqual([installed.entry]);
-      expect(packRuntime().decisions["claude-science"]).toEqual({ use: true, version: pilot.entry.version });
-      expect(packRuntime().active["claude-science"]).toBe(pilot.entry.version);
-      const swapped = host.modules.find((m) => m.id === "claude-science")!;
+      expect(packRuntime().active["nci"]).toBe(pilot.entry.version);
+      const swapped = host.modules.find((m) => m.id === "nci")!;
       expect(swapped).not.toBe(bundledDef);
-      expect(swapped.contributes?.["main.page"]?.[0]?.id).toBe("claude-science.page");
-      expect(host.statuses().get("claude-science")?.state.kind).not.toBe("failed");
+      expect(swapped.contributes?.["settings.page"]?.[0]?.id).toBe("nci.settings");
+      expect(host.statuses().get("nci")?.state.kind).not.toBe("failed");
     } finally {
       loader.dispose();
       await host.dispose();

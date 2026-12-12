@@ -1,8 +1,9 @@
 import { BrowserWindow, type NativeImage, type WebContents, type WebPreferences } from "electron";
 import { markBackgroundWindow } from "../appWindows";
-import { browserPartition } from "./attachPolicy";
-import { MAX_BROWSER_THUMBNAIL_BYTES } from "../../shared/browser";
+import { browserPartition, hardenedBrowserPreferences } from "./attachPolicy";
 import { DEFAULT_BROWSER_CARRIER_FRAME_RATE, type BrowserCarrierFrameRate } from "../../shared/browserCarrier";
+import { browserThumbnail, BROWSER_THUMBNAIL_INTERVAL_MS } from "./thumbnail";
+export { BROWSER_THUMBNAIL_INTERVAL_MS, BROWSER_THUMBNAIL_QUALITY, BROWSER_THUMBNAIL_FALLBACK_WIDTH } from "./thumbnail";
 
 /**
  * Background carrier for agent-opened tabs (2026-10-18, owner option C): an offscreen-rendered,
@@ -18,12 +19,6 @@ import { DEFAULT_BROWSER_CARRIER_FRAME_RATE, type BrowserCarrierFrameRate } from
  * that partition passes (installBrowserSessionPolicy / hardenBrowserGuest, attributed by
  * webContentsId through the registry).
  */
-/** Owner-facing live thumbnail: at most one frame per interval, the page's own frame (rendered at the
- * owner's display scale) as JPEG at this quality, so it reads as sharp as the page. */
-export const BROWSER_THUMBNAIL_INTERVAL_MS = 1000;
-export const BROWSER_THUMBNAIL_QUALITY = 88;
-/** Only a frame over MAX_BROWSER_THUMBNAIL_BYTES at a lower quality too is scaled down, to this width. */
-export const BROWSER_THUMBNAIL_FALLBACK_WIDTH = 1280;
 /** The display scale the page renders at: the owner's (1..3); anything else renders at 1. */
 export function browserCarrierScale(scaleFactor: number | undefined): number {
   return typeof scaleFactor === "number" && Number.isFinite(scaleFactor) && scaleFactor > 1 && scaleFactor <= 3 ? scaleFactor : 1;
@@ -32,11 +27,8 @@ export function browserCarrierScale(scaleFactor: number | undefined): number {
 /** The exact preference bag (webview attach hardening + offscreen); never merged with caller input. */
 export function browserCarrierPreferences(hostId: string, scaleFactor?: number, agentIdentity?: string, identityId?: string): WebPreferences {
   const scale = browserCarrierScale(scaleFactor);
-  return { partition: identityId !== undefined ? browserPartition(hostId, "owner", identityId) : browserPartition(hostId, "agent", undefined, agentIdentity), offscreen: scale === 1 ? true : { deviceScaleFactor: scale }, backgroundThrottling: false,
-    contextIsolation: true, sandbox: true, webSecurity: true,
-    nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
-    webviewTag: false, plugins: false, allowRunningInsecureContent: false,
-    safeDialogs: true, navigateOnDragDrop: false, spellcheck: false, transparent: false };
+  const partition = identityId !== undefined ? browserPartition(hostId, "owner", identityId) : browserPartition(hostId, "agent", undefined, agentIdentity);
+  return { ...hardenedBrowserPreferences(partition), offscreen: scale === 1 ? true : { deviceScaleFactor: scale }, backgroundThrottling: false };
 }
 export interface BrowserCarrier {
   readonly guest: WebContents;
@@ -94,15 +86,10 @@ export function createBrowserCarrier(options: BrowserCarrierOptions): BrowserCar
     const image = pending; pending = undefined;
     if (!image || destroyed || !options.thumbnail || options.wanted?.() === false) return;
     lastThumb = now();
-    try {
-      const size = image.getSize();
-      if (size.width < 1 || size.height < 1) return;
-      let bytes = image.toJPEG(BROWSER_THUMBNAIL_QUALITY);
-      if (bytes.length > MAX_BROWSER_THUMBNAIL_BYTES) bytes = image.toJPEG(70);
-      if (bytes.length > MAX_BROWSER_THUMBNAIL_BYTES && size.width > BROWSER_THUMBNAIL_FALLBACK_WIDTH)
-        bytes = image.resize({ width: BROWSER_THUMBNAIL_FALLBACK_WIDTH, quality: "best" }).toJPEG(70);
-      if (bytes.length <= MAX_BROWSER_THUMBNAIL_BYTES) options.thumbnail(`data:image/jpeg;base64,${bytes.toString("base64")}`);
-    } catch { /* A thumbnail is a convenience; never a reason to touch the page. */ }
+    const thumbnail = browserThumbnail(image);
+    if (thumbnail) {
+      try { options.thumbnail(thumbnail); } catch { /* A preview never interrupts the page. */ }
+    }
   };
   guest.on("paint", (_event: unknown, _dirty: unknown, image: NativeImage) => {
     if (destroyed || !options.thumbnail || options.wanted?.() === false) return;

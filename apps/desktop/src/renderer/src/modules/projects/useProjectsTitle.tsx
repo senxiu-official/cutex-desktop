@@ -33,7 +33,7 @@ export function useProjectsTitle(given: PageParams): readonly PageCrumb[] {
     { text: t("projects.nav"), to: { page: "projects.page", params: { ...(p ? { project: p.project_id } : {}), ...(params.host ? { host: params.host } : {}) } } },
     {
       text: leaf,
-      lead: p && <ProjectBadge icon={projectIcon(projectIcons, host, p.project_id)} badge={p.presentation.badge_label || p.presentation.display_name.slice(0, 1)} color={p.presentation.color} />,
+      lead: p && <ProjectBadge icon={projectIcon(projectIcons, host, p.project_id)} badge={p.presentation.badge_label || p.presentation.display_name.slice(0, 1)} color={p.presentation.color} fit />,
       trail: p && (
         <>
           <span className="shrink-0 font-mono text-caption/[inherit] font-normal text-subtle">{p.project_id}</span>

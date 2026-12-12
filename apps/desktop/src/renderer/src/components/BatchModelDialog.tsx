@@ -1,9 +1,10 @@
 // 批量换模型 (owner 2026-11-18): one dialog — scope, the model in use (per Profile, with agent counts), the target from
-// that Profile's own catalog, the reasoning effort (kept by default), a preview with ticks, one in-place confirm, then a
+// that Profile's own catalog, the reasoning effort (kept by default), a preview with ticks, 应用 (one click), then a
 // result per agent. Rules and routes: lib/batchModel. Mounted once (components/Overlays).
 import { useEffect, useMemo } from "react";
 import { Check, LoaderCircle, Replace, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
+import { useModelName } from "../lib/modelDisplay";
 import { isImeComposing } from "../lib/ime";
 import { useOwnerWindow } from "../lib/ownerContext";
 import {
@@ -17,7 +18,6 @@ import { sidebarOf, useApp } from "../store";
 import { claudeAliasLabels, claudeCatalogChoices, looksClaude } from "@cutex-desktop/cutex-client/models";
 import { effortAppliesNextTurn } from "../lib/effortNextTurn";
 import { Checkbox } from "./settings/Form";
-import { ArmedButton } from "./ArmedButton";
 import { btn } from "./Button";
 
 const SELECT = "min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm disabled:opacity-60";
@@ -55,6 +55,8 @@ export function BatchModelDialog() {
 function OpenBatchModelDialog() {
   const win = useOwnerWindow();
   const { t } = useI18n();
+  // The model in use reads as everywhere else ("Opus 5.5", the profile's own names first).
+  const modelName = useModelName();
   const s = useBatchModel();
   const scope = s.scope!;
   const sidebar = useApp((app) => sidebarOf(app, scope.hostId));
@@ -127,7 +129,7 @@ function OpenBatchModelDialog() {
             <EntitySelect className={`flex w-full items-center justify-between gap-2 ${SELECT}`} value={s.sourceKey ?? ""} disabled={busy || sources.length === 0} testId="batch-model-source" label={t("batchModel.from")}
               onChange={(value) => void chooseSource(sources.find((x) => x.key === value) ?? null, agents)}
               options={[{ value: "", label: sources.length ? t("batchModel.pickSource") : t("batchModel.noSources") },
-                ...sources.map((x) => ({ value: x.key, label: t("batchModel.sourceOption", { model: x.model, profile: x.profile, n: x.count }), entity: { kind: "profile" as const, ref: x.profile, hostId: scope.hostId } }))]} />
+                ...sources.map((x) => ({ value: x.key, label: t("batchModel.sourceOption", { model: modelName(x.model, null, x.profile) || x.model, profile: x.profile, n: x.count }), entity: { kind: "profile" as const, ref: x.profile, hostId: scope.hostId } }))]} />
             <span className="text-xs text-muted">{t("batchModel.to")}</span>
             <select className={SELECT} value={s.target ?? ""} disabled={busy || !source || !s.catalog} data-testid="batch-model-target"
               onChange={(e) => chooseTarget(e.target.value || null)}>
@@ -175,18 +177,18 @@ function OpenBatchModelDialog() {
               <button onClick={closeBatchModel} disabled={busy} className="rounded-md px-3 py-1 text-sm text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-50">
                 {t("batchModel.cancel")}
               </button>
-              <ArmedButton
-                shape="flex items-center gap-1.5 rounded-md px-3 py-1 text-sm disabled:opacity-40"
-                idle="bg-accent text-on-accent"
-                hint={t("batchModel.armed", { n: ticked.length, model: s.target ?? "" })}
-                resetKey={`${s.sourceKey}|${s.target}|${s.effort}|${ticked.map((r) => r.id).join(",")}`}
+              {/* owner 2026-12-05 (「二次确认太过分」): one click — the dialog with its ticked preview is the confirmation, and a
+                  change applies from the agent's next turn (never interrupts one). */}
+              <button
+                type="button"
+                className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1 text-sm text-on-accent disabled:opacity-40"
                 disabled={busy || ticked.length === 0 || s.pendingReads > 0}
-                testId="batch-model-apply"
-                onConfirm={() => void applyBatch(ticked)}
+                data-testid="batch-model-apply"
+                onClick={() => void applyBatch(ticked)}
               >
                 {(busy || s.pendingReads > 0) && <LoaderCircle size={13} className="animate-spin" />}
                 {s.pendingReads > 0 ? t("batchModel.readingRuntimes") : t("batchModel.apply", { n: ticked.length })}
-              </ArmedButton>
+              </button>
             </>
           )}
         </div>

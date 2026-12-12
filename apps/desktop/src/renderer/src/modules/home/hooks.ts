@@ -2,7 +2,6 @@
 // usage statistics over every host, service tiles and the 「需要你」 list. Data through the module's
 // services (ctx.services.daemonFor) — images arrive as data: URLs read by main.
 import { useEffect, useMemo } from "react";
-import { useLaunchArtView } from "../../lib/launchArt";
 import { create } from "zustand";
 import { SERVICE_TILES_FEATURE, USER_HOME_FEATURE, type HomeImage, type ServiceTileAnswer } from "../../../../shared/home";
 import type { ServiceView, UsageReport } from "../../../../shared/ipc";
@@ -11,7 +10,7 @@ import { hostAccessNow, useNonOwnerHosts } from "../../lib/hostAccess";
 import { useOwnerDocument } from "../../lib/ownerContext";
 import { useApp } from "../../store";
 import { services } from "../app";
-import { ART_PREFERENCE, backdropId, cachedBackdrop, cachedCoverFor, rememberBackdrop, resolveBackdrop, shownBackdrop, type CoverRead, type DeskBackdrop } from "./backdrop";
+import { backdropId, cachedBackdrop, cachedCoverFor, rememberBackdrop, resolveBackdrop, shownBackdrop, type CoverRead, type DeskBackdrop } from "./backdrop";
 import { dockPins } from "./dockModes";
 import { bootHost, homeHostOf, type HostChoice } from "./model";
 import { dailyTotals, dayKey, daysBefore } from "./stats";
@@ -113,9 +112,7 @@ export function useDeskBackdrop(): DeskBackdrop {
   const home = useHomeSource();
   const etag = home.entry?.source === "host" ? (home.entry.coverEtag ?? null) : null;
   const cover = useCoverRead(home.hostId, etag);
-  const { art, ready } = useLaunchArtView();
-  const artProvider = ART_PREFERENCE.find((p) => art[p]) ?? null;
-  const known = resolveBackdrop({ hostId: home.hostId, bootEntry: home.bootEntry, entry: home.entry, cover, artReady: ready, artProvider });
+  const known = resolveBackdrop({ hostId: home.hostId, bootEntry: home.bootEntry, entry: home.entry, cover });
   const knownId = known ? backdropId(known) : null;
   useEffect(() => {
     if (known) void rememberBackdrop(known);

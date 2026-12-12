@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, ExternalLink, Eye, ShieldAlert, X } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { browserErrorKey } from "./browserState";
+import { browserErrorText } from "../../lib/browserErrorText";
 import { ownerNoticeHost, type BrowserOwnerNotice as Notice } from "./ownerNotices";
 
 interface Props {
@@ -53,6 +53,6 @@ export function BrowserOwnerNotice({ notice, open, disabled }: Props) {
       <X size={13} aria-hidden="true" />
     </button>
     {failure !== null && <p role="alert" className="order-last w-full pb-0.5 pl-5 text-danger" data-browser-owner-notice-error="">
-      {t("browser.actionFailed", { reason: t(browserErrorKey(failure)) })}</p>}
+      {t("browser.actionFailed", { reason: browserErrorText(t, failure) })}</p>}
   </div>;
 }

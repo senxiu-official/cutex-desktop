@@ -17,17 +17,19 @@ import { clearUsageScope, useUsageScope, type UsageScope } from "../../lib/usage
 import { scopeQuery, scopeReport } from "./scope";
 import { USAGE_SOURCES_FEATURE, type UsageSourcesView } from "../../../../shared/usageSources";
 import { useI18n, type MessageKey } from "../../i18n";
-import { AddButton, ArmedRemove, Button, ErrorNote, IconButton, Loading, PlannedCard, RefreshButton, Segmented, Section, Select, SettingsGroup } from "../../components/settings/Form";
+import { AddButton, RemoveButton, Button, ErrorNote, IconButton, Loading, PlannedCard, RefreshButton, Segmented, Section, Select, SettingsGroup } from "../../components/settings/Form";
 import { knownProfileNames, useKnownProfiles } from "../../lib/settingsView";
 import { applyProfileOrder, profileOrderOf, useProfileOrder } from "../../lib/profileOrder";
 import { useUiPrefs } from "../../lib/prefs";
-import { formatBalance, gaugeName, latestObservedAt, observedClock, resetsIn, windowName, type QuotaGauge } from "../../lib/quota";
+import { gaugeName, latestObservedAt, observedClock, resetsIn, windowName, type QuotaGauge } from "../../lib/quota";
 import { formatTokens, isoDay } from "../../lib/usage";
 import { useModulePref } from "../react";
 import { buckets, buildSeries, change, claudeFiveHourGauge, CURRENCIES, listSep, remainingRatio, formatMoney, niceScale, OTHER, seriesColor, smoothPath, stack, TOKEN_TYPES, DEFAULT_USAGE_SPLIT, type ChartMode, type Metric, type Split } from "./chart";
 import { modelProvider } from "../../lib/provider";
 import { withoutDeletedProfiles, type ProfileProviders } from "./provider";
 import { rawIdsTitle, withShownModels } from "./models";
+import { withAgentNames } from "./agentNames";
+import { useArchivedForMembers, useSpendMemberResolver } from "../../lib/spendMember";
 import { useModelName } from "../../lib/modelDisplay";
 import { useCached } from "./useCached";
 import { hasDivider, statColumns, stripWidth } from "./statStrip";
@@ -51,6 +53,8 @@ import { anyScanning, billingBySeries } from "./sourceHelpers";
 import { buildModelMap, manualNames, mapDrafts, mapProblems, mapSuggestions, MODEL_MAP_FEATURE, pricedAsByName, type MapDraft, type MapProblem } from "./modelMap";
 import { turnShape } from "./shape";
 import { Tag } from "../../components/Tag";
+import { addOriginal, rowCost, type SpendOriginal } from "@cutex-desktop/cutex-client/spend";
+import { BalanceText, CostCell } from "./MoneyCells";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { EntityIcon } from "../../components/EntityIcon";
 import type { EntityRef } from "../../lib/entityIcon";
@@ -76,7 +80,7 @@ function GaugeLine({ g }: { g: QuotaGauge }) {
   const label = win ? [win[1], t(win[3] === "h" ? "usage.window.hours" : "usage.window.days", { n: win[2]! })].filter(Boolean).join(" · ") : named ?? (g.kind === "balance" && !g.displayLabel && g.label.length <= 3 ? t("usage.balance") : gaugeName(g));
   const claudeFiveHour = claudeFiveHourGauge(g);
   return (
-    <div className={`grid grid-cols-[4.5rem_minmax(0,1fr)_4rem_minmax(0,8rem)] items-center gap-3 py-1 text-sm tabular-nums ${g.stale ? "opacity-60" : ""}`}>
+    <div className={`grid grid-cols-[4.5rem_minmax(5rem,1fr)_4rem_minmax(0,8rem)] items-center gap-3 py-1 text-sm tabular-nums ${g.stale ? "opacity-60" : ""}`}>
       <span className="flex items-center gap-1 truncate text-xs text-muted" title={claudeFiveHour ? t("usage.claudeFiveHourHint") : undefined}>
         <span className="truncate">{label}</span>
         {claudeFiveHour && <Info size={11} className="shrink-0" />}
@@ -86,12 +90,12 @@ function GaugeLine({ g }: { g: QuotaGauge }) {
           {g.error}
         </span>
       ) : g.kind === "balance" ? (
-        <span className="col-span-3 font-medium">{formatBalance(g.balance)}</span>
+        <BalanceText g={g} />
       ) : (
         <>
           {ratio === null ? <span className="text-xs text-subtle">—</span> : <GaugeBar ratio={ratio} view="remaining" gauge={g} />}
           <span className="text-right font-medium">{ratio === null ? "" : t("usage.remaining", { n: Math.round(ratio * 100) })}</span>
-          <span className="truncate text-right text-xs text-subtle">{g.resetAt ? t("usage.resetsIn", { time: resetsIn(g.resetAt) }) : ""}</span>
+          <span className="truncate text-right text-xs text-subtle" title={g.resetAt ? t("usage.resetsIn", { time: resetsIn(g.resetAt) }) : undefined}>{g.resetAt ? t("usage.resetsIn", { time: resetsIn(g.resetAt) }) : ""}</span>
         </>
       )}
     </div>
@@ -238,11 +242,14 @@ function AllQuotas({ view }: { view: AllView }) {
 // ---------------------------------------------------------------- series labels / marks
 
 const ProfileSeriesLabels = createContext<ReadonlyMap<string, string> | null>(null);
+/** 成员 split: series that are raw session IDs no agent list knows (./agentNames), shown as 未知成员. */
+const UnknownAgentSeries = createContext<ReadonlySet<string> | null>(null);
 
 function useSeriesLabel(split: Split): (s: string) => string {
   const { t } = useI18n();
   const labels = useContext(ProfileSeriesLabels);
-  return (s) => (split === "total" ? t(`usage.type.${s}` as MessageKey) : split === "profile" ? labels?.get(s) ?? s : s);
+  const unknown = useContext(UnknownAgentSeries);
+  return (s) => (split === "total" ? t(`usage.type.${s}` as MessageKey) : split === "profile" ? labels?.get(s) ?? s : split === "agent" && unknown?.has(s) ? t("mention.agentUnknownMember") : s);
 }
 
 /** 「全部主机」: host label → host color (the 「主机」 split). */
@@ -539,11 +546,19 @@ interface Row {
   output?: number;
   total: number;
   cost?: number;
+  /** Tokens of the series with no price (its cost leaves them out: 「*」). */
+  unpriced?: number;
+  /** The priced part in one non-USD currency (cutex `originalCost`, owner 2026-12-11); undefined: none / not one; null: mixed. */
+  original?: SpendOriginal | null;
 }
+
+/** Splits whose rows show the original currency (owner 2026-12-11): one agent / model / account; project and host sums stay USD. */
+const ORIGINAL_SPLITS: ReadonlySet<Split> = new Set<Split>(["agent", "model", "profile"]);
 
 function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds, entities }: { report: UsageReport; split: Split; metric: Metric; focus: string | null; onFocus(s: string | null): void; providers: ProfileProviders; modelIds: ModelIds; entities?: SeriesEntities }) {
   const { t, locale } = useI18n();
   const label = useSeriesLabel(split);
+  const unknownAgents = useContext(UnknownAgentSeries);
   const rows = useMemo<Row[]>(() => {
     if (split === "total") {
       const tt = report.totals;
@@ -563,7 +578,11 @@ function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds,
       cur.input += row.input;
       cur.output += row.output;
       cur.total += row.total;
-      if (row.estimatedCost !== undefined) cur.cost = (cur.cost ?? 0) + row.estimatedCost;
+      // A row with no price at all (0 beside unpriced tokens on older cutex, omitted on r331) adds no cost: 「—」, not $0.00.
+      const cost = rowCost(row);
+      if (cost !== null) cur.cost = (cur.cost ?? 0) + cost;
+      if (row.unpricedTokens) cur.unpriced = (cur.unpriced ?? 0) + row.unpricedTokens;
+      if (ORIGINAL_SPLITS.has(split)) cur.original = addOriginal(cur.original, row);
       map.set(name, cur);
     }
     return [...map.values()].sort((a, b) => (metric === "cost" ? (b.cost ?? 0) - (a.cost ?? 0) : b.total - a.total));
@@ -606,9 +625,10 @@ function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds,
             return (
               <tr key={r.name} onMouseEnter={() => onFocus(r.name)} onMouseLeave={() => onFocus(null)} className={`border-t border-border tabular-nums transition-opacity ${focus !== null && focus !== r.name ? "opacity-50" : ""}`}>
                 <td className="py-2">
-                  <span className="flex items-center gap-2">
+                  {/* At most 12rem: a long name (「Claude Code · cutex-desktop」) widened the table past its card and clipped 「API 等价」. */}
+                  <span className="flex max-w-[12rem] items-center gap-2">
                     <SeriesMark split={split} name={r.name} color={color} providers={providers} modelIds={modelIds} entities={entities} />
-                    <span className="truncate" title={rawIdsTitle(modelIds, r.name)}>{label(r.name)}</span>
+                    <span className="min-w-0 truncate" title={rawIdsTitle(modelIds, r.name) ?? (split === "agent" && unknownAgents?.has(r.name) ? t("mention.agentIdLine", { id: r.name }) : label(r.name))}>{label(r.name)}</span>
                     {pricedAs?.get(r.name) && (
                       <Tag title={t("usage.map.pricedAsHint", { to: pricedAs.get(r.name)!.join(", ") })}>
                         {t("usage.map.pricedAs", { to: pricedAs.get(r.name)!.map((id) => modelName(id)).join(listSep(locale)) })}
@@ -650,7 +670,7 @@ function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds,
                   </td>
                 )}
                 <td className="py-2 pl-3 text-right font-medium">{formatTokens(r.total)}</td>
-                {detail && report.currency && <td className="py-2 text-right text-muted">{r.cost !== undefined ? formatMoney(r.cost, report.currency) : "—"}</td>}
+                {detail && report.currency && <td className="py-2 pl-3 text-right text-muted"><CostCell cost={r.cost} currency={report.currency} original={r.original} unpriced={(r.unpriced ?? 0) > 0} /></td>}
               </tr>
             );
           })}
@@ -771,22 +791,27 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
   const modelName = useModelName();
   const named = useMemo(() => (report && split === "model" ? withShownModels(report, (id) => modelName(id)) : null), [report, split, modelName]);
   const ledgerHost = useTargetHostId();
+  // 成员: names from the agent lists, not the ledger's keys (./agentNames; archived agents read when an ID is unknown).
+  const resolveMember = useSpendMemberResolver();
+  const agentNamed = useMemo(() => (report && split === "agent" ? withAgentNames(report, (key, name, rowHost) => resolveMember(key, name, rowHost ?? ledgerHost)) : null), [report, split, resolveMember, ledgerHost]);
+  useArchivedForMembers(agentNamed ? [...agentNamed.unknown] : [], view ? null : ledgerHost);
   const seriesEntities = useMemo<SeriesEntities>(() => {
-    if (view || !report || (split !== "agent" && split !== "project")) return null;
+    const source = agentNamed?.report ?? report;
+    if (view || !source || (split !== "agent" && split !== "project")) return null;
     const out = new Map<string, EntityRef>();
-    for (const row of report.rows) {
+    for (const row of source.rows) {
       const id = split === "agent" ? row.key.agent : row.key.project;
       if (!id) continue;
       const name = seriesName(row.key, split);
       if (!out.has(name)) out.set(name, split === "agent" ? { kind: "agent", id, name } : { kind: "project", id, hostId: ledgerHost });
     }
     return out;
-  }, [view, report, split, ledgerHost]);
+  }, [view, report, agentNamed, split, ledgerHost]);
   const shown = useMemo(() => {
-    if (!report || split !== "profile" || view) return named?.report ?? report;
+    if (!report || split !== "profile" || view) return named?.report ?? agentNamed?.report ?? report;
     const current = withoutDeletedProfiles(report, providers);
     return mergeUsageReports([{ hostId: host, label: host, report: current, profiles: providers }]).report;
-  }, [report, split, providers, named, view, host]);
+  }, [report, split, providers, named, agentNamed, view, host]);
   const profileLabels = useMemo(() => new Map((shown?.rows ?? []).flatMap((row) => { const key = row.key as import("./merge").HostRowKey; return key.profileGroup && key.profile ? [[key.profileGroup, key.profile] as const] : []; })), [shown]);
   const seriesProviders = useMemo<ProfileProviders>(() => {
     if (!providers || view) return providers;
@@ -828,6 +853,7 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
 
   return (
     <ProfileSeriesLabels.Provider value={profileLabels}>
+    <UnknownAgentSeries.Provider value={agentNamed?.unknown ?? null}>
       {/* The toolbar wraps under the title when the page is narrow (「全部主机」 adds a split). */}
       <Section title={t("usage.ledger")} actions={
           <div role="toolbar" className="flex flex-wrap justify-end gap-2">
@@ -898,6 +924,7 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
           />
         )}
       </Section>
+    </UnknownAgentSeries.Provider>
     </ProfileSeriesLabels.Provider>
   );
 }
@@ -1070,7 +1097,7 @@ function PricesDialog({ prices, host, add, usedModels, unpriced, canMap, onClose
                       <ArrowRightLeft size={13} />
                     </IconButton>
                   )}
-                  <ArmedRemove title={t("usage.removePrice")} onRemove={() => (card.changed(), setDraft(draft.filter((_, j) => j !== i)))} />
+                  <RemoveButton title={t("usage.removePrice")} onRemove={() => (card.changed(), setDraft(draft.filter((_, j) => j !== i)))} />
                 </span>
               </div>
             );
@@ -1110,7 +1137,7 @@ function PricesDialog({ prices, host, add, usedModels, unpriced, canMap, onClose
                       <input className={`${CELL_INPUT} font-mono text-xs`} list={`${ID}-map-to`} placeholder="model" aria-label={t("usage.map.to")} value={r.to} onChange={(e) => setMap(i, "to", e.target.value)} />
                     </span>
                     <span className="flex justify-end">
-                      <ArmedRemove title={t("usage.map.remove")} onRemove={() => (card.changed(), setMaps(maps.filter((_, j) => j !== i)))} />
+                      <RemoveButton title={t("usage.map.remove")} onRemove={() => (card.changed(), setMaps(maps.filter((_, j) => j !== i)))} />
                     </span>
                   </div>
                   {problems.get(i) && (tried || problems.get(i) !== "empty") && <div className="mt-1 text-xs text-warn">{t(MAP_PROBLEM_KEY[problems.get(i)!])}</div>}

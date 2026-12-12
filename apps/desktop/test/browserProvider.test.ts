@@ -48,7 +48,7 @@ class DebuggerMock extends EventEmitter {
     return {};
   });
 }
-function fixture(extra: Partial<Pick<InAppProviderOptions, "prepareNavigation" | "keyboardFocused" | "isolated" | "cursorMoveMs" | "coordinateScale" | "needsShow" | "shown">> = {}) {
+function fixture(extra: Partial<Pick<InAppProviderOptions, "prepareNavigation" | "keyboardFocused" | "isolated" | "preserveLayoutRefs" | "cursorMoveMs" | "coordinateScale" | "needsShow" | "shown" | "hostKeyboard" | "toBackground" | "drawing">> = {}) {
   let generation = 0;
   const debug = new DebuggerMock();
   const guest = { isDestroyed: vi.fn(() => false), debugger: debug, focus: vi.fn() };
@@ -67,6 +67,22 @@ async function target(f: ReturnType<typeof fixture>) {
 }
 afterEach(() => vi.useRealTimers());
 describe("main-only in-app browser provider", () => {
+  it("uses a parked native tab's existing document and retains element refs when the card resizes", async () => {
+    let parked = false;
+    const f = fixture({ preserveLayoutRefs: () => true, isolated: () => parked, keyboardFocused: async () => true });
+    await f.provider.grant(guestId);
+    const ref = await target(f);
+    parked = true;
+    await f.provider.action(guestId, { kind: "fill", ref, text: "draft in background" });
+    expect(f.debug.value).toBe("draft in background");
+    parked = false;
+    f.ensureVisible.mockResolvedValue({ width: 800, height: 470 });
+    await f.provider.action(guestId, { kind: "fill", ref, text: "draft in the resized card" });
+    expect(f.debug.value).toBe("draft in the resized card");
+    expect(f.debug.attach).toHaveBeenCalledOnce();
+    expect(f.debug.sendCommand.mock.calls.map(([method]) => method)).not.toContain("Emulation.setDeviceMetricsOverride");
+    f.provider.dispose();
+  });
   it("runs private navigation preparation only after visibility and serializes it with all actions", async () => {
     const pending = deferred<{ url: string; cancel(): void }>(), cancel = vi.fn(), prepareNavigation = vi.fn(() => pending.promise);
     const f = fixture({ prepareNavigation }); await f.provider.grant(guestId);
@@ -271,6 +287,36 @@ describe("main-only in-app browser provider", () => {
     await expect(f.provider.screenshot(guestId)).rejects.toMatchObject({ code: "transport_error" });
     f.provider.dispose();
   });
+  it("a screenshot of a window that is not being drawn (Linux: another virtual desktop) answers target_hidden at once; input still goes", async () => {
+    let drawn = false;
+    const drawing = vi.fn(async () => drawn);
+    const f = fixture({ drawing });
+    await f.provider.grant(guestId);
+    const shots = () => f.debug.sendCommand.mock.calls.filter(([method]) => method === "Page.captureScreenshot").length;
+    const started = Date.now();
+    await expect(f.provider.screenshot(guestId)).rejects.toMatchObject({ code: "target_hidden", reason: "window_not_drawn" });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(shots()).toBe(0);
+    // Reads and a click do not need frames and are not asked.
+    const asked = drawing.mock.calls.length;
+    const ref = await target(f);
+    expect((await f.provider.act(guestId, ref, "click")).status).toBe("dispatched");
+    expect(drawing.mock.calls.length).toBe(asked);
+    drawn = true;
+    expect(await f.provider.screenshot(guestId)).toMatchObject({ width: 1280, height: 720 });
+    expect(shots()).toBe(1);
+    f.provider.dispose();
+  });
+  it("the background carrier is never asked whether it is drawn (offscreen rendering)", async () => {
+    const drawing = vi.fn(async () => false);
+    const f = fixture({ drawing, isolated: () => true });
+    // A carrier answers its configured viewport (install.ts backgroundBounds).
+    f.ensureVisible.mockImplementation(async () => ({ ...DEFAULT_BROWSER_CONTROL_SETTINGS.viewport }));
+    await f.provider.grant(guestId);
+    expect(await f.provider.screenshot(guestId)).toMatchObject({ width: 1280, height: 720 });
+    expect(drawing).not.toHaveBeenCalled();
+    f.provider.dispose();
+  });
   it("find and conditional wait use the same granted provider without focusing or dispatching input", async () => {
     const f = fixture(); await f.provider.grant(guestId);
     const snapshot = await f.provider.find(guestId, { role: "textbox", name: "Message", exact: true });
@@ -430,6 +476,55 @@ describe("main-only in-app browser provider", () => {
     await f.provider.snapshot(guestId); expect(needsShow).toHaveBeenCalledTimes(2);
     await f.provider.act(guestId, await target(f), "click"); expect(shown).toHaveBeenCalledWith(guestId);
     f.provider.dispose();
+  });
+  // Route B (owner 2026-12-08): a page on screen without the app's focus takes fill / press through the guest's own input
+  // path (main's hostKeyboard: Electron sendInputEvent / insertText), never CDP keys (those reach the app's composer).
+  it("types into a visible page without app focus through the host keyboard, never CDP keys, and keeps the carrier for hidden pages", async () => {
+    const keyboardFocused = vi.fn(async () => false), toBackground = vi.fn(() => true), keys: unknown[] = [], texts: string[] = [];
+    let f!: ReturnType<typeof fixture>;
+    const hostKeyboard = vi.fn(() => ({
+      key: (spec: unknown) => { keys.push(spec); f.debug.seen = true; },
+      insertText: async (text: string) => { texts.push(text); setTimeout(() => { f.debug.seen = true; f.debug.value = text; }, 30); },
+    }));
+    f = fixture({ keyboardFocused, hostKeyboard, toBackground }); await f.provider.grant(guestId);
+    const before = f.debug.sendCommand.mock.calls.length;
+    await expect(f.provider.act(guestId, await target(f), "fill", "hello")).resolves.toMatchObject({ status: "dispatched", observed: true });
+    expect(texts).toEqual(["hello"]); // queued, read back after a short poll
+    await expect(f.provider.action(guestId, { kind: "press", ref: await target(f), key: "Enter" })).resolves.toMatchObject({ observed: true });
+    expect(keys).toEqual([{ key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }]);
+    const methods = f.debug.sendCommand.mock.calls.slice(before).map(([method]) => method);
+    expect(methods.filter(method => method.startsWith("Input."))).toEqual([]);
+    expect(methods).toContain("DOM.focus"); // the target still gets the page's own focus first
+    expect(toBackground).not.toHaveBeenCalled(); expect(f.guest.focus).not.toHaveBeenCalled();
+    expect(f.provider.controlView(guestId)?.state).toBe("granted");
+    // Pointer input is unchanged (CDP mouse).
+    await f.provider.act(guestId, await target(f), "click");
+    expect(f.debug.sendCommand.mock.calls.some(([method]) => method === "Input.dispatchMouseEvent")).toBe(true);
+    // A page not on screen: the carrier, no keys at all.
+    const ref = await target(f); keys.length = 0;
+    f.ensureVisible.mockRejectedValueOnce(Object.assign(Error(), { code: "target_hidden" }));
+    await expect(f.provider.action(guestId, { kind: "press", ref, key: "ArrowUp" })).rejects.toMatchObject({ code: "busy", reason: "moving_to_background" });
+    expect(toBackground).toHaveBeenCalledWith(guestId); expect(keys).toEqual([]);
+    // With the app's focus on the page: CDP keys as before, the host keyboard is not asked for.
+    keyboardFocused.mockResolvedValue(true); hostKeyboard.mockClear();
+    await f.provider.action(guestId, { kind: "press", ref: await target(f), key: "ArrowUp" });
+    expect(hostKeyboard).not.toHaveBeenCalled();
+    expect(f.debug.sendCommand).toHaveBeenCalledWith("Input.dispatchKeyEvent", expect.objectContaining({ key: "ArrowUp", type: "keyDown" }));
+    f.provider.dispose();
+  });
+  it("route B still waits for the owner's typing in the app to stop before the agent's keys", async () => {
+    vi.useFakeTimers();
+    const keys: unknown[] = [];
+    let f!: ReturnType<typeof fixture>;
+    const hostKeyboard = vi.fn(() => ({ key: (spec: unknown) => { keys.push(spec); f.debug.seen = true; }, insertText: async () => {} }));
+    f = fixture({ keyboardFocused: async () => false, hostKeyboard }); await f.provider.grant(guestId);
+    const ref = await target(f);
+    f.provider.ownerActivity(guestId, "app-keyboard"); // the owner types in the composer
+    const press = f.provider.action(guestId, { kind: "press", ref, key: "ArrowDown" }, { deadline: Date.now() + 5000 });
+    await vi.advanceTimersByTimeAsync(50); expect(keys).toEqual([]);
+    await vi.advanceTimersByTimeAsync(3000); await press;
+    expect(keys).toEqual([{ key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 }]);
+    f.provider.dispose(); await vi.advanceTimersByTimeAsync(0);
   });
   it("keeps the plain refusal when main did not ask the owner (no lease, background carrier)", async () => {
     const keyboardFocused = vi.fn(async () => false), needsShow = vi.fn(() => false);

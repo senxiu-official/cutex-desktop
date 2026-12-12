@@ -8,11 +8,9 @@
 //    on, so a Shelf copied from the default layout — or one of another host's conversation — held a file tree hidden
 //    here (「别处 1 个」). Follow panes now follow the conversation's own host: repaired on load (idempotent, logged),
 //    and on every copy / move.
-// 4. Pin (owner 2026-10-23): a page's scope works like pinning to the tray — 固定到所有工作区 / 取消固定 in the page
-//    menu and a quiet outline pin on the capsule (on hover when unpinned).
-// 5. Owner 2026-10-25: a pinned page keeps its kind icon (浏览器 = globe…) with the pin corner always shown (it is
-//    also 取消固定); the Shelf's top-left shows the pin while a pinned page (one pane or a group) is in view — no
-//    single agent's Shelf. A click there still collapses / expands.
+// 4. 公共区 (owner 2026-12-05, replaces the 10-23 pin): 移到公共区 / 移回私有区 in the page menu; no pin corner; the rail
+//    draws the private pages, ＋, the divider, then the 公共区.
+// 5. The Shelf top-left always shows the current agent (a 公共区 page in view too); no agent: the toggle icon.
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,7 +43,7 @@ import type { ItemId } from "../src/renderer/src/modules/types";
 import { applyOpen, emptyLayout, pageAsShown, place, placeSpec, shelvesOf, type SideLayout, type SideViewContext } from "../src/renderer/src/lib/sideLayout";
 import { fromTemplate, rebindFollow, renumber } from "../src/renderer/src/lib/convShelves";
 import { pageLabel } from "../src/renderer/src/lib/sideActions";
-import { pageMenu, togglePagePin } from "../src/renderer/src/lib/shelfMenus";
+import { pageMenu, togglePageZone } from "../src/renderer/src/lib/shelfMenus";
 import { defaultLayout } from "../src/renderer/src/lib/paneLayout";
 import { usePanes } from "../src/renderer/src/lib/paneStore";
 import { liveConversation, peekConvShelf, resetConvShelves, startSideStore, switchConversation, useSide } from "../src/renderer/src/lib/sideLayoutStore";
@@ -196,78 +194,175 @@ describe("3. follow-the-agent panes follow the conversation's own host", () => {
   });
 });
 
-describe("4. pin a page to every conversation", () => {
-  it("the page menu says 固定到所有工作区 / 取消固定 and toggles shared", () => {
+describe("4. 公共区 (owner 2026-12-05): the page menu moves a page across the divider", () => {
+  it("the page menu says 移到公共区 / 移回私有区 and toggles the zone", () => {
     stop = startSideStore(() => () => {});
     switchConversation("local|eva");
     useSide.setState({ layout: screenshotPage() });
     const id = useSide.getState().layout.pages[0]!.id;
     const labels = () => pageMenu(id).flatMap((e) => (typeof e === "object" && e && "label" in e ? [String(e.label)] : []));
-    expect(labels()).toContain("Pin to all workspaces");
-    togglePagePin(id);
+    expect(labels()).toContain("Move to shared area");
+    togglePageZone(id);
     expect(useSide.getState().layout.pages[0]!.shared).toBe(true);
-    expect(labels()).toContain("Unpin");
-    togglePagePin(id);
+    expect(labels()).toContain("Move back to private area");
+    togglePageZone(id);
     expect(useSide.getState().layout.pages[0]!.shared).toBeFalsy();
   });
 
-  it("the capsule's pin: shown when pinned, on hover otherwise; a click toggles", () => {
-    stop = startSideStore(() => () => {});
-    switchConversation("local|eva");
-    const l = screenshotPage();
+  it("no pin corner any more; the rail draws private pages, ＋, the divider, then the 公共区", () => {
+    const l1 = open(emptyLayout(), BROWSER, agent("eva"));
+    const p0 = l1.pages[0]!;
+    const c0 = p0.cards[0]!;
+    // A 公共区 page first in the stored order: the rail still draws it after the private zone.
+    const l: SideLayout = { ...l1, pages: [{ ...p0, id: "p90", cards: [{ ...c0, id: "c91", tabs: ["i92"], active: "i92" }], shared: true }, p0], instances: { ...l1.instances, i92: l1.instances[c0.tabs[0]!]! } };
     renderRail(l, eva);
-    const pin = () => container.querySelector<HTMLButtonElement>("[data-shelf-page-pin]")!;
-    expect(pin().getAttribute("aria-pressed")).toBe("false");
-    expect(pin().className).toContain("opacity-0");
-    expect(pin().className).toContain("group-hover/page:opacity-100");
-    act(() => pin().click());
-    expect(useSide.getState().layout.pages[0]!.shared).toBe(true);
-    // The rail gets its pages from the live layout (SideArea): drawn again with it.
-    const next = useSide.getState().layout;
-    const shelf = shelvesOf(next)[0]!;
-    act(() => root!.render(h(ShelfRail, { shelf, pages: next.pages.filter((p) => p.shelf === shelf.id), shown: next.pages[0]!.id, ctx: eva })));
-    expect(pin().getAttribute("aria-pressed")).toBe("true");
-    expect(pin().className).toContain("opacity-100");
-    expect(pin().hasAttribute("data-shelf-page-shared")).toBe(true);
+    expect(container.querySelector("[data-shelf-page-pin]")).toBeNull();
+    const order = [...container.querySelectorAll("[data-shelf-page], [data-shelf-add], [data-shelf-add-public], [data-shelf-zone]")].map((el) =>
+      el.hasAttribute("data-shelf-add") ? "+" : el.hasAttribute("data-shelf-add-public") ? "+pub" : el.hasAttribute("data-shelf-zone") ? "|" : el.hasAttribute("data-shelf-page-public") ? "pub" : "own");
+    // The 公共区 has its own ＋ at its end (owner 2026-12-05).
+    expect(order).toEqual(["own", "+", "|", "pub", "+pub"]);
+  });
+
+  it("the 公共区's ＋ adds an empty page at the end of the 公共区; the private ＋ is unchanged", () => {
+    const l1 = open(emptyLayout(), BROWSER, agent("eva"));
+    const l: SideLayout = { ...l1, pages: [l1.pages[0]!, { id: "p90", groups: [], shelf: l1.pages[0]!.shelf, cards: [], kept: true, shared: true }] };
+    renderRail(l, eva);
+    const add = container.querySelector<HTMLButtonElement>("[data-shelf-add-public]")!;
+    expect(add.getAttribute("aria-label")).toMatch(/shelf.zone.addPage|shared area/);
+    act(() => add.click());
+    let pages = useSide.getState().layout.pages;
+    expect(pages.map((p) => !!p.shared)).toEqual([false, true, true]);
+    expect(pages[2]!.cards).toEqual([]);
+    expect(pages[2]!.kept).toBe(true);
+    act(() => container.querySelector<HTMLButtonElement>("[data-shelf-add]")!.click());
+    pages = useSide.getState().layout.pages;
+    expect(pages.map((p) => !!p.shared)).toEqual([false, false, true, true]);
+  });
+
+  it("another host's 公共区 page: a short line in the host's colour inside the tile's left edge, no letter; the host named in tip and label", () => {
+    useApp.setState({ hosts: { active: "local", scope: { kind: "all" }, hosts: [{ id: "local", label: "HOST-A", kind: "local", color: "#3b82f6" }, { id: "remote", label: "remote", kind: "ssh", color: "#ef4444" }] } } as never);
+    const l1 = open(emptyLayout(), BROWSER, agent("eva"));
+    const p0 = l1.pages[0]!;
+    const c0 = p0.cards[0]!;
+    const inst = l1.instances[c0.tabs[0]!]!;
+    const l: SideLayout = { ...l1, pages: [p0, { ...p0, id: "p90", cards: [{ ...c0, id: "c91", tabs: ["i92"], active: "i92" }], shared: true }], instances: { ...l1.instances, i92: { ...inst, binding: { kind: "host", hostId: "remote" } } } };
+    renderRail(l, eva);
+    const page = container.querySelector<HTMLElement>('[data-shelf-page="p90"]')!;
+    expect(page.dataset.shelfPageHost).toBe("remote");
+    expect(page.getAttribute("aria-label")).toMatch(/remote|shelf.zone.hostTip/);
+    expect(page.dataset.tip).toMatch(/remote|shelf.zone.hostTip/);
+    const mark = container.querySelector<HTMLElement>('[data-shelf-page-host-mark="remote"]')!;
+    expect(mark.textContent).toBe("");
+    expect(mark.getAttribute("aria-hidden")).toBe("true");
+    expect(mark.className).toContain("left-[3px]");
+    expect(mark.className).toContain("w-[2px]");
+    expect(mark.style.background).toMatch(/239, 68, 68|#ef4444/);
+    // This host's pages carry none.
+    expect(container.querySelectorAll("[data-shelf-page-host-mark]")).toHaveLength(1);
+  });
+
+  it("no 公共区 page: no divider until a drag starts", () => {
+    const l = open(emptyLayout(), BROWSER, agent("eva"));
+    renderRail(l, eva);
+    expect(container.querySelector("[data-shelf-zone]")).toBeNull();
+    expect(container.querySelector("[data-shelf-add-public]")).toBeNull();
   });
 });
 
-describe("5. a pinned page keeps its kind icon; the Shelf top-left shows the pin", () => {
-  it("the Rail: a pinned one-pane page draws its pane's icon and the pin corner, always", () => {
+describe("5. the Shelf top-left always shows the current agent", () => {
+  function renderAvatar(owner: { hostId: string; sessionId: string } | null = null) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root!.render(h(ShelfAvatar, { shelfId: "s1", owner, collapsed: false, side: "right" })));
+    return container.querySelector<HTMLButtonElement>("[data-shelf-avatar]")!;
+  }
+
+  it("a 公共区 page keeps its kind icon and draws no pin", () => {
     let l = open(emptyLayout(), BROWSER, agent("eva"));
     l = { ...l, pages: l.pages.map((p) => ({ ...p, shared: true })) };
     const button = renderRail(l, eva);
     expect(button.querySelector("[data-icon=browser]")).not.toBeNull();
     expect(button.querySelector(".lucide-pin")).toBeNull();
-    expect(container.querySelector("[data-shelf-page-count]")).toBeNull();
-    const pin = container.querySelector<HTMLButtonElement>("[data-shelf-page-pin]")!;
-    expect(pin.className).toContain("opacity-100");
-    expect(pin.className).not.toContain("opacity-0");
+    expect(button.dataset.tip).toMatch(/Shared area: shown for every|shelf.zone.publicTip/);
   });
 
-  function renderAvatar(pinned: boolean, owner: { hostId: string; sessionId: string } | null = null) {
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-    act(() => root!.render(h(ShelfAvatar, { shelfId: "s1", owner, collapsed: false, side: "right", pinned })));
-    return container.querySelector<HTMLButtonElement>("[data-shelf-avatar]")!;
-  }
-
-  it("the Shelf top-left: a pinned page in view shows the pin (not the toggle icon); the tip says pinned", () => {
-    const b = renderAvatar(true);
-    expect(b.querySelector("[data-shelf-avatar-pinned]")).not.toBeNull();
-    expect(b.querySelector(".lucide-panel-right-close")).toBeNull();
-    expect(b.dataset.tip).toContain("Pinned page");
-  });
-
-  it("not pinned and no agent: the Shelf toggle icon; an agent: its avatar", () => {
-    let b = renderAvatar(false);
-    expect(b.querySelector("[data-shelf-avatar-pinned]")).toBeNull();
+  it("no agent: the Shelf toggle icon; an agent: its avatar (never a pin)", () => {
+    let b = renderAvatar();
     expect(b.querySelector(".lucide-panel-right-close")).not.toBeNull();
     act(() => root!.unmount());
     container.remove();
-    b = renderAvatar(false, { hostId: "local", sessionId: "eva" });
-    expect(b.querySelector("[data-shelf-avatar-pinned]")).toBeNull();
+    b = renderAvatar({ hostId: "local", sessionId: "eva" });
     expect(b.querySelector(".lucide-panel-right-close")).toBeNull();
+    expect(b.querySelector(".lucide-pin")).toBeNull();
+  });
+});
+
+describe("6. hover close (owner 2026-12-05): the page's × deletes it at once, 撤销 brings it back", () => {
+  it("shown on hover only, outside the drag handle; a click deletes the page and 撤销 restores it", async () => {
+    const { undoShelfToast, useShelfToast } = await import("../src/renderer/src/lib/shelves");
+    stop = startSideStore(() => () => {});
+    switchConversation("local|eva");
+    const l = screenshotPage();
+    const button = renderRail(l, eva);
+    const pageId = l.pages[0]!.id;
+    const close = container.querySelector<HTMLButtonElement>(`[data-shelf-page-close="${pageId}"]`)!;
+    expect(close).not.toBeNull();
+    expect(close.className).toContain("opacity-0");
+    expect(close.className).toContain("group-hover/page:opacity-100");
+    // A sibling of the page button (not inside it): its press never starts the page's drag or opens it.
+    expect(button.contains(close)).toBe(false);
+    expect(close.hasAttribute("data-side-nodrag")).toBe(true);
+    act(() => close.click());
+    expect(useSide.getState().layout.pages.some((p) => p.id === pageId)).toBe(false);
+    expect(useShelfToast.getState().toast?.undo).toBeTypeOf("function");
+    act(() => undoShelfToast());
+    expect(useSide.getState().layout.pages.some((p) => p.id === pageId)).toBe(true);
+  });
+});
+
+describe("7. 撤销 of a deleted page goes back to the conversation it came from (owner 2026-12-05)", () => {
+  async function deleteInEva() {
+    const { deletePage } = await import("../src/renderer/src/lib/shelves");
+    stop = startSideStore(() => () => {});
+    switchConversation("local|eva");
+    let l = open(useSide.getState().layout, BROWSER, agent("eva"));
+    l = open(l, FILES, follow("local"));
+    useSide.setState({ layout: l });
+    const page = useSide.getState().layout.pages.find((p) => p.cards.some((c) => c.kind === BROWSER))!;
+    deletePage(page.id);
+    expect(useSide.getState().layout.pages.some((p) => p.id === page.id)).toBe(false);
+    return page.id;
+  }
+
+  it("switched to Bob within the toast: 撤销 puts the page back into Eva's Shelf, not Bob's", async () => {
+    const { undoShelfToast, useShelfToast } = await import("../src/renderer/src/lib/shelves");
+    const pageId = await deleteInEva();
+    switchConversation("local|bob");
+    act(() => undoShelfToast());
+    expect(useSide.getState().layout.pages.some((p) => p.id === pageId)).toBe(false);
+    expect(peekConvShelf("local|eva")!.pages.some((p) => p.id === pageId)).toBe(true);
+    expect(useShelfToast.getState().toast).toBeNull();
+    switchConversation("local|eva");
+    expect(useSide.getState().layout.pages.some((p) => p.id === pageId)).toBe(true);
+  });
+
+  it("still in Eva: 撤销 restores into the live layout as before", async () => {
+    const { undoShelfToast } = await import("../src/renderer/src/lib/shelves");
+    const pageId = await deleteInEva();
+    act(() => undoShelfToast());
+    expect(useSide.getState().layout.pages.some((p) => p.id === pageId)).toBe(true);
+  });
+
+  it("Eva deleted meanwhile (her Shelf pruned): nothing comes back anywhere, and a toast says so", async () => {
+    const { undoShelfToast, useShelfToast } = await import("../src/renderer/src/lib/shelves");
+    const pageId = await deleteInEva();
+    switchConversation("local|bob");
+    // The host's complete agent list without Eva: her Shelf is forgotten.
+    useApp.setState({ sidebar: { active: [session("bob", "Bob")], retired: [], hostRows: {}, projects: null } as never } as never);
+    act(() => undoShelfToast());
+    expect(useSide.getState().layout.pages.some((p) => p.id === pageId)).toBe(false);
+    expect(peekConvShelf("local|eva")?.pages.some((p) => p.id === pageId) ?? false).toBe(false);
+    expect(useShelfToast.getState().toast?.text).toBe("The conversation it came from is gone; nothing was restored");
   });
 });

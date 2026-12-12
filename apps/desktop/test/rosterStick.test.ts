@@ -1,7 +1,7 @@
 // 花名册 sticky headers (owner 2026-11-17 / 11-18): the two stacks' plan (lib/rosterStick) and where unreachable hosts
 // go (lib/hostReach).
 import { describe, expect, it } from "vitest";
-import { edgeKeys, hiddenOverflow, moreBottom, moreKeys, planStack, STACK_SHARE, type EdgeHeader } from "../src/renderer/src/lib/rosterStick";
+import { bottomKeys, edgeKeys, hiddenOverflow, moreBottom, moreKeys, planStack, STACK_SHARE, stickReach, type EdgeHeader } from "../src/renderer/src/lib/rosterStick";
 import { hostUnreachable, rosterHostRows, unreachableDot } from "../src/renderer/src/lib/hostReach";
 
 const h = (id: string, top: number, system = false, height = 28): EdgeHeader => ({ id, top, height, system });
@@ -277,5 +277,21 @@ describe("unreachable hosts", () => {
     ];
     expect(rosterHostRows(hosts, true).map((x) => x.id)).toEqual(["b", "c"]);
     expect(rosterHostRows(hosts, false).map((x) => x.id)).toEqual(["b"]);
+  });
+});
+
+// Owner 2026-12-10 (「科研 / 开发」 jumped by a pixel): the top stack is CSS sticky, the bottom stack a slide.
+describe("CSS-sticky top stack", () => {
+  it("bottomKeys: the slide only below its bottom slot, 0 from there on; null for a group never below the view", () => {
+    // Header at 900 (28 high), bottom slot 56, list 600: in the bottom stack until scroll 900 + 28 + 56 − 600 = 384.
+    expect(bottomKeys({ top: 900, height: 28 }, { bottom: 56 }, 600, 1400)).toEqual([{ offset: 0, y: -384 }, { offset: 384 / 1400, y: 0 }, { offset: 1, y: 0 }]);
+    expect(bottomKeys({ top: 0, height: 28 }, { bottom: 84 }, 600, 1400)).toBeNull();
+    expect(bottomKeys({ top: 900, height: 28 }, { bottom: 56 }, 600, 0)).toBeNull();
+  });
+  it("stickReach: the group's box ends at its title's bottom at the last scroll position (never past the list's content)", () => {
+    // Group 0–78, title 28 high at slot 0, scroll range 1148: the title's bottom there is 1148 + 28 = 1176.
+    expect(stickReach(78, 0, 28, 1148)).toBe(1098);
+    expect(stickReach(78 + 1098, 0, 28, 1148)).toBe(0);
+    expect(stickReach(1500, 84, 28, 1148)).toBe(0);
   });
 });

@@ -82,20 +82,20 @@ describe("mainline package adapter: actual settings modules", () => {
     }
   });
 
-  it("persists toggles for real codex-config and updater modules (archive is required since module-dependencies-20261126), restores defaults, and keeps core settings locked", async () => {
+  it("persists toggles for real codex-config and usage modules (archive is required since module-dependencies-20261126; updater, backend-upgrade and runtimes since 2026-12-09), restores defaults, and keeps core settings locked", async () => {
     const saved = storage(); const host = await fixture(saved);
     const original = host.snapshot("settings.page");
-    await host.setEnabled("codex-config", false); await host.setEnabled("updater", false);
-    expect(host.snapshot("settings.page").some(row => ["codex-config", "updater"].includes(row.moduleId))).toBe(false);
-    for (const id of ["shell", "conversation", "connection", "agent-config", "notifications"]) {
+    await host.setEnabled("codex-config", false); await host.setEnabled("usage", false);
+    expect(host.snapshot("settings.page").some(row => ["codex-config", "usage"].includes(row.moduleId))).toBe(false);
+    for (const id of ["shell", "conversation", "connection", "agent-config", "notifications", "updater", "backend-upgrade", "runtimes"]) {
       await host.setEnabled(id, false);
       expect(host.isEnabled(id)).toBe(true); expect(host.statuses().get(id)?.state.kind).toBe("active");
     }
-    expect(JSON.parse(saved.data.get("cutex-desktop.modules")!).enabled).toEqual({ "codex-config": false, updater: false });
+    expect(JSON.parse(saved.data.get("cutex-desktop.modules")!).enabled).toEqual({ "codex-config": false, usage: false });
     const restarted = await fixture(saved);
     expect(restarted.statuses().get("codex-config")?.state.kind).toBe("disabled");
-    expect(restarted.statuses().get("updater")?.state.kind).toBe("disabled");
-    await restarted.setEnabled("codex-config", true); await restarted.setEnabled("updater", true);
+    expect(restarted.statuses().get("usage")?.state.kind).toBe("disabled");
+    await restarted.setEnabled("codex-config", true); await restarted.setEnabled("usage", true);
     expect(JSON.parse(saved.data.get("cutex-desktop.modules")!).enabled).toEqual({});
     expect(restarted.snapshot("settings.page").map(row => row.item.id)).toEqual(original.map(row => row.item.id));
     for (const row of restarted.snapshot("settings.page")) expect(row.item).toBe(original.find(item => item.item.id === row.item.id)!.item);

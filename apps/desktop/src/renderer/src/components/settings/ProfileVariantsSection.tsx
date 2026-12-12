@@ -13,7 +13,8 @@ import { useSettingsCard } from "../../lib/settingsDrafts";
 import { useTargetApi } from "../../lib/targetHost";
 import { Tag } from "../Tag";
 import { ACP_RUNTIME_INFO, isAcpRuntime } from "../../lib/acpRuntimes";
-import { modelEfforts, runtimeDefaultModel, runtimeEfforts } from "../../lib/runtimeChoices";import { ArmedRemove, Button, InfoTip, Section, Select, SettingsGroup, TextInput } from "./Form";
+import { modelEfforts, runtimeDefaultModel, runtimeEfforts } from "../../lib/runtimeChoices";import { RemoveButton, Button, InfoTip, Section, Select, SettingsGroup, TextInput } from "./Form";
+import { deferWithUndo } from "../../lib/undoToast";
 
 function refusalText(t: ReturnType<typeof useI18n>["t"], e: CutexRefusal): string {
   if (e.code === "variant_in_use") return t("variants.deleteBlockedInUse", { n: e.count ?? e.sessions?.length ?? 1 });
@@ -49,7 +50,22 @@ function VariantRow({ profile, variant, isDefault, compat, onChanged, onStatus }
       setBusy(false);
     }
   };
-  const deleteBlocked = variant.primary ? t("variants.deleteBlockedPrimary") : variant.inUse > 0 ? t("variants.deleteBlockedInUse", { n: variant.inUse }) : null;
+  /**
+   * owner 2026-12-05 (undo, not click-twice): 删除 hides the row (kept mounted, so 撤销 brings back an unsaved draft too);
+   * the delete is sent when the 撤销 toast goes. cutex refuses it then if agents were bound meanwhile: the row shows
+   * again with the reason.
+   */
+  const [hidden, setHidden] = useState(false);
+  const remove = () => {
+    setHidden(true);
+    deferWithUndo(t("undoToast.deleted", { name: RUNTIME_LABEL[variant.runtime] }), async () => {
+      let deleted = false;
+      await act(async () => { const r = await api.deleteProfileVariant(profile, variant.id); deleted = r.ok; return r.ok ? { ok: true as const, profile: r.profile } : r; }, t("variants.saved"));
+      // A deleted one stays hidden until the Profile read without it unmounts the row.
+      if (!deleted) setHidden(false);
+    }, () => setHidden(false));
+  };
+  const deleteBlocked = variant.primary ?t("variants.deleteBlockedPrimary") : variant.inUse > 0 ? t("variants.deleteBlockedInUse", { n: variant.inUse }) : null;
   // Antigravity: the efforts verified for the chosen model only (none known → greyed, the runtime decides).
   const effortList = variant.runtime === "antigravity" ? modelEfforts(variant.runtime, variant, model) : (runtimeEfforts(variant.runtime) ?? DSH_EFFORTS);
   const effortOptions = [{ value: "", label: t("agent-config.profile.effortDefault") }, ...effortList.map((value) => ({ value, label: t(`composer.effort.${value}` as MessageKey) }))];
@@ -65,7 +81,7 @@ function VariantRow({ profile, variant, isDefault, compat, onChanged, onStatus }
   const modelLabel = (id: string) => variant.models?.find((r) => r.id === id)?.displayName || id;
   const acp = isAcpRuntime(variant.runtime) ? ACP_RUNTIME_INFO[variant.runtime] : null;
   return (
-    <div ref={card.ref} className="border-b border-border/60 py-2.5 last:border-b-0" data-variant-row={variant.id} data-variant-default={isDefault ? "" : undefined}>
+    <div ref={card.ref} hidden={hidden} className="border-b border-border/60 py-2.5 last:border-b-0" data-variant-row={variant.id} data-variant-default={isDefault ? "" : undefined}>
       <div className="flex min-h-7 flex-wrap items-center gap-1.5">
         <span className="inline-flex items-center text-sm font-medium">{RUNTIME_LABEL[variant.runtime]}{variant.runtime === "codex" && <CodexInfoTip />}</span>
         {variant.primary && <Tag>{t("variants.primary")}</Tag>}
@@ -77,8 +93,7 @@ function VariantRow({ profile, variant, isDefault, compat, onChanged, onStatus }
           {!isDefault && <Button disabled={busy} onClick={() => void act(async () => ({ ok: true as const, profile: await api.patchProfile(profile, { defaultVariant: variant.primary ? null : variant.id }) }), t("variants.saved"))}>{t("variants.makeDefault")}</Button>}
           {/* The reason shows before anyone tries; cutex refuses again if it changed meanwhile. */}
           <span title={deleteBlocked ?? undefined}>
-            <ArmedRemove title={deleteBlocked ?? t("variants.delete")} armedLabel={t("variants.deleteAgain")} disabled={busy || !!deleteBlocked}
-              onRemove={() => void act(async () => { const r = await api.deleteProfileVariant(profile, variant.id); return r.ok ? { ok: true as const, profile: r.profile } : r; }, t("variants.saved"))} />
+            <RemoveButton title={deleteBlocked ?? t("variants.delete")} disabled={busy || !!deleteBlocked} onRemove={remove} />
           </span>
         </span>
       </div>

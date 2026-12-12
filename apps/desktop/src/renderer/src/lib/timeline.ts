@@ -1,4 +1,6 @@
 import { forwardedImages, ownerMessageRefs, type ForwardedImage } from "@cutex-desktop/cutex-client/attachmentRefs";
+import { ownerMessageFiles, type MessageFile } from "@cutex-desktop/cutex-client";
+import { KNOWN_ITEM_TYPES } from "@cutex-desktop/cutex-client/toolRows";
 import { observeLiveDurable, type LiveTimelineState } from "./liveDeltas";
 import { TimelineEntries } from "./timelineEntries";
 import { applySteerReceipt, type SteerReceipt } from "./legacyDelivery/steerReceipts";
@@ -19,6 +21,7 @@ import { agentMessageText, deliveryKindOf, type AgentEnvelope, type DeliveryKind
 import { ownerAlarmText } from "./alarmText";
 import type { InteractionRecord } from "./interactionLog";
 import { retryNoticeOf, type RetryNotice } from "./retryNotice";
+import { atTurnStart, pendingFromStatus, settledBy, statusTellsPending, type PendingSettings } from "./pendingSettings";
 
 export type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 
@@ -48,9 +51,9 @@ export interface ExternalMessage {
 }
 
 export type TimelineEntry =
-  | { kind: "user"; id: string; text: string; turnId: string; images?: MessageImage[]; /** Skills bound to it (编辑并重发 puts them back). */ skills?: MessageSkill[]; /** clientUserMessageId cutex passed through (cute-codex userMessage.clientId). */ clientId?: string }
+  | { kind: "user"; id: string; text: string; turnId: string; images?: MessageImage[]; /** Plain attachments (shared file transfer 1C): cards under the message. */ files?: MessageFile[]; /** Skills bound to it (编辑并重发 puts them back). */ skills?: MessageSkill[]; /** clientUserMessageId cutex passed through (cute-codex userMessage.clientId). */ clientId?: string }
   | { kind: "agent"; id: string; text: string; turnId: string; streaming: boolean; liveIncomplete?: boolean; fullTextPending?: { streamId: string; sequence: number; eventId: string } }
-  | { kind: "received"; id: string; turnId: string; message: ExternalMessage }
+  | { kind: "received"; id: string; turnId: string; message: ExternalMessage; /** The bus message id when the runtime's item id is another one (ACP: `<turn>:external:<n>`, item `cutexMessageId`); Native and Claude key the item by the message id itself. */ messageId?: string }
   | { kind: "sent"; id: string; turnId: string | null; to: string; deliveryMode: string; text: string; /** Bus message id (status lookup); absent on older entries. */ messageId?: string; /** note / wake as cutex reported it (agent-messages-v2). */ deliveryKind?: DeliveryKind; /** The text the agent wrote, when the call that sent it is known (lib/sentToolPairs); `text` is the whole body. */ preview?: string }
   | { kind: "tool"; id: string; turnId: string; item: RawItem }
   /** `/review`: enteredReviewMode (what is reviewed) / exitedReviewMode (the review text). */
@@ -71,8 +74,10 @@ export type TimelineEntry =
    * Native's automatic approval reviewer outside a tool row: a review without a target item (network
    * access) or a `guardianWarning` no running review accounts for.
    */
-  | { kind: "notice"; id: string; turnId: string; review?: AutoReview; text?: string; media?: true }
-  | { kind: "other"; id: string; turnId: string; item: RawItem };
+  | { kind: "notice"; id: string; turnId: string; review?: AutoReview; text?: string; media?: true; compaction?: CompactionMark }
+  /** A known item without a row of its own (media only), or — `unknown` — an item type this app does not know (a newer
+   *  host): that one keeps a row, 「未知条目（type）」 with its raw JSON (components/UnknownItemRow). */
+  | { kind: "other"; id: string; turnId: string; item: RawItem; unknown?: true };
 
 /**
  * One decision of Codex's automatic approval reviewer (`item/autoApprovalReview/started|completed`,
@@ -169,6 +174,8 @@ export interface TimelineState {
   activeTurnId: string | null;
   /** Live thread settings (model, effort, approvalPolicy, sandboxPolicy, …). */
   settings: ThreadSettingsView | null;
+  /** A model / effort switch the runtime deferred to the next turn (lib/pendingSettings); `settings` keeps the effective pair. */
+  pendingSettings?: PendingSettings | null;
   /** Context usage: last-turn input tokens vs model context window. */
   contextUsage: { used: number; window: number | null; dsh?: DshContext } | null;
   /** Account rate limits of this agent's app-server (sparse updates merged). */
@@ -335,10 +342,12 @@ export function seedContextUsage(state: TimelineState, cached: { threadId: strin
  * An alarm's owner-visible text (cutex r302): the `cutex.alarm.v1` view's `body` is the reminder as it was set; the
  * model-facing text can carry internal references to the owner message it came from (a personal assistant's
  * recurring alarm). Null when this is not an alarm or has no such body (older hosts, r301): its text stays as today.
+ * The view decides, not the event type (timeline gallery 2026-12-05): cutex attaches it only to event type `alarm`
+ * today (codex bridge, Claude runtime, recurring-task alarms), and one on another type shows the same body. An agent's
+ * message never carries cutex's alarm view, so an agent source keeps its text.
  */
-function alarmViewBody(view: { schema?: string; data?: Record<string, unknown>; body?: unknown } | null | undefined, type: unknown): string | null {
-  if (view?.schema !== "cutex.alarm.v1") return null;
-  if (typeof type === "string" && type.toLowerCase() !== "alarm") return null;
+function alarmViewBody(view: { schema?: string; data?: Record<string, unknown>; body?: unknown } | null | undefined, sourceKind: unknown): string | null {
+  if (view?.schema !== "cutex.alarm.v1" || sourceKind === "agent") return null;
   const body = view.data?.body ?? view.body;
   return typeof body === "string" ? body : null;
 }
@@ -347,7 +356,7 @@ function alarmViewBody(view: { schema?: string; data?: Record<string, unknown>; 
 export function parseExternalInput(item: RawItem): ExternalMessage | null {
   if (item.type !== "functionCallOutput" || item.name !== "external_event") return null;
   const view = item.externalInputView as { schema?: string; data?: Record<string, unknown> } | null | undefined;
-  let body: { source?: { id?: string; kind?: unknown }; text?: string; type?: unknown; images?: unknown; attachments?: unknown } = {};
+  let body: { source?: { id?: string; kind?: unknown }; text?: string; type?: unknown; eventType?: unknown; images?: unknown; attachments?: unknown } = {};
   // FunctionCallOutputBody = string | Array<{type:"input_text", text} | ...>
   const output = item.output;
   const outputText =
@@ -369,7 +378,7 @@ export function parseExternalInput(item: RawItem): ExternalMessage | null {
   // returned as nvelope. Other views keep their raw text (lib/agentMessages).
   const agentView = !view?.schema || view.schema === "cutex.agent-message.v1";
   const parsed = agentMessageText(String(body.text ?? ""), agentView ? data : {});
-  const alarmBody = alarmViewBody(view, body.type);
+  const alarmBody = alarmViewBody(view, body.source?.kind);
   // Without the alarm view's body, an alarm (or a personal-assistant request without its view) still drops the model-facing header (lib/alarmText).
   const { text, envelope } = alarmBody === null ? { ...parsed, text: parsed.envelope ? parsed.text : ownerAlarmText(parsed.text) } : { text: alarmBody, envelope: null };
   const senderId = String(data.senderId ?? body.source?.id ?? "unknown");
@@ -383,7 +392,8 @@ export function parseExternalInput(item: RawItem): ExternalMessage | null {
     schema: view?.schema ?? null,
     ...(forwarded.images.length ? { images: forwarded.images } : {}),
     data,
-    eventType: typeof body.type === "string" ? body.type : null,
+    // `type` (Codex runtimes) or `eventType` (the Claude runtime's external input, e.g. `memory_index_changed`).
+    eventType: typeof body.type === "string" ? body.type : typeof body.eventType === "string" ? body.eventType : null,
     sourceKind: typeof body.source?.kind === "string" ? body.source.kind : null,
     ...(envelope ? { envelope } : {}),
   };
@@ -397,7 +407,10 @@ function withRefs(images: MessageImage[], refs: readonly (string | null)[]): Mes
 }
 
 export function userText(item: RawItem): string {
-  const content = (item.content as { type: string; text?: string }[] | undefined) ?? [];
+  // The 附件引用 lines are never text (activity lines, 编辑并重发); a no-op on already parsed content.
+  const { content: withRefs } = ownerMessageRefs((item.content as { type: string; text?: string }[] | undefined) ?? [], item.attachmentRefs);
+  // Nor the cutex_file_attachment_v1 lines of plain attachments (they show as file cards).
+  const { content } = ownerMessageFiles(withRefs);
   return content
     // Only the text: images and skills show as thumbnails / chips, and an unknown item type is never shown as
     // 「[type]」 (this text is what 编辑并重发 sends again).
@@ -415,6 +428,10 @@ const TOOL_TYPES = new Set([
   "collabAgentToolCall",
   "imageView",
 ]);
+
+/** Every ThreadItem type of the generated protocol (packages/protocol codex/v2/ThreadItem): any other is unknown. Shared
+ *  with the phone (cutex-client toolRows). */
+export { KNOWN_ITEM_TYPES };
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map((v) => (typeof v === "string" ? v : "")) : []);
 
@@ -440,17 +457,21 @@ export function entryFromItem(item: RawItem, turnId: string, streaming = false):
     case "userMessage": {
       // owner-attachment-forward-v1: the structured attachmentRefs (history-read-v1) else the 附件引用 text part after an
       // image is its reference; that text part is never message text.
-      const { content, refs } = ownerMessageRefs((item.content as { type: string; text?: unknown }[] | undefined) ?? [], item.attachmentRefs);
+      const { content: referenced, refs } = ownerMessageRefs((item.content as { type: string; text?: unknown }[] | undefined) ?? [], item.attachmentRefs);
+      // Plain attachments: history's fileAttachments, else the model-facing lines in the text (never message text).
+      const { content, files } = ownerMessageFiles(referenced, item.fileAttachments);
       const images = withRefs(messageImages(content), refs);
       const skills = messageSkills(content);
       const clientId = typeof item.clientId === "string" && item.clientId ? item.clientId : undefined;
-      return { kind: "user", id: item.id, text: userText({ ...item, content }), turnId, ...(images.length ? { images } : {}), ...(skills.length ? { skills } : {}), ...(clientId ? { clientId } : {}) };
+      return { kind: "user", id: item.id, text: userText({ ...item, content }), turnId, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(skills.length ? { skills } : {}), ...(clientId ? { clientId } : {}) };
     }
     case "agentMessage":
       return { kind: "agent", id: item.id, text: String(item.text ?? ""), turnId, streaming };
     case "functionCallOutput": {
       const message = parseExternalInput(item);
-      if (message) return { kind: "received", id: item.id, turnId, message };
+      // ACP runtimes (Kimi / Antigravity / DSH) number their items per turn and carry the bus id as cutexMessageId.
+      const messageId = typeof item.cutexMessageId === "string" && item.cutexMessageId && item.cutexMessageId !== item.id ? item.cutexMessageId : undefined;
+      if (message) return { kind: "received", id: item.id, turnId, message, ...(messageId ? { messageId } : {}) };
       return { kind: "other", id: item.id, turnId, item };
     }
     case "plan":
@@ -460,10 +481,11 @@ export function entryFromItem(item: RawItem, turnId: string, streaming = false):
       return { kind: "review", id: item.id, turnId, phase: item.type === "enteredReviewMode" ? "entered" : "exited", text: String(item.review ?? "") };
     case "reasoning":
       return { kind: "reasoning", id: item.id, turnId, summary: strings(item.summary), content: strings(item.content), streaming, startedAt: null, completedAt: null };
+    case "contextCompaction":
+      return { kind: "notice", id: item.id, turnId, compaction: { at: null } };
     default:
-      return TOOL_TYPES.has(item.type)
-        ? { kind: "tool", id: item.id, turnId, item }
-        : { kind: "other", id: item.id, turnId, item };
+      if (TOOL_TYPES.has(item.type)) return { kind: "tool", id: item.id, turnId, item };
+      return KNOWN_ITEM_TYPES.has(item.type) ? { kind: "other", id: item.id, turnId, item } : { kind: "other", id: item.id, turnId, item, unknown: true };
   }
 }
 
@@ -474,6 +496,15 @@ interface RawTurn {
   startedAt?: number | null;
   completedAt?: number | null;
   error?: { message?: unknown; additionalDetails?: unknown; cutexCode?: unknown; codexErrorInfo?: unknown; code?: unknown; status?: unknown } | null;
+}
+
+/**
+ * The runtime compacted the conversation's context here (contextCompaction item): a light 「已压缩上下文」 divider,
+ * with the time when it was seen live (a history read has no time for it). Gallery review 2026-12-05: it was skipped.
+ */
+export interface CompactionMark {
+  /** Unix seconds when cutex received it; null from a history read. */
+  at: number | null;
 }
 
 /** cutex's code on a native turn error (`cutexCode`, r261), null when absent. */
@@ -747,6 +778,9 @@ export function applyEvent(state: TimelineState, envelope: EventEnvelope, liveDe
       }
       case "turn/started": {
         const turn = params.turn as RawTurn;
+        // A deferred model / effort switch takes effect with the next turn (lib/pendingSettings) — unless the adapter's
+        // model status says when (a CLI background wake may still run on the old pair): then the status decides.
+        if (state.pendingSettings && !statusTellsPending(state.modelObservation)) ({ settings: state.settings, pending: state.pendingSettings } = atTurnStart(state.pendingSettings, state.settings, turn.id));
         settleStaleTurns(state, turn.id);
         const view = ensureTurn(state, turn.id);
         view.status = "inProgress";
@@ -794,6 +828,11 @@ export function applyEvent(state: TimelineState, envelope: EventEnvelope, liveDe
             upsert(state, { ...previous, streaming: false, liveIncomplete: true });
             return true;
           }
+        }
+        if (next.kind === "notice" && next.compaction) {
+          // Live: the time it was first seen (started, else completed).
+          const previous = state.entries.get(item.id);
+          next.compaction = { at: (previous?.kind === "notice" ? previous.compaction?.at : null) ?? eventTime(envelope) };
         }
         if (next.kind === "tool") {
           const previous = state.entries.get(item.id);
@@ -885,10 +924,20 @@ export function applyEvent(state: TimelineState, envelope: EventEnvelope, liveDe
       }
       case "claude/model/observed": {
         state.modelObservation = params as ClaudeModelStatus;
+        state.pendingSettings = pendingFromStatus(state.modelObservation, state.pendingSettings, state.activeTurnId);
+        return true;
+      }
+      case "claude/runtime/statusChanged": {
+        // The same model status as claude/model/status (`modelObservation`): the pending pair follows it.
+        const observation = params.modelObservation;
+        if (!observation || typeof observation !== "object") return false;
+        state.modelObservation = observation as ClaudeModelStatus;
+        state.pendingSettings = pendingFromStatus(state.modelObservation, state.pendingSettings, state.activeTurnId);
         return true;
       }
       case "thread/settings/updated": {
         state.settings = (params.threadSettings as ThreadSettingsView) ?? state.settings;
+        if (!statusTellsPending(state.modelObservation)) state.pendingSettings = settledBy(state.pendingSettings, state.settings);
         return true;
       }
       case "dsh/contextUsage/updated":
@@ -925,10 +974,12 @@ export function applyEvent(state: TimelineState, envelope: EventEnvelope, liveDe
       const messageId = String(params.messageId);
       const id = `sent:${messageId}`;
       const kind = typeof params.deliveryKind === "string" ? deliveryKindOf(params.deliveryKind) : null;
+      // A send whose event lands after its turn ended (no turn running) goes at the end of the last turn: a row
+      // without a turn is never drawn (orderedEntries walks the turns; timeline gallery 2026-12-05).
       const entry: TimelineEntry = {
         kind: "sent",
         id,
-        turnId: state.activeTurnId,
+        turnId: state.activeTurnId ?? state.turns.at(-1)?.id ?? null,
         to: String(params.toCutexSessionId),
         deliveryMode: String(params.deliveryMode ?? ""),
         text: String((typeof params.body === "string" ? params.body : params.content) ?? ""),

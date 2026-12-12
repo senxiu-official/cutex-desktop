@@ -1,5 +1,10 @@
 import { ImageCacheSettings } from "./ImageCacheSettings";
+import { withCode } from "../../lib/unknownCode";
 import { CleanupSection } from "./CleanupSection";
+import { ArchivedWorkspacesSection } from "./ArchivedWorkspacesSection";
+import { DefaultDirectoriesSection } from "./DefaultDirectoriesSection";
+import { ColdArchiveSection } from "./ColdArchiveSection";
+import { WorkspaceMigrationsSection } from "./WorkspaceMigrationsSection";
 import { STOCK_TMP_STORE } from "../../../../shared/storageCleanup";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
@@ -17,7 +22,8 @@ function knownLabel(kind: "group" | "store", id: string, fallback: string, t: Re
 }
 function ItemRow({ item }: { item: StorageItem }) {
   const { t, locale } = useI18n();
-  const state = item.state && ["active", "retired", "deleted", "unknown"].includes(item.state) ? t(`storage.state.${item.state}` as MessageKey) : null;
+  // A state a newer cutex sent without words here: 「未知（code）」, not left out.
+  const state = !item.state ? null : ["active", "retired", "deleted", "unknown"].includes(item.state) ? t(`storage.state.${item.state}` as MessageKey) : withCode(t, t("storage.state.unknown"), item.state);
   return <li className="border-t border-border/60 py-2 text-xs">
     <div className="flex flex-wrap items-baseline gap-2"><span className="min-w-0 flex-1 break-all">{item.name || item.path}</span>{state && <span className="text-subtle">{state}</span>}<span className="shrink-0 tabular-nums">{formatBytes(item.bytes, locale)}</span></div>
     {item.name && <div className="mt-1 break-all font-mono text-subtle">{item.path}</div>}
@@ -54,6 +60,10 @@ export function StoragePage() {
       {!view && storage.loading && <Loading rows={3} />}
       {view && <div className="space-y-1 py-3"><p className="text-sm font-medium tabular-nums">{t("storage.total", { bytes: formatBytes(view.totals.bytes, locale), files: view.totals.files })}</p>{view.volume && <p className="text-xs text-muted">{t("storage.volume", { free: formatBytes(view.volume.freeBytes, locale), total: formatBytes(view.volume.totalBytes, locale) })}</p>}<p className="text-xs text-subtle">{measuredAgo(view.walk.finishedAt, now, tr)}</p>{view.walk.stale && <p className="text-xs text-warn-text">{t("storage.stale")}</p>}{running && <p role="status" className="text-xs text-accent">{t("storage.running")}{view.walk.progress?.entries != null && ` · ${t("storage.progress", { n: view.walk.progress.entries })}`}</p>}{view.walk.error && <ErrorNote>{view.walk.error}</ErrorNote>}</div>}
     </Section>
+    {/* Where new work and cold archives go (cutex r329): per host, owner-local. */}
+    <DefaultDirectoriesSection key={`dirs:${storage.hostId}`} hostId={storage.hostId} connected={!!storage.connected} />
+    <WorkspaceMigrationsSection key={`migrate:${storage.hostId}`} hostId={storage.hostId} connected={!!storage.connected} />
+    <ColdArchiveSection key={`archive:${storage.hostId}`} hostId={storage.hostId} connected={!!storage.connected} status={view?.archive} />
     <CleanupSection key={storage.hostId} stockTmp={!!view?.stores.some((store) => store.id === STOCK_TMP_STORE)} />
     {/* Each group is a titled card: its name folds it (the card hides), its size and share sit in the header. */}
     {view?.groups.map((group) => { const closed = collapsed.has(group.id); const Chevron = closed ? ChevronRight : ChevronDown; const share = view.totals.bytes > 0 ? Math.min(100, 100 * group.bytes / view.totals.bytes) : 0; return <Section key={`${storage.hostId}:${group.id}`} collapsed={closed}
@@ -61,5 +71,7 @@ export function StoragePage() {
       actions={<span className="inline-flex items-center gap-2 text-xs tabular-nums text-muted"><span aria-hidden className="h-1 w-24 overflow-hidden rounded-full bg-surface-2"><span className="block h-full rounded-full bg-accent/60" style={{ width: `${share}%` }} /></span>{formatBytes(group.bytes, locale)}</span>}>
       {view.stores.filter((store) => store.group === group.id).map((store) => <StoreRow key={store.id} store={store} storage={storage} now={now} />)}
     </Section>; })}
+    {/* Archived projects' folders: apart from the totals above (cutex archived-workspace-stats). */}
+    <ArchivedWorkspacesSection key={`archived:${storage.hostId}`} hostId={storage.hostId} />
   </>;
 }

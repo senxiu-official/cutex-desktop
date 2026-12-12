@@ -49,6 +49,25 @@ export function turnActivity(timeline: TimelineView, backgroundItemIds: readonly
   return "working";
 }
 
+/**
+ * The running tool call the live line is about (turnActivity's tool case: the newest entries of the active turn,
+ * skipping rows that say nothing, up to the first running call not in the background); null when the line is about
+ * something else. A personal assistant's chat names it in words (lib/paChat stepPhrase, owner 2026-12-05).
+ */
+export function liveToolItem(timeline: TimelineView, backgroundItemIds: readonly string[] = []): RawItem | null {
+  if (!timeline.activeTurnId || timeline.pending.size > 0) return null;
+  for (const entry of trailing(timeline)) {
+    if (entry.kind === "other" || entry.kind === "checklist" || entry.kind === "interaction" || entry.kind === "notice") continue;
+    if (entry.kind === "tool") {
+      if (isRunning(entry.item) && !backgroundItemIds.includes(entry.id)) return entry.item;
+      continue;
+    }
+    if (entry.kind === "reasoning" && !entry.streaming) continue;
+    return null;
+  }
+  return null;
+}
+
 /** The active turn's reasoning item still streaming, if any (newest first). */
 export function liveReasoning(timeline: TimelineView): ReasoningEntry | null {
   if (!timeline.activeTurnId) return null;

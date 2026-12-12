@@ -84,7 +84,7 @@ function service(opts: Partial<LocalPacksOptions> & { transport?: Transport } = 
     root, source, transport: transport ?? net(), appModuleApi: "1.28",
     local: {
       defaultAllowed: true,
-      reservedIds: ["claude-science"],
+      reservedIds: ["nci"],
       prompts: {
         pickFile: async () => picked,
         confirmInstall: async (pack) => { prompted.push(pack); return confirmAnswer; },
@@ -242,7 +242,7 @@ describe("install", () => {
   });
 
   it("the module's name comes from its pack.json, never the file's name", async () => {
-    fileWith(targz(packFiles("hello", "1.0.0")), "claude-science-9.9.9.tar.gz");
+    fileWith(targz(packFiles("hello", "1.0.0")), "nci-9.9.9.tar.gz");
     expect((await service().installLocal()).installed[0]?.id).toBe("hello");
   });
 
@@ -288,7 +288,7 @@ describe("refused files: same rules as a signed pack, and never a confirm", () =
 
 describe("ids", () => {
   it("a built-in module's id is refused, with the reason", async () => {
-    fileWith(targz(packFiles("claude-science", "9.9.9")));
+    fileWith(targz(packFiles("nci", "9.9.9")));
     const view = await service().installLocal();
     expect(prompted).toEqual([]);
     expect(view.local.error).toMatch(/id of a built-in module/);

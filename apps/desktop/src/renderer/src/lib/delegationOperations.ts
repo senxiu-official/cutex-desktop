@@ -101,6 +101,21 @@ export function forgetOperation(scope: string, actionId: string, store: PendingA
   return store.delete(scope, actionId);
 }
 
+/**
+ * How a failed upgrade action ended for its button (bugs §22): `refused` nothing was applied (refused or stopped before
+ * the write, or a definite no-op), `unknown` it was submitted and its outcome is not known (or an earlier one's is not).
+ */
+export type UpgradeSubmitOutcome = "refused" | "unknown";
+export function withUpgradeOutcome(error: unknown, outcome: UpgradeSubmitOutcome): Error {
+  const marked = error instanceof Error ? error : new Error(String(error));
+  (marked as Error & { upgradeOutcome?: UpgradeSubmitOutcome }).upgradeOutcome = outcome;
+  return marked;
+}
+/** Unmarked errors count as unknown: never say "not applied" without evidence. */
+export function upgradeOutcomeOf(error: unknown): UpgradeSubmitOutcome {
+  return (error as { upgradeOutcome?: unknown } | null)?.upgradeOutcome === "refused" ? "refused" : "unknown";
+}
+
 /** These exact backend errors precede durable mutation; other failures remain uncertain. */
 export function isUpgradePreconditionFailure(error: unknown): boolean {
   const code = error && typeof error === "object" && "code" in error ? error.code : error instanceof Error ? error.message : null;

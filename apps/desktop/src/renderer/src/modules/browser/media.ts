@@ -32,6 +32,10 @@ export function createHoldReasons(keepMounted: (hold: boolean) => boolean, markU
       markUncapped(on.media || on.cache || on.watch || on.bgplay);
       return (held = keepMounted(on.lease || on.media || on.cache || on.watch || on.bgplay));
     },
+    /** The first reason other than the view cache that holds the tab (it is protected: 后台页面保留 never lets it go). */
+    protectedBy(): Exclude<HoldReason, "cache"> | null {
+      return on.lease ? "lease" : on.media ? "media" : on.watch ? "watch" : on.bgplay ? "bgplay" : null;
+    },
   };
 }
 

@@ -222,8 +222,6 @@ export interface IndexView {
   offer: IndexOffer;
   /** The new-agent default was withdrawn (cutex's `selectedYanked`): its reason when still listed, and the version to go back to (null: none yet). */
   yanked: { version: string; reason: string | null; safe: string | null } | null;
-  /** Versions existing agents stay on (other than the new-agent default), most agents first. */
-  pins: { version: string; agents: number }[];
   source: string;
   channel: string | null;
   sequence: number | null;
@@ -244,6 +242,10 @@ function upgradeNeeded(reason: string | null): boolean {
 export function componentIndexView(c: ComponentStatus | undefined): IndexView | undefined {
   const index = c?.index;
   if (!c || !index) return undefined;
+  // The signed index does not carry this component (index seq 3 lists DSH and Kimi only; Claude comes with the cutex
+  // release or a private kit): nothing to say about index offers, unless the channel is stale or the selection withdrawn.
+  // A channel not checked yet (no sequence) still shows, with its 检查更新.
+  if (index.sequence !== null && !index.recommended && index.releases.length === 0 && !index.selectedYanked && !index.stale) return undefined;
   const rec = release(index.releases, index.recommended);
   const recUsable = !!index.recommended && !rec?.yanked;
   let offer: IndexOffer;
@@ -261,8 +263,7 @@ export function componentIndexView(c: ComponentStatus | undefined): IndexView | 
   const yanked = selYanked ? { version: c.selected!, reason: sel?.yankReason ?? null, safe } : null;
   // While a yank is shown, its own line carries the safe version: no separate update offer for it.
   if (yanked && offer.kind === "adapterUpdate" && offer.version === yanked.safe) offer = { kind: "none" };
-  const pins = c.versions.filter((v) => v.pinnedBy > 0 && v.version !== c.selected).map((v) => ({ version: v.version, agents: v.pinnedBy })).sort((a, b) => b.agents - a.agents);
-  return { offer, yanked, pins, source: index.source, channel: index.channel, sequence: index.sequence, publishedAt: index.publishedAt, fetchedAt: index.fetchedAt, stale: index.stale, staleReason: index.staleReason };
+  return { offer, yanked, source: index.source, channel: index.channel, sequence: index.sequence, publishedAt: index.publishedAt, fetchedAt: index.fetchedAt, stale: index.stale, staleReason: index.staleReason };
 }
 
 /** `capability:<name>` → the capability; otherwise null (show cutex's text). */

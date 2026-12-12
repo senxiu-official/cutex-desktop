@@ -6,38 +6,12 @@ See the [installation guide](AGENT-INSTALL.md) to set up a host.
 
 | Module | Use it when |
 |---|---|
-| [Claude Science](#claude-science) | You want to open one or more Claude Science accounts hosted as Cutex services. |
 | [NCI remote jobs](#nci-remote-jobs) | You submit PBS jobs on the NCI Gadi supercomputer and want Cutex to track them. |
 | [WhatsApp](#whatsapp) | You want service notifications from your own WhatsApp Web tab. |
 | [Baidu Netdisk](#baidu-netdisk) | You want to browse and download files from a Baidu Netdisk account on a supported Cutex host. |
 
 Modules marked **Optional** start off on new desktop installations. If the module row offers
 **Download**, select it before turning on the module.
-
-## Claude Science
-
-Runs one or more Claude Science accounts side by side on the host. Each account is a cutex managed
-service with its own directory and its own login, opened inside the desktop's browser.
-
-Turn on, in this order:
-
-1. **Browser**: Claude Science opens in the in-app browser. Without it the module says "Opening
-   needs the Browser module".
-2. **Claude Science**.
-
-The host needs:
-
-- **Linux.** cutex runs the account's service command with `sh`, so a Windows host does not work.
-- A cutex with the `services` and `services-login-link` capabilities. Without them the Claude
-  Science entry stays hidden in the sidebar; update cutex.
-- The `claude-science` program installed on the host, by default at `~/.local/bin/claude-science`
-  (each account can name another path). Install it the way Claude Science's own instructions
-  describe; cutex only starts it (`claude-science serve`).
-
-Then open **Claude Science** in the sidebar → **Add account**: a name, an ID, an account directory
-on the host (at most 41 characters; created if missing) and optionally "Share ~/.ssh". Each account
-signs in once, in its own directory, following the page's "First sign-in" steps. Do **not** sign in
-with the login of a cutex Claude Profile: the two would keep invalidating each other's tokens.
 
 ## NCI remote jobs
 

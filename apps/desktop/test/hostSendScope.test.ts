@@ -307,6 +307,23 @@ describe("host-scoped send continuations", () => {
     expect(store.getState().queueHandoff).toBe(previous.queueHandoff);
     expect(drafts.composerDrafts.read(drafts.composerDraftKey("local", "same")).text).toBe("tail");
   });
+  it("a send with no answer after it left is unconfirmed; a refusal or a connection never made is failed (bugs §3)", async () => {
+    const outcome = async (error: Error) => {
+      mock.api.submit.mockRejectedValueOnce(error);
+      await store.getState().submit(error.message, "auto").catch(() => {});
+      return store.getState().outbox[viewKey("local", "same")]!.find(e => e.text === error.message)!;
+    };
+    expect(await outcome(Error("fetch failed: read ECONNRESET"))).toMatchObject({ state: "failed", outcomeUnknown: true });
+    expect((await outcome(Error("input_not_allowed: refused"))).outcomeUnknown).toBeUndefined();
+    expect((await outcome(Error("connect ECONNREFUSED 127.0.0.1:24270"))).outcomeUnknown).toBeUndefined();
+    expect(await outcome(Error("request_outcome_unknown: resync"))).toMatchObject({ outcomeUnknown: true });
+    // 重新发送 starts over: no stale mark.
+    const unknown = store.getState().outbox[viewKey("local", "same")]!.find(e => e.outcomeUnknown)!;
+    mock.api.submit.mockReturnValueOnce(deferred<null>().promise);
+    store.getState().retrySend("same", unknown.id);
+    await Promise.resolve();
+    expect(store.getState().outbox[viewKey("local", "same")]!.find(e => e.id === unknown.id)!.outcomeUnknown).toBeUndefined();
+  });
   it("does not turn a queued retry with unknown acceptance into a new-ID draft", async () => {
     mock.api.submit.mockRejectedValueOnce(Error("acceptance unknown"));
     await store.getState().submit("uncertain retry", "auto").catch(() => {});

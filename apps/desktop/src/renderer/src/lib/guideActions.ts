@@ -18,7 +18,7 @@ export type GuideAction =
 /** The named actions of the 新版本 dialog and 帮助 (tips and 新功能 cards use `settingsAction`). */
 export const GUIDE_ACTIONS = {
   "profile.add": { kind: "settings", tab: "profiles", create: true },
-  "whatsNew.more": { kind: "settings", tab: "about" },
+  "whatsNew.more": { kind: "settings", tab: "whats-new" },
   "help.features": { kind: "settings", tab: "whats-new" },
 } as const satisfies Record<string, GuideAction>;
 

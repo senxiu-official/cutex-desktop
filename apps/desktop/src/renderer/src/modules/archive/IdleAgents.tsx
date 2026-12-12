@@ -1,7 +1,7 @@
 // 设置 → 归档 → 整理不常用的智能体 (owner 2026-11-26): the settings host's active agents filtered by days unused (3 / 7 /
 // 14 / 30 or a typed number), project, Profile and online; 全选当前筛选的 ticks those that can go (./idleFilter
-// defaultPicks: not pinned, not paused by the owner — those can be ticked by hand), then 归档所选 — restorable, so an
-// in-place second click (owner rule: confirm by risk) that says where to restore them.
+// defaultPicks: not pinned, not paused by the owner — those can be ticked by hand), then 归档所选 — restorable, so it acts
+// at once and offers 撤销 (lib/undoToast: restores what was archived, the way 已归档 restores them; owner 2026-12-05).
 // Never archived from here, with the reason on the row: working now, unfinished delegations, a project's Director or
 // 副主管, cutex's allowedActions without archive, owning services. The archive itself is cutex's own
 // `cutex/session/retire` per agent (the 归档 menu and the member page use the same method; the store fences it by the
@@ -12,11 +12,12 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { Avatar } from "../../components/Avatar";
 import { RowCheck } from "../../components/RowCheck";
 import { Button, EmptyState, ListRow, Section, Select, SettingsGroup, TextInput, TextLink } from "../../components/settings/Form";
-import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { useAgentPauses, agentPauseNow } from "../../lib/agentPause";
 import { useHostRecords } from "../../lib/delegationStore";
 import { isUnfinished, requesterSession } from "../../lib/delegations";
 import { hostApi } from "../../lib/hostLists";
+import { restoreArchived } from "../../lib/menus";
+import { offerUndo } from "../../lib/undoToast";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
 import { useSidebarModel } from "../../lib/sidebarView";
@@ -67,7 +68,6 @@ export function IdleAgents() {
   const [anchor, setAnchor] = useState<string | null>(null);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [sizes, setSizes] = useState<Map<string, { bytes: number }> | null>(null);
-  const [armed, setArmed] = useArmed(`${hostId}:${selected.size}`);
   const now = Date.now();
 
   // Sizes once per host while the page shows it (cutex host-storage: the agents' local copies).
@@ -143,7 +143,6 @@ export function IdleAgents() {
   const allDefaultPicked = defaults.length > 0 && defaults.every((id) => selected.has(id)) && picked.length === defaults.length;
 
   const archiveSelected = async () => {
-    setArmed(false);
     const list = picked;
     setBatch({ total: list.length, done: 0, ok: 0, failures: [], running: true });
     const results = await runBounded(list, BATCH_CONCURRENCY, async (x) => {
@@ -159,6 +158,16 @@ export function IdleAgents() {
     // What failed stays selected for another try; the rest are gone from the list (now in 已归档).
     setSelected(new Set(failures.map((f) => f.id)));
     void useApp.getState().refreshHostSidebar(hostId).catch(() => {});
+    // 撤销: restores each one archived here (only those), the same call as 已归档's 恢复; a refusal shows in the toast.
+    const archived = list.filter((_, i) => results[i]!.status === "fulfilled");
+    if (archived.length) {
+      offerUndo(t("undoToast.archivedN", { n: archived.length }), async () => {
+        const restored = await runBounded(archived, BATCH_CONCURRENCY, (x) => restoreArchived(x.session, true, hostId));
+        void useApp.getState().refreshHostSidebar(hostId).catch(() => {});
+        const failed = restored.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        if (failed) throw failed.reason;
+      });
+    }
   };
 
   const daysValue = custom ? "custom" : String(filter.days);
@@ -201,13 +210,8 @@ export function IdleAgents() {
           {excluded > 0 && ` · ${t("archive.idle.excludedCount", { n: excluded })}`}
         </span>
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
-          {armed && picked.length > 0 ? (
-            <SettingsGroup agents="now" source="host"><button type="button" className={ARMED_FORM_BUTTON} data-idle-archive-armed="" disabled={running} onClick={() => void archiveSelected()}>{t("archive.idle.archiveArmed", { n: picked.length })}</button></SettingsGroup>
-          ) : (
-            <Button disabled={running || !picked.length} onClick={() => setArmed(true)}>{t("archive.idle.archive")}</Button>
-          )}
+          <SettingsGroup agents="now" source="host"><Button disabled={running || !picked.length} onClick={() => void archiveSelected()}>{t("archive.idle.archive")}</Button></SettingsGroup>
         </span>
-        {armed && picked.length > 0 && <p className="w-full text-xs text-subtle">{t("archive.idle.archiveNote")}</p>}
       </div>
 
       {batch && <IdleBatchStatus batch={batch} onDismiss={() => setBatch(null)} />}

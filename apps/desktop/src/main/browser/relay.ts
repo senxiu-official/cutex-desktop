@@ -2,7 +2,7 @@ import { SseParser, type CutexClient } from "@cutex-desktop/cutex-client";
 import type { BrowserOperationResult } from "@cutex-desktop/browser-protocol";
 import { BrowserRelayLedger, terminalRelayState, type RelayLedgerEntry } from "./ledger";
 import type { BrowserAuditEvent, BrowserAuditStage } from "./audit";
-import { boundedRelayJson, BrowserRelayError, parseRelayGrant, parseRelayLease, parseRelayMessage, parseRelayRegistration, relayError, relayErrorDetail, relayId, RELAY_GENERATION_HEADER, RELAY_KEY_HEADER, RELAY_MAX_BYTES, RELAY_MAX_LEASES, validateRelayResult, type RelayBinding, type RelayCommand, type RelayErrorCode, type RelayGrant, type RelayLease, type RelayMessage, type RelayRegistration, type RelayResult } from "./relayTypes";
+import { ACTION_BATCH_CAPABILITY, ACTION_BATCH_READBACK_CAPABILITY, boundedRelayJson, BrowserRelayError, parseRelayGrant, parseRelayLease, parseRelayMessage, parseRelayRegistration, relayError, relayErrorDetail, relayId, RELAY_GENERATION_HEADER, RELAY_KEY_HEADER, RELAY_MAX_BYTES, RELAY_MAX_LEASES, validateRelayResult, type RelayBinding, type RelayCommand, type RelayErrorCode, type RelayGrant, type RelayLease, type RelayMessage, type RelayRegistration, type RelayResult } from "./relayTypes";
 
 export interface RelayExecutionContext {
   readonly signal: AbortSignal;
@@ -211,6 +211,12 @@ export class BrowserRelay {
       if (accepted.duplicate || terminalRelayState(entry.state)) { const existing = this.#jobs.get(command.requestId); if (existing && terminalRelayState(entry.state)) { existing.abort.abort(); if (existing.timer) clearTimeout(existing.timer); this.#jobs.delete(command.requestId); } this.report(c, this.send(c, command, entry, undefined, accepted.duplicate)); return; }
       if (this.#inflight >= 16) { this.audit({ event: "rejected", requestId: command.requestId, code: "busy", cause: "relay_inflight_limit", inflight: this.#inflight, ledgerSize: c.ledger.size }); if (c.ledger.complete(entry, "busy")) entry.detail = { reason: "relay_inflight_limit" }; this.report(c, this.send(c, command, entry)); return; }
       const known = command.leaseId ? c.leases.get(command.leaseId) : undefined;
+      if (command.operation.kind === "tab.actBatch" && (!this.negotiated(ACTION_BATCH_CAPABILITY)
+        || command.operation.snapshot && !this.negotiated(ACTION_BATCH_READBACK_CAPABILITY))) {
+        c.ledger.complete(entry, "unsupported_operation");
+        this.report(c, this.send(c, command, entry));
+        return;
+      }
       if (command.operation.kind !== "tabs.open" && (!known || known.state !== "active" || known.cutexSessionId !== command.cutexSessionId || !sameTarget(known.target, command.target) || !this.leases().some(lease => lease.leaseId === command.leaseId && lease.state === "active" && lease.cutexSessionId === command.cutexSessionId && sameTarget(lease.target, command.target)))) { c.ledger.complete(entry, "lease_revoked"); this.report(c, this.send(c, command, entry)); return; }
     } catch (error) { const code = relayError(error); this.audit({ event: "rejected", requestId: command.requestId, code, ...(error instanceof BrowserRelayError && error.diagnosticCause ? { cause: error.diagnosticCause } : {}), inflight: this.#inflight, ledgerSize: c.ledger.size }); if (code === "request_conflict") { this.failed(code); return; } if (entry) { if (c.ledger.complete(entry, code)) entry.detail = relayErrorDetail(error); this.report(c, this.send(c, command, entry)); } else this.report(c, this.rejected(c, command, code)); return; }
     const acceptedEntry = entry;

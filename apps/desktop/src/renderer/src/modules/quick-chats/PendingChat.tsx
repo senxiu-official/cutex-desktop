@@ -6,6 +6,7 @@
 // session (~1 s); messages typed meanwhile go out as soon as it exists. Multi-host (P1 step 2c): a
 // host picker (RFC ★ Q10 default, lib/useCreateHost) chooses where the chat is created; the profiles,
 // models, skills and quota under the input are that host's (TargetHostContext).
+import { modalitiesAllowImages } from "../../lib/modelModalities";
 import { isImeComposing } from "../../lib/ime";
 import { profileRuntimeAvailable } from "../../lib/profileKind";
 import { acpRuntimeAvailable, isAcpRuntime } from "../../lib/acpRuntimes";
@@ -123,7 +124,6 @@ function PendingChatBody({ target }: { target: CreateHost }) {
   const retry = useApp((s) => s.retryPendingChat);
   const { sendKeys, multilineEnterNewline } = useUiPrefs();
   const [text, setText] = useState("");
-  const [portraitSelected, setPortraitSelected] = useState(!!pending?.profile);
   const [images, setImages] = useState<DraftImage[]>([]);
   const [pickedSkills, setPickedSkills] = useState<{ name: string; path: string }[]>([]);
   const [allSkills, setAllSkills] = useState<SkillMetadata[] | null>(null);
@@ -242,8 +242,9 @@ function PendingChatBody({ target }: { target: CreateHost }) {
     setGoalEdit(null);
     if (goal) update({ goal: null });
   }, [offersGoal, goalLocked, goal, update]);
-  // Unknown model: let the native decide — except DSH, which takes images only on a model cutex lists with them.
-  const canImages = dsh ? !!row?.inputModalities.includes("image") : (row ? row.inputModalities.includes("image") : true);
+  // Unknown model or modalities: let the native decide — except DSH, which takes images only on a model cutex lists
+  // with them (lib/modelModalities, same rule as the new-agent page).
+  const canImages = modalitiesAllowImages(row?.inputModalities, !dsh);
   const imagePickBlocked = useImagePickBlocked();
 
   const focusEnd = () =>
@@ -439,7 +440,6 @@ function PendingChatBody({ target }: { target: CreateHost }) {
       current={item?.id ?? null}
       locked={locked}
       onPick={(p) => {
-        setPortraitSelected(true);
         // Model / effort belong to the profile: reset them, keep the permission choice.
         update({ profile: p.id, launch: keptMode(launch) });
         close();
@@ -449,7 +449,7 @@ function PendingChatBody({ target }: { target: CreateHost }) {
   const effortHover = effortTip(t, effortView);
 
   return (
-    <LaunchPage intro={drafts.length === 0 ? <LaunchIntro showArtGreeting columns={{ hostId, profileId: item?.id, profiles: available, selected: portraitSelected, auto: false, unavailable: () => null, disabled: locked, onSelect: (id) => { if (locked) return; setPortraitSelected(true); update({ profile: id, launch: keptMode(launch) }); } }} provider={item ? profileProvider(item) : undefined} icon={<MessageSquarePlus size={24} />} title={t("quick-chats.title")} hint={t("chat.draftHint")} /> : null}>
+    <LaunchPage intro={drafts.length === 0 ? <LaunchIntro showGreeting columns={{ hostId, profileId: item?.id, profiles: available, auto: false, unavailable: () => null, disabled: locked, onSelect: (id) => { if (locked) return; update({ profile: id, launch: keptMode(launch) }); } }} provider={item ? profileProvider(item) : undefined} icon={<MessageSquarePlus size={24} />} title={t("quick-chats.title")} hint={t("chat.draftHint")} /> : null}>
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-6 pt-4 pb-8">
           {drafts.map((d, i) => (

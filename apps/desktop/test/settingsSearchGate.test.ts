@@ -110,7 +110,7 @@ describe("settings search follows the connection's role on the settings host", (
 
   it("pending: neither own devices nor the owner's lists", () => {
     const all = docs("zh-CN", { host: host(MODERN), access: PENDING });
-    expect(anchors(all).filter((a) => a.startsWith("access#"))).toEqual(["access#hostConnection", "access#users-me", "access#hostInfo", "access#hostRights", "access#diagnostics"]); // 主机 → 本地桌面应用连接 is this desktop's, for every role
+    expect(anchors(all).filter((a) => a.startsWith("access#"))).toEqual(["access#hostConnection", "access#users-me", "access#projectRoot", "access#hostInfo", "access#hostRights", "access#diagnostics"]); // 主机 → 本地桌面应用连接 is this desktop's, for every role; 新项目 is shown read-only to every role
     expect(all.find((d) => d.page === "profiles" && d.anchor === null)!.disabled).toBeTruthy();
   });
 });

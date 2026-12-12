@@ -1,4 +1,4 @@
-// Every module dictionary, spread into i18n/zh-CN.ts (en: modules/i18nCatalogEn.ts, other locales: i18nCatalogLocales.ts). Keys carry the `<id>.` prefix
+// Every module dictionary, spread into i18n/zh-CN.ts (en: modules/i18nCatalogEn.ts). Keys carry the `<id>.` prefix
 // (the host's own strings: `modules.`); test/modules.test.ts checks prefixes, duplicates and that
 // every module directory was collected.
 //
@@ -21,15 +21,9 @@ type HostMessages = typeof host.zhCN;
 /** All module zh-CN dictionaries (merged into by every `modules/<id>/i18n.ts`). */
 export interface ModuleMessages extends HostMessages {}
 
-/**
- * zh-Hant-CN entries shipped by modules themselves (`locales["zh-Hant-CN"]`): a module that ships them
- * merges its key set here (`interface ModuleZhHantMessages extends Record<keyof typeof zhCN, string> {}`),
- * so i18n/zh-Hant-CN.ts stays complete at compile time.
- */
-export interface ModuleZhHantMessages {}
-
-// zh-CN only: the modules' en strings (./<id>/i18n.en.ts → i18nCatalogEn) and other locales (./<id>/i18n.locales.ts →
-// i18nCatalogLocales) load with their lazy catalogs (i18n/index.tsx; 0.2.0 beta perf audit, 2026-10-24).
+// zh-CN only: the modules' en strings (./<id>/i18n.en.ts → i18nCatalogEn) load with their lazy catalog (i18n/index.tsx;
+// 0.2.0 beta perf audit, 2026-10-24). Traditional Chinese (zh-Hant-CN / TW / HK / MO) is generated from the merged zh-CN by
+// scripts/generate-hant-regions.mjs; a pack's own ./<id>/i18n.locales.ts is generated there too.
 // A pack-only module (pack.json `packOnly`) brings its own strings when it loads; test/modules.test.ts keeps these lists right.
 const found = import.meta.glob<{ zhCN: Record<string, string> }>(["./*/i18n.ts", "!./desk-pet/**"], { eager: true });
 

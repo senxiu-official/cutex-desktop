@@ -33,7 +33,8 @@ import {
 import { formatWhen, useClock } from "../../lib/time";
 import { OwnerCodeWarning, PairingCard, PairScope } from "./PairingParts";
 import { useApp } from "../../store";
-import { AddButton, ArmedRemove, Button, EmptyState, ErrorNote, ListRow, Loading, Notice, RefreshButton, ResetButton, Section, TextInput, SettingsGroup } from "./Form";
+import { AddButton, ArmedRemove, Button, EmptyState, ErrorNote, ListRow, Loading, NeedsHostCapability, Notice, RefreshButton, RemoveButton, ResetButton, Section, TextInput, SettingsGroup } from "./Form";
+import { offerUndo } from "../../lib/undoToast";
 import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
 import { USERS_FEATURE, accessRefusalOf, DEVICE_SCOPE_FEATURE, OWNER_DEVICE_NOTICE_FEATURE, type DeviceScope } from "../../../../shared/users";
 import { accessRefusalText, useOwnerLocalLock } from "./OwnerDevices";
@@ -230,7 +231,7 @@ export function RemoteAccessSection() {
       }
     >
       {!settings && !error && <Loading rows={2} />}
-      {settings && !view && <Notice tone="info">{t("remote.needsUpgrade", { feature: LISTEN_FEATURE })}</Notice>}
+      {settings && !view && <Notice tone="info"><NeedsHostCapability text={t("modules.needsUpgrade")} capability={LISTEN_FEATURE} /></Notice>}
       {restart && <Notice>{t("remote.restartRequired")}</Notice>}
       {view && needsPairingBanner(view) && <Notice>{t("remote.noTokens")}</Notice>}
       {view?.error && (
@@ -336,7 +337,11 @@ export function CorsSection() {
           key={origin}
           title={<span className="font-mono text-xs">{origin}</span>}
           detail={view.corsIsDefault ? t("remote.cors.default") : undefined}
-          actions={<ArmedRemove title={t("remote.remove")} disabled={busy} onRemove={() => void patch({ managementCorsOrigins: view.cors.filter((o) => o !== origin) })} />}
+          actions={<RemoveButton title={t("remote.remove")} disabled={busy} onRemove={() => {
+            // Acts at once; 撤销 writes back the list as it was (null: it was the default; lib/undoToast).
+            const before = view.corsIsDefault ? null : view.cors;
+            void patch({ managementCorsOrigins: view.cors.filter((o) => o !== origin) }).then((ok) => { if (ok) offerUndo(t("undoToast.removed", { name: origin }), () => patch({ managementCorsOrigins: before })); });
+          }} />}
         /></SettingsGroup>
       ))}
       {view && (

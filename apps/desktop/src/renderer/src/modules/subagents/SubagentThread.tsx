@@ -3,6 +3,7 @@
 // the parent agent can steer it. Data: cutex `thread/read` on the child thread (`subagent-threads`);
 // the sub-agent list comes from the bound agent's own timeline (the card lives outside the conversation).
 import { useEffect, useMemo, useState } from "react";
+import { knownOr } from "../../lib/unknownCode";
 
 import { TimelineBody } from "../../components/Timeline";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -88,7 +89,7 @@ export function SubagentThreadBody({ instance, sessionId }: SideBodyProps<Thread
             <span className="min-w-0 truncate font-semibold" title={subAgentTooltip(threadId, info)}>
               {subAgentName(threadId, agents, meta)}
             </span>
-            <span className={`shrink-0 text-xs ${STATUS_TONE[status] ?? "text-muted"}`}>{t(`sub.status.${status}` as MessageKey)}</span>
+            <span className={`shrink-0 text-xs ${STATUS_TONE[status] ?? "text-muted"}`}>{knownOr(t, "sub.status", status, "sub.status.other")}</span>
           </div>
           <p className="mt-1 text-caption/[inherit] text-subtle">{t(claude ? "subagents.claude.readOnly" : "sub.readOnly")}</p>
           {truncated && <p className="mt-0.5 text-caption/[inherit] text-warn-text">{t("subagents.claude.truncated")}</p>}

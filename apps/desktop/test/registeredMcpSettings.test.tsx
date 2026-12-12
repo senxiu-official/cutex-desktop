@@ -23,6 +23,7 @@ vi.mock("../src/renderer/src/components/settings/Form", () => {
     Section: ({ children, title, actions }: { children?: unknown; title: string; actions?: unknown }) => h("section", { "data-title": title }, actions as never, children as never),
     ListRow: ({ title, detail, actions, below }: Record<string, unknown>) => h("div", null, title as never, detail as never, actions as never, below as never),
     ArmedRemove: ({ title, onRemove, disabled }: { title: string; onRemove(): void; disabled?: boolean }) => h("button", { "data-armed": title, disabled, onClick: onRemove }),
+    RemoveButton: ({ title, onRemove, disabled }: { title: string; onRemove(): void; disabled?: boolean }) => h("button", { "data-remove": title, disabled, onClick: onRemove }),
     Button: ({ children, onClick, disabled }: { children?: unknown; onClick(): void; disabled?: boolean }) => h("button", { "data-button": "", onClick, disabled }, children as never),
     IconButton: ({ children, onClick }: { children?: unknown; onClick(): void }) => h("button", { onClick }, children as never),
     AddButton: ({ children }: { children?: unknown }) => h("button", null, children as never),

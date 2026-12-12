@@ -1,4 +1,5 @@
 import { isImeComposing } from "../lib/ime";
+import { knownOr } from "../lib/unknownCode";
 import { EntitySelect } from "./EntitySelect";
 // 下线空闲的智能体 (design 031, refined owner 2026-10-25): one dialog for any scope — the entry decides the first
 // (所有项目 / a project / 独立), the dropdown changes it. cutex lists every online agent of the scope; the idle time
@@ -21,7 +22,8 @@ import { useOwnerWindow } from "../lib/ownerContext";
 import { EntityIcon, EntityMention } from "./EntityIcon";
 import { useStaggeredCount } from "../lib/useStagger";
 
-const reasonKey = (reason: IdleReason) => `stopIdle.reason.${reason}` as MessageKey;
+/** An idle / skip reason in words; one a newer cutex sent without words here keeps its code (「其他原因（code）」). */
+const reasonWords = (t: (key: MessageKey) => string, reason: IdleReason) => knownOr(t, "stopIdle.reason", reason, "stopIdle.reason.other");
 /** Notes: shown as icons, not as reasons. */
 const NOTES: ReadonlySet<IdleReason> = new Set<IdleReason>(["ownerStartOnly", "ownsServices"]);
 
@@ -46,7 +48,7 @@ function Row({ row, checked, under, icon }: { row: IdleRow; checked: boolean; un
             <Server size={12} aria-label={t("stopIdle.reason.ownsServices")} />
           </span>
         )}
-        {cautions.length > 0 && <span className="min-w-0 truncate text-xs text-warn-text">{cautions.map((reason) => t(reasonKey(reason))).join(" · ")}</span>}
+        {cautions.length > 0 && <span className="min-w-0 truncate text-xs text-warn-text">{cautions.map((reason) => reasonWords(t, reason)).join(" · ")}</span>}
         <span className={`ml-auto shrink-0 text-xs tabular-nums ${under ? "text-subtle/70" : "text-subtle"}`}>{idle}</span>
       </label>
     </li>
@@ -270,14 +272,14 @@ function OpenStopIdleDialog() {
                 <details className="px-1 py-2 text-xs text-muted" data-testid="stop-idle-skipped">
                   <summary className="cursor-pointer">
                     {t("stopIdle.notListed", { n: blocked.length })}
-                    {[...skippedBy].map(([reason, n]) => `${t(reasonKey(reason))} ${n}`).join(" · ")}
+                    {[...skippedBy].map(([reason, n]) => `${reasonWords(t, reason)} ${n}`).join(" · ")}
                   </summary>
                   <ul className="mt-1 space-y-0.5 pl-4">
                     {blocked.map((row) => (
                       <li key={row.cutexSessionId}>
                         <EntityMention entity={{ kind: "agent", id: row.cutexSessionId, name: row.name ?? row.cutexSessionId }}>{row.name ?? row.cutexSessionId}</EntityMention>
                         <span className="text-subtle">
-                          {byProject ? ` · ${projectName(row.projectId)}` : ""} · {blockingReasons(row).map((x) => t(reasonKey(x))).join("、")}
+                          {byProject ? ` · ${projectName(row.projectId)}` : ""} · {blockingReasons(row).map((x) => reasonWords(t, x)).join("、")}
                         </span>
                       </li>
                     ))}
@@ -294,7 +296,7 @@ function OpenStopIdleDialog() {
                   <li>{t("stopIdle.skipped", { n: skipped.length })}</li>
                   {skipped.map((r) => (
                     <li key={r.cutexSessionId} className="pl-3">
-                      {nameOf(r.cutexSessionId)} <span className="text-subtle">· {(r.reasons ?? []).map((x) => t(reasonKey(x))).join("、")}</span>
+                      {nameOf(r.cutexSessionId)} <span className="text-subtle">· {(r.reasons ?? []).map((x) => reasonWords(t, x)).join("、")}</span>
                     </li>
                   ))}
                 </ul>

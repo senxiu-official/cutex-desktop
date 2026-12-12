@@ -71,6 +71,11 @@ export function groupByAgent<T extends HitTimes>(hits: readonly T[]): HitGroup<T
  * by sender (it matches a turn's first input and last reply and does not say who sent the input), so the control is
  * shown greyed with why until a host can.
  */
+/** The sidebar 筛选 panel's conditions as chips (owner 2026-12-05): a pill, a select drawn in one (native list). */
+export const CHIP_SELECT = "inline-flex h-6 min-w-0 max-w-full shrink-0 items-center gap-1 rounded-full border border-border px-2 text-caption";
+/** A chip's look by whether its condition is set. */
+export const chipTone = (set: boolean): string => (set ? "border-accent/40 bg-accent/10 text-accent" : "bg-background text-muted hover:bg-hover");
+
 export const SENDER_FILTERS = ["all", "owner", "agents"] as const;
 export type SenderFilter = (typeof SENDER_FILTERS)[number];
 

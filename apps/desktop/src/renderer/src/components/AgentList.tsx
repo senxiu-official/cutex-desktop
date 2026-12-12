@@ -33,6 +33,8 @@ import {
 } from "../lib/agentList";
 import { confirmDialog, contextMenu, openMenuFrom, type MenuEntry } from "../lib/contextMenu";
 import { agentMenu, ownedServicesNote, restoreArchived } from "../lib/menus";
+import { deleteEmptyNoteKey, hostDeletesEmptyOnArchive, retireDeleted } from "../lib/archiveDeleteEmpty";
+import { deferWithUndo, offerUndo } from "../lib/undoToast";
 import { runningSince, showsRunningRing } from "../lib/agentAttention";
 import { AttentionContext, useAttention, useAttentionSource, useRowSignal } from "../lib/attentionView";
 import { lastSeen } from "../lib/offlineAgents";
@@ -56,6 +58,9 @@ import { dataFlags, useSizeFlags, widthBelow } from "../lib/sizeFlags";
 import { EntityMention } from "./EntityIcon";
 import { useStaggeredCount } from "../lib/useStagger";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { MemberScopeLine } from "./MemberScope";
+import { useMemberScopes } from "../lib/memberScopes";
+import { memberScopeKey } from "../../../shared/memberScope";
 import "./agentListLayout.css";
 
 /** `detach`: 移出项目 (project page only, `members`). */
@@ -76,6 +81,8 @@ type Phase = "queued" | "running" | "done" | "failed" | "hostBusy";
 interface Progress {
   action: Action;
   phase: Phase;
+  /** An archive cutex answered with a delete of the empty session (archiveDeleteEmpty): nothing to restore. */
+  deleted?: boolean;
   error?: string;
   tab: AgentListTab;
   row: AgentRow;
@@ -103,7 +110,8 @@ function errorText(e: unknown): string {
 }
 
 /** One bulk action on `hostId`'s agent (the list's host: the target host, lib/targetHost). */
-async function perform(action: Action, row: AgentRow, hostId: string): Promise<void> {
+/** True when an archive deleted the empty session instead (cutex archiveDeleteEmpty). */
+async function perform(action: Action, row: AgentRow, hostId: string): Promise<boolean | void> {
   const app = useApp.getState();
   const id = row.id;
   if (action === "stop") {
@@ -112,8 +120,7 @@ async function perform(action: Action, row: AgentRow, hostId: string): Promise<v
     return;
   }
   if (action === "archive") {
-    await app.sessionAction(id, "cutex/session/retire", { reason: "desktop" }, hostId);
-    return;
+    return retireDeleted(await app.sessionAction(id, "cutex/session/retire", { reason: "desktop" }, hostId));
   }
   if (action === "restore" || action === "restoreStart") {
     const session = sidebarOf(app, hostId)?.retired.find((s) => s.cutexSessionId === id);
@@ -196,7 +203,7 @@ function StatusCell({ p, live }: { p: Progress | undefined; live: AgentRow | und
     : p.action === "stop"
       ? "agents.state.stopped"
       : p.action === "archive"
-        ? "agents.state.archived"
+        ? p.deleted ? "agents.state.deletedEmpty" : "agents.state.archived"
         : p.action === "detach"
           ? "agents.state.detached"
           : "agents.state.restored";
@@ -247,6 +254,8 @@ function Row({
   const modelName = useModelName();
   const modelShown = modelName(model, null, profile);
   const note = session.note?.trim();
+  // 职责 (cutex project-member-scope-v1): the membership's, by its project (lib/memberScopes).
+  const projectId = useApp((s) => sidebarOf(s, hostId)?.hostRows?.[row.id]?.projectId ?? null);
   const shown = live ?? row;
   const { signal, needs } = useRowSignal(shown);
   const retry = useModelOverloadRetry(shown.id, shown.hostId);
@@ -292,9 +301,12 @@ function Row({
           {online && flagged && <StatusPill signal={signal} needs={needs} />}
           {online && retry && signal !== "needsYou" && <span className="shrink-0 text-caption text-muted" data-testid="agent-list-auto-retry-wait">{formatAutoRetryWait(t, retry)}</span>}
         </div>
+        <MemberScopeLine hostId={hostId} projectId={projectId} sessionId={row.id} name={row.name} />
+        {/* The owner's own 备注 (only this owner sees it), with its icon: apart from the 职责 line above. */}
         {note && (
-          <div className="truncate text-xs text-muted" title={note}>
-            {note}
+          <div className="flex min-w-0 items-center gap-1 text-xs text-muted" title={t("memberScope.noteTip", { note })} data-agent-note="">
+            <Icon name="note" size="xs" className="shrink-0 text-subtle" />
+            <span className="min-w-0 truncate">{note}</span>
           </div>
         )}
         <PreviewLine preview={preview} />
@@ -406,6 +418,18 @@ export function AgentList({
     return new Map(all.map((r) => [r.id, r]));
   }, [model]);
 
+  /** 移出项目 rows hidden while their 撤销 toast shows (the detach is written when it goes, deferWithUndo). */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const unhide = (ids: readonly string[]) => setHidden((h) => new Set([...h].filter((id) => !ids.includes(id))));
+  // Forget hidden rows the group no longer lists (detached), so a member added back later shows.
+  useEffect(() => {
+    const listed = new Set([...online, ...offline].map((r) => r.id));
+    setHidden((h) => (h.size && [...h].some((id) => !listed.has(id)) ? new Set([...h].filter((id) => listed.has(id))) : h));
+  }, [online, offline]);
+
+  // 职责 are searched too (only on a host whose list was read: lib/memberScopes).
+  const scopes = useMemberScopes((s) => s.byHost[hostId]?.scopes);
+  const hostRows = useApp((s) => sidebarOf(s, hostId)?.hostRows);
   const progressOf = (id: string) => (progress[id]?.tab === tab ? progress[id] : undefined);
   const lastOf = (r: AgentRow) => progressOf(r.id)?.last ?? lastSeen(r, activity[r.id]?.at);
   const rows = useMemo(() => {
@@ -415,9 +439,14 @@ export function AgentList({
     const kept = Object.entries(progress)
       .filter(([id, p]) => p.tab === tab && !ids.has(id))
       .map(([id, p]) => live.get(id) ?? p.row);
-    return filterSortAgents([...base, ...kept], { query, sort, runtime }, lastOf);
+    const scopeOf = (r: AgentRow) => {
+      const projectId = hostRows?.[r.id]?.projectId;
+      return projectId ? (scopes?.[memberScopeKey(projectId, r.id)] ?? null) : null;
+    };
+    // 移出项目 rows waiting for their 撤销 toast are not shown (owner 2026-12-05, deferWithUndo).
+    return filterSortAgents([...base, ...kept].filter((r) => !hidden.has(r.id)), { query, sort, runtime, scopeOf }, lastOf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, group, archived, progress, live, query, sort, runtime, activity]);
+  }, [tab, group, archived, progress, live, query, sort, runtime, activity, scopes, hostRows, hidden]);
   // Hundreds of agents: Profile faces past the first rows mount in steps (lib/useStagger).
   const profileIcons = useStaggeredCount(rows.length);
 
@@ -465,22 +494,23 @@ export function AgentList({
   };
 
   /** The dialog of `action` (busy agents, owned services, or a state that changed since the button armed). */
-  const confirmBulk = (action: Action, { ids, busyCount, owners }: ReturnType<typeof assess>): Promise<boolean> => {
-    const busyNote = busyCount > 0 ? t("agents.busyNote", { count: busyCount }) : "";
+  const confirmBulk = async (action: Action, { ids, busyCount, owners }: ReturnType<typeof assess>): Promise<boolean> => {
+    // owner 2026-12-05: the dialog says how many of them are working (their turn is interrupted).
+    const busyNote = busyCount > 0 ? t("confirmTrim.busyN", { n: busyCount }) : "";
     const join = (parts: string[]) => parts.filter(Boolean).join("\n\n");
     if (action === "start" || action === "restoreStart") return confirmDialog(t("agents.startConfirm", { count: ids.length }));
     if (action === "stop") return confirmDialog(join([t("agents.stopConfirm", { count: ids.length }), busyNote]), busyCount > 0);
-    if (action === "detach") return confirmDialog(join([t("agents.detachConfirm", { count: ids.length }), ids.length < chosen.length ? t("agents.detachSkipsDirector") : ""]), true);
-    return confirmDialog(join([t("agents.archiveConfirm", { count: ids.length }), busyNote, ...owners]), true);
+    // The host's archiveDeleteEmpty: idle agents that never received input are deleted, not archived (bugs §1).
+    const deleteNote = deleteEmptyNoteKey(await hostDeletesEmptyOnArchive(hostId));
+    return confirmDialog(join([t("agents.archiveConfirm", { count: ids.length }), deleteNote ? t(deleteNote) : "", busyNote, ...owners]), true);
   };
 
-  /** `armed`: the armed button's second click. The selection is read again here; a change that needs more asks. */
-  const bulk = async (action: Action, armed = false) => {
-    const now = assess(action);
-    const { ids, byId, level } = now;
-    if (ids.length === 0 || busy) return;
+  /**
+   * Runs `action` on `ids` with per-row progress; the ids that succeeded. Detaches go one at a time: each is fenced
+   * by the project revision the one before advanced.
+   */
+  const runBulk = async (action: Action, ids: readonly string[], byId: ReadonlyMap<string, AgentRow>): Promise<string[]> => {
     const starts = action === "start" || action === "restoreStart";
-    if ((level === "dialog" || (level === "armed" && !armed)) && !(await confirmBulk(action, now))) return;
     setProgress((prev) => {
       const next = { ...prev };
       for (const id of ids) {
@@ -489,23 +519,82 @@ export function AgentList({
       }
       return next;
     });
-    setSelected(new Set());
-    anchor.current = null;
     const update = (id: string, patch: Partial<Progress>) => setProgress((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id]!, ...patch } } : prev));
     const operationId = action === "start" || action === "stop" || action === "restoreStart"
       ? beginOperation(hostId, OPERATION_KIND[action], ids.map(id => ({key: id, name: byId.get(id)!.name}))) : null;
-    // Detaches go one at a time: each is fenced by the project revision the one before advanced.
+    const ok: string[] = [];
+    const deleted: string[] = [];
     await runLimited(ids, action === "detach" || starts ? 1 : START_CONCURRENCY, async (id) => {
       update(id, { phase: "running" });
       try {
         if (action === "detach") await members!.detach(id);
         else if (operationId) await trackedOperationItem({operationId, key: id}, () => perform(action, byId.get(id)!, hostId));
-        else await perform(action, byId.get(id)!, hostId);
-        update(id, { phase: "done", error: undefined });
+        else if (await perform(action, byId.get(id)!, hostId)) {
+          // Deleted, not archived: no 撤销 for it, and its row says so.
+          update(id, { phase: "done", error: undefined, deleted: true });
+          deleted.push(id);
+          return;
+        }
+        else update(id, { phase: "done", error: undefined });
+        ok.push(id);
       } catch (e) {
         update(id, isHostBusyActionPending(e) ? { phase: "hostBusy", error: undefined } : { phase: "failed", error: errorText(e) });
       }
     });
+    if (deleted.length) useApp.getState().notify(t("agents.deletedEmptyN", { n: deleted.length }));
+    return ok;
+  };
+
+  /**
+   * 撤销 of an unconfirmed stop / archive (owner 2026-12-05): the inverse for each one that succeeded — start again /
+   * restore (and start again those that were online) — and the rows lose their 已停止 / 已归档 mark.
+   */
+  const offerBulkUndo = (action: "stop" | "archive", ok: readonly string[], byId: ReadonlyMap<string, AgentRow>) => {
+    if (ok.length === 0) return;
+    const rowsOf = ok.map((id) => byId.get(id)!);
+    offerUndo(t(action === "stop" ? "undoToast.stoppedN" : "undoToast.archivedN", { n: ok.length }), async () => {
+      setProgress((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ok.includes(id))));
+      const failures: unknown[] = [];
+      // Starts one at a time, as the list's own starts.
+      await runLimited(rowsOf, action === "stop" ? 1 : START_CONCURRENCY, async (row) => {
+        try {
+          if (action === "stop") await useApp.getState().sessionAction(row.id, "cutex/runtime/online", { openVisibleTerminal: false }, hostId);
+          else await perform(row.session.runtime.status === "online" ? "restoreStart" : "restore", row, hostId);
+        } catch (e) {
+          failures.push(e);
+        }
+      });
+      if (failures.length) throw failures[0];
+    });
+  };
+
+  /** `armed`: the armed button's second click. The selection is read again here; a change that needs more asks. */
+  const bulk = async (action: Action, armed = false) => {
+    const now = assess(action);
+    const { ids, byId, level } = now;
+    if (ids.length === 0 || busy) return;
+    if (action === "detach") {
+      // owner 2026-12-05: no confirmation; the rows hide and 移出项目 is written when the 撤销 toast goes (deferWithUndo).
+      // Re-adding is not the inverse: cutex revokes a detached member's 副主管 grant, and a grant is not undone by a toast.
+      // A detach refused after the 7 s (became Director, already gone) shows its row again with the error.
+      setHidden((h) => new Set([...h, ...ids]));
+      setSelected(new Set());
+      anchor.current = null;
+      deferWithUndo(t("undoToast.detachedN", { n: ids.length }), async () => {
+        const ok = await runBulk(action, ids, byId);
+        // Detached rows stay hidden (no 已移出 row coming back); refused ones show again with their error.
+        setProgress((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ok.includes(id))));
+        unhide(ids.filter((id) => !ok.includes(id)));
+      }, () => unhide(ids));
+      return;
+    }
+    if ((level === "dialog" || (level === "armed" && !armed)) && !(await confirmBulk(action, now))) return;
+    setSelected(new Set());
+    anchor.current = null;
+    const ok = await runBulk(action, ids, byId);
+    // owner 2026-12-05: idle stop / archive went without a confirmation, so they offer 撤销 (a confirmed one interrupted
+    // a turn or lost services: no exact inverse).
+    if ((action === "stop" || action === "archive") && level === "none") offerBulkUndo(action, ok, byId);
   };
 
   /**
@@ -518,10 +607,8 @@ export function AgentList({
       return <button disabled={disabled} onClick={() => void bulk(action)} className={`${BUTTON} ${face}`}>{label}</button>;
     }
     const count = now.ids.length;
-    const hint = action === "stop" ? t("agents.stopArmed", { count })
-      : action === "archive" ? t("agents.archiveArmed", { count })
-      : action === "detach" ? [t("agents.detachArmed", { count }), count < chosen.length ? t("agents.detachSkipsDirector") : ""].filter(Boolean).join(" ")
-      : t("agents.startArmed", { count });
+    // Only a start of more than START_CONFIRM_OVER arms now (owner 2026-12-05: stop / archive / 移出项目 offer 撤销).
+    const hint = t("agents.startArmed", { count });
     return (
       <ArmedButton shape={BUTTON} idle={face} hint={hint} resetKey={`${tab}:${now.ids.join(",")}`} testId={`agent-list-${action}`} onConfirm={() => void bulk(action, true)}>
         {label}

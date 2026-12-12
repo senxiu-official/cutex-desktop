@@ -40,3 +40,23 @@ export async function restoreSequentially(
 export function chosenCandidates(items: readonly RestoreCandidate[], chosen: ReadonlySet<string>): RestoreCandidate[] {
   return items.filter((item) => chosen.has(item.cutexSessionId));
 }
+
+/** Boot auto-online failure codes worded in the restore card (cutex r331 `autoOnlineFailure`); others show raw. */
+const AUTO_ONLINE_FAILURE_KEYS = {
+  maintenance_in_progress: "restore.failure.maintenance",
+  workspace_migration_wait_timeout: "restore.failure.migrationTimeout",
+  runtime_not_online: "restore.failure.notOnline",
+  runtime_unavailable: "restore.failure.unavailable",
+} as const;
+
+/** The candidate's boot auto-online failure: a known code's message key, or the raw code. null: none (older host). */
+export function autoOnlineFailureOf(item: Pick<RestoreCandidate, "autoOnlineFailure">): { key: (typeof AUTO_ONLINE_FAILURE_KEYS)[keyof typeof AUTO_ONLINE_FAILURE_KEYS] } | { code: string } | null {
+  const code = typeof item.autoOnlineFailure === "string" ? item.autoOnlineFailure.trim() : "";
+  if (!code) return null;
+  return code in AUTO_ONLINE_FAILURE_KEYS ? { key: AUTO_ONLINE_FAILURE_KEYS[code as keyof typeof AUTO_ONLINE_FAILURE_KEYS] } : { code };
+}
+
+/** Every candidate is a failed boot auto-online (no unclean stop): the card says that instead of 异常关机. */
+export function onlyBootFailures(items: readonly Pick<RestoreCandidate, "autoOnlineFailure">[]): boolean {
+  return items.length > 0 && items.every((i) => autoOnlineFailureOf(i) !== null);
+}

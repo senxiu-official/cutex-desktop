@@ -2,9 +2,12 @@
 // bar (lib/pageHeads) carries 「项目 › [badge] cutex-E ⌄」 and the page tabs 概览 · 成员 · 委托 · 成果 · 服务 · 记忆 · 设置
 // (then other modules' `project.tab` / `project.page` tabs).
 // The project name is the picker (最近 / the projects of each host / 个人助理, then 全部项目 and 新建项目). When the tabs
-// do not fit (a narrow Shelf), they fold into a third crumb 「› 概览 ⌄」 with the pages in its menu. 项目 opens 全部项目.
+// do not fit they turn into icons (the current one keeps its name; owner 2026-12-09), and only when even those do not
+// fit (a narrow Shelf) fold into a third crumb 「› 概览 ⌄」 with the pages in its menu (components/PageHeadRow). 设置
+// carries a dot while the project has no folder. 项目 opens 全部项目.
 // In a Shelf the picker's first row is 跟随当前对话 (lib/projectFollow): the face then says 「cutex-E（自动）」 and the
-// tabs keep following; picking a project fixes the page on it.
+// tabs keep following; picking a project fixes the page on it. A narrow head (under 20rem) shows the 跟随 icon instead of
+// 「（自动）」 so the name keeps its room (2026-12-05: the text ran under the folded 「› 概览 ⌄」 crumb).
 import { useMemo, type ReactNode } from "react";
 import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
@@ -22,7 +25,7 @@ import { paHostKeys, usePaAgentsVersion } from "../../lib/paNames";
 import { openPaSurface } from "../../lib/paOpen";
 import { useProjectTabs } from "../../lib/projectTabsView";
 import { useProjectAddonPages } from "../../lib/projectAddonsView";
-import { landing, projectPageTabs, tabIcon, tabId, tabTitleKey } from "../../lib/projectPages";
+import { landing, projectNeedsFolder, projectPageTabs, tabIcon, tabId, tabTitleKey } from "../../lib/projectPages";
 import type { LucideIcon } from "lucide-react";
 import type { PageHeadProps } from "../../lib/pageHeads";
 import type { ProjectSummary } from "@cutex-desktop/protocol";
@@ -30,12 +33,16 @@ import { openProject, openProjectFollow } from "./projectNav";
 import { isFollowing, useFollowedParams } from "../../lib/projectFollow";
 import { useRecentProjects } from "./recentProjects";
 import { useSlot } from "../react";
+import { useSizeFlags, widthBelow } from "../../lib/sizeFlags";
 
 /** The 个人助理 page (its module may be off: looked up by id, no import of that module). */
 const PA_PAGE = "personal-assistants.page";
 
 const NEW = "__new__";
 const RECENT_SHOWN = 4;
+/** A head narrower than this (a narrow Shelf: the tabs fold) marks following with the 跟随 icon, not 「（自动）」, so the
+ *  project name keeps the room. */
+const HEAD_SIZES = { narrow: widthBelow(20) };
 
 /** The project the page shows for these params (the same choice as ProjectsPage). */
 function useShownProject(given: PageHeadProps["params"]): { hostId: string; project: ProjectSummary | null; creating: boolean } {
@@ -52,6 +59,8 @@ function useShownProject(given: PageHeadProps["params"]): { hostId: string; proj
 interface FollowChoice {
   on: boolean;
   onFollow(): void;
+  /** The face marks following with an icon (a narrow head). */
+  compact?: boolean;
 }
 
 export function ProjectHead({ params, where }: PageHeadProps) {
@@ -59,9 +68,10 @@ export function ProjectHead({ params, where }: PageHeadProps) {
   const { hostId, project, creating } = useShownProject(params);
   const following = isFollowing(params);
   const tab = params.tab ?? null;
-  const follow: FollowChoice | undefined = following || where === "shelf" ? { on: following, onFollow: () => openProjectFollow(tab ?? undefined) } : undefined;
+  const [sizeRef, size] = useSizeFlags(HEAD_SIZES);
+  const follow: FollowChoice | undefined = following || where === "shelf" ? { on: following, onFollow: () => openProjectFollow(tab ?? undefined), compact: size.narrow } : undefined;
   return (
-    <div data-project-head="" className="flex min-w-0 flex-1 items-center gap-0.5" data-side-nodrag="">
+    <div ref={sizeRef} data-project-head="" className="flex min-w-0 flex-1 items-center gap-0.5" data-side-nodrag="">
       <button onClick={() => openProject(null)} className={HEAD_CRUMB} title={t("projects.all.title")} data-project-head-root="">
         {t("projects.nav")}
       </button>
@@ -78,12 +88,19 @@ export function ProjectHead({ params, where }: PageHeadProps) {
 
 function ProjectCrumbs({ hostId, project, tab, focus, follow }: { hostId: string; project: ProjectSummary; tab: string | null; focus: string | null; follow?: FollowChoice }) {
   const { t } = useI18n();
-  const moduleTabs = useProjectTabs(hostId);
+  const moduleTabs = useProjectTabs(hostId, project.project_id);
   const addonPages = useProjectAddonPages(hostId);
+  // 设置 carries a dot while the project needs an action there: no folder (null from the host; an older host that does
+  // not send the field is not marked).
+  const noFolder = projectNeedsFolder(project);
   const tabs = useMemo(
-    // A module icon is any lucide-shaped component (`Icon`); the folded menu draws it like a lucide one.
-    () => projectPageTabs(moduleTabs, addonPages).map((x): HeadTab => ({ id: tabId(x), label: t(tabTitleKey(x)), icon: tabIcon(x) as LucideIcon | undefined })),
-    [moduleTabs, addonPages, t],
+    // A module icon is any lucide-shaped component (`Icon`); the icon tabs and the folded menu draw it like a lucide one.
+    () =>
+      projectPageTabs(moduleTabs, addonPages).map((x): HeadTab => {
+        const id = tabId(x);
+        return { id, label: t(tabTitleKey(x)), icon: tabIcon(x) as LucideIcon | undefined, attention: id === "settings" && noFolder ? t("projects.head.noFolder") : undefined };
+      }),
+    [moduleTabs, addonPages, t, noFolder],
   );
   return (
     <PageHeadRow
@@ -121,14 +138,16 @@ export function ProjectPicker({ hostId, project, face: faceOverride, selected, o
   const currentKey = follow?.on ? "" : (selected ?? (project ? hostKey(hostId, project.project_id) : ""));
   const hostIds = scope.hostsInScope.map((h) => h.id);
   if (!hostIds.includes(hostId)) hostIds.push(hostId);
-  const projectsOf = (h: string) => (sidebarOf(state, h)?.projects?.projects ?? []).filter((p) => !pa.projects.has(hostKey(h, p.project_id)));
+  // An archived project an older / mid-archive host still lists (lifecycle archived) is not offered, like the sidebar.
+  const projectsOf = (h: string) => (sidebarOf(state, h)?.projects?.projects ?? []).filter((p) => p.lifecycle !== "archived" && !pa.projects.has(hostKey(h, p.project_id)));
   const projectRow = (h: string, p: ProjectSummary, where: string): PickerRow => ({
     key: `${where}:${hostKey(h, p.project_id)}`,
     lead: badgeOf(h, p),
     label: p.presentation.display_name,
     selected: hostKey(h, p.project_id) === currentKey,
     onPick: () => openProject(p.project_id, undefined, h),
-    attrs: { "data-project-pick": hostKey(h, p.project_id) },
+    // The ID on hover only (owner 2026-12-06: a renamed project keeps it; agents name the project by it).
+    attrs: { "data-project-pick": hostKey(h, p.project_id), "data-tip": t("projects.idLine", { id: p.project_id }) },
   });
   const assistants = [...pa.agents.values()];
   const paPage = useSlot("main.page").some((e) => e.item.id === PA_PAGE && e.mode === "show");
@@ -152,6 +171,8 @@ export function ProjectPicker({ hostId, project, face: faceOverride, selected, o
   }).slice(0, RECENT_SHOWN);
   const sections: PickerSection[] = [
     ...(follow ? [{ key: "follow", rows: [{ key: "follow", lead: <Icon name="linked" size="sm" className="text-muted" />, label: t("projects.head.follow"), selected: follow.on, onPick: follow.onFollow, attrs: { "data-project-pick-follow": "" } }] }] : []),
+    // 新建项目 at the top, after the fixed row (owner 2026-12-09: at the end it needed scrolling).
+    { key: "new", rows: [{ key: "new", lead: <Icon name="add" size="sm" className="text-muted" />, label: t("projects.new"), onPick: () => openProject(NEW), attrs: { "data-project-pick-new": "" } }] },
     ...(recentRows.length ? [{ key: "recent", title: t("projects.head.recent"), rows: recentRows }] : []),
     ...hostIds.flatMap((h): PickerSection[] => {
       const list = projectsOf(h);
@@ -174,7 +195,6 @@ export function ProjectPicker({ hostId, project, face: faceOverride, selected, o
       key: "actions",
       rows: [
         { key: "all", lead: <Icon icon={ICONS.projects} size="sm" className="text-muted" />, label: t("projects.all.title"), onPick: () => openProject(null), attrs: { "data-project-pick-all": "" } },
-        { key: "new", lead: <Icon name="add" size="sm" className="text-muted" />, label: t("projects.new"), onPick: () => openProject(NEW), attrs: { "data-project-pick-new": "" } },
       ],
     },
   ];
@@ -182,9 +202,12 @@ export function ProjectPicker({ hostId, project, face: faceOverride, selected, o
     <>
       {badgeOf(hostId, project)}
       <span className={HEAD_NAME}>{project.presentation.display_name}</span>
-      {follow?.on && <span className="shrink-0 text-ui text-muted" data-project-follow-auto="">{t("projects.head.auto")}</span>}
+      {follow?.on && (follow.compact
+        ? <span className="flex shrink-0 text-muted" aria-label={t("projects.head.auto")} data-project-follow-auto="icon"><Icon name="linked" size="xs" /></span>
+        : <span className="shrink-0 text-ui text-muted" data-project-follow-auto="">{t("projects.head.auto")}</span>)}
     </>
   ) : null);
-  const tip = follow?.on ? `${t("projects.head.picker")} · ${t("projects.head.followHint")}` : t("projects.head.picker");
+  const pickerTip = follow?.on ? `${t("projects.head.picker")} · ${t("projects.head.followHint")}` : t("projects.head.picker");
+  const tip = project && !faceOverride ? `${pickerTip}\n${t("projects.idLine", { id: project.project_id })}` : pickerTip;
   return <PickerMenu face={face} label={t("projects.head.picker")} tip={tip} sections={sections} attrs={{ "data-project-picker": currentKey, ...(follow?.on ? { "data-project-following": "" } : {}) }} portal />;
 }

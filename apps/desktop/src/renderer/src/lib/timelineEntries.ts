@@ -2,9 +2,12 @@ import type { TimelineEntry, TimelineState, TurnView } from "./timeline";
 
 /** Derived indexes only: Map remains the authoritative native entry collection. All writers,
  * including history prepend and live text repair, already use set/delete/clear. */
+const aliasOf = (entry: TimelineEntry): string | undefined => entry.kind === "user" ? entry.clientId : entry.kind === "received" ? entry.messageId : undefined;
+
 export class TimelineEntries extends Map<string, TimelineEntry> {
   private revisions = new Map<string, number>();
   private counts = new Map<string, number>();
+  /** Other ids an entry answers to: a user entry's client id, a received entry's bus message id (ACP `cutexMessageId`). */
   private users = new Map<string, Set<string>>();
   private sequence = 0;
 
@@ -26,10 +29,11 @@ export class TimelineEntries extends Map<string, TimelineEntry> {
         this.revisions.delete(entry.turnId);
       }
     }
-    if (entry.kind !== "user" || !entry.clientId) return;
-    const ids = this.users.get(entry.clientId);
+    const alias = aliasOf(entry);
+    if (!alias) return;
+    const ids = this.users.get(alias);
     ids?.delete(entry.id);
-    if (!ids?.size) this.users.delete(entry.clientId);
+    if (!ids?.size) this.users.delete(alias);
   }
 
   override set(id: string, entry: TimelineEntry): this {
@@ -41,9 +45,10 @@ export class TimelineEntries extends Map<string, TimelineEntry> {
       this.counts.set(entry.turnId, (this.counts.get(entry.turnId) ?? 0) + 1);
       this.revisions.set(entry.turnId, ++this.sequence);
     }
-    if (entry.kind === "user" && entry.clientId) {
-      let ids = this.users.get(entry.clientId);
-      if (!ids) this.users.set(entry.clientId, ids = new Set());
+    const alias = aliasOf(entry);
+    if (alias) {
+      let ids = this.users.get(alias);
+      if (!ids) this.users.set(alias, ids = new Set());
       ids.add(id);
     }
     return this;
@@ -83,7 +88,14 @@ export function timelineIdentityEntries(state: TimelineState, ids: Iterable<stri
     }
   }
   if (!(entries instanceof TimelineEntries) && wanted.size) for (const entry of entries.values()) {
-    if (entry.kind === "user" && entry.clientId && wanted.has(entry.clientId)) found.set(entry.id, entry);
+    const alias = aliasOf(entry);
+    if (alias && wanted.has(alias)) found.set(entry.id, entry);
+  }
+  // A wanted turn id (an owner record's turn): its owner message items without a client id (an ACP adapter that did
+  // not keep it), for lib/inputLedger/owner's turn join.
+  for (const id of wanted) for (const itemId of turns.get(id)?.entryIds ?? []) {
+    const entry = entries.get(itemId);
+    if (entry?.kind === "user" && !entry.clientId) found.set(entry.id, entry);
   }
   // Map may also contain unbound/orphan entries. Match orderedEntries membership exactly.
   return [...found.values()].filter(entry => !!entry.turnId && !!turns.get(entry.turnId)?.entryIds.includes(entry.id));

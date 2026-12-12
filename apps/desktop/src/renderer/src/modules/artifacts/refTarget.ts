@@ -42,8 +42,9 @@ export function useArtifactLink(ref: CutexRef): RefLinkView | null {
   if (!parts) return { tone: "muted", tooltip: ref.key };
   if (!item) return { icon: FileBox, tooltip: ref.key };
   if (!item.ok) return { icon: FileBox, tone: "muted", badge: t(item.error === "forbidden" ? "artifacts.link.forbidden" : "artifacts.link.deleted"), tooltip: ref.key };
-  const tooltip = t("artifacts.link.tooltip", { name: item.name, n: item.version, kind: t(`artifacts.kind.${item.kind}`) });
   const newer = parts.version !== "latest" && item.latestVersion > item.version;
+  // A pinned link behind the latest (owner 2026-12-11): 「这是 v1，最新是 v3」 on hover; the opened view offers 打开最新版.
+  const tooltip = [t("artifacts.link.tooltip", { name: item.name, n: item.version, kind: t(`artifacts.kind.${item.kind}`) }), newer ? t("artifacts.link.newerHint", { n: item.version, latest: item.latestVersion }) : null].filter(Boolean).join("\n");
   const badge = newer ? t("artifacts.link.newer", { n: item.latestVersion }) : item.archived ? t("artifacts.link.archived") : undefined;
   return { icon: KIND_ICON[item.kind] ?? FileBox, tooltip, ...(badge ? { badge } : {}), ...(newer ? { tone: "warn" as const } : {}) };
 }

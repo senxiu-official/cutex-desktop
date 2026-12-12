@@ -256,7 +256,7 @@ const SHELF: PanelGuideDef = {
     }),
     step("shelf", "size", { target: (s) => pick(s, "[data-guide-target=shelf-width]", "[data-side-gap]") }),
     step("shelf", "pages", { target: (s) => pick(s, "[data-shelf-add]", "[data-shelf-page]") }),
-    step("shelf", "pin", { target: (s) => pick(s, "[data-shelf-page-pin]", "[data-shelf-page-on]", "[data-shelf-page]") }),
+    step("shelf", "pin", { target: (s) => pick(s, "[data-shelf-zone]", "[data-shelf-page-on]", "[data-shelf-page]") }),
   ],
 };
 

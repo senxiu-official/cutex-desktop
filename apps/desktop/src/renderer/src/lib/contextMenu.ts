@@ -102,6 +102,8 @@ interface MenuState {
 export interface DialogCheck {
   label: string;
   detail?: string;
+  /** An (i) next to the label with this explanation (settings rule: long notes in a tip, not under the box). */
+  info?: string;
   checked: boolean;
 }
 

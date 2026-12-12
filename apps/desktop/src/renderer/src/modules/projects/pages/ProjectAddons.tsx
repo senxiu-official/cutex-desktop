@@ -4,7 +4,7 @@
 import { useI18n } from "../../../i18n";
 import { OverviewCard, OverviewHeading } from "../../../components/OverviewSection";
 import type { ProjectPageEntry } from "../../../lib/projectPages";
-import { useProjectOverviewCards, type ProjectOverviewCardEntry } from "../../../lib/projectAddonsView";
+import { useProjectOverviewCards, type OverviewCardPlace, type ProjectOverviewCardEntry } from "../../../lib/projectAddonsView";
 import { ItemBoundary } from "../../Outlet";
 import type { ProjectSlotProps } from "../../slots";
 
@@ -24,6 +24,9 @@ export function AddonPageBody({ entry, props }: { entry: ProjectPageEntry; props
 function AddonCard({ entry, props }: { entry: ProjectOverviewCardEntry; props: ProjectSlotProps }) {
   const { t } = useI18n();
   const { Body, link } = entry.item;
+  // v1.37 (§34): a card may say it has nothing for this project; then neither its title nor its card shows.
+  const shown = entry.item.useShown?.(props) ?? true;
+  if (!shown) return null;
   return (
     <section data-overview-block="addon" data-overview-addon={entry.item.id}>
       <OverviewHeading title={t(entry.item.titleKey)} link={link ? t(link.titleKey ?? "projects.overview.addonOpen") : undefined} onLink={link ? () => props.openPage(link.page) : undefined} />
@@ -38,9 +41,9 @@ function AddonCard({ entry, props }: { entry: ProjectOverviewCardEntry; props: P
   );
 }
 
-/** The modules' 概览 cards for this project's host, in order; nothing when there are none. */
-export function AddonOverviewCards({ props }: { props: ProjectSlotProps }) {
-  const cards = useProjectOverviewCards(props.hostId);
+/** The modules' 概览 cards for this project's host in `place` (lib/projectAddonsView), in order; nothing when there are none. */
+export function AddonOverviewCards({ props, place = "rest" }: { props: ProjectSlotProps; place?: OverviewCardPlace }) {
+  const cards = useProjectOverviewCards(props.hostId, place);
   return (
     <>
       {cards.map((entry) => (

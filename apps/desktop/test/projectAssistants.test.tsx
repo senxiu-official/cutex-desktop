@@ -69,8 +69,8 @@ it("the card lists each assistant read-only, with (i) saying the Director can on
   expect([...card.querySelectorAll("[data-project-assistant-role]")].map((r) => r.textContent)).toEqual(["协调", "代你确认"]);
   expect([...card.querySelectorAll("[data-online]")].map((r) => r.getAttribute("data-online"))).toEqual(["true", "unknown"]);
   expect(card.textContent).toContain("workstation");
-  expect(card.querySelector("[data-project-assistant-actions]")!.textContent).toContain("发请求、留言");
-  expect(card.querySelector("[data-setting-info]")!.getAttribute("aria-label")).toContain("不能派委托");
+  expect(card.querySelector("[data-project-assistant-actions]")!.textContent).toContain("发送请求、发送留言");
+  expect(card.querySelector("[data-setting-info]")!.getAttribute("aria-label")).toContain("无法向其发起委托");
   // Read-only: the only button is the (i).
   expect([...card.querySelectorAll("button")].every((b) => b.hasAttribute("data-setting-info"))).toBe(true);
 });
@@ -89,12 +89,12 @@ it("nothing on an older host (404) or a host without personal assistants; a fail
   calls.fail = new Error("persistence_unavailable");
   await render(h(ProjectAssistantsCard, { hostId: "local", projectId: "failing" }));
   const error = host.querySelector('[data-testid="project-assistants-error"]')!;
-  expect(error.textContent).toContain("没能读取协助本项目的助理");
+  expect(error.textContent).toContain("无法加载协助此项目的个人助理。");
   expect(host.querySelector('[data-testid="project-assistants-empty"]')).toBeNull();
   calls.fail = null; calls.answer = [];
   await act(async () => error.querySelector("button")!.click());
   await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
-  expect(host.querySelector('[data-testid="project-assistants-empty"]')!.textContent).toBe("没有个人助理协助本项目");
+  expect(host.querySelector('[data-testid="project-assistants-empty"]')!.textContent).toBe("暂无个人助理协助此项目");
 });
 
 it("项目视图's line names them with their role, and is absent when nobody helps", async () => {

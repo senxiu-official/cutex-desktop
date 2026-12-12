@@ -6,20 +6,26 @@ const BOOKMARK = refPinId("bookmarks.turn");
 const NOTES = refPinId("notes.turn");
 
 describe("turnBarPins", () => {
-  it("never changed: today's bar (复制 · 分叉 / 复制 · 回退并编辑) plus the inline module items", () => {
-    expect(turnBarPins({}, "reply", [BOOKMARK])).toEqual(["copy", "fork", BOOKMARK]);
-    expect(turnBarPins({}, "user", [BOOKMARK])).toEqual(["copy", "editResend", BOOKMARK]);
-    expect(DEFAULT_TURN_BAR_PINS.reply).toEqual(["copy", "fork"]);
+  it("never changed: today's bar (复制 · 分叉 / 复制 · 回退并编辑 · 在浮窗中打开) plus the inline module items", () => {
+    expect(turnBarPins({}, "reply", [BOOKMARK])).toEqual(["copy", "fork", "popout", BOOKMARK]);
+    expect(turnBarPins({}, "user", [BOOKMARK])).toEqual(["copy", "editResend", "popout", BOOKMARK]);
+    expect(DEFAULT_TURN_BAR_PINS.reply).toEqual(["copy", "fork", "popout"]);
+  });
+
+  it("在浮窗中打开 (owner 2026-12-12) joins only a bar the owner never changed; a saved bar keeps its own list", () => {
+    expect(turnBarPins({ reply: ["copy", "quote"] }, "reply", [BOOKMARK])).toEqual(["copy", "quote"]);
+    expect(turnBarPins({ reply: ["copy", "quote"] }, "user", [])).toEqual(["copy", "editResend", "popout"]);
+    expect(migrateTurnBarPins({ reply: ["copy", "quote"] })).toEqual({ reply: ["copy", "quote"] });
   });
 
   it("pin appends, unpin removes; each bar keeps its own list; a stored list replaces the defaults", () => {
     let s = withTurnBarPin({}, "reply", "quote", true, [BOOKMARK]);
-    expect(s.reply).toEqual(["copy", "fork", BOOKMARK, "quote"]);
-    expect(turnBarPins(s, "user", [BOOKMARK])).toEqual(["copy", "editResend", BOOKMARK]);
+    expect(s.reply).toEqual(["copy", "fork", "popout", BOOKMARK, "quote"]);
+    expect(turnBarPins(s, "user", [BOOKMARK])).toEqual(["copy", "editResend", "popout", BOOKMARK]);
     s = withTurnBarPin(s, "reply", "fork", false, [BOOKMARK]);
-    expect(turnBarPins(s, "reply", [BOOKMARK, NOTES])).toEqual(["copy", BOOKMARK, "quote"]); // a later inline item is not forced in
+    expect(turnBarPins(s, "reply", [BOOKMARK, NOTES])).toEqual(["copy", "popout", BOOKMARK, "quote"]); // a later inline item is not forced in
     s = withTurnBarPin(s, "reply", "fork", true);
-    expect(s.reply).toEqual(["copy", BOOKMARK, "quote", "fork"]);
+    expect(s.reply).toEqual(["copy", "popout", BOOKMARK, "quote", "fork"]);
   });
 
   it("migrates bad stored values away", () => {

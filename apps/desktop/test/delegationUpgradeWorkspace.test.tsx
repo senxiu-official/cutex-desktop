@@ -28,12 +28,14 @@ const fx = vi.hoisted(() => ({
   memberProps: null as (UpgradeSectionProps & { title?: string }) | null,
   snapshot: null as UpgradeSnapshot | null,
   adapterAvailable: true,
+  deferred: [] as { text: string; commit: () => unknown; cancelled?: () => void }[],
 }));
 const messages: Record<string, string> = moduleMessages as Record<string, string>;
 const t = (key: string, params: Record<string, string | number> = {}) => (messages[key] ?? key).replace(/\{(\w+)\}/g, (_, n: string) => String(params[n] ?? ""));
 vi.mock("../src/renderer/src/store", () => ({ useApp: fx.useApp, featuresOf: fx.featuresOf, sidebarOf: vi.fn() }));
 vi.mock("../src/renderer/src/modules/delegations/useUpgradeProject", () => ({ useUpgradeProject: fx.hook, upgradePreviewApiOf: fx.adapter, MANUAL_KINDS: new Set(["retire"]) }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t, locale: "en" }) }));
+vi.mock("../src/renderer/src/lib/undoToast", () => ({ offerUndo: vi.fn(), deferWithUndo: (text: string, commit: () => unknown, cancelled?: () => void) => fx.deferred.push({ text, commit, cancelled }) }));
 vi.mock("../src/renderer/src/lib/targetHost", () => ({ hostPageParam: (host: string) => (host === "host-a" ? {} : { host }) }));
 vi.mock("../src/renderer/src/modules/app", () => ({ services: { ui: { openPage: fx.openPage } } }));
 vi.mock("../src/renderer/src/modules/delegations/UpgradeRunControls", () => ({ UpgradeRunControls: ({ busy }: UpgradeSectionProps) => createElement("div", { "data-marker": "run", "data-busy": busy }) }));
@@ -89,6 +91,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value: vi.fn(function (this: HTMLDialogElement) { this.open = false; }) });
   fx.state.features = { "host-a": new Set([TREE]) };
   fx.snapshot = snapshot();
+  fx.deferred = [];
   fx.adapterAvailable = true;
   fx.readOnly = false; fx.busy = false; fx.notice = null; fx.pending = []; fx.memberProps = null;
   fx.openPage.mockReset();
@@ -161,15 +164,21 @@ describe("成员 / 设置 parts: capability gating", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  it("lists unresolved operations and forgets one only after a second click (A1)", () => {
+  it("停止跟踪 on one click hides the row; forgotten when the toast goes, 撤销 shows it again (A1, owner 2026-12-05)", () => {
     fx.state.features["host-a"] = new Set([TREE, "project-run-control-v1"]);
     const pause = { scope: '["host-a","project-a","runControl"]', entity: "runControl", action: { kind: "pause", actionId: "op-1" } };
     fx.pending = [pause];
     act(() => root.render(createElement(DelegationReviewPart, { hostId: "host-a", projectId: "project-a" })));
-    const button = container.querySelector<HTMLButtonElement>('[data-testid="delegation-forget-op"]')!;
-    act(() => { button.click(); });
+    const button = () => container.querySelector<HTMLButtonElement>('[data-testid="delegation-forget-op"]');
+    act(() => { button()!.click(); });
+    expect(button()).toBeNull();
     expect(fx.forget).not.toHaveBeenCalled();
-    act(() => { button.click(); });
+    expect(fx.deferred).toHaveLength(1);
+    act(() => { fx.deferred[0]!.cancelled?.(); });
+    expect(button()).not.toBeNull();
+    expect(fx.forget).not.toHaveBeenCalled();
+    act(() => { button()!.click(); });
+    act(() => { void fx.deferred[1]!.commit(); });
     expect(fx.forget).toHaveBeenCalledExactlyOnceWith(pause);
   });
 
@@ -217,10 +226,10 @@ describe("委托: the picked delegation's stop and continuation (NodeActions)", 
 
   it("confirms with descendants by default, stopJobs false and the node revision", async () => {
     panel.nodes = chain(); render();
-    expect(stopButton()?.textContent).toBe("Stop it and the ones under it…");
+    expect(stopButton()?.textContent).toBe("Stop this delegation and its descendants…");
     await click(stopButton()!);
     expect(dialog().open).toBe(true);
-    expect(dialog().textContent).toContain("Also stop its 2 descendants");
+    expect(dialog().textContent).toContain("Also stop the 2 items below");
     await click(confirm());
     expect(fx.onAction).toHaveBeenCalledExactlyOnceWith({ kind: "stop", nodeId: "root", nodeHostId: "host-a", cascade: "descendants", stopJobs: false, expectedRevision: 17 });
     expect(document.querySelector("dialog")).toBeNull();

@@ -1,4 +1,5 @@
 // What components/EntityIcon draws, and the slot a list gives its rows (outside the component file for Fast Refresh).
+import type { ReactNode } from "react";
 import type { AvatarProfile } from "../components/ProfileAvatar";
 import { projectBadgeWidth } from "./projectBadgeSize";
 import { projectIcon, type ProjectIconChoice } from "./projectIcons";
@@ -13,7 +14,7 @@ export type EntityRef =
   | { kind: "profile"; profile?: AvatarProfile; ref?: string; hostId?: string };
 
 /** An option of components/EntitySelect (a select whose options name projects, agents or Profiles). */
-export type EntitySelectOption = { value: string; label: string; disabled?: boolean; group?: string; entity?: EntityRef | null; searchText?: string };
+export type EntitySelectOption = { value: string; label: string; disabled?: boolean; group?: string; entity?: EntityRef | null; searchText?: string; pinned?: boolean; icon?: ReactNode };
 
 /** Icon box per row size: 16 = a text line (pickers, chips, lists), 18 = sidebar-sized rows, 22 = page lists. */
 export type EntityIconSize = 16 | 18 | 22;

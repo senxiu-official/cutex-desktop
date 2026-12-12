@@ -1,7 +1,7 @@
 import { bridge } from "../../bridge";
 import type { ModuleContext } from "../slots";
 import { browserCache } from "./browserCache";
-import { browserTitle } from "./browserState";
+import { browserKindForUrl, browserNavigationUrl, browserTitle, isBrowserTabKey } from "./browserState";
 import { guestLifecycle } from "./guestLifecycle";
 import { browserActivation } from "./activation";
 import { browserHostCurrent, watchBrowserHosts } from "./hosts";
@@ -12,7 +12,8 @@ import type { BrowserEvent } from "../../../../shared/browser";
 import { browserSitePermissionList } from "./sitePermissionText";
 import { openClaimTab } from "./claimOpen";
 import { inBrowserTabWindow, openPopupTab, pressBrowserTab, revealBrowserTab } from "./popupOpen";
-import { setBrowserTabRevealer } from "./showTab";
+import { navigateBrowserTab, setBrowserTabRevealer } from "./showTab";
+import { setServiceTabHooks } from "../../lib/serviceTabReuse";
 import { browserThumbnails } from "./thumbnails";
 import { watchBrowserMedia } from "./media";
 import { identityBridge, watchBrowserIdentities } from "./identities";
@@ -105,8 +106,21 @@ export async function startBrowser(context: ModuleContext): Promise<void> {
     }
   });
   // 「显示这个标签」 (showTab.ts): the same reveal as main's `reveal`, from the owner's click.
-  const offShow = setBrowserTabRevealer((hostId, tabKey) => !!inBrowserTabWindow(hostId, tabKey, () => revealBrowserTab({ hostId, tabKey }, context.services.side)));
-  off = () => { offMedia(); offIdentities(); offPasswords(); offHosts(); offBrowser(); offShow(); };
+  const offShow = setBrowserTabRevealer((hostId, tabKey) => {
+    const side = context.services.side;
+    if (inBrowserTabWindow(hostId, tabKey, () => revealBrowserTab({ hostId, tabKey }, side))) return true;
+    // An explicit owner click can restore a missing card for the exact retained guest.
+    const tab = browserCache.get(hostId, tabKey), url = browserNavigationUrl(tab?.url);
+    if (!tab?.nativeReturning || !tab.lease || !url || !isBrowserTabKey(tabKey)) return false;
+    return side.open(browserKindForUrl(url), { url, tabKey, recoverGuestId: tab.guestId },
+      { binding: { kind: "host", hostId }, focus: true }).status === "opened";
+  });
+  // One tab per service (lib/serviceTabReuse): who holds a tab (main's lease) and sending a reused tab to a deep link.
+  const offServiceTabs = setServiceTabHooks({
+    heldByAgent: (hostId, tabKey) => { const view = browserCache.get(hostId, tabKey); return !!view && (!!view.lease || view.pool === "agent"); },
+    navigate: (hostId, tabKey, url) => navigateBrowserTab(hostId, tabKey, url),
+  });
+  off = () => { offMedia(); offIdentities(); offPasswords(); offHosts(); offBrowser(); offShow(); offServiceTabs(); };
   browserActivation.complete(activation);
 }
 

@@ -118,79 +118,79 @@ describe("keys and source", () => {
 
 describe("check, install, serve", () => {
   it("installs the newest compatible version, serves its files, and verifies again after a restart", async () => {
-    const v1 = buildPack("claude-science", "1.0.0");
-    const v2 = buildPack("claude-science", "1.1.0");
-    const v3 = buildPack("claude-science", "2.0.0", { moduleApi: "^2.0" });
+    const v1 = buildPack("lab-notes", "1.0.0");
+    const v2 = buildPack("lab-notes", "1.1.0");
+    const v3 = buildPack("lab-notes", "2.0.0", { moduleApi: "^2.0" });
     const net = fakeNet(publish([v1, v2, v3]));
     const s = service(net);
     const checked = await s.check();
     expect(checked.check).toBeNull();
     expect(checked.index?.packs.map((p) => [p.version, p.compat])).toEqual([["1.0.0", "ok"], ["1.1.0", "ok"], ["2.0.0", "needsNewerApp"]]);
-    const view = await s.install({ id: "claude-science" });
+    const view = await s.install({ id: "lab-notes" });
     expect(view.lastError).toBeNull();
-    expect(view.installed).toMatchObject([{ id: "claude-science", version: "1.1.0", compat: "ok", entry: "cutex-module://pack/claude-science/1.1.0/index.js" }]);
-    expect(readdirSync(root).sort()).toEqual(["claude-science", "state.json"]);
-    expect(readdirSync(join(root, "claude-science", "1.1.0")).sort()).toEqual([".signed", "index.js", "pack.json"]);
-    const res = s.respond(new Request("cutex-module://pack/claude-science/1.1.0/index.js"));
+    expect(view.installed).toMatchObject([{ id: "lab-notes", version: "1.1.0", compat: "ok", entry: "cutex-module://pack/lab-notes/1.1.0/index.js" }]);
+    expect(readdirSync(root).sort()).toEqual(["lab-notes", "state.json"]);
+    expect(readdirSync(join(root, "lab-notes", "1.1.0")).sort()).toEqual([".signed", "index.js", "pack.json"]);
+    const res = s.respond(new Request("cutex-module://pack/lab-notes/1.1.0/index.js"));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/javascript/);
-    expect(await res.text()).toContain('id: "claude-science"');
+    expect(await res.text()).toContain('id: "lab-notes"');
 
     const again = service(fakeNet(new Map()));
     expect(again.view().installed.map((p) => p.version)).toEqual(["1.1.0"]);
-    expect(again.respond(new Request("cutex-module://pack/claude-science/1.1.0/index.js")).status).toBe(200);
+    expect(again.respond(new Request("cutex-module://pack/lab-notes/1.1.0/index.js")).status).toBe(200);
     // A newer app past the pack's range: still installed, reported as needing a newer module.
     expect(service(fakeNet(new Map()), "2.0").view().installed[0]?.compat).toBe("needsNewerModule");
   });
 
   it("serves nothing else", async () => {
-    const s = service(fakeNet(publish([buildPack("claude-science", "1.0.0")])));
-    await s.install({ id: "claude-science" });
+    const s = service(fakeNet(publish([buildPack("lab-notes", "1.0.0")])));
+    await s.install({ id: "lab-notes" });
     for (const url of [
-      "cutex-module://pack/claude-science/1.0.0/pack.json",
-      "cutex-module://pack/claude-science/1.0.0/.signed/modules.json",
-      "cutex-module://pack/claude-science/1.0.0/missing.js",
-      "cutex-module://pack/claude-science/0.9.0/index.js",
+      "cutex-module://pack/lab-notes/1.0.0/pack.json",
+      "cutex-module://pack/lab-notes/1.0.0/.signed/modules.json",
+      "cutex-module://pack/lab-notes/1.0.0/missing.js",
+      "cutex-module://pack/lab-notes/0.9.0/index.js",
       "cutex-module://pack/other/1.0.0/index.js",
-      "cutex-module://evil/claude-science/1.0.0/index.js",
-      "cutex-module://pack/claude-science/1.0.0/index.js?x=1",
-      "cutex-module://pack/claude-science/1.0.0/../../state.json",
+      "cutex-module://evil/lab-notes/1.0.0/index.js",
+      "cutex-module://pack/lab-notes/1.0.0/index.js?x=1",
+      "cutex-module://pack/lab-notes/1.0.0/../../state.json",
     ]) {
       expect(s.respond(new Request(url)).status, url).toBe(404);
     }
-    expect(s.respond(new Request("cutex-module://pack/claude-science/1.0.0/index.js", { method: "POST", body: "x" })).status).toBe(404);
+    expect(s.respond(new Request("cutex-module://pack/lab-notes/1.0.0/index.js", { method: "POST", body: "x" })).status).toBe(404);
   });
 
   it("refuses a tampered archive file, an extra file and a missing file, leaving nothing behind", async () => {
-    const good = buildPack("claude-science", "1.0.0");
-    const tampered = { ...good, archive: writeTarGz([{ path: "index.js", data: "evil()" }, { path: "pack.json", data: JSON.stringify({ id: "claude-science", version: "1.0.0" }) }]) };
+    const good = buildPack("lab-notes", "1.0.0");
+    const tampered = { ...good, archive: writeTarGz([{ path: "index.js", data: "evil()" }, { path: "pack.json", data: JSON.stringify({ id: "lab-notes", version: "1.0.0" }) }]) };
     tampered.entry = { ...good.entry, archive: { ...good.entry.archive, size: tampered.archive.length, sha256: sha(tampered.archive) } };
     const s = service(fakeNet(publish([tampered])));
-    const view = await s.install({ id: "claude-science" });
-    expect(view.lastError).toMatchObject({ id: "claude-science", code: "verify_failed" });
+    const view = await s.install({ id: "lab-notes" });
+    expect(view.lastError).toMatchObject({ id: "lab-notes", code: "verify_failed" });
     expect(view.lastError?.message).toContain("index.js does not match the signed sha256");
     expect(view.installed).toEqual([]);
     expect(readdirSync(root).filter((n) => n !== "state.json")).toEqual([]);
 
-    const extra = buildPack("claude-science", "1.0.0", { archiveFiles: { "index.js": "a", "pack.json": "b", "extra.js": "c" }, files: { "index.js": "a", "pack.json": "b" } });
-    expect((await service(fakeNet(publish([extra]))).install({ id: "claude-science" })).lastError?.message).toContain("unlisted file extra.js");
-    const missing = buildPack("claude-science", "1.0.0", { archiveFiles: { "index.js": "a" }, files: { "index.js": "a", "pack.json": "b" } });
-    expect((await service(fakeNet(publish([missing]))).install({ id: "claude-science" })).lastError?.message).toContain("lacks pack.json");
+    const extra = buildPack("lab-notes", "1.0.0", { archiveFiles: { "index.js": "a", "pack.json": "b", "extra.js": "c" }, files: { "index.js": "a", "pack.json": "b" } });
+    expect((await service(fakeNet(publish([extra]))).install({ id: "lab-notes" })).lastError?.message).toContain("unlisted file extra.js");
+    const missing = buildPack("lab-notes", "1.0.0", { archiveFiles: { "index.js": "a" }, files: { "index.js": "a", "pack.json": "b" } });
+    expect((await service(fakeNet(publish([missing]))).install({ id: "lab-notes" })).lastError?.message).toContain("lacks pack.json");
   });
 
   it("refuses an archive whose bytes differ from the signed sha256", async () => {
-    const p = buildPack("claude-science", "1.0.0");
+    const p = buildPack("lab-notes", "1.0.0");
     const net = publish([p]);
     const evil = Buffer.from(p.archive);
     evil[evil.length - 1] = evil[evil.length - 1]! ^ 1;
     net.set(p.entry.archive.url, evil);
-    expect((await service(fakeNet(net)).install({ id: "claude-science" })).lastError).toMatchObject({ code: "verify_failed" });
+    expect((await service(fakeNet(net)).install({ id: "lab-notes" })).lastError).toMatchObject({ code: "verify_failed" });
   });
 });
 
 describe("the index", () => {
   it("refuses a bad signature, a wrong key, a signature for another file and a rolled-back serial", async () => {
-    const p = buildPack("claude-science", "1.0.0");
+    const p = buildPack("lab-notes", "1.0.0");
     const bad = await service(fakeNet(publish([p], { tamperIndex: true }))).check();
     expect(bad.check).toMatchObject({ kind: "invalid" });
     expect(bad.check?.error).toContain("signature does not verify");
@@ -204,19 +204,19 @@ describe("the index", () => {
     const older = await service(fakeNet(publish([p], { serial: 150 }))).check();
     expect(older.check?.error).toContain("older (serial 150) than one already seen (200)");
     // Installing with only a refused index: nothing happens.
-    expect((await service(fakeNet(publish([p], { serial: 150 }))).install({ id: "claude-science" })).lastError?.code).toBe("no_index");
+    expect((await service(fakeNet(publish([p], { serial: 150 }))).install({ id: "lab-notes" })).lastError?.code).toBe("no_index");
   });
 
   it("reports a missing release as not published yet, and refuses archives off GitHub", async () => {
     expect((await service(fakeNet(new Map())).check()).check).toMatchObject({ kind: "noRelease" });
-    const p = buildPack("claude-science", "1.0.0");
-    p.entry.archive.url = "https://evil.example/claude-science-1.0.0.tar.gz";
+    const p = buildPack("lab-notes", "1.0.0");
+    p.entry.archive.url = "https://evil.example/lab-notes-1.0.0.tar.gz";
     const view = await service(fakeNet(publish([p]))).check();
     expect(view.check?.error).toContain("archive url not allowed");
   });
 
   it("parses strictly", async () => {
-    const p = buildPack("claude-science", "1.0.0");
+    const p = buildPack("lab-notes", "1.0.0");
     for (const mutate of [
       (e: Record<string, unknown>) => (e.id = "external-x"),
       (e: Record<string, unknown>) => (e.version = "1.0"),
@@ -239,70 +239,89 @@ describe("the index", () => {
 
 describe("downgrades, removal, interrupted installs, tampering at rest", () => {
   it("refuses a downgrade unless the owner picked the older version", async () => {
-    const v1 = buildPack("claude-science", "1.0.0");
-    const v2 = buildPack("claude-science", "1.1.0");
+    const v1 = buildPack("lab-notes", "1.0.0");
+    const v2 = buildPack("lab-notes", "1.1.0");
     const s = service(fakeNet(publish([v1, v2])));
-    await s.install({ id: "claude-science" });
-    const refused = await s.install({ id: "claude-science", version: "1.0.0" });
+    await s.install({ id: "lab-notes" });
+    const refused = await s.install({ id: "lab-notes", version: "1.0.0" });
     expect(refused.lastError).toMatchObject({ code: "downgrade_refused", retry: { version: "1.0.0" } });
     expect(refused.installed[0]?.version).toBe("1.1.0");
-    const older = await s.install({ id: "claude-science", version: "1.0.0", allowOlder: true });
+    const older = await s.install({ id: "lab-notes", version: "1.0.0", allowOlder: true });
     expect(older.lastError).toBeNull();
     expect(older.installed[0]?.version).toBe("1.0.0");
-    expect(readdirSync(join(root, "claude-science"))).toEqual(["1.0.0"]);
+    expect(readdirSync(join(root, "lab-notes"))).toEqual(["1.0.0"]);
     // The owner's choice survives a restart.
     expect(service(fakeNet(new Map())).view().installed[0]?.version).toBe("1.0.0");
     // A version needing a newer app is refused even when picked explicitly.
-    const v3 = buildPack("claude-science", "3.0.0", { moduleApi: "^3.0" });
-    expect((await service(fakeNet(publish([v1, v3], { serial: 101 }))).install({ id: "claude-science", version: "3.0.0" })).lastError?.code).toBe("incompatible");
+    const v3 = buildPack("lab-notes", "3.0.0", { moduleApi: "^3.0" });
+    expect((await service(fakeNet(publish([v1, v3], { serial: 101 }))).install({ id: "lab-notes", version: "3.0.0" })).lastError?.code).toBe("incompatible");
   });
 
   it("removes a pack and everything of it", async () => {
-    const s = service(fakeNet(publish([buildPack("claude-science", "1.0.0")])));
-    await s.install({ id: "claude-science" });
-    const view = await s.remove({ id: "claude-science" });
+    const s = service(fakeNet(publish([buildPack("lab-notes", "1.0.0")])));
+    await s.install({ id: "lab-notes" });
+    const view = await s.remove({ id: "lab-notes" });
     expect(view.installed).toEqual([]);
-    expect(existsSync(join(root, "claude-science"))).toBe(false);
+    expect(existsSync(join(root, "lab-notes"))).toBe(false);
     expect(JSON.parse(readFileSync(join(root, "state.json"), "utf8")).active).toEqual({});
   });
 
+  // Owner 2026-12-04 「把claude science删了」: a removed module's pack (RETIRED_MODULE_IDS) goes at start with its seed marker
+  // and its state entry, and the index never offers or installs it.
+  it("deletes a retired module's installed pack at start; never offers or installs one", async () => {
+    mkdirSync(join(root, "claude-science", "1.0.0"), { recursive: true });
+    writeFileSync(join(root, "claude-science", "1.0.0", "index.js"), "old()");
+    writeFileSync(join(root, ".claude-science-seeded"), "1");
+    writeFileSync(join(root, "state.json"), JSON.stringify({ v: 1, serial: 0, active: { "claude-science": "1.0.0" } }));
+    const s = service(fakeNet(publish([buildPack("claude-science", "1.1.0"), buildPack("lab-notes", "1.0.0")])));
+    const view = s.view();
+    expect(view.installed).toEqual([]);
+    expect(view.broken).toEqual([]);
+    expect(existsSync(join(root, "claude-science"))).toBe(false);
+    expect(existsSync(join(root, ".claude-science-seeded"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(root, "state.json"), "utf8")).active).toEqual({});
+    expect((await s.check()).index?.packs.map((p) => p.id)).toEqual(["lab-notes"]);
+    expect((await s.install({ id: "claude-science" })).lastError).toMatchObject({ id: "claude-science", code: "not_in_index" });
+    expect(existsSync(join(root, "claude-science"))).toBe(false);
+  });
+
   it("cleans up an interrupted install at start and keeps the installed version", async () => {
-    await service(fakeNet(publish([buildPack("claude-science", "1.0.0")]))).install({ id: "claude-science" });
+    await service(fakeNet(publish([buildPack("lab-notes", "1.0.0")]))).install({ id: "lab-notes" });
     // An install of 1.1.0 interrupted mid-unpack: its staging dir, a half download, and a version dir that never got its signed index.
-    mkdirSync(join(root, ".staging-claude-science-1.1.0-1-abcd"), { recursive: true });
-    writeFileSync(join(root, ".staging-claude-science-1.1.0-1-abcd", "index.js"), "half");
-    writeFileSync(join(root, ".download-claude-science-1.1.0-1-abcd"), "half");
-    mkdirSync(join(root, "claude-science", "1.1.0"));
-    writeFileSync(join(root, "claude-science", "1.1.0", "index.js"), "half");
+    mkdirSync(join(root, ".staging-lab-notes-1.1.0-1-abcd"), { recursive: true });
+    writeFileSync(join(root, ".staging-lab-notes-1.1.0-1-abcd", "index.js"), "half");
+    writeFileSync(join(root, ".download-lab-notes-1.1.0-1-abcd"), "half");
+    mkdirSync(join(root, "lab-notes", "1.1.0"));
+    writeFileSync(join(root, "lab-notes", "1.1.0", "index.js"), "half");
     const s = service(fakeNet(new Map()));
     expect(s.view().installed.map((p) => p.version)).toEqual(["1.0.0"]);
-    expect(readdirSync(root).sort()).toEqual(["claude-science", "state.json"]);
-    expect(readdirSync(join(root, "claude-science"))).toEqual(["1.0.0"]);
+    expect(readdirSync(root).sort()).toEqual(["lab-notes", "state.json"]);
+    expect(readdirSync(join(root, "lab-notes"))).toEqual(["1.0.0"]);
   });
 
   it("reports a pack changed at rest as broken, and one changed while running as gone", async () => {
-    await service(fakeNet(publish([buildPack("claude-science", "1.0.0")]))).install({ id: "claude-science" });
+    await service(fakeNet(publish([buildPack("lab-notes", "1.0.0")]))).install({ id: "lab-notes" });
     const running = service(fakeNet(new Map()));
     expect(running.view().installed).toHaveLength(1);
-    writeFileSync(join(root, "claude-science", "1.0.0", "index.js"), "evil()");
-    expect(running.respond(new Request("cutex-module://pack/claude-science/1.0.0/index.js")).status).toBe(404);
+    writeFileSync(join(root, "lab-notes", "1.0.0", "index.js"), "evil()");
+    expect(running.respond(new Request("cutex-module://pack/lab-notes/1.0.0/index.js")).status).toBe(404);
     expect(running.view().installed).toEqual([]);
     expect(running.view().broken[0]?.error).toContain("changed after it was verified");
 
     const restarted = service(fakeNet(new Map()));
     expect(restarted.view().installed).toEqual([]);
-    expect(restarted.view().broken[0]).toMatchObject({ id: "claude-science", version: "1.0.0" });
+    expect(restarted.view().broken[0]).toMatchObject({ id: "lab-notes", version: "1.0.0" });
     expect(restarted.view().broken[0]?.error).toContain("does not match its signed hash");
     // A swapped signed index (another key) is refused too.
-    writeFileSync(join(root, "claude-science", "1.0.0", ".signed", "modules.json.minisig"), signMinisig(readFileSync(join(root, "claude-science", "1.0.0", ".signed", "modules.json")), "modules.json", otherKey()));
+    writeFileSync(join(root, "lab-notes", "1.0.0", ".signed", "modules.json.minisig"), signMinisig(readFileSync(join(root, "lab-notes", "1.0.0", ".signed", "modules.json")), "modules.json", otherKey()));
     expect(service(fakeNet(new Map())).view().broken[0]?.error).toContain("unknown key");
   });
 
   it("refuses a second operation while one runs", async () => {
-    const s = service(fakeNet(publish([buildPack("claude-science", "1.0.0")])));
-    const first = s.install({ id: "claude-science" });
-    await expect(s.install({ id: "claude-science" })).rejects.toThrow(/busy/);
-    await expect(s.remove({ id: "claude-science" })).rejects.toThrow(/busy/);
+    const s = service(fakeNet(publish([buildPack("lab-notes", "1.0.0")])));
+    const first = s.install({ id: "lab-notes" });
+    await expect(s.install({ id: "lab-notes" })).rejects.toThrow(/busy/);
+    await expect(s.remove({ id: "lab-notes" })).rejects.toThrow(/busy/);
     expect((await first).installed).toHaveLength(1);
   });
 });
@@ -361,7 +380,7 @@ describe("request guard (main's onBeforeRequest)", () => {
 describe("IPC requests", () => {
   it("accepts exactly the four ops", () => {
     expect(parseModulePacksRequest({ op: "state" })).toEqual({ op: "state" });
-    expect(parseModulePacksRequest({ op: "install", id: "claude-science", version: "1.0.0", allowOlder: true })).toEqual({ op: "install", id: "claude-science", version: "1.0.0", allowOlder: true });
+    expect(parseModulePacksRequest({ op: "install", id: "lab-notes", version: "1.0.0", allowOlder: true })).toEqual({ op: "install", id: "lab-notes", version: "1.0.0", allowOlder: true });
     expect(parseModulePacksRequest({ op: "remove", id: "nci" })).toEqual({ op: "remove", id: "nci" });
     for (const bad of [null, [], { op: "state", x: 1 }, { op: "install", id: "../x" }, { op: "install", id: "external-x" }, { op: "install", id: "nci", version: "1" }, { op: "install", id: "nci", url: "https://x" }, { op: "remove", id: "nci", path: "/" }, { op: "read" }]) {
       expect(() => parseModulePacksRequest(bad), JSON.stringify(bad)).toThrow();

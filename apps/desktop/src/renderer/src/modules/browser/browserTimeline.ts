@@ -22,6 +22,9 @@ export const browserTimelineZhCN = {
   "browser.timeline.release": "交回网页控制", "browser.timeline.open": "打开网页", "browser.timeline.claim": "申请网页控制",
   "browser.timeline.visit": "依次访问网页", "browser.timeline.docs": "查看浏览器工具说明", "browser.timeline.status": "查询浏览器请求结果",
   "browser.timeline.script": "运行浏览器脚本", "browser.timeline.script_reset": "清空浏览器脚本变量",
+  "browser.timeline.batch": "批量操作", "browser.timeline.notRun": "未执行",
+  "browser.timeline.navigationStarted": "页面已开始跳转，剩余步骤未执行。",
+  "browser.timeline.refused.batch": "此桌面版本仅支持单步操作。",
   "browser.timeline.click": "左键点击元素", "browser.timeline.fill": "填写字段（内容不展示）", "browser.timeline.press": "按键",
   "browser.timeline.scroll": "滚动网页", "browser.timeline.scrollIntoView": "显示目标元素", "browser.timeline.select": "选择选项",
   "browser.timeline.check": "勾选", "browser.timeline.uncheck": "取消勾选", "browser.timeline.hover": "悬停元素",
@@ -45,6 +48,9 @@ export const browserTimelineEn: Record<keyof typeof browserTimelineZhCN, string>
   "browser.timeline.release": "Release page control", "browser.timeline.open": "Open page", "browser.timeline.claim": "Request page control",
   "browser.timeline.visit": "Visit pages", "browser.timeline.docs": "Read browser tool docs", "browser.timeline.status": "Check a browser request",
   "browser.timeline.script": "Run browser script", "browser.timeline.script_reset": "Reset browser script variables",
+  "browser.timeline.batch": "Batch actions", "browser.timeline.notRun": "Not run",
+  "browser.timeline.navigationStarted": "The page started navigating. The remaining steps did not run.",
+  "browser.timeline.refused.batch": "This desktop version supports one action per request.",
   "browser.timeline.click": "Click element", "browser.timeline.fill": "Fill field (value hidden)", "browser.timeline.press": "Press key",
   "browser.timeline.scroll": "Scroll page", "browser.timeline.scrollIntoView": "Show target element", "browser.timeline.select": "Select option",
   "browser.timeline.check": "Check", "browser.timeline.uncheck": "Uncheck", "browser.timeline.hover": "Hover element",
@@ -73,6 +79,7 @@ export function browserTimelineRefusalKey(code: string | null): BrowserTimelineK
     case "external_pages_unavailable": return "browser.timeline.refused.external";
     case "service_proxy_required": return "browser.timeline.refused.serviceProxy";
     case "browser_disabled": return "browser.timeline.refused.disabled";
+    case "browser_action_batch_unavailable": return "browser.timeline.refused.batch";
     default: return null;
   }
 }
@@ -136,7 +143,7 @@ const ERRORS = new Set(["invalid_request", "unsupported_operation", "permission_
   "cancelled", "outcome_unknown", "request_conflict", "request_result_not_retained", "approval_required", "approval_denied", "lease_limit",
   "lease_conflict", "busy", "idempotency_capacity_exceeded", "scope_unsupported", "scope_invalid", "external_pages_unavailable", "service_proxy_required", "message_too_large", "invalid_result",
   "unsupported_provider", "navigation_failed", "service_unavailable", "service_auth_failed", "browser_identity_unavailable",
-  "identity_not_allowed", "identity_unknown", "identity_ambiguous", "no_matching_tab",
+  "identity_not_allowed", "identity_unknown", "identity_ambiguous", "no_matching_tab", "browser_action_batch_unavailable",
   "script_runtime_unavailable", "script_running", "script_timeout", "kernel_lost", "agent_paused", "turn_ended", "step_limit"]);
 export interface BrowserToolView {
   tool: BrowserTimelineTool; title: string; summary: BrowserTimelineKey; state: "running" | "done" | "failed";
@@ -150,8 +157,9 @@ export interface BrowserToolView {
   approval: "required" | "denied" | null;
   /** browser_script: each browser step it ran (from its result), one row each. */
   steps: BrowserStepView[];
+  navigationStopped?: true;
 }
-export interface BrowserStepView { summary: BrowserTimelineKey; ok: boolean; errorCode: string | null }
+export interface BrowserStepView { summary: BrowserTimelineKey; ok: boolean; errorCode: string | null; notRun?: boolean }
 const MAX_SCRIPT_STEPS = 64;
 
 /** A script result's `steps`: command (and act kind) only; anything unknown is dropped, never shown raw. */
@@ -172,16 +180,19 @@ function scriptSteps(value: unknown): BrowserStepView[] {
 export function browserToolView(item: RawItem): BrowserToolView | null {
   const name = browserToolName(item); if (!name) return null;
   const args = argumentsOf(item), action = object(args.action) ? args.action : {};
+  const batch = name === "browser_act" && Array.isArray(args.actions) ? args.actions.slice(0, 20) : null;
   let title = typeof args.title === "string" ? args.title.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim() : "";
   // Even an accidentally repeated fill value in the title is not a safe action summary.
-  if (name === "browser_act" && action.kind === "fill" && typeof action.text === "string" && action.text) title = title.split(action.text).join("…");
+  if (name === "browser_act") for (const step of batch ?? [action]) {
+    if (object(step) && step.kind === "fill" && typeof step.text === "string" && step.text) title = title.split(step.text).join("…");
+  }
   title = [...title].slice(0, 200).join("");
-  const suffix = name === "browser_act" && typeof action.kind === "string" && ACTIONS.has(action.kind) ? action.kind : name.slice("browser_".length);
+  const suffix = batch ? "batch" : name === "browser_act" && typeof action.kind === "string" && ACTIONS.has(action.kind) ? action.kind : name.slice("browser_".length);
   const summary = `browser.timeline.${suffix}` as BrowserTimelineKey;
   const result = object(item.result) ? item.result : {};
   const blocks = item.type === "mcpToolCall" ? result.content : item.contentItems;
   let image: MessageImage | null = null, imageState: BrowserToolView["imageState"] = "none", errorCode: string | null = null, askedToShow = false, movingToBackground = false;
-  let imageCount = 0, steps: BrowserStepView[] = [];
+  let imageCount = 0, steps: BrowserStepView[] = [], navigationStopped: true | undefined;
   if (Array.isArray(blocks) && blocks.length <= 8) for (const block of blocks) {
     if (!object(block)) continue;
     if (block.type === "imageNotLoaded") {
@@ -206,6 +217,19 @@ export function browserToolView(item: RawItem): BrowserToolView | null {
         if (details?.reason === "owner_asked_to_show" && (errorCode === "target_hidden" || errorCode === "unsupported_operation")) askedToShow = true;
         if (details?.reason === "moving_to_background" && errorCode === "busy") movingToBackground = true;
         if (name === "browser_script" && object(value) && steps.length === 0) steps = scriptSteps(value.steps);
+        if (batch && object(value) && value.kind === "tab.actBatch" && Array.isArray(value.steps) && value.steps.length === batch.length) {
+          if (value.stopReason === "navigation_started") navigationStopped = true;
+          steps = [];
+          for (const [index, outcome] of value.steps.entries()) {
+            const step = batch[index];
+            if (!object(step) || typeof step.kind !== "string" || !ACTIONS.has(step.kind) || !object(outcome)) continue;
+            if (outcome.status !== "done" && outcome.status !== "failed" && outcome.status !== "not_run") continue;
+            const code = typeof outcome.code === "string" && ERRORS.has(outcome.code) ? outcome.code : null;
+            steps.push({ summary: `browser.timeline.${step.kind}` as BrowserTimelineKey,
+              ok: outcome.status === "done", errorCode: code, notRun: outcome.status === "not_run" });
+            if (outcome.status === "failed") errorCode = code ?? "invalid_result";
+          }
+        }
       } catch { /* Page text is not diagnostic output. */ }
     }
   }
@@ -215,7 +239,7 @@ export function browserToolView(item: RawItem): BrowserToolView | null {
   const running = item.status === "inProgress" || item.status === "running";
   const failed = item.success === false || result.isError === true || item.error != null || ["failed", "errored", "declined"].includes(String(item.status)) || errorCode !== null;
   const approval = running ? null : errorCode === "approval_required" ? "required" : errorCode === "approval_denied" ? "denied" : approvalOutcome(item);
-  return { tool: name, title, summary, state: running ? "running" : failed ? "failed" : "done", errorCode, askedToShow, movingToBackground, image, imageState, approval, steps };
+  return { tool: name, title, summary, state: running ? "running" : failed ? "failed" : "done", errorCode, askedToShow, movingToBackground, image, imageState, approval, steps, ...(navigationStopped && { navigationStopped }) };
 }
 
 /** A late full-item response must never replace another item's row. */

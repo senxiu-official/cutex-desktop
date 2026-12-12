@@ -34,7 +34,7 @@ import { prepareProfilePortraitPatch, profilePortraitThemeProblem, type ProfileP
 import { heldBlockedStyle, holdBlockedStyle, portraitProblemText, releaseBlockedStyle, styleDraftRevision } from "../../lib/portraitThemeDraft";
 import { usePortraitThemes } from "../../lib/portraitThemes";
 import { setProfileAvatar, useHostKey } from "../../lib/profileAvatar";
-import { INTRO_PORTRAIT_TOO_LARGE, introPortraitProblem, prepareIntroPortrait, setIntroAppearance, type IntroDraft } from "../../lib/introAppearance";
+import { setIntroAppearance, type IntroDraft } from "../../lib/introAppearance";
 import { headerExtras, profileKindLabel } from "../../lib/profileCards";
 import { cachedProfile, loadProfileSnapshot, updateCachedProfile } from "../../lib/profileSnapshot";
 import { useProfilePresets } from "../../lib/useProfilePresets";
@@ -98,7 +98,7 @@ function HeaderGauge({ gauge: g, view }: { gauge: QuotaGauge; view: QuotaView })
         <span className="text-muted">—</span>
       ) : (
         <>
-          <GaugeBar ratio={fill} view={view} className="h-1.5 w-20" />
+          <GaugeBar ratio={fill} view={view} gauge={g} className="h-1.5 w-20" />
           <span className="shrink-0 text-foreground">{t(quotaTextKey(view), { percent: Math.round(fill * 100) })}</span>
           {reset && <span className="shrink-0 text-subtle">{t("composer.quota.resets", { in: reset })}</span>}
         </>
@@ -302,7 +302,7 @@ function AgentBehaviourRows({ detail, kind, patch, set, timing }: { detail: Prof
   const autoPick = features.has(PROFILE_AUTO_PICK_FEATURE) && detail.autoPick !== undefined;
   const termsUrl = providerTermsUrl(detail.providerFamily);
   const delegation = features.has(PROFILE_AGENT_FEATURES.delegationTools);
-  const waitDefault = detail.detail?.delegationWaitDefault ?? kind !== "claude";
+  const waitDefault = detail.detail?.delegationWaitDefault ?? false;
   const wait = defaultableState(patch.delegationWait, detail.detail?.delegationWaitExplicit, waitDefault);
   const questionsStored = detail.agentTurnQuestions ?? detail.detail?.agentTurnQuestions;
   const claudeTools = kind === "claude" && detail.claudeAllowWrite != null;
@@ -440,7 +440,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
   const [cropFile, setCropFile] = useState<File | null>(null);
   /** Opening draft (portrait + greeting, lib/introAppearance): saved with the sticky bar like the picture. */
   const [intro, setIntroState] = useState<IntroDraft>({ portrait: undefined, greeting: undefined });
-  const [introError, setIntroError] = useState<"type" | "tooLarge" | "bad" | "full" | null>(null);
+  const [introError, setIntroError] = useState<"full" | null>(null);
   /** Full avatar style: undefined unchanged, null inherit app; saved locally with the sticky bar. A draft this host could not
    *  store (lib/portraitThemeDraft) comes back after a rename remounted the editor. */
   const [avatarTheme, setAvatarThemeState] = useState<AvatarStyle | null | undefined>(() => heldBlockedStyle(targetHost, item.id)?.style);
@@ -457,7 +457,6 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
     setHostThemeProblem(null);
     setAvatarThemeState(next);
   };
-  const introFile = useRef<HTMLInputElement>(null);
   /** Picture drafts save under the focus host's daemon key (lib/profileAvatar); the opening under the edited host (targetHost). */
   const host = useHostKey();
   const [saving, setSaving] = useState(false);
@@ -764,28 +763,6 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
         }}
       />
       {cropFile && <ProfilePictureCrop file={cropFile} onCancel={() => setCropFile(null)} onConfirm={(p) => { setStatus(null); setPicture(p); setCropFile(null); }} />}
-      {/* The opening portrait: no cropper — the longest edge is scaled to ≤ 1024 px (lib/introAppearance). */}
-      <input
-        ref={introFile}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (!f) return;
-          const problem = introPortraitProblem(f);
-          if (problem) {
-            setIntroError(problem);
-            return;
-          }
-          setIntroError(null);
-          prepareIntroPortrait(f).then(
-            (url) => setIntro({ portrait: url }),
-            (e: unknown) => setIntroError(e instanceof Error && e.message === INTRO_PORTRAIT_TOO_LARGE ? "tooLarge" : "bad"),
-          );
-        }}
-      />
       {kind === "claude" && <ComponentNotice name={CLAUDE_RUNTIME_COMPONENT} hostId={targetHost} className="mb-3" />}
       {isAcpKind(kind) && features.has(ACP_RUNTIME_INFO[kind].capability) && <AcpRuntimeCard runtime={kind} hostId={targetHost} />}
       <Overview
@@ -1002,7 +979,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
 
       {/* Looks last (review UI-04): account and connection come first, a new profile is signed in before it is styled. */}
       <div id="profile-appearance">
-        <ProfileAppearance detail={detail} patch={patch} set={set} host={targetHost} picture={picture} setPicture={(p) => (setStatus(null), setPicture(p))} onPicture={() => pictureFile.current?.click()} intro={intro} setIntro={setIntro} onIntroPortrait={() => introFile.current?.click()} introError={introError} theme={avatarTheme} setTheme={(v) => (setStatus(null), setAvatarTheme(v))} themeProblem={shownThemeProblem} linked={{ state: linkedAppearance, checked: syncAppearance, onChecked: setSyncAppearance }} />
+        <ProfileAppearance detail={detail} patch={patch} set={set} host={targetHost} picture={picture} setPicture={(p) => (setStatus(null), setPicture(p))} onPicture={() => pictureFile.current?.click()} intro={intro} setIntro={setIntro} introError={introError} theme={avatarTheme} setTheme={(v) => (setStatus(null), setAvatarTheme(v))} themeProblem={shownThemeProblem} linked={{ state: linkedAppearance, checked: syncAppearance, onChecked: setSyncAppearance }} />
       </div>
 
       {kind === "apiKey" && (

@@ -148,7 +148,7 @@ function UnconfirmedRows({ sessionId, hostId, agents }: { sessionId: string; hos
           </span>
           <span className={`${CAPSULE_ROW_META} text-warn-text`}>{t("subagents.unconfirmed")}</span>
           <span className={capsuleRowActions(false)}>
-            <LocalEndFollowUp onEnd={() => endLocalFollowUp([subagentFollowUpKey(hostId, sessionId, a.threadId)])} />
+            <LocalEndFollowUp onEnd={() => endLocalFollowUp([subagentFollowUpKey(hostId, sessionId, a.threadId)])} words={{ label: "subagents.stopTracking", tip: "subagents.stopTrackingTip", done: "subagents.stoppedTracking" }} />
           </span>
         </div>
       ))}

@@ -15,6 +15,7 @@ import { useAgentNames } from "../lib/delegationsView";
 import { useApp } from "../store";
 import { peerHostIn } from "../lib/crossHost";
 import { lazy, Suspense } from "react";
+import { AgentLink } from "./AgentLink";
 
 const ImageThumb = lazy(() => import("./ImageThumbs").then((m) => ({ default: m.ImageThumb })));
 
@@ -44,7 +45,7 @@ export function ForwardedImages({ images, hostId, forwarderId, forwarderName, re
         <span>{remoteLabel ? t("forwarded.fromOwnerOnHost", { host: remoteLabel }) : t("forwarded.fromOwner")}</span>
         <span aria-hidden>·</span>
         <span>{t("forwarded.by")}</span>
-        <span className="font-semibold text-foreground" title={forwarderId}>{name}</span>
+        <span className="font-semibold text-foreground"><AgentLink id={forwarderId} name={name} hostId={hostId}>{name}</AgentLink></span>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {images.map((img) => <ForwardedTile key={img.ref} ref_={img.ref} mime={img.mime} size={img.size} unsupported={img.unsupported} hostId={hostId} sourceSessionId={img.origin?.sessionId ?? forwarderId} recipientSessionId={recipientSessionId ?? null} />)}

@@ -12,7 +12,7 @@ import type { ProjectIconChoice } from "../lib/projectIcons";
 import { useState, type CSSProperties } from "react";
 import { useI18n } from "../i18n";
 import { ProjectBadge } from "./ProjectBadge";
-import { ColorChoices } from "./ColorChoices";
+import { ColorChoices, Swatch, SWATCH, SWATCH_RING, SwatchGrid } from "./ColorChoices";
 import { InfoTip } from "./settings/Form";
 
 /** The hex colours cutex's named project colours are drawn in (not repeated among the shared swatches). */
@@ -23,25 +23,23 @@ export function ProjectColorPicker({ value, onChange, hex, disabled = false, pre
   const { t } = useI18n();
   const [hover, setHover] = useState<string | null>(null);
   const shown = hover ?? value;
-  const named = (c: (typeof PROJECT_PALETTE)[number]) => <button key={c} type="button" disabled={disabled} onClick={() => onChange(c)}
+  const named = (c: (typeof PROJECT_PALETTE)[number]) => <Swatch key={c} color={projectColor(c)} selected={sameProjectColor(value, c)} label={t(`projects.iconColor.${c}`)} title={t(`projects.iconColor.${c}`)} disabled={disabled} onClick={() => onChange(c)}
     onPointerEnter={() => setHover(c)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(c)} onBlur={() => setHover(null)}
-    title={t(`projects.iconColor.${c}`)} aria-label={t(`projects.iconColor.${c}`)} aria-pressed={sameProjectColor(value, c)} data-project-named-color={c}
-    className={`h-5 w-5 shrink-0 rounded-full border border-foreground/20 disabled:opacity-50 ${sameProjectColor(value, c) ? "ring-2 ring-foreground ring-offset-2 ring-offset-surface" : ""}`}
-    style={{ background: projectColor(c) }} />;
+    aria-pressed={sameProjectColor(value, c)} data-project-named-color={c} />;
   return (
     <div data-project-color-picker className="flex min-w-0 flex-col gap-2">
       {preview && <ColorPreview badge={preview.badge} icon={preview.icon ?? null} color={shown} />}
       {hex ? (
         <ColorChoices value={value.startsWith("#") ? value : null} hide={NAMED_HEXES} disabled={disabled} fallback={projectColor(value)}
-          leading={PROJECT_PALETTE.map(named)} onPreview={setHover} onChange={(c) => onChange(c.toUpperCase())} />
+          presets={PROJECT_PALETTE.map(named)} onPreview={setHover} onChange={(c) => onChange(c.toUpperCase())} />
       ) : (
-        <div className="flex flex-wrap items-center gap-2" data-project-named-only="">
+        <SwatchGrid data-project-named-only="">
           {PROJECT_PALETTE.map(named)}
           {/* A colour set elsewhere stays shown (selected) until one of the six replaces it. */}
           {value.startsWith("#") && <span role="img" aria-label={value} data-tip={value} data-project-current-color={value}
-            className="h-5 w-5 shrink-0 rounded-full border border-foreground/20 ring-2 ring-foreground ring-offset-2 ring-offset-surface" style={{ background: projectColor(value) }} />}
-          <InfoTip>{t("projects.color.namedOnly")}</InfoTip>
-        </div>
+            className={`${SWATCH} border border-foreground/20 ${SWATCH_RING}`} style={{ background: projectColor(value) }} />}
+          <span className="flex h-6 w-6 items-center justify-center"><InfoTip>{t("projects.color.namedOnly")}</InfoTip></span>
+        </SwatchGrid>
       )}
     </div>
   );

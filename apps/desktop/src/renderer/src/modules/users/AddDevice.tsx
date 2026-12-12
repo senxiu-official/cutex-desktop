@@ -27,6 +27,7 @@ import { useApp } from "../../store";
 import { refusalText } from "../../lib/userGrants";
 import { relayRouteNow } from "../../lib/relayPairing";
 import { RelayPairingOffer, useHostRelayPairing } from "./RelayPairing";
+import { NoPairingRoute, PairingRouteChoice } from "./PairingRoute";
 
 type T = ReturnType<typeof useI18n>["t"];
 const PLATFORMS = ["android", "ios", "web", "other"] as const;
@@ -227,6 +228,8 @@ interface Choice {
   userId: string;
   scope: DeviceScope;
   label: string;
+  /** r327: also put the host's Tailscale addresses in the QR (default off: USB / USB+SSH, data over the relay). */
+  includeTailnet?: boolean;
 }
 
 /** 添加设备: whose device, its scope, then one QR (v2) or the v1 code of an older cutex. */
@@ -240,17 +243,22 @@ function AddDevicePanel({ support, invites, host, onClose, onChanged }: { suppor
   const withScope = features.has(DEVICE_SCOPE_FEATURE);
   const [path, setPath] = useState<PairPath>("mine");
   const [scope, setScope] = useState<DeviceScope>("full");
+  const [includeTailnet, setIncludeTailnet] = useState(false);
   const scopeCard = useSettingsCard();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ invite: CreatedPairingInviteView; choice: Choice } | null>(null);
   const [code, setCode] = useState<{ code: PairingCodeView; choice: Choice } | null>(null);
+  /** The last QR would have had no usable address (409 `no_pairing_route`, or a v1 code with no address): what to retry. */
+  const [noRoute, setNoRoute] = useState<{ choice: Choice; kind: "invite" | "code" } | null>(null);
   useEffect(() => {
     setCreated(null);
     setCode(null);
+    setNoRoute(null);
     setError(null);
     setPath("mine");
     setScope("full");
+    setIncludeTailnet(false);
     scopeCard.discarded();
   }, [hostId]); // eslint-disable-line react-hooks/exhaustive-deps -- scopeCard is stable
   // An older cutex's v1 code: the device list reloads while it is live (a new device = the phone paired).
@@ -264,13 +272,15 @@ function AddDevicePanel({ support, invites, host, onClose, onChanged }: { suppor
   const makeInvite = async (choice: Choice) => {
     setBusy(true);
     setError(null);
+    setNoRoute(null);
     try {
-      const r = await api.createPairingInvite({ ...(choice.userId !== OWNER_USER_ID ? { userId: choice.userId } : {}), scope: choice.scope, ...(choice.label ? { label: choice.label } : {}) });
+      const r = await api.createPairingInvite({ ...(choice.userId !== OWNER_USER_ID ? { userId: choice.userId } : {}), scope: choice.scope, ...(choice.label ? { label: choice.label } : {}), ...(choice.includeTailnet ? { includeTailnet: true } : {}) });
       if (r.ok) {
         setCreated({ invite: r.value, choice });
         setCode(null);
         void invites.reload();
-      } else setError(errorText(t, r.error, host));
+      } else if (r.error.code === "no_pairing_route") setNoRoute({ choice, kind: "invite" });
+      else setError(errorText(t, r.error, host));
     } catch (e) {
       setError(t("users.error.other", { message: e instanceof Error ? e.message : String(e) }));
     } finally {
@@ -280,9 +290,14 @@ function AddDevicePanel({ support, invites, host, onClose, onChanged }: { suppor
   const makeCode = async (choice: Choice) => {
     setBusy(true);
     setError(null);
+    setNoRoute(null);
     try {
-      const made = await api.createPairingCode(choice.label || undefined, choice.userId !== OWNER_USER_ID ? choice.userId : undefined, withScope ? choice.scope : undefined);
-      setCode({ code: made, choice });
+      const made = await api.createPairingCode(choice.label || undefined, choice.userId !== OWNER_USER_ID ? choice.userId : undefined, withScope ? choice.scope : undefined, choice.includeTailnet ? true : undefined);
+      // r327 issues a v1 code even with no address left (Tailscale ones are opt-in): never show a QR nobody can use.
+      if (made.urls.length === 0) {
+        setCode(null);
+        setNoRoute({ choice, kind: "code" });
+      } else setCode({ code: made, choice });
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
       setError(accessRefusalText(t, accessRefusalOf(e, { action: "pairingCode" }), host) ?? (text.includes("too_many_pairing_codes") ? t("remote.pair.tooMany") : text));
@@ -301,11 +316,12 @@ function AddDevicePanel({ support, invites, host, onClose, onChanged }: { suppor
     }
     setCreated(null);
     setCode(null);
+    setNoRoute(null);
     onClose();
   };
   const listed = created ? invites.invites?.find((i) => i.inviteId === created.invite.invite.inviteId) : undefined;
   const ownerDevice = path === "mine";
-  const choiceMine: Choice = { userId: OWNER_USER_ID, scope: withScope ? scope : "full", label: "" };
+  const choiceMine: Choice = { userId: OWNER_USER_ID, scope: withScope ? scope : "full", label: "", includeTailnet };
   return (
     <div className="-mx-4 border-b border-border px-4 py-3" data-testid="add-device">
       <div className="mb-2 flex items-center gap-2">
@@ -317,14 +333,15 @@ function AddDevicePanel({ support, invites, host, onClose, onChanged }: { suppor
       {lock.locked ? (
         <p className="flex items-center gap-1 py-1 text-xs text-subtle"><Lock size={12} />{t("users.pair.localOnly", { host })}</p>
       ) : created ? (
-        <InviteCard created={created.invite} listed={listed} host={host} busy={busy} onRenew={() => void makeInvite(created.choice)} onAgain={() => (setCreated(null), setCode(null))} legacy={features.has(PAIRING_FEATURE) ? () => void makeCode(created.choice) : null} legacyCode={code?.code ?? null} onLegacyClose={() => setCode(null)} />
+        <InviteCard created={created.invite} tailnet={!!created.choice.includeTailnet} listed={listed} host={host} busy={busy} onRenew={() => void makeInvite(created.choice)} onAgain={() => (setCreated(null), setCode(null))} legacy={features.has(PAIRING_FEATURE) ? () => void makeCode(created.choice) : null} legacyCode={code?.code ?? null} onLegacyClose={() => setCode(null)} />
       ) : code ? (
         <PairingCard code={code.code} busy={busy} onRenew={() => void makeCode(code.choice)} onClose={() => void cancel()} />
       ) : (
         <>
           {users && <PairPaths value={path} onChange={(next) => (setPath(next), setScope("full"))} />}
+          <PairingRouteChoice includeTailnet={includeTailnet} onChange={setIncludeTailnet} disabled={busy} />
           {path === "invite" && users ? (
-            <InvitePanel users={users} busy={busy} onCode={(userId, name) => start({ userId, scope: "full", label: name })} />
+            <InvitePanel users={users} busy={busy} onCode={(userId, name) => start({ userId, scope: "full", label: name, includeTailnet })} />
           ) : (
             <>
               {withScope && <PairScope value={scope} ownerDevice={ownerDevice} onChange={setScope} labels={{ full: t("users.pair.scope.full") }} card={scopeCard.ref} />}
@@ -339,14 +356,28 @@ function AddDevicePanel({ support, invites, host, onClose, onChanged }: { suppor
           )}
         </>
       )}
+      {noRoute && (
+        <NoPairingRoute
+          host={host}
+          includeTailnet={!!noRoute.choice.includeTailnet}
+          busy={busy}
+          onRetryTailnet={() => {
+            const next = { ...noRoute.choice, includeTailnet: true };
+            setIncludeTailnet(true);
+            void (noRoute.kind === "invite" ? makeInvite(next) : makeCode(next));
+          }}
+        />
+      )}
       {error && <ErrorNote>{error}</ErrorNote>}
     </div>
   );
 }
 
 /** The live invite: QR + paste string + countdown; once a device applied, the request list above takes over. */
-export function InviteCard({ created, listed, host, busy, onRenew, onAgain, legacy, legacyCode, onLegacyClose }: {
+export function InviteCard({ created, tailnet = false, listed, host, busy, onRenew, onAgain, legacy, legacyCode, onLegacyClose }: {
   created: CreatedPairingInviteView;
+  /** The owner asked for the host's Tailscale addresses in this QR (r327). */
+  tailnet?: boolean;
   listed: PairingInviteView | undefined;
   host: string;
   busy: boolean;
@@ -387,7 +418,7 @@ export function InviteCard({ created, listed, host, busy, onRenew, onAgain, lega
             {expired ? t("users.pair.expired") : t("users.pair.expiresIn", { time: formatCountdown(left) })}
           </p>
           <p className="text-xs text-subtle" data-testid="invite-route">
-            {relayNow ? t("users.pair.routeRelay") : t("users.pair.routeDirect", { host })}
+            {relayNow ? t("users.pair.routeRelay") : t(tailnet ? "users.pair.routeDirectTailnet" : "users.pair.routeDirect", { host })}
           </p>
           <div>
             <div className="text-xs text-subtle">{t("users.pair.paste")}</div>

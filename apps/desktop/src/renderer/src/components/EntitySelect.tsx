@@ -37,7 +37,7 @@ export function EntitySelect({ value, options, onChange, label, labelledBy, desc
   const listboxId = useId();
   const selected = options.find((option) => option.value === value);
   const text = selected?.label ?? placeholder ?? "";
-  const pickerOptions = useMemo<SearchablePickerOption[]>(() => options.map((option) => ({ value: option.value, label: option.label, group: option.group ?? "", disabled: option.disabled, entity: option.entity ?? null, searchText: option.searchText })), [options]);
+  const pickerOptions = useMemo<SearchablePickerOption[]>(() => options.map((option) => ({ value: option.value, label: option.label, group: option.group ?? "", disabled: option.disabled, entity: option.entity ?? null, searchText: option.searchText, pinned: option.pinned, icon: option.icon })), [options]);
   const pick = (next: string) => { if (next !== value) onChange(next, triggerNode()); };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {

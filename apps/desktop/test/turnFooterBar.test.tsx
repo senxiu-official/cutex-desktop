@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Action = { label: string; onSelect(): void; toggle?: { on: boolean; onToggle(next: boolean): void } };
-const fx = vi.hoisted(() => ({ menus: [] as unknown[][], ctx: [] as unknown[][], prefs: { turnBarPins: {} as Record<string, string[] | null> }, listeners: new Set<() => void>(), notesActive: false }));
+const fx = vi.hoisted(() => ({ menus: [] as unknown[][], ctx: [] as unknown[][], prefs: { turnBarPins: {} as Record<string, string[] | null> }, listeners: new Set<() => void>(), notesActive: false, popouts: [] as unknown[] }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({
   openMenuFrom: (_a: unknown, entries: unknown[]) => fx.menus.push(entries.filter(Boolean)),
@@ -51,6 +51,7 @@ vi.mock("../src/renderer/src/lib/agentFeatures", () => ({ canRewindFiles: () => 
 vi.mock("../src/renderer/src/lib/agentFeaturesView", () => ({ useAgentFeatures: () => null }));
 vi.mock("../src/renderer/src/lib/structuralGateView", () => ({ structuralBlockText: () => "", structuralErrorText: () => ({ text: "", refused: false }), useStructuralBlock: () => null }));
 vi.mock("../src/renderer/src/lib/refServices", () => ({ turnRefNow: () => ({ hostId: "local", kind: "turn", key: "s:t", title: "t", params: {} }) }));
+vi.mock("../src/renderer/src/lib/messagePopout", () => ({ MESSAGE_POPOUT_MODULE: "message-popout", popoutsAvailable: () => true, openMessagePopout: (target: unknown) => (fx.popouts.push(target), Promise.resolve(true)) }));
 vi.mock("../src/renderer/src/lib/copyFeedback", () => ({ copyQuietly: () => Promise.resolve() }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -80,6 +81,29 @@ afterEach(() => {
   host.remove();
 });
 
+describe("在浮窗中打开 (module message-popout, owner 2026-12-12)", () => {
+  it("on by default on both bars when the timeline passes the item (module on); opens that message", () => {
+    fx.popouts = [];
+    act(() => root!.render(h(ReplyActions, { sessionId: "s", itemId: "i-reply", bar, readOnly: false })));
+    expect(labels("[data-reply-bar]")).toEqual(["reply.copy", "reply.fork", "message-popout.open", "bookmarks.add", "gutter.more"]);
+    act(() => q('[aria-label="message-popout.open"]').click());
+    expect(fx.popouts).toEqual([{ hostId: "local", sessionId: "s", itemId: "i-reply", role: "agent" }]);
+    act(() => root!.render(h(UserActions, { sessionId: "s", itemId: "i-user", text: "hi", turnId: "t1", dropped: 0, canRevert: true })));
+    act(() => q('[aria-label="message-popout.open"]').click());
+    expect(fx.popouts.at(-1)).toEqual({ hostId: "local", sessionId: "s", itemId: "i-user", role: "user" });
+  });
+
+  it("module off (no item id): not offered; a bar the owner already changed keeps its pins (popout only in ⋯)", () => {
+    act(() => root!.render(h(ReplyActions, { sessionId: "s", bar, readOnly: false })));
+    expect(labels("[data-reply-bar]")).not.toContain("message-popout.open");
+    fx.prefs = { turnBarPins: { reply: ["copy", "quote"] } };
+    act(() => root!.render(h(ReplyActions, { sessionId: "s", itemId: "i-reply", bar, readOnly: false })));
+    expect(labels("[data-reply-bar]")).toEqual(["reply.copy", "reply.quote", "gutter.more"]);
+    openMore();
+    expect(menu()).toContain("message-popout.open");
+  });
+});
+
 describe("the reply's floating action bar", () => {
   it("is a toolbar shown on hover / focus only; by default today's 复制 · 分叉 · 书签, its buttons in the Tab order", () => {
     act(() => root!.render(h(ReplyActions, { sessionId: "s", bar, readOnly: false })));
@@ -105,7 +129,8 @@ describe("the reply's floating action bar", () => {
     openMore();
     act(() => row("side-chat.open").toggle!.onToggle(true));
     expect(labels("[data-reply-bar]")).toEqual(["reply.copy", "reply.fork", "bookmarks.add", "side-chat.open", "gutter.more"]);
-    expect(fx.prefs.turnBarPins.reply).toEqual(["copy", "fork", "ref:bookmarks.turn", "ref:side-chat.turn"]);
+    // The stored list starts from the defaults, 在浮窗中打开 included (not offered here: no item id / popout bridge).
+    expect(fx.prefs.turnBarPins.reply).toEqual(["copy", "fork", "popout", "ref:bookmarks.turn", "ref:side-chat.turn"]);
     openMore();
     act(() => row("bookmarks.add").toggle!.onToggle(false));
     expect(labels("[data-reply-bar]")).toEqual(["reply.copy", "reply.fork", "side-chat.open", "gutter.more"]);

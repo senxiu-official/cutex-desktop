@@ -8,7 +8,6 @@ vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "en", t: 
 vi.mock("../src/renderer/src/lib/targetHost", async original => ({ ...(await original<object>()), useTargetFeatures: () => env.features, useTargetHostId: () => "host" }));
 vi.mock("../src/renderer/src/lib/profileAvatar", () => ({ useProfileAvatar: () => null }));
 vi.mock("../src/renderer/src/lib/introAppearance", async (original) => ({ ...(await original<object>()), useIntroAppearanceOf: () => ({ portrait: null, greeting: null }) }));
-vi.mock("../src/renderer/src/lib/launchArt", () => ({ useLaunchArt: () => ({}) }));
 vi.mock("../src/renderer/src/lib/profileLooks", async (original) => ({ ...(await original<object>()), useProfileLooksSynced: () => true }));
 vi.mock("../src/renderer/src/lib/avatarStyle", async (original) => ({ ...(await original<object>()), useAvatarStyleVersion: () => 0, getProfileAvatarStyle: () => null, pendingLocalProfileAvatarStyle: () => null }));
 vi.mock("../src/renderer/src/components/ProfileAvatar", () => ({ ProfileAvatar: () => null }));
@@ -25,7 +24,7 @@ const timingButtons = (element: Element) => [...element.querySelectorAll("button
 const appearance = () => h(ProfileAppearance, {
     detail: { id: "p", name: "P", appearance: { color: null, effectiveColor: "#112233", providerCategory: null }, detail: { editable: {} } } as unknown as ProfileDetail,
     patch: {}, set: vi.fn(), host: "host", picture: undefined, setPicture: vi.fn(), onPicture: vi.fn(),
-    intro: { portrait: undefined, greeting: undefined }, setIntro: vi.fn(), onIntroPortrait: vi.fn(), introError: null, theme: undefined, setTheme: vi.fn(),
+    intro: { portrait: undefined, greeting: undefined }, setIntro: vi.fn(), introError: null, theme: undefined, setTheme: vi.fn(),
   });
 it("keeps avatar style, pictures and opening display-only in a mixed Profile page", () => {
   act(() => root.render(h(SettingsPage, { page: "profiles", children: [
@@ -33,7 +32,7 @@ it("keeps avatar style, pictures and opening display-only in a mixed Profile pag
     h(Section, { key: "runtime", title: "Runtime", children: h(SettingRow, { label: "Model", agents: "next", source: "host", children: "m" }) }),
   ] })));
   const rows = [...host.querySelectorAll("[data-setting-row]")].filter(row => !row.textContent?.startsWith("Model"));
-  expect(rows.length).toBeGreaterThanOrEqual(7);
+  expect(rows.length).toBeGreaterThanOrEqual(6); // the opening-portrait row is gone (owner 2026-12-04)
   for (const row of rows) expect(timingButtons(row)).toEqual([]);
   expect(rows.some(row => row.textContent?.includes("avatarStyle.title"))).toBe(true);
   expect(host.querySelector('[data-settings-header] button[data-settings-agents="mixed"]')).not.toBeNull();

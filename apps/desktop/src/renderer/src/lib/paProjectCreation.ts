@@ -10,10 +10,10 @@ import type { MessageKey } from "../i18n";
 export interface CreationProposal {
   name: string;
   /** How the proposal places the project: an existing folder, a new one under a chosen parent, or under the default root. */
-  workspaceKind: "existing" | "new" | "managedRootNew";
-  /** The new folder's name (new / managedRootNew). */
+  workspaceKind: "existing" | "new" | "managedRootNew" | "hostRootNew";
+  /** The new folder's name (new / managedRootNew / hostRootNew). */
   directoryName: string | null;
-  /** Where a new folder goes (cutex: the parent, the existing managed root, else `<home>/project-workspaces`). */
+  /** Where a new folder goes (cutex: the parent, the existing managed root, else `<home>/project-workspaces`; hostRootNew: the host's project workspace root). */
   parentPath: string | null;
   director: { name: string; profile: string; model: string; reasoning: string; runtime: "host" | "claude_subscription" | string };
   firstTask: string | null;
@@ -54,9 +54,10 @@ export function readCreationCard(record: ApprovalRecord): CreationCard | null {
   const workspacePath = s(d?.workspacePath);
   const kind = s(w?.kind);
   if (!d || !p || !assistantId || !actionId || workspacePath === null || !ref || !s(ref.instanceId) || !s(ref.projectId) || !presentation || !dir) return null;
-  if (kind !== "existing" && kind !== "new" && kind !== "managedRootNew") return null;
+  // hostRootNew (project-workspace-root): a new folder under the host's project workspace root; managedRootNew is older approvals.
+  if (kind !== "existing" && kind !== "new" && kind !== "managedRootNew" && kind !== "hostRootNew") return null;
   // The schema models only `kind`; cutex sends the anchors beside it (readnow-backend 12-01).
-  const parentPath = kind === "new" ? pathOf(w!.parent) : kind === "managedRootNew" ? (pathOf(w!.existingRoot) ?? joinPath(pathOf(w!.hostHome), "project-workspaces")) : null;
+  const parentPath = kind === "new" ? pathOf(w!.parent) : kind === "managedRootNew" ? (pathOf(w!.existingRoot) ?? joinPath(pathOf(w!.hostHome), "project-workspaces")) : kind === "hostRootNew" ? (pathOf(w!.existingRoot) ?? s(w!.root)) : null;
   return {
     approvalId: record.approvalId,
     digest: record.requestSha256,

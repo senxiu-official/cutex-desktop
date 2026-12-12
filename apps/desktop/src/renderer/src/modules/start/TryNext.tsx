@@ -20,6 +20,9 @@ import { IPAD_GUIDE_URL } from "./pages";
 const CustomizePanel = lazy(() => import("./CustomizePanel").then((m) => ({ default: m.CustomizePanel })));
 import { dismissTryNext, markTryNextDone, setTryNextCollapsed, tryNextFor, TRY_NEXT_ITEMS, useStartState, type TryNextItem } from "./state";
 import { AssistantIcon } from "../../components/AgentIcons";
+import { RuntimeCard } from "./RuntimeCard";
+import { RUNTIME_SETUP_FEATURE } from "../../../../shared/runtimeSetup";
+import { checklist, teamProjectOf } from "./model";
 
 const ICONS: Record<TryNextItem, ReactNode> = {
   side: <PanelRight size={14} />,
@@ -214,11 +217,26 @@ function useClearTop(ref: RefObject<HTMLDivElement | null>, shown: boolean): num
   return top;
 }
 
-/** `conversation.overlay`: the card over the top of this agent's column while it is the one 开始使用 wrote to. */
+/** 开始使用 is complete on the focus host (as the sidebar bubble counts it), cutex has runtime setup, not closed yet. */
+function useRuntimeCardDue(seen: boolean): boolean {
+  const connected = useApp((s) => s.daemon.kind === "connected");
+  const agents = useApp((s) => (s.sidebar?.active.length ?? 0) + (s.sidebar?.retired?.length ?? 0));
+  const team = useApp((s) => teamProjectOf(s.sidebar?.projects?.projects ?? null));
+  const setupOn = useApp((s) => s.features.has(RUNTIME_SETUP_FEATURE));
+  return !seen && setupOn && checklist({ connected, profileReady: agents > 0, agents, team }).next === null;
+}
+
+/**
+ * `conversation.overlay`: the card over the top of this agent's column while it is the one 开始使用 wrote to, and the
+ * runtime card on whichever conversation is open once 开始使用 is complete.
+ */
 export function TryNextOverlay({ sessionId, reserve }: { sessionId: string; reserve(layout: OverlayLayout | null): void }) {
   const hostId = useConvHost();
   const state = useStartState();
-  const shown = tryNextFor(state, hostId, sessionId);
+  const tryNext = tryNextFor(state, hostId, sessionId);
+  // The runtime card: once 开始使用 is complete, on the next conversation opened (./RuntimeCard).
+  const runtimeCard = useRuntimeCardDue(state.runtimeCardSeen);
+  const shown = tryNext || runtimeCard;
   const name = useApp((s) => s.sidebar?.active.find((r) => r.cutexSessionId === sessionId)?.displayName ?? "");
   const frame = useRef<HTMLDivElement>(null);
   const top = useClearTop(frame, shown);
@@ -230,7 +248,8 @@ export function TryNextOverlay({ sessionId, reserve }: { sessionId: string; rese
   return (
     <div ref={frame} style={{ top }} className="pointer-events-none absolute inset-x-0 z-[5] flex justify-center px-4">
       <div className="w-full max-w-[44rem]">
-        <TryNextCard hostId={hostId} sessionId={sessionId} name={name} />
+        {tryNext && <TryNextCard hostId={hostId} sessionId={sessionId} name={name} />}
+        {runtimeCard && <RuntimeCard hostId={hostId} />}
       </div>
     </div>
   );

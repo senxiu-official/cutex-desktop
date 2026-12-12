@@ -2,6 +2,8 @@ import { MAX_MESSAGE_BYTES, parseBrowserOperation, parseBrowserOperationResult, 
 import { browserServiceError, parseBrowserServiceUrl } from "./services";
 
 export const RELAY_CAPABILITY = "browser-relay-v1";
+export const ACTION_BATCH_CAPABILITY = "browser-action-batch-v1";
+export const ACTION_BATCH_READBACK_CAPABILITY = "browser-action-batch-readback-v1";
 export const RELAY_KEY_HEADER = "X-Cutex-Browser-Key";
 export const RELAY_GENERATION_HEADER = "X-Cutex-Browser-Generation";
 export const RELAY_MAX_BYTES = MAX_MESSAGE_BYTES;
@@ -157,7 +159,14 @@ export function parseRelayMessage(value: unknown, binding: RelayBinding): RelayM
     if (serviceUrl !== undefined) { text(serviceUrl, 8192); if (!parseBrowserServiceUrl(serviceUrl as string)) throw new BrowserRelayError("invalid_request"); }
     const validated = service ? { ...raw, url: "http://service-validation.localhost/" } : waitService
       ? { ...raw, action: { ...action, condition: { ...condition, url: "http://service-validation.localhost/" } } }
-      : hintService ? { ...raw, urlHint: "http://service-validation.localhost/" } : raw;
+      : hintService ? { ...raw, urlHint: "http://service-validation.localhost/" }
+      : raw?.kind === "tab.actBatch" && Array.isArray(raw.actions) ? { ...raw, actions: raw.actions.map(action => {
+        if (action?.kind !== "wait" || action.condition?.kind !== "url"
+          || typeof action.condition.url !== "string" || !action.condition.url.startsWith("cutex:service/")) return action;
+        text(action.condition.url, 8192);
+        if (!parseBrowserServiceUrl(action.condition.url)) throw new BrowserRelayError("invalid_request");
+        return { ...action, condition: { ...action.condition, url: "http://service-validation.localhost/" } };
+      }) } : raw;
     const parsed = parseBrowserOperation(validated);
     // The service ref itself travels on (main resolves it); only its shape was checked above.
     const operation = hintService && parsed.kind === "tabs.claim" ? { ...parsed, urlHint: raw.urlHint as string } : parsed;
@@ -172,7 +181,13 @@ export function parseRelayMessage(value: unknown, binding: RelayBinding): RelayM
   return v as unknown as RelayMessage;
 }
 export function validateRelayResult(value: BrowserOperationResult, command: RelayCommand): BrowserOperationResult {
-  try { boundedRelayJson(value); const result = parseBrowserOperationResult(value); if (result.kind !== command.operation.kind) throw new BrowserRelayError("invalid_result"); return result; }
+  try {
+    boundedRelayJson(value);
+    const result = parseBrowserOperationResult(value);
+    if (result.kind !== command.operation.kind || result.kind === "tab.actBatch" && command.operation.kind === "tab.actBatch"
+      && result.steps.length !== command.operation.actions.length) throw new BrowserRelayError("invalid_result");
+    return result;
+  }
   catch (error) { throw new BrowserRelayError(relayError(error) === "message_too_large" ? "message_too_large" : "invalid_result"); }
 }
 export function parseRelayGrant(value: unknown, deviceId: string): RelayGrant {

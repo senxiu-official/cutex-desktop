@@ -18,6 +18,9 @@ import { docKindOf, loadWindowedDoc } from "../../lib/docPreview";
 import { extensionOf } from "../../lib/fileKinds";
 import { IMAGE_PREVIEW_PROMPT_BYTES } from "../../lib/windowedImage";
 import { ArtifactImage } from "./ArtifactImage";
+import { Readers } from "./Readers";
+import { ARTIFACT_VERSION_NOTICES_FEATURE } from "./readerLog";
+import { featuresOf, useApp } from "../../store";
 import { copyText } from "../../lib/menus";
 import { DIFF_COMPONENT } from "../../lib/sideKinds";
 import { useModelName } from "../../lib/modelDisplay";
@@ -27,13 +30,15 @@ import { services } from "../app";
 import type { SideBodyProps, SideOpen } from "../slots";
 import { artifactMenu, explainOpen, openDelegation, openVersion, useDelegationTitle } from "./actions";
 import { attributionText, currentTab, diffGap, externalGone, fence, formatBytes, isOldVersion, jsonRecordOf, parseDelimited, previewKind, previousVersion, producerLabel, resolveVersion, sessionName, typePath, viewTabs, withTab, type ViewState, type ViewTab } from "./model";
+import { AgentLink } from "../../components/AgentLink";
 import { JsonRecord } from "./JsonRecord";
 import { PageFrame, type PageProblem } from "./PageFrame";
 import { TextPreview } from "./TextPreview";
 import { KIND_ICON } from "./refTarget";
-import { loadContent, loadDiff, useDetail } from "./store";
+import { loadContent, loadDiff, useDetail, useReads } from "./store";
 import { artifactRenderIdentity, largeRenderChoices } from "../../lib/largeRenderChoices";
 import { EntityMention } from "../../components/EntityIcon";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 const CSV_ROWS = 300;
 const TEXT_BYTES = 256 * 1024;
@@ -268,7 +273,7 @@ function Source({ hostId, version }: { hostId: string; version: ArtifactVersion 
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 px-3 py-2">
       <Field label={t("artifacts.src.producer")}>
-        <span className={p.kind === "auto" && p.attribution === "ambiguous" ? "text-warn" : ""}>{producerLabel(p, t)}</span>
+        <span className={p.kind === "auto" && p.attribution === "ambiguous" ? "text-warn" : ""}>{p.kind === "agent" && p.sessionId ? <AgentLink id={p.sessionId} name={producerLabel(p, t)} hostId={hostId}>{producerLabel(p, t)}</AgentLink> : producerLabel(p, t)}</span>
         {runtime && <span className="ml-1.5 text-caption/[inherit] text-subtle">{runtime}</span>}
         {p.runtimeGeneration !== null && <span className="ml-1.5 text-caption/[inherit] text-subtle">gen {p.runtimeGeneration}</span>}
       </Field>
@@ -279,7 +284,7 @@ function Source({ hostId, version }: { hostId: string; version: ArtifactVersion 
       )}
       {p.askId && (
         <Field label={t("artifacts.src.delegation")}>
-          <button className={`${LINK} inline-flex items-center gap-1`} title={p.askId} onClick={() => void openDelegation(hostId, p.askId!, p.sessionId)}>
+          <button className={`${LINK} inline-flex items-center gap-1`} title={p.askId ? delegationDisplayId(p.askId) : undefined} onClick={() => void openDelegation(hostId, p.askId!, p.sessionId)}>
             <ArrowLeftRight size={11} />
             {delegation ?? t("artifacts.src.openDelegation")}
           </button>
@@ -411,7 +416,7 @@ function Compare({ hostId, detail, version, open }: { hostId: string; detail: Ar
 
 // ── the card ─────────────────────────────────────────────────────────────────────────────────────
 
-const TAB_LABEL: Record<ViewTab, MessageKey> = { preview: "artifacts.pane.preview", code: "artifacts.page.code", origin: "artifacts.pane.origin", compare: "artifacts.pane.compare" };
+const TAB_LABEL: Record<ViewTab, MessageKey> = { preview: "artifacts.pane.preview", code: "artifacts.page.code", origin: "artifacts.pane.origin", compare: "artifacts.pane.compare", readers: "artifacts.pane.readers" };
 
 export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<ViewState>) {
   const { t, locale } = useI18n();
@@ -419,6 +424,9 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
   const state = instance.state;
   const parts = parseArtifactRef(state.ref);
   const { detail, error } = useDetail(hostId, parts?.artifactId ?? null);
+  // 读者 (readerLog.ts): only on a host with artifact-version-notices; re-read with the detail.
+  const notices = useApp((s) => !!hostId && featuresOf(s, hostId).has(ARTIFACT_VERSION_NOTICES_FEATURE));
+  const reads = useReads(hostId, parts?.artifactId ?? null, notices, detail);
   if (!parts || !hostId) return <Note tone="danger">{t("gutter.reason.bad-ref")}</Note>;
   if (error && detail === undefined) return <Note tone="danger">{t("artifacts.loadFailed", { error })}</Note>;
   if (detail === undefined)
@@ -433,7 +441,10 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
   const version = resolveVersion(detail, parts.version);
   const Icon = KIND_ICON[a.kind];
   const kind = version ? previewKind(version.mediaType, a.name, version.sourcePath) : "binary";
-  const selected = currentTab(state, kind);
+  // A saved 读者 tab on a host without the reader log shows the preview.
+  const log = notices && reads ? reads : null;
+  const picked = currentTab(state, kind);
+  const selected = picked === "readers" && !log ? "preview" : picked;
   const pickVersion = (value: string) => openVersion(open, artifactRef(a.artifactId, value === "latest" ? "latest" : Number(value)), a.name);
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -465,8 +476,8 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
       {isOldVersion(parts.version, a.latestVersion) && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-warn/30 bg-warn/10 px-2 py-1 text-caption/[inherit] text-warn-text">
           <History size={12} className="shrink-0" />
-          <span className="min-w-0 flex-1">{t("artifacts.oldBanner", { n: parts.version as number, latest: a.latestVersion })}</span>
-          <button onClick={() => pickVersion("latest")} className="press shrink-0 rounded-sm font-medium hover:underline">
+          <span className="min-w-0 flex-1" data-artifact-old-notice="">{t("artifacts.oldBanner", { n: parts.version as number, latest: a.latestVersion })}</span>
+          <button onClick={() => pickVersion("latest")} className="press shrink-0 rounded-sm font-medium hover:underline" data-artifact-open-latest="">
             {t("artifacts.showLatest")}
           </button>
         </div>
@@ -479,7 +490,7 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
       ) : (
         <>
           <div role="tablist" className="flex shrink-0 gap-0.5 px-2 pt-1">
-            {viewTabs(kind).map((tab) => (
+            {viewTabs(kind, !!log).map((tab) => (
               <button
                 key={tab}
                 role="tab"
@@ -497,7 +508,9 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
             </span>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-auto pb-2">
-            {state.pane === "source" ? (
+            {selected === "readers" && log ? (
+              <Readers hostId={hostId} detail={detail} reads={log.reads} more={log.more} />
+            ) : state.pane === "source" ? (
               <Source hostId={hostId} version={version} />
             ) : state.pane === "compare" ? (
               <Compare key={version.version} hostId={hostId} detail={detail} version={version} open={open} />

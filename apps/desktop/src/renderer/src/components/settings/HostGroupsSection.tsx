@@ -7,23 +7,22 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, Layers } from "lucide-react";
 import { HOST_PALETTE, sameScope, type HostGroup, type HostGroupError } from "../../../../shared/hosts";
 import { useI18n, type MessageKey } from "../../i18n";
-import { ARMED_FORM_BUTTON, ARMED_FRAME, useArmed } from "../../lib/armedConfirm";
 import { applyGroupEdit, checkGroupDrafts, freeGroupName, type GroupEdit } from "../../lib/hostGroups";
 import type { HostLook } from "../../lib/hostScope";
 import { settingsAnchorId } from "../../lib/settingsNav";
+import { offerUndo } from "../../lib/undoToast";
 import { saveHostGroups, setViewScope, useHostScope } from "../../lib/useHostScope";
 import { settingsControlChanged, useSettingsCard } from "../../lib/settingsDrafts";
 import { useApp } from "../../store";
 import { HostDot } from "../HostMark";
 import { Button, InfoTip, Section, TextInput, SettingsGroup } from "./Form";
-import { ColorChoices } from "../ColorChoices";
+import { ColorChoices, Swatch } from "../ColorChoices";
 import { HOST_CYAN_BLUE } from "../../lib/colorRange";
 import { Tag } from "../../components/Tag";
 
 /** DOM id of a group's row (host card tags scroll here). */
 export const hostGroupRowId = (groupId: string) => `${settingsAnchorId("hostGroups")}-${groupId}`;
 
-const RING = "ring-2 ring-foreground ring-offset-2 ring-offset-surface";
 
 /**
  * A host / host group colour (owner 2026-12-03: the shared picker, components/ColorChoices): `onNone`'s 「无」 first, the
@@ -36,12 +35,12 @@ export function SwatchPicker({ value, onChange, onNone, label, customLabel, none
   return (
     <span className="flex min-w-0 flex-col" data-host-color-picker="" aria-label={label}>
       <ColorChoices value={current} hide={[...HOST_PALETTE, ...HOST_CYAN_BLUE]} fallback="#888888" onChange={(c, el) => settingsControlChanged(el, onChange(c))}
-        leading={<>
-          {onNone && <button type="button" onClick={(e) => settingsControlChanged(e.currentTarget, onNone())} title={noneLabel} aria-label={noneLabel} aria-pressed={current === null} className={`h-5 w-5 rounded-full border border-subtle bg-[linear-gradient(135deg,transparent_45%,var(--color-subtle)_45%,var(--color-subtle)_55%,transparent_55%)] ${current === null ? RING : ""}`} />}
+        presets={<>
+          {onNone && <Swatch color="linear-gradient(135deg,transparent 45%,var(--color-subtle) 45%,var(--color-subtle) 55%,transparent 55%)" label={noneLabel ?? ""} selected={current === null} aria-pressed={current === null} onClick={(e) => settingsControlChanged(e.currentTarget, onNone())} />}
           {HOST_PALETTE.map((c) => (
-            <button key={c} type="button" onClick={(e) => settingsControlChanged(e.currentTarget, onChange(c))} title={c} aria-label={`${label} ${c}`} aria-pressed={current === c} data-host-default-color={c} className={`h-5 w-5 rounded-full border border-foreground/20 ${current === c ? RING : ""}`} style={{ background: c }} />
+            <Swatch key={c} color={c} label={`${label} ${c}`} selected={current === c} aria-pressed={current === c} data-host-default-color={c} onClick={(e) => settingsControlChanged(e.currentTarget, onChange(c))} />
           ))}
-          <InfoTip>{t("host.colorHint")}</InfoTip>
+          <span className="flex h-6 w-6 items-center justify-center"><InfoTip>{t("host.colorHint")}</InfoTip></span>
         </>} />
     </span>
   );
@@ -91,7 +90,6 @@ function GroupRow({ group, index, count, apply }: { group: HostGroup; index: num
   const scope = useHostScope();
   const [name, setName] = useState(group.name);
   const [error, setError] = useState<HostGroupError | null>(null);
-  const [armed, setArmed] = useArmed(group.id);
   // The name saves on Enter / blur: unsaved until that rename succeeded (lib/settingsDrafts).
   const nameCard = useSettingsCard();
   const shown = sameScope(scope.scope, { kind: "group", id: group.id });
@@ -101,13 +99,19 @@ function GroupRow({ group, index, count, apply }: { group: HostGroup; index: num
     setError(r && r.index === index ? r.error : null);
     return r;
   };
+  // Deletes at once; 撤销 saves the groups as they were before (owner 2026-12-05: undo, not click-twice).
+  const remove = async () => {
+    const snapshot = useApp.getState().hosts?.groups ?? [];
+    if (await run({ kind: "delete", id: group.id })) return;
+    offerUndo(t("undoToast.deleted", { name: group.name }), () => saveHostGroups(snapshot));
+  };
   const commitName = async () => {
     if (name.trim() === group.name) return setName(group.name);
     const upTo = nameCard.revision();
     if (!(await run({ kind: "rename", id: group.id, name }))) nameCard.saved(upTo);
   };
   return (
-    <SettingsGroup agents="none" source="local"><div id={hostGroupRowId(group.id)} className={`-mx-4 scroll-mt-4 border-b border-border px-4 py-3 last:border-b-0 ${armed ? ARMED_FRAME : ""}`}>
+    <SettingsGroup agents="none" source="local"><div id={hostGroupRowId(group.id)} className="-mx-4 scroll-mt-4 border-b border-border px-4 py-3 last:border-b-0">
       <div className="flex items-center gap-2">
         <Layers size={14} className="shrink-0 text-muted" style={group.color ? { color: group.color } : undefined} />
         <TextInput
@@ -133,29 +137,20 @@ function GroupRow({ group, index, count, apply }: { group: HostGroup; index: num
         {shown && <Tag tone="accent">{t("host.active")}</Tag>}
         {known.length === 0 && <span className="text-caption/[inherit] text-subtle">{t("hostGroups.noMembers")}</span>}
         <span className="flex-1" />
-        {armed ? (
-          <>
-            <span className="text-xs text-danger">{t("hostGroups.deleteArmed")}</span>
-            <button className={ARMED_FORM_BUTTON} onClick={() => void run({ kind: "delete", id: group.id })}>
-              {t("hostGroups.delete")}
-            </button>
-          </>
-        ) : (
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button type="button" title={t("hostGroups.moveUp")} aria-label={t("hostGroups.moveUp")} disabled={index === 0} onClick={() => void run({ kind: "move", id: group.id, delta: -1 })} className="rounded p-1 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-30">
-              <ArrowUp size={13} />
-            </button>
-            <button type="button" title={t("hostGroups.moveDown")} aria-label={t("hostGroups.moveDown")} disabled={index === count - 1} onClick={() => void run({ kind: "move", id: group.id, delta: 1 })} className="rounded p-1 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-30">
-              <ArrowDown size={13} />
-            </button>
-            <Button onClick={() => setArmed(true)}>{t("hostGroups.delete")}</Button>
-            {!shown && (
-              <Button primary disabled={known.length === 0} onClick={() => void setViewScope({ kind: "group", id: group.id })}>
-                {t("hostGroups.show")}
-              </Button>
-            )}
-          </div>
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button type="button" title={t("hostGroups.moveUp")} aria-label={t("hostGroups.moveUp")} disabled={index === 0} onClick={() => void run({ kind: "move", id: group.id, delta: -1 })} className="rounded p-1 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-30">
+            <ArrowUp size={13} />
+          </button>
+          <button type="button" title={t("hostGroups.moveDown")} aria-label={t("hostGroups.moveDown")} disabled={index === count - 1} onClick={() => void run({ kind: "move", id: group.id, delta: 1 })} className="rounded p-1 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-30">
+            <ArrowDown size={13} />
+          </button>
+          <Button onClick={() => void remove()}>{t("hostGroups.delete")}</Button>
+          {!shown && (
+            <Button primary disabled={known.length === 0} onClick={() => void setViewScope({ kind: "group", id: group.id })}>
+              {t("hostGroups.show")}
+            </Button>
+          )}
+        </div>
       </div>
       {error && <div className="mt-1 pl-6 text-xs text-danger">{t(`hostGroups.error.${error}` as MessageKey)}</div>}
       <div className="mt-2 flex flex-col gap-2 pl-6 text-xs text-muted">

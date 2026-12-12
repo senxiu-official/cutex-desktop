@@ -1,6 +1,6 @@
 // The 闹钟 status category: alarm_set reminders of one agent — ones it set (for itself or another
 // agent) and ones that will wake it. Rows: time · text · who → whom · relative time; a row expands to
-// the whole preview; 取消 (armed two-click, the owner's cancel) while scheduled. 已响 / 已取消 · N
+// the whole preview; 取消 (the owner's cancel; 撤销 in a toast, click-twice when due within the toast) while scheduled. 已响 / 已取消 · N
 // folds the recent sent / cancelled ones. Live from `cutex/alarms/changed` (store.ts). A queued one reads
 // 已交给消息队列 (state surfaces W5: only handed to the bus, maybe not received or read) and its expanded part links
 // to the message (openMessage.ts).
@@ -11,10 +11,14 @@ import { StatusChip } from "../../components/StatusChip";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ARMED_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { formatAbsolute, useClock } from "../../lib/time";
+import { createHiddenIds } from "../../lib/hiddenIds";
+import { SHELF_TOAST_MS } from "../../lib/shelves";
+import { deferWithUndo } from "../../lib/undoToast";
 import { services } from "../app";
 import type { StatusBarProps } from "../slots";
 import { CAPSULE_LINE, CAPSULE_ROW_ACTION, CAPSULE_ROW_MAIN, capsuleRowActions } from "../../lib/capsuleRows";
-import { alarmClock, alarmParties, atMs, relativeParts } from "./model";
+import { alarmClock, alarmParties, alarmStateKey, atMs, relativeParts, retirementOf, shortAgent } from "./model";
+import { useAgentNames } from "../../lib/delegationsView";
 import { openAlarmMessage } from "./openMessage";
 import { patchAlarm, useAgentAlarms } from "./store";
 import type { AlarmsData } from "./useAlarmsStatus";
@@ -28,6 +32,20 @@ function useRelative(): (ms: number, now: number) => string {
   };
 }
 
+/**
+ * A lost alarm's retirement (cutex `retired_lost`): 「12-05 23:40 由 Alice 清退」 and the reason in words; null for
+ * any other alarm. The actor is the owner or a Director, named as everywhere else.
+ */
+function useRetirementLines(alarm: AlarmView): string[] | null {
+  const { t } = useI18n();
+  const names = useAgentNames();
+  const r = retirementOf(alarm);
+  if (!r) return null;
+  const actor = r.owner ? t("alarms.owner") : r.agentId ? (names(r.agentId) === r.agentId ? shortAgent(r.agentId) : names(r.agentId)) : t("alarms.retiredUnknownActor");
+  const when = r.at !== null ? formatAbsolute(Math.floor(r.at / 1000)) : "";
+  return [t("alarms.retiredBy", { at: when, actor }).trim(), r.reasonKey ? t(r.reasonKey as MessageKey) : t("alarms.retiredReason.other", { reason: r.reason })];
+}
+
 function Parties({ alarm }: { alarm: AlarmView }) {
   const { t } = useI18n();
   const p = alarmParties(alarm);
@@ -39,7 +57,9 @@ function Parties({ alarm }: { alarm: AlarmView }) {
   );
 }
 
-async function cancel(hostId: string, alarm: AlarmView, t: (key: MessageKey, vars?: Record<string, string | number>) => string) {
+type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
+
+async function cancel(hostId: string, alarm: AlarmView, t: T) {
   try {
     const r = await services.daemonFor(hostId).cancelAlarm(alarm.id);
     if (r.ok) patchAlarm(hostId, r.alarm);
@@ -47,6 +67,34 @@ async function cancel(hostId: string, alarm: AlarmView, t: (key: MessageKey, var
   } catch (e) {
     services.ui.notice(t("alarms.cancelFailed", { error: e instanceof Error ? e.message : String(e) }), "error");
   }
+}
+
+/**
+ * Alarms (by their unique `alarm-<uuid>` id, so an alarm set again under the same name is never hidden) whose 取消
+ * waits for the 撤销 toast. Module-level: the status panel may close and open again within the toast.
+ */
+const hiddenAlarms = createHiddenIds();
+/** Due later than this from now: the cancel can wait for the toast (margin for the bus scheduler's tick). */
+const DEFER_MARGIN_MS = SHELF_TOAST_MS + 5000;
+
+/**
+ * owner 2026-12-05 (undo, not click-twice): the row goes at once and the cancel is sent when the 撤销 toast goes.
+ * Fired meanwhile (409 alarm_already_queued) or gone (404 alarm_not_found): nothing to cancel, said nowhere — the
+ * row shows again in its new state. Only other failures say so.
+ */
+function deferCancel(hostId: string, alarm: AlarmView, t: T) {
+  hiddenAlarms.hide(alarm.id);
+  deferWithUndo(t("undoToast.cancelled", { name: alarm.messagePreview }), async () => {
+    try {
+      const r = await services.daemonFor(hostId).cancelAlarm(alarm.id);
+      if (r.ok) patchAlarm(hostId, r.alarm);
+      else if (r.error.code !== "alarm_already_queued" && r.error.code !== "alarm_not_found") services.ui.notice(t("alarms.cancelFailed", { error: r.error.message }), "error");
+    } catch (e) {
+      services.ui.notice(t("alarms.cancelFailed", { error: e instanceof Error ? e.message : String(e) }), "error");
+    } finally {
+      hiddenAlarms.show(alarm.id);
+    }
+  }, () => hiddenAlarms.show(alarm.id));
 }
 
 function Row({ alarm, hostId }: { alarm: AlarmView; hostId: string }) {
@@ -58,12 +106,14 @@ function Row({ alarm, hostId }: { alarm: AlarmView; hostId: string }) {
   const ms = atMs(alarm);
   const scheduled = alarm.state === "scheduled";
   const p = alarmParties(alarm);
+  const retired = useRetirementLines(alarm);
   const title = [
     `${formatAbsolute(Math.floor(ms / 1000))} · ${relative(ms, now)}`,
     p.self ? t("alarms.self") : `${p.from ?? t("alarms.owner")} → ${p.to}`,
     alarm.alarmId,
     alarm.lastError ? t("alarms.retrying", { error: alarm.lastError }) : null,
     alarm.state === "queued" ? t("alarms.queuedHint") : null,
+    ...(retired ?? []),
   ]
     .filter(Boolean)
     .join("\n");
@@ -77,7 +127,7 @@ function Row({ alarm, hostId }: { alarm: AlarmView; hostId: string }) {
           <span className={`shrink-0 font-medium tabular-nums ${scheduled ? "" : "text-subtle"}`}>{alarmClock(ms, now, locale)}</span>
           {alarm.lastError && <TriangleAlert size={12} className="shrink-0 text-warn" />}
           <span className={`min-w-0 flex-1 truncate ${scheduled ? "" : "text-subtle"} ${alarm.state === "cancelled" ? "line-through" : ""}`}>{alarm.messagePreview}</span>
-          <span className={`shrink-0 text-caption/[inherit] tabular-nums ${alarm.lastError ? "text-warn-text" : "text-subtle"} ${swap}`}>{scheduled ? relative(ms, now) : t(`alarms.state.${alarm.state}` as MessageKey)}</span>
+          <span className={`shrink-0 text-caption/[inherit] tabular-nums ${alarm.lastError ? "text-warn-text" : "text-subtle"} ${swap}`}>{scheduled ? relative(ms, now) : t(alarmStateKey(alarm.state), { state: alarm.state })}</span>
         </button>
         {scheduled && (
           <span className={capsuleRowActions(armed)}>
@@ -86,7 +136,9 @@ function Row({ alarm, hostId }: { alarm: AlarmView; hostId: string }) {
                 {t("alarms.cancel")}
               </button>
             ) : (
-              <button onClick={() => setArmed(true)} data-tip={t("alarms.cancelConfirm")} className={`${CAPSULE_ROW_ACTION} hover:text-danger`}>
+              // Due within the toast's time (or retrying past its time): a deferred cancel could arrive after it fired,
+              // so that one keeps the second click and cancels at once.
+              <button onClick={() => (atMs(alarm) - Date.now() > DEFER_MARGIN_MS ? deferCancel(hostId, alarm, t) : setArmed(true))} data-tip={ms - now > DEFER_MARGIN_MS ? undefined : t("alarms.cancelConfirm")} className={`${CAPSULE_ROW_ACTION} hover:text-danger`}>
                 {t("alarms.cancel")}
               </button>
             )}
@@ -102,6 +154,13 @@ function Row({ alarm, hostId }: { alarm: AlarmView; hostId: string }) {
             {alarm.messagePreview}
             {alarm.messageTruncated && "…"}
           </p>
+          {retired && (
+            <div data-alarm-retirement="" className="mt-0.5 text-subtle">
+              {retired.map((line) => (
+                <span key={line} className="block">{line}</span>
+              ))}
+            </div>
+          )}
           {alarm.lastError && <span className="mt-0.5 block text-warn">{t("alarms.retrying", { error: alarm.lastError })}</span>}
           {alarm.state === "queued" && (
             <button data-alarm-view-message="" data-tip={t("alarms.queuedHint")} onClick={() => void openAlarmMessage(hostId, alarm, t("alarms.messageNotFound"))} className="mt-0.5 block text-accent hover:underline">
@@ -118,12 +177,15 @@ function Row({ alarm, hostId }: { alarm: AlarmView; hostId: string }) {
 export function AlarmsBody({ data }: { sessionId: string; data: AlarmsData }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  // A scheduled alarm whose 取消 waits for its 撤销 toast is not listed (deferCancel).
+  const hidden = hiddenAlarms.useIds();
+  const pending = data.pending.filter((a) => !hidden.has(a.id));
   return (
     <div>
       {data.error && data.pending.length === 0 && data.recent.length === 0 && <p data-capsule-line="" className="px-2 py-1 text-caption/[inherit] text-subtle">{t("alarms.unavailable")}</p>}
-      {data.pending.length > 0 && (
+      {pending.length > 0 && (
         <ul>
-          {data.pending.map((a) => (
+          {pending.map((a) => (
             <Row key={a.id} alarm={a} hostId={data.hostId} />
           ))}
         </ul>
@@ -173,7 +235,7 @@ export function AlarmLine({ data }: { data: AlarmsData }) {
   return (
     <>
       <span className="text-subtle">{t("alarms.statusTitle")} ·</span> <span className="font-medium tabular-nums">{alarmClock(ms, now, locale)}</span> <span>{alarm.messagePreview}</span>{" "}
-      <span className="text-subtle">{alarm.state === "scheduled" ? relative(ms, now) : t(`alarms.state.${alarm.state}` as MessageKey)}</span>
+      <span className="text-subtle">{alarm.state === "scheduled" ? relative(ms, now) : t(alarmStateKey(alarm.state), { state: alarm.state })}</span>
     </>
   );
 }

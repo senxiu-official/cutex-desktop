@@ -24,7 +24,7 @@ describe("storage cleanup confirmation surfaces", () => {
   it("shows each preview before execution and requires exact typed high-risk confirmation", () => {
     fx.data.preview = plan("retired-homes"); fx.data.selected = ["a"]; const { render } = mount();
     expect(document.body.textContent).toContain("backups/a"); expect(document.body.textContent).toContain("预计释放 10 B");
-    act(() => button("确认清理").click()); expect(document.querySelector("dialog[open]")).not.toBeNull(); expect(document.body.textContent).toContain("仍能恢复");
+    act(() => button("核对待删除的数据…").click()); expect(document.querySelector("dialog[open]")).not.toBeNull(); expect(document.body.textContent).toContain("仍能恢复");
     const execute = (fx.data.controller as { execute: ReturnType<typeof vi.fn> }).execute;
     const submit = () => document.querySelector<HTMLButtonElement>("dialog button:last-child")!;
     expect(submit().disabled).toBe(true); expect(execute).not.toHaveBeenCalled();
@@ -33,7 +33,7 @@ describe("storage cleanup confirmation surfaces", () => {
     // React's change handler is exercised through its controlled input event path.
     if (submit().disabled) act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(submit().disabled).toBe(false); act(() => submit().click()); expect(execute).toHaveBeenCalledWith("删除");
-    act(() => button("确认清理").click()); fx.data.allowed = false; render(); expect(document.querySelector("dialog")).toBeNull();
+    act(() => button("核对待删除的数据…").click()); fx.data.allowed = false; render(); expect(document.querySelector("dialog")).toBeNull();
   });
   it("medium vacuum uses two explicit clicks and does not ask to delete records", () => {
     vi.useFakeTimers(); fx.data.preview = plan("vacuum"); fx.data.selected = ["a"]; mount();
@@ -55,4 +55,17 @@ describe("storage cleanup confirmation surfaces", () => {
     expect(node.querySelector('[role="alert"]')).toBeNull(); expect(node.textContent).not.toContain(paused.error);
   });
 
+});
+describe("storage cleanup history empty state", () => {
+  const text = () => document.body.textContent ?? "";
+  it("shows no-records only after a successful empty read", () => {
+    fx.data.historyLoaded = true; mount();
+    expect(text()).toContain("未列出清理记录");
+  });
+  it("does not claim no records when the read failed or has not succeeded yet", () => {
+    fx.data.historyLoaded = true; fx.data.historyError = "connection refused"; const { render } = mount();
+    expect(text()).toContain("connection refused"); expect(text()).not.toContain("未列出清理记录");
+    fx.data.historyLoaded = false; fx.data.historyError = null; render();
+    expect(text()).not.toContain("未列出清理记录");
+  });
 });

@@ -3,6 +3,8 @@ import type { StorageCleanupApi, StorageCleanupPreview, StorageCleanupPreviewReq
 export interface CleanupState {
   preview: StorageCleanupPreview | null; selected: readonly string[]; loading: boolean; executing: boolean;
   run: StorageCleanupRun | null; history: readonly StorageCleanupRun[]; historyLoading: boolean;
+  /** A history read has succeeded; only then can an empty list mean "no records". */
+  historyLoaded?: boolean;
   error: string | null; historyError: string | null; pending: StorageCleanupExecuteRequest | null;
 }
 export interface CleanupPendingStore { read(): StorageCleanupExecuteRequest | null; write(request: StorageCleanupExecuteRequest | null): void }
@@ -20,7 +22,7 @@ export class CleanupController {
   private active = false; private epoch = 0; private reads = 0; private previews = 0; private runReads = 0;
   private listeners = new Set<() => void>();
   constructor(private api: StorageCleanupApi, private canWrite: () => boolean = () => true, private pendingStore: CleanupPendingStore = emptyPending) {
-    this.state = { preview: null, selected: [], loading: false, executing: false, run: null, history: [], historyLoading: false, error: null, historyError: null, pending: pendingStore.read() };
+    this.state = { preview: null, selected: [], loading: false, executing: false, run: null, history: [], historyLoading: false, historyLoaded: false, error: null, historyError: null, pending: pendingStore.read() };
   }
   getSnapshot = (): CleanupState => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -85,7 +87,7 @@ export class CleanupController {
       if (!this.live(epoch) || read !== this.reads) return;
       const recovered = this.state.pending && history.items.find((run) => run.requestId === this.state.pending?.requestId);
       if (recovered) { this.pendingStore.write(null); this.patch({ pending: null, preview: null, selected: [], run: recovered, error: null }); }
-      this.patch({ history: history.items, historyLoading: false });
+      this.patch({ history: history.items, historyLoading: false, historyLoaded: true });
     } catch (error) { if (this.live(epoch) && read === this.reads) this.patch({ historyLoading: false, historyError: message(error) }); }
   }
   async loadRun(id: string): Promise<void> {

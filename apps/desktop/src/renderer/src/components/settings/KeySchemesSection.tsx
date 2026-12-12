@@ -72,6 +72,9 @@ export function KeySchemesSection() {
             <Button disabled={!active} onClick={() => active && setEditing({ kind: "rename", name: nameOf(active) })}>{t("keySchemes.rename")}</Button>
             <Button disabled={!active} title={t("keySchemes.exportTitle")} onClick={exportActive}>{t("keySchemes.export")}</Button>
             <Button disabled={full} onClick={() => setEditing({ kind: "import", text: "", bad: false })}>{t("keySchemes.import")}</Button>
+            {/* Kept click-twice (owner 2026-12-05 review): only the active scheme can be deleted, and it is the one in
+                force, so hiding it for the 撤销 toast would leave every shortcut on a scheme the page no longer shows;
+                the delete also syncs to the owner's other devices. */}
             {active && <ArmedRemove title={t("keySchemes.deleteTitle")} label={t("keySchemes.delete")} armedLabel={t("keySchemes.deleteArmed")} onRemove={() => (setEditing(null), deleteScheme(active.id))} />}
           </div>
         </SettingsGroup>

@@ -143,7 +143,9 @@ export function PickerMenu({ face, tip, label, sections, attrs, size = "sm", por
   );
 
   return (
-    <div ref={ref} className="relative min-w-0">
+    // flex: a <button> is as wide as its face unless it is a flex item, so in a narrow bar (a Shelf's project head with
+    // 「（自动）」) the name would not truncate and the face would run under the next crumb.
+    <div ref={ref} className="relative flex min-w-0">
       <button type="button" data-tip={tip} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} {...attrs}
         className={`press flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${size === "md" ? "-ml-2 text-title/[inherit] font-semibold text-foreground" : "text-xs text-muted"} ${open ? "bg-surface-2 text-foreground" : ""}`}>
         {face}

@@ -3,9 +3,9 @@ import { act, createContext, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import type { AgentRow } from "../src/renderer/src/lib/sidebar";
-const fx = vi.hoisted(() => ({ host: "original", archived: false, online: false, rows: [] as AgentRow[], action: vi.fn(), confirm: vi.fn(async () => true) }));
+const fx = vi.hoisted(() => ({ host: "original", archived: false, online: false, rows: [] as AgentRow[], hostRows: {} as Record<string, { projectId: string | null }>, action: vi.fn(), confirm: vi.fn(async () => true) }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }), translate: (key: string) => key }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (s: unknown) => unknown) => select({ activity: {} }), { getState: () => ({ sessionAction: fx.action }) }), sidebarOf: () => ({ retired: [] }) }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (s: unknown) => unknown) => select({ activity: {} }), { getState: () => ({ sessionAction: fx.action }) }), sidebarOf: () => ({ retired: [], hostRows: fx.hostRows }), featuresOf: () => new Set<string>() }));
 vi.mock("../src/renderer/src/lib/targetHost", () => ({ useTargetHostId: () => fx.host, useTargetIsFocus: () => false, useTargetSelect: () => vi.fn() }));
 vi.mock("../src/renderer/src/lib/sidebarView", () => ({ useSidebarModel: () => ({ groups: [{ id: "group", online: fx.online ? fx.rows : [], offline: fx.archived || fx.online ? [] : fx.rows }], archived: fx.archived ? fx.rows : [], chats: [] }), relativeTime: () => "" }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({ confirmDialog: fx.confirm, contextMenu: () => () => {}, openMenuFrom: () => {} }));
@@ -19,6 +19,8 @@ vi.mock("../src/renderer/src/components/Avatar", () => ({ Avatar: () => null }))
 vi.mock("../src/renderer/src/components/AgentStatus", () => ({ RunningTime: () => null, StatusAvatar: () => null, StatusPill: () => null }));
 import { AgentList } from "../src/renderer/src/components/AgentList";
 import { HostBusyActionExhausted } from "../src/renderer/src/lib/hostBusyActions";
+import { useMemberScopes } from "../src/renderer/src/lib/memberScopes";
+import { memberScopeKey } from "../src/shared/memberScope";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 it.each([false, true])("bulk starts (archived=%s) wait for each agent, keep original host after switching and do not count host busy as generic failure", async archived => {
@@ -72,7 +74,8 @@ it("a click next to a row's checkbox selects the row instead of opening the agen
   } finally { act(() => root.unmount()); div.remove(); }
 });
 
-it.each([false, true])("bulk stop of idle agents arms in place; a working one gets the dialog (busy=%s)", async (busy) => {
+// owner 2026-12-05: idle → at once (撤销 in confirmTrimBusy.test.tsx); a working one keeps the dialog.
+it.each([false, true])("bulk stop of idle agents runs at once; a working one gets the dialog (busy=%s)", async (busy) => {
   fx.host = "original";
   fx.archived = false;
   fx.online = true;
@@ -90,11 +93,37 @@ it.each([false, true])("bulk stop of idle agents arms in place; a working one ge
       expect(fx.confirm).toHaveBeenCalledTimes(1);
     } else {
       expect(fx.confirm).not.toHaveBeenCalled();
-      expect(fx.action).not.toHaveBeenCalled();
-      expect(stop().dataset.armed).toBe("true");
-      await act(async () => stop().click());
-      expect(fx.confirm).not.toHaveBeenCalled();
     }
     expect(fx.action.mock.calls.filter(call => call[1] === "cutex/runtime/offline").map(call => call[0]).sort()).toEqual(["a", "b"]);
   } finally { act(() => root.unmount()); div.remove(); fx.online = false; }
+});
+
+it("the search box finds a member by its 职责 (cutex project-member-scope-v1) as well as by name", async () => {
+  fx.host = "original";
+  fx.archived = false;
+  fx.rows = ["alden", "lead"].map(id => ({ id, hostId: "original", name: id, status: "offline", session: { cutexSessionId: id, displayName: id, runtime: { status: "offline", runtimeGeneration: 1, activeTurnId: null } } }) as AgentRow);
+  fx.hostRows = { alden: { projectId: "group" }, lead: { projectId: "group" } };
+  useMemberScopes.setState({ byHost: { original: { scopes: { [memberScopeKey("group", "alden")]: "Protocol types 与构建" }, readAt: Date.now() } } });
+  const div = document.createElement("div"); document.body.append(div);
+  const root = createRoot(div);
+  const search = async (text: string) => {
+    const input = div.querySelector<HTMLInputElement>('input[placeholder="agents.search"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+    await act(async () => input.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+  const shown = () => [...div.querySelectorAll("[data-agent-row]")].map(r => r.querySelector(".font-medium")?.textContent);
+  try {
+    await act(async () => root.render(h(AgentList, { groupId: "group", variant: "dialog", initialTab: "offline" })));
+    expect(shown()).toHaveLength(2);
+    await search("protocol");
+    expect(shown()).toEqual(["alden"]);
+    await search("构建");
+    expect(shown()).toEqual(["alden"]);
+    await search("lead");
+    expect(shown()).toEqual(["lead"]);
+  } finally {
+    act(() => root.unmount()); div.remove();
+    fx.hostRows = {};
+    useMemberScopes.setState({ byHost: {} });
+  }
 });

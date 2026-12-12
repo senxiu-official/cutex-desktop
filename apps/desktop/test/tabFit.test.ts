@@ -1,7 +1,7 @@
 // lib/tabFit (owner 2026-10-23): which tabs of a pane's row show, which go into 「⌄ N」, and when the pane's own
 // buttons go compact so the titles stay readable.
 import { describe, expect, it } from "vitest";
-import { fitTabs, headerCompact, TAB_ACTIVE_MIN, TAB_GAP, TAB_MIN, TAB_MORE_W, TAB_PLUS_W, tabsNeed } from "../src/renderer/src/lib/tabFit";
+import { fitTabs, headerCompact, TAB_ACTIVE_MIN, TAB_GAP, TAB_MIN, TAB_MORE_W, TAB_PLUS_W, TAB_SQUEEZE_MIN, tabsNeed } from "../src/renderer/src/lib/tabFit";
 
 describe("fitTabs", () => {
   it("all of them when they fit at their minimum (or the row is not measured yet)", () => {
@@ -15,7 +15,18 @@ describe("fitTabs", () => {
     expect(fitTabs({ count: 6, active: 0, width: w, plus: true })).toEqual({ shown: [0, 1, 2], hidden: [3, 4, 5] });
     expect(fitTabs({ count: 6, active: 5, width: w, plus: true })).toEqual({ shown: [0, 1, 5], hidden: [2, 3, 4] });
     // Hardly any room: the active tab alone.
-    expect(fitTabs({ count: 6, active: 4, width: 50, plus: true })).toEqual({ shown: [4], hidden: [0, 1, 2, 3, 5] });
+    expect(fitTabs({ count: 6, active: 4, width: TAB_ACTIVE_MIN + TAB_MORE_W + TAB_PLUS_W, plus: true })).toEqual({ shown: [4], hidden: [0, 1, 2, 3, 5] });
+  });
+
+  it("a lone tab short of its minimum squeezes to the room left beside 「⌄ N」 and ＋ (a page's header controls before the tabs, owner 2026-12-05)", () => {
+    const room = TAB_ACTIVE_MIN - 30;
+    expect(fitTabs({ count: 3, active: 0, width: room + TAB_MORE_W + TAB_PLUS_W, plus: true })).toEqual({ shown: [0], hidden: [1, 2], squeeze: room });
+    expect(fitTabs({ count: 1, active: 0, width: room + TAB_PLUS_W, plus: true })).toEqual({ shown: [0], hidden: [], squeeze: room });
+    // Less than a squeezed tab: all of them in the list, 「⌄ N」 and ＋ still in the row.
+    expect(fitTabs({ count: 3, active: 1, width: TAB_SQUEEZE_MIN - 1 + TAB_MORE_W + TAB_PLUS_W, plus: true })).toEqual({ shown: [], hidden: [0, 1, 2] });
+    expect(fitTabs({ count: 3, active: 1, width: TAB_SQUEEZE_MIN + TAB_MORE_W + TAB_PLUS_W, plus: true })).toEqual({ shown: [1], hidden: [0, 2], squeeze: TAB_SQUEEZE_MIN });
+    // Enough for the lone tab at its minimum: no squeeze.
+    expect(fitTabs({ count: 3, active: 0, width: TAB_ACTIVE_MIN + TAB_MORE_W + TAB_PLUS_W, plus: true })).toEqual({ shown: [0], hidden: [1, 2] });
   });
 
   it("the active tab's larger minimum counts", () => {

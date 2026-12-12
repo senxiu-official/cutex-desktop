@@ -73,7 +73,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "avatarStyle.appearanceHostScope": "Profile “{name}” saves colour, avatar style and icon grouping on the selected host.",
   "avatarStyle.profileHost": "The host's Profile “{name}” style, saved with the Save button below. {{Agents}} following it update with the style.",
   "avatarStyle.appearanceScope": "Profile “{name}” saves colour and icon grouping on the selected host; the full avatar style is currently saved in the desktop app.",
-  "avatarStyle.hint": "{{Agents}} without an avatar of their own use this style. Portrait and emoji styles store a fixed avatar for an {{agent}} when it is created or first seen; letter stores none.",
+  "avatarStyle.hint": "{{Agents}} without a custom avatar use this style. Portrait and emoji styles store a fixed avatar when each {{agent}} is created or first seen. The letter style stores none.",
   "avatarStyle.profileHint": "New {{agents}} on this Profile use this style; “Same as app” uses Settings → Appearance → Avatar style.",
   "avatarStyle.kind": "Style",
   "avatarStyle.kind.inherit": "Same as app",

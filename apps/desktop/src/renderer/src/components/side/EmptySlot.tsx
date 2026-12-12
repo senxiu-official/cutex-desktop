@@ -67,7 +67,8 @@ export function EmptySlot({ page, card, entry, ctx, height, folded = false, onRe
       </div>
       {!folded && (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-hidden p-4 text-center text-xs text-subtle">
-        <div data-side-empty-note="">{t("shelf.slot.none", { kind: title })}</div>
+        {/* 公共区 (owner 2026-12-05): another agent's pane placed there says whose it is. */}
+        <div data-side-empty-note="">{page.shared && info.owners.length > 0 ? t("shelf.zone.slotOwner", { kind: title, name: info.owners.map((o, i) => names[i] ?? o.sessionId).join(" · ") }) : t("shelf.slot.none", { kind: title })}</div>
         {item && (
           <button data-side-empty-open={card.kind} onClick={open} className={btn({ variant: "secondary", size: "sm" })}>
             {item.icon}

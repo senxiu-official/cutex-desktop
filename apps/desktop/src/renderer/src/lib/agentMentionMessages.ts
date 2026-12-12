@@ -18,6 +18,7 @@ export const zhCN = {
   "mention.groupMore": "{group} · 前 {shown} 个，共 {total} 个",
   "mention.profileMention": "提及 Profile {name}",
   "mention.unknownProfile": "未知 Profile",
+  "mention.modelRaw": "{name}（{id}）",
   "mention.profileChip": "Profile {name}",
   "mention.noCurrentProfile": "当前{{agent}}没有可用的 Profile",
 
@@ -29,7 +30,14 @@ export const zhCN = {
   "mention.offline": "离线",
   "mention.unknown": "状态未知",
   "mention.agentOpen": "左键点击打开{{agent}} {name}",
+  "mention.agentIdLine": "ID：{id}",
+  "mention.agentLinkOpen": "打开{{agent}} {name}",
+  "mention.agentArchived": "已归档",
+  "mention.agentUnknown": "列表中未找到此{{agent}}。",
+  "mention.agentUnknownMember": "未知成员",
+  "mention.agentSelf": "就是当前{{agent}}",
   "mention.agentMention": "提及{{agent}} {name}",
+  "mention.peerDirectory": "{presence} · 本设备未连接该主机，来自 {host} 的对端目录，只插入引用",
   "mention.footer": "↑ ↓ 选择 · Tab / Enter 插入 · Esc 关闭",
   "mention.inputLabel": "消息输入",
   "mention.empty": "输入名字或文件名以搜索",
@@ -54,6 +62,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "mention.groupMore": "{group} · {shown} of {total}",
   "mention.profileMention": "Mention profile {name}",
   "mention.unknownProfile": "unknown profile",
+  "mention.modelRaw": "{name} ({id})",
   "mention.profileChip": "Profile {name}",
   "mention.noCurrentProfile": "No profile is available for this {{agent}}",
 
@@ -65,10 +74,15 @@ export const en: Record<keyof typeof zhCN, string> = {
   "mention.offline": "Offline",
   "mention.unknown": "Status unknown",
   "mention.agentOpen": "Click to open {{agent}} {name}",
+  "mention.agentIdLine": "ID: {id}",
+  "mention.agentLinkOpen": "Open {{agent}} {name}",
+  "mention.agentArchived": "Archived",
+  "mention.agentUnknown": "This {{agent}} was not found in the list.",
+  "mention.agentUnknownMember": "Unknown member",
+  "mention.agentSelf": "This is the current {{agent}}",
   "mention.agentMention": "Mention {{agent}} {name}",
+  "mention.peerDirectory": "{presence} · This desktop is not connected to its host; from {host}'s peer directory, inserted as a reference only",
   "mention.footer": "↑ ↓ select · Tab / Enter insert · Esc close",
   "mention.inputLabel": "Message input",
   "mention.empty": "Type a name or file name to search",
 };
-
-export const zhHant = { ...zhCN, "mention.profileGroup": "Profile", "mention.groupMore": "{group} · 前 {shown} 個，共 {total} 個", "mention.profileMention": "提及 Profile {name}", "mention.unknownProfile": "未知 Profile", "mention.profileChip": "Profile {name}", "mention.effortsFor": "推理強度 · {model}", "mention.defaultEffort": "不指定", "mention.noEfforts": "沒有匹配的推理強度", "mention.effortFooter": "↑ ↓ 選擇 · Tab / Enter 插入 · Esc / 空格保持預設", "mention.profiles": "提及 Profile", "mention.modelsFor": "提及模型 · {profile}", "mention.noProfiles": "沒有匹配的 Profile", "mention.noModels": "沒有匹配的模型", "mention.modelFooter": "↑ ↓ 選擇 · Tab / Enter 插入模型 · Esc / 空格僅提及 Profile", "mention.modelOnlyFooter": "↑ ↓ 選擇 · Tab / Enter 插入模型 · Esc 關閉", "mention.profileDefault": "Profile 預設模型", "mention.defaultModel": "預設", "mention.loadProfilesFailed": "無法讀取 Profile 清單", "mention.loadModelsFailed": "無法讀取模型清單；可按 Esc 或空格僅提及 Profile", "mention.noCurrentProfile": "目前{{agent}}沒有可用的 Profile", "composer.mention.copy": "複製提及", "mention.sameProject": "同項目", "mention.online": "在線", "mention.offline": "離線", "mention.unknown": "狀態未知", "mention.agentOpen": "左鍵點擊打開{{agent}} {name}", "mention.footer": "↑ ↓ 選擇 · Tab / Enter 插入 · Esc 關閉", "mention.inputLabel": "消息輸入", "mention.empty": "輸入名字或文件名以搜索" };

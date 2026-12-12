@@ -236,7 +236,7 @@ export function SideAgentConversation({ sessionId, hostId, name, resource }: { s
           )}
         </div>
       </div>
-      {pending && <InteractionDock optionsV1={optionsV1} draftScope={{ hostId, sessionId, runtimeGeneration: view?.runtimeGeneration ?? 0 }} pending={pending} takeFocus={false} runtime={agentFeaturesOf(resource).runtime} onReply={(request, reply) => void useApp.getState().respond(request.id, reply, sessionId, hostId)} />}
+      {pending && <InteractionDock readOnly={!!view?.resyncing} optionsV1={optionsV1} draftScope={{ hostId, sessionId, runtimeGeneration: view?.runtimeGeneration ?? 0 }} pending={pending} takeFocus={false} runtime={agentFeaturesOf(resource).runtime} onReply={(request, reply) => void useApp.getState().respond(request.id, reply, sessionId, hostId)} />}
       {archived ? (
         <p className="shrink-0 px-3 pb-2 text-xs text-subtle">{t("conversation.agent.archived")}</p>
       ) : !canSend(access) ? null : (

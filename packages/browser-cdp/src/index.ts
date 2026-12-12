@@ -1,14 +1,17 @@
 import { BROWSER_ERROR_CODES, isBrowserUrl, MAX_FILL_TEXT_CODE_POINTS, MAX_SCREENSHOT_BASE64_LENGTH,
   MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_NODES, ProtocolError } from '@cutex-desktop/browser-protocol';
-import { parseBrowserAction, parseBrowserFindQuery, DEFAULT_FIND_LIMIT, DEFAULT_SCROLL_AMOUNT, MAX_DIALOG_POLICY_MS } from '@cutex-desktop/browser-protocol';
-import type { BrowserErrorCode, BrowserAction, BrowserFindQuery } from '@cutex-desktop/browser-protocol';
-import { ARM_RECEIPT, CHECK_FOCUS, COMMIT_FACTS, FRAME_IDENTITY, INSPECT, SELECT_VALUE, SCROLL_INTO_VIEW, SELECT_OPTIONS, CHECKED_STATE, ARM_MOTION } from './page-functions.js';
+import { browserEnterModifiers, parseBrowserAction, parseBrowserFindQuery, DEFAULT_FIND_LIMIT, DEFAULT_SCROLL_AMOUNT, MAX_DIALOG_POLICY_MS } from '@cutex-desktop/browser-protocol';
+import type { BrowserErrorCode, BrowserAction, BrowserActionReadback, BrowserFindQuery } from '@cutex-desktop/browser-protocol';
+import { ARM_RECEIPT, CHECK_FOCUS, COMMIT_FACTS, FRAME_IDENTITY, INSPECT, SELECT_VALUE, SET_TEMPORAL_VALUE, SCROLL_INTO_VIEW, SELECT_OPTIONS, CHECKED_STATE, ARM_MOTION, SENSITIVE_CONTROL_METADATA } from './page-functions.js';
 import { imageDimensions } from './image.js';
 import { exceedsCodePointLimit, serializedBytes, snapshotNode } from './limits.js';
 import type { SnapshotNode } from './limits.js';
 export type { SnapshotNode } from './limits.js';
 
 const MOTION_POLL_MS = 50;
+/** The host keyboard's receipt wait (ExecutorOptions.keyboard): input is queued, not acknowledged after handling. */
+const NATIVE_RECEIPT_POLL_MS = 25;
+const NATIVE_RECEIPT_POLLS = 40;
 /** ~1.5 s: covers rAF-aligned delivery and a smooth-scroll animation of a large wheel delta. */
 const MOTION_MAX_POLLS = 30;
 /** Unchanged position over this many consecutive polls (~150 ms) counts as settled. */
@@ -38,6 +41,14 @@ export interface ExecutorOptions {
   ensureVisible(): void | Promise<void>;
   /** Optional guest-only focus; called after preflight and tracked as a possible side effect. */
   focusTarget?(): void | Promise<void>;
+  /**
+   * Optional host keyboard for this operation (route B, 2026-12-08): when it returns a sink, fill / press send their keys
+   * and text through it instead of CDP Input.*. An Electron <webview> guest is an inner WebContents: Chromium redirects a
+   * top-level frame's CDP key / text input to the focused widget of the focused frame tree, which for an inner
+   * WebContents is the host's (the owner's composer). The host's own per-WebContents input reaches the guest's widget.
+   * Every gate of a CDP side effect (authorize, visibility, cancellation, ref expiry) still runs before each call.
+   */
+  keyboard?(): ExecutorKeyboard | undefined;
   /** Host owns navigation/redirect interception too; this only checks operation boundaries. */
   allowUrl(url: string): boolean | Promise<boolean>;
   /** False means this target has no visible feedback surface (e.g. an offscreen carrier). */
@@ -48,6 +59,13 @@ export interface ExecutorOptions {
   defaultTimeoutMs?: number;
 }
 export interface OperationOptions { signal?: AbortSignal; deadline?: number }
+/** A key in CDP terms (the key's DOM name, code, Windows virtual key, the text it types, CDP modifier bits: 2 = Ctrl). */
+export interface ExecutorKey { key: string; code: string; windowsVirtualKeyCode: number; text?: string; modifiers?: number }
+/** The host's own input path into the guest (see ExecutorOptions.keyboard). */
+export interface ExecutorKeyboard {
+  key(key: ExecutorKey): void | Promise<void>;
+  insertText(text: string): void | Promise<void>;
+}
 export interface ScreenshotOptions extends OperationOptions { ref?: string; format?: 'png' | 'jpeg'; quality?: number }
 export interface ScreenshotResult { mimeType: 'image/png' | 'image/jpeg'; data: string; pageGeneration: number;
   viewport: { width: number; height: number }; captureRect: { x: number; y: number; width: number; height: number }; imageScale: { x: number; y: number } }
@@ -55,7 +73,9 @@ export interface BrowserSnapshot { pageGeneration: number; snapshotId: number; u
 /** Observed effect of a wheel scroll on the container that moved (or would have): CSS px moved
  * and whether it now sits at the edge in the requested direction (e.g. the bottom for `down`). */
 export interface ScrollOutcome { dx: number; dy: number; atEdge: boolean }
-export interface DispatchResult { status: 'dispatched'; observed?: true; pageGeneration: number; scroll?: ScrollOutcome }
+export interface DispatchResult { status: 'dispatched'; observed?: true; pageGeneration: number; scroll?: ScrollOutcome; readback?: BrowserActionReadback }
+const TEMPORAL_INPUT_TYPES = new Set(['date', 'time', 'datetime-local', 'month', 'week']);
+const editableText = (text: string) => text.replace(/\r\n?/g, '\n');
 /** Structural description of the element a click / press would act on. `null` = could not be read. */
 export interface CommitTarget {
   /** Lower-case local name. */
@@ -216,10 +236,12 @@ export class BrowserCdpExecutor {
                 const attrs = new Map<string, string>();
                 for (let i = 0; i < attributes.length; i += 2) attrs.set(attributes[i]!.toLowerCase(), attributes[i + 1]!.toLowerCase());
                 const name = String(described.node?.nodeName ?? '').toUpperCase();
-                const sensitiveAutocomplete = (attrs.get('autocomplete') ?? '').split(/\s+/).some(token =>
-                  token === 'one-time-code' || /^cc-/.test(token) || /password|passcode/.test(token));
+                const sensitive = SENSITIVE_CONTROL_METADATA.test([
+                  ...['autocomplete','id','name','aria-label','placeholder'].map(key => attrs.get(key)),
+                  node.name?.value,
+                ].join(' '));
                 safe = (name === 'INPUT' || name === 'TEXTAREA' || name === 'SELECT' || attrs.has('contenteditable'))
-                  && attrs.get('type') !== 'password' && !sensitiveAutocomplete;
+                  && attrs.get('type') !== 'password' && !sensitive;
               }
             } catch (cause) {
               // DOM disappearance/protocol errors redact. Cancellation, revocation, timeout,
@@ -277,6 +299,7 @@ export class BrowserCdpExecutor {
       }
       let scroll: ScrollOutcome | undefined;
       const work = async (objectId: string): Promise<DispatchResult> => {
+        let readback: BrowserActionReadback | undefined;
         if (input.kind === 'scrollIntoView') {
           const position = await this.viewport(ctx);
           await this.actionFeedback(ctx, 'scroll', position, () => this.viewport(ctx));
@@ -289,6 +312,7 @@ export class BrowserCdpExecutor {
           const result = await this.call(ctx, objectId, SELECT_OPTIONS, [input.by, input.values, true], true); this.pageResult(result);
           if (!Array.isArray(result.values) || !Array.isArray(result.expected) || JSON.stringify([...result.values].sort()) !== JSON.stringify([...result.expected].sort()))
             throw error('outcome_unknown', 'Select state was not observed; never replay');
+          if (!result.sensitive) readback = result.values;
         } else {
           const position: Json = input.kind === 'scroll' && !input.ref ? await this.viewport(ctx)
             : await this.call(ctx, objectId, INSPECT, [input.kind]);
@@ -302,8 +326,10 @@ export class BrowserCdpExecutor {
               await this.send(ctx, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: position.x, y: position.y, button: 'left', buttons: 1, clickCount: 1 }, true);
               await this.send(ctx, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: position.x, y: position.y, button: 'left', buttons: 0, clickCount: 1 }, true);
             }
-            if ((await this.call(ctx, objectId, CHECKED_STATE)).checked !== desired)
+            const reading = await this.call(ctx, objectId, CHECKED_STATE);
+            if (reading.checked !== desired)
               throw error('outcome_unknown', 'Checkbox state not observed; never replay');
+            readback = reading.checked;
           } else if (input.kind === 'hover' || input.kind === 'scroll') {
             const armed = await this.send(ctx, 'Runtime.callFunctionOn', { objectId, functionDeclaration: ARM_MOTION,
               arguments: [{ value: input.kind }, { value: position.x }, { value: position.y },
@@ -326,7 +352,8 @@ export class BrowserCdpExecutor {
             }
           }
         }
-        return { status: 'dispatched' as const, observed: true as const, pageGeneration: this.generation, ...(scroll ? { scroll } : {}) };
+        return { status: 'dispatched', observed: true, pageGeneration: this.generation,
+          ...(scroll && { scroll }), ...(readback !== undefined && { readback }) };
       };
       if ('ref' in input && input.ref) return this.withRef(ctx, input.ref, work);
       const world = await this.ensureIsolatedWorld(ctx);
@@ -355,6 +382,7 @@ export class BrowserCdpExecutor {
       let objectId: string | undefined;
       let receiptId: string | undefined;
       let mainWindowId: string | undefined;
+      let keyboard: ExecutorKeyboard | undefined;
       try {
         const world = await this.ensureIsolatedWorld(ctx);
         try {
@@ -392,8 +420,27 @@ export class BrowserCdpExecutor {
         const position = await this.call(ctx, objectId, INSPECT, [action]);
         this.pageResult(position);
         this.samePage(ctx);
+        const shiftEnter = key?.key === 'Enter' && key.modifiers === 8;
+        if (shiftEnter && !position.multiline)
+          throw error('not_actionable', 'Shift+Enter requires a multiline editor');
+        if (action === 'fill' && position.fillKind === 'number') {
+          value = value.trim();
+          if (value && (!Number.isFinite(Number(value)) || !/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)))
+            throw error('invalid_request', 'Numeric fill requires a finite HTML number');
+        }
         await this.actionFeedback(ctx, action === 'click' ? 'click' : 'type', position,
           () => this.call(ctx, objectId!, INSPECT, [action]));
+        if (action === 'fill' && TEMPORAL_INPUT_TYPES.has(position.fillKind)) {
+          const args = [position.fillKind, value];
+          this.pageResult(await this.call(ctx, objectId, SET_TEMPORAL_VALUE, [...args, false]));
+          const reading = await this.call(ctx, objectId, SET_TEMPORAL_VALUE, [...args, true], true);
+          this.pageResult(reading);
+          if (reading.reason === 'temporal_value_rolled_back')
+            throw error('outcome_unknown', 'Rejected value; the original field value was restored. Observe the page before retrying.');
+          if (reading.value !== value) throw error('outcome_unknown', 'Temporal control value was not verified');
+          return { status: 'dispatched', observed: true, pageGeneration: this.generation,
+            ...(!reading.sensitive && { readback: reading.value }) };
+        }
         const receipt = await this.send(ctx, 'Runtime.callFunctionOn', {
           objectId, functionDeclaration: ARM_RECEIPT,
           arguments: [{ value: action }, { value: key?.key ?? '' }], returnByValue: false,
@@ -417,6 +464,8 @@ export class BrowserCdpExecutor {
           await this.send(ctx, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: position.x, y: position.y,
             button: 'left', buttons: 0, clickCount: 1 }, true);
         } else {
+          // The host's keyboard when it offers one for this operation (a guest without the app's focus), else CDP.
+          keyboard = this.options.keyboard?.();
           // Focus emulation is guest-local; the host callback rejects unsupported hidden states.
           await this.send(ctx, 'Emulation.setFocusEmulationEnabled', { enabled: true }, true);
           await this.send(ctx, 'DOM.focus', { backendNodeId: entry.backendNodeId }, true);
@@ -425,15 +474,33 @@ export class BrowserCdpExecutor {
           this.samePage(ctx);
           if (action === 'fill') {
             const selected = await this.call(ctx, objectId, SELECT_VALUE, [], true); this.pageResult(selected);
-            if (selected.keyboardSelect) await this.dispatchKey(ctx, { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 });
-            if (value) await this.send(ctx, 'Input.insertText', { text: value }, true);
-            else await this.dispatchKey(ctx, keySpec('Backspace'));
-          } else await this.dispatchKey(ctx, key!);
+            if (selected.keyboardSelect) await this.dispatchKey(ctx, { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 }, keyboard);
+            if (value) await this.insertText(ctx, value, keyboard);
+            else await this.dispatchKey(ctx, keySpec('Backspace'), keyboard);
+          } else await this.dispatchKey(ctx, key!, keyboard);
         }
-        const observed = await this.call(ctx, receiptId, 'function() { return this.read(); }');
-        if (!observed.seen || (action === 'fill' && observed.value !== value))
+        let observed = await this.call(ctx, receiptId, 'function() { return this.read(); }');
+        const isEditingHost = position.fillKind === 'contenteditable';
+        const expected = isEditingHost ? editableText(value) : value;
+        const readback = (actual: unknown) => {
+          if (typeof actual !== 'string' || !isEditingHost) return actual;
+          const normalized = editableText(actual);
+          return normalized === expected + '\n' ? expected : normalized;
+        };
+        const matchesFill = (actual: unknown) => actual === expected
+          || isEditingHost && typeof actual === 'string' && expected === actual + '\n';
+        // The host's input is queued to the guest rather than acknowledged after handling as CDP is: give it a moment.
+        for (let i = 0; i < NATIVE_RECEIPT_POLLS && keyboard && (!observed.seen || (action === 'fill' && !matchesFill(readback(observed.value)))); i++) {
+          await this.wait(ctx, new Promise<void>(resolve => setTimeout(resolve, NATIVE_RECEIPT_POLL_MS)));
+          observed = await this.call(ctx, receiptId, 'function() { return this.read(); }');
+        }
+        if (shiftEnter && observed.connected === false)
+          throw error('outcome_unknown', 'The editor disappeared after Shift+Enter. Observe before continuing.');
+        const actual = readback(observed.value);
+        if (!observed.seen || (action === 'fill' && (!matchesFill(actual) || observed.connected === false)))
           throw error('outcome_unknown', 'CDP acknowledged input but the expected page receipt was not observed; do not replay');
-        return { status: 'dispatched', observed: true, pageGeneration: this.generation };
+        return { status: 'dispatched', observed: true, pageGeneration: this.generation,
+          ...(action === 'fill' && typeof actual === 'string' && !observed.sensitive && position.fillKind !== 'password' && { readback: actual }) };
       } finally {
         // Cleanup is non-blocking: stop/deadline must not wait on a broken transport.
         if (receiptId) {
@@ -826,10 +893,32 @@ export class BrowserCdpExecutor {
       throw error('not_actionable', 'Page inspection failed');
     return reply.result.value;
   }
-  private async dispatchKey(ctx: Active, spec: KeySpec): Promise<void> {
+  private async dispatchKey(ctx: Active, spec: KeySpec, keyboard?: ExecutorKeyboard): Promise<void> {
+    if (keyboard) return this.sendNative(ctx, () => keyboard.key({ ...spec }));
     await this.send(ctx, 'Input.dispatchKeyEvent', { ...spec, type: 'keyDown' }, true);
     const { text: _text, ...up } = spec;
     await this.send(ctx, 'Input.dispatchKeyEvent', { ...up, type: 'keyUp' }, true);
+  }
+  private async insertText(ctx: Active, text: string, keyboard?: ExecutorKeyboard): Promise<void> {
+    if (keyboard) return this.sendNative(ctx, () => keyboard.insertText(text));
+    await this.send(ctx, 'Input.insertText', { text }, true);
+  }
+  /** A side effect through the host's keyboard: the same gates as a CDP side effect (send), then the call. */
+  private async sendNative(ctx: Active, dispatch: () => void | Promise<void>): Promise<void> {
+    await this.wait(ctx, this.options.authorize(ctx.operation));
+    await this.wait(ctx, this.options.ensureVisible());
+    await this.wait(ctx, this.options.authorize(ctx.operation));
+    this.check(ctx);
+    this.samePage(ctx);
+    if (ctx.refExpiresAt !== undefined && ctx.refExpiresAt <= this.now())
+      throw error('stale_ref', 'Snapshot expired before input dispatch');
+    ctx.sideEffects = true;
+    try { await this.wait(ctx, Promise.resolve().then(dispatch)); }
+    catch (cause) {
+      const failure = knownError(cause);
+      if (failure) throw failure;
+      throw error('transport_error', 'Host keyboard input failed');
+    }
   }
   private cleanupRemote(method: string, params: Record<string, unknown>): void {
     try { void Promise.resolve(this.transport.send(method, params)).catch(() => {}); }
@@ -991,8 +1080,10 @@ function validRect(rect: Json): boolean {
   return ['x','y','width','height'].every(key => Number.isFinite(rect[key])) && rect.x >= 0 && rect.y >= 0 && rect.width > 0 && rect.height > 0;
 }
 function keySpec(key: string): KeySpec {
+  const enter = browserEnterModifiers(key);
+  if (enter !== undefined && (enter === 0 || enter === 8 || (enter & 6) !== 0))
+    return { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', ...(enter && { modifiers: enter }) };
   const keys: Record<string, KeySpec> = {
-    Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
     Tab: { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 },
     Backspace: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 },
     Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { messageWithCode, withCode } from "../lib/unknownCode";
 import { Info } from "lucide-react";
-import type { InputRecord } from "@cutex-desktop/protocol";
+import { INPUT_SKIP_WAIT_FEATURE, type InputRecord } from "@cutex-desktop/protocol";
 import { useI18n, type MessageKey } from "../i18n";
 import { stalledMinutes } from "../lib/inputLedger/labels";
 import {
@@ -44,6 +45,8 @@ export interface NextUpOverride {
  *  on a row that has 查看详情 / 查看原因; any other row says the reason itself (ACTION_FAILED_REASON, owner 2026-11-28). */
 const ACTION_FAILED = { zh: "未能完成，这一行还在；「查看详情」/「查看原因」里有原因", en: "Could not complete; the row stays. “View details” / “View reason” has the cause" } as const;
 const ACTION_FAILED_REASON = { zh: "未能完成，这一行还在：{reason}", en: "Could not complete; the row stays: {reason}" } as const;
+/** 立即插入 on a row that already left the wait (inserted, read or the countdown ran out): nothing failed. */
+const SKIP_WAIT_NOT_WAITING = { zh: "这条已不在等待，无需立即插入", en: "This is no longer waiting; nothing to insert now" } as const;
 const ACTION_FAILED_PLAIN = { zh: "未能完成，这一行还在", en: "Could not complete; the row stays" } as const;
 
 const TONE: Record<string, string> = { neutral: "", warn: "text-warn-text", danger: "text-danger-text" };
@@ -95,6 +98,7 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
   // Note delivery (owner 2026-11-19): where it is, what it waits for, what blocks it — hover and details lines only.
   const noteLines = useNoteDeliveryLines(record, host, sessionId);
   const selectedRead = useApp(s => readsSelectedNotes(featuresOf(s, host)));
+  const skipWaitOn = useApp(s => featuresOf(s, host).has(INPUT_SKIP_WAIT_FEATURE));
   const diagnosticsOn = useApp(s => hasNoteDiagnostics(featuresOf(s, host)));
   // interrupt-send-many-v1: 打断并发送 takes every unread 插话 of the turn along; its tip says how many go.
   const manyOn = useApp(s => sendsManyAtOnce(featuresOf(s, host)));
@@ -132,6 +136,8 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
     canResume: delivery?.state === "held" && (delivery.reason === "paused" || delivery.reason === "stopHold"),
     canStart: delivery?.state === "offline",
     canReadNow: delivery?.state === "idle",
+    // 立即插入 (registry 2.15): only while the countdown runs, on a host with input-skip-wait-v1.
+    canSkipWait: skipWaitOn && state === "afterWork" && overlay?.variant === "timed" && record.kind !== "owner",
     // The host refuses 现在读取 for a note an automatic delivery batch holds (cutex agent_bus_wake ordered_batch_pending).
     readNowBlock: (() => {
       const b = noteDiagnostics(record)?.readNowBlocked;
@@ -188,6 +194,23 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
     retryNotice: async () => answer(await app().retryInput(sessionId, record.inputId, host)),
     interruptSend: async () => answer(await app().interruptSendInput(sessionId, record.inputId, host)),
     hold: async () => answer(await app().holdInput(sessionId, record.inputId, true, host)),
+    // 立即插入: the row moves on when the ledger says so (等待读入, then gone once read). A row that already left the wait
+    // is re-read and said calmly; any other refusal is said with the host's code (owner 2026-12-06).
+    skipWait: async () => {
+      try { answer(await app().skipWaitInput(sessionId, record.inputId, host)); }
+      catch (error) {
+        const raw = error instanceof Error ? error.message : String(error);
+        setLastError(raw);
+        bridge.shell?.logError({ kind: "reported", message: `next-up skipWait failed (${record.inputId}): ${raw}` });
+        const code = /^(?:[A-Za-z]*Error:\s*)*([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/.exec(raw.replace(/^Error invoking remote method '[^']*':\s*/, ""))?.[1] ?? null;
+        if (code === "input_not_waiting") { tell(SKIP_WAIT_NOT_WAITING); void app().refreshInputs(sessionId, host); return; }
+        if (code === "input_revision_conflict" || code === "revision_conflict" || code === "input_not_found") {
+          tell(REFUSAL_TEXT[code === "input_not_found" ? "gone" : "changed"]); void app().refreshInputs(sessionId, host); return;
+        }
+        const reason = messageWithCode(t, failureReason(error), code);
+        tell(reason ? { zh: fill(ACTION_FAILED_REASON.zh, { reason }), en: fill(ACTION_FAILED_REASON.en, { reason }) } : ACTION_FAILED_PLAIN, "error");
+      }
+    },
     releaseHold: async () => answer(await app().holdInput(sessionId, record.inputId, false, host)),
     viewDelegation: () => record.askId && openDelegationDetail(host, record.askId, { title: ask?.title }),
     resume: () => app().resumePaused(sessionId, host),
@@ -231,7 +254,9 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
   const minutes = stalledMinutes(record, now);
   const coalescing = !history && record.reason === "resultCoalescing" ? Date.parse(record.deadline ?? "") : NaN;
   const variant = overlay?.variant;
-  const label = t(stateLabelKey(state, variant) as MessageKey, { time: overlay?.time ?? "" });
+  const stateWords = t(stateLabelKey(state, variant) as MessageKey, { time: overlay?.time ?? "" });
+  // State 14 (a field this registry does not know): its `field:code` on the row too, not only in the log (owner 2026-12-06).
+  const label = state === "unknown" && unknownCode ? withCode(t, stateWords, unknownCode) : stateWords;
   // Registry 1.6: ⓘ only on passiveNote, afterWork timed, unconfirmed and needsAction.
   const info = def.info && (state !== "afterWork" || variant === "timed") ? def.info[lang] : null;
   const silentLabel = timeline && (state === "awaitingRead" || state === "sending");

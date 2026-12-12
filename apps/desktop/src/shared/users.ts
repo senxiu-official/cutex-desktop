@@ -65,10 +65,12 @@ export const OWNER_ONLY_CAPABILITIES: readonly string[] = [
   "runtime-restore-candidates", "claude-accounts", "kimi-accounts", "owner-rotation", "project-optional-director",
   "inbound-mail", "listen-settings", "device-pairing", "management-client-tokens", "agent-bus-stuck-messages", "agent-bus-message-settlement-v1", "agent-bus-stale-ack-settlement-v1",
   "session-fork", "session-fork-profile", "session-fork-preview", "session-delete", "session-delete-empty-on-archive", "session-history-revert",
-  "asks-pause-v2", "claude-quota-auto-continue", "users", "workflows", "workflow-resume", "backend-upgrade",
+  "asks-pause-v2", "claude-quota-auto-continue", "users", "workflows", "workflow-resume", "backend-upgrade", "host-maintenance-v1",
   "client-token-rename", "components", "claude-safety-grants", "host-storage",
   // r289 owner dispositions: the routes are OwnerOnly (a member's delegation commands keep the session path).
   "owner-ask-disposition-v1", "owner-notify-direct-v1", "agent-bus-owner-end-followup-v1",
+  // r318 members' 职责: GET / POST /v2/agent-management/member-scopes are the owner's (shared/memberScope).
+  "project-member-scope-v1",
 ];
 
 /**

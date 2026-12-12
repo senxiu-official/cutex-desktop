@@ -19,12 +19,16 @@ describe("systemSender", () => {
   it("other cutex services are the cutex system", () => {
     for (const id of ["cutex-task-service", "cutex-agent-bus", "AgentManagementSystem"]) expect(systemSender(id), id).toBe("cutex");
     expect(systemSender("something-new", "service")).toBe("cutex");
+    // Display-name senders without a source kind (待读留言 from the Agent Bus): the app logo, not initials.
+    for (const id of ["Cutex Operation Service", "Cutex Name Service", "Cutex Notification"]) expect(systemSender(id), id).toBe("cutex");
   });
 
   it("agents (cutex.<id> session ids, names) and missing ids are not system senders", () => {
     expect(systemSender("cutex.lead")).toBeNull();
     expect(systemSender("cutex.lead", "agent")).toBeNull();
     expect(systemSender("lead")).toBeNull();
+    expect(systemSender("Cutex")).toBeNull();
+    expect(systemSender("Cutex lowercase")).toBeNull();
     expect(systemSender(null)).toBeNull();
   });
 

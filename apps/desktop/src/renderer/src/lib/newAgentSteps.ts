@@ -3,6 +3,7 @@
 // becomes a project's Director must therefore be created stopped, made Director, and only then
 // started — started as a plain member it never sees the Director-only tools until a restart.
 import type { ExtraInput } from "../../../shared/ipc";
+import { errorCode } from "./transientError";
 
 export type NewAgentStep = "create" | "appearance" | "director" | "start" | "message";
 
@@ -15,6 +16,16 @@ export class NewAgentStepError extends Error {
     super(cause instanceof Error ? cause.message : String(cause));
     this.name = "NewAgentStepError";
   }
+}
+
+/**
+ * Whether a failed first-task submit may still have reached the host: no cutex error code (the connection dropped, the
+ * call timed out) or a timeout code. A coded refusal is a definite 「发送失败」. A retry reuses the message id, so the
+ * host never takes the task twice.
+ */
+export function firstTaskOutcomeUnknown(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === null || code.endsWith("_timeout") || code.endsWith("_timed_out");
 }
 
 /** Steps already done (kept by the page between attempts). */

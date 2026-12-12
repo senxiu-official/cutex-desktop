@@ -2,7 +2,7 @@
 // the host's local time) and its next run, the state (进行中 / 已暂停 / 已取消) and the Director it was confirmed for.
 // When it needs 重新确认 (the project's Director changed or left, or a run was refused because the confirmation went
 // stale) that is said plainly, with the 重新确认 action — it confirms the current seat, shown first. 暂停, 恢复 (a
-// confirmation of the current seat), 修改 and 取消任务 (click twice). 运行记录 lists recent runs newest first with their
+// confirmation of the current seat), 修改 and 取消任务 (撤销 in a toast; click twice when it runs within the toast). 运行记录 lists recent runs newest first with their
 // outcome: 已发送 (with its request), 已合并, 被拒绝 and why, 已取消, or still open. Template changes are not announced as
 // events, so the list is read again every POLL_MS while shown, and when the assistant's requests change (a run that
 // handed off makes one). A host that announces them (change area `templates`) is not polled once it has. Opened from an owner notice (`focus`): that task is scrolled to and marked, and while its
@@ -16,6 +16,8 @@ import { Button, Section } from "../../components/settings/Form";
 import { Tag } from "../../components/Tag";
 import type { PaAssistant, PaRun, PaRunPage, PaSeat, PaTemplate } from "../../../../shared/personalAssistants";
 import { hostApi } from "../../lib/hostLists";
+import { SHELF_TOAST_MS } from "../../lib/shelves";
+import { deferWithUndo } from "../../lib/undoToast";
 import { hostOffset, offsetOf, type ReconfirmReason, keepsActionId, newActionId, paErrorCode, reconfirmReason, runErrorCode, runKind, STALE_CODES, templateState, type TemplateState } from "../../lib/personalAssistants";
 import { POLL_MS, usePa } from "../../lib/personalAssistantStore";
 import { TemplateForm } from "./TemplateForm";
@@ -166,7 +168,7 @@ function TemplateRow({ tpl, hostId, assistant, host, readOnly, onSaved, onStale,
       setBusy(false);
     }
   };
-  const stop = (how: "pause" | "cancel") => void act(`${how}\n${tpl.revision}`, (actionId) => hostApi(hostId).paTemplateStop(assistant.id, tpl.id, how, { actionId, expectedRevision: tpl.revision }));
+  const stop = (how: "pause" | "cancel") => act(`${how}\n${tpl.revision}`, (actionId) => hostApi(hostId).paTemplateStop(assistant.id, tpl.id, how, { actionId, expectedRevision: tpl.revision }));
   /** 恢复 / 重新确认: the same task and rule, confirmed for the seat shown now. */
   const confirm = () => {
     if (!info || !ref || !tpl.rule || !current?.sessionId) return;
@@ -174,8 +176,29 @@ function TemplateRow({ tpl, hostId, assistant, host, readOnly, onSaved, onStale,
     void act(`confirm\n${JSON.stringify(input)}`, (actionId) => hostApi(hostId).paTemplateConfirm(assistant.id, tpl.id, { actionId, ...input }));
   };
   const canConfirm = !!current?.sessionId && !!tpl.rule && !!info && !busy;
+  /**
+   * owner 2026-12-05 (undo, not click-twice): 取消任务 hides the task (kept mounted) and is sent when the 撤销 toast
+   * goes, at the revision shown at the click (changed meanwhile: a conflict, nothing cancelled, the row shows again
+   * with the stale note). A task due to run within the toast keeps the second click and cancels at once, so a deferred
+   * cancel never lands after a run already sent its request.
+   */
+  const [hidden, setHidden] = useState(false);
+  const runsSoonAt = (now: number) => state === "active" && !!tpl.nextRunAt && Date.parse(tpl.nextRunAt) - now <= SHELF_TOAST_MS + 5000;
+  const runsSoon = runsSoonAt(Date.now());
+  const cancelLater = () => {
+    // Shown a while ago and due now: cancel at once rather than after a run.
+    if (runsSoonAt(Date.now())) return void stop("cancel");
+    setHidden(true);
+    deferWithUndo(t("undoToast.cancelled", { name: info ? t(`personal-assistants.templates.task.${info.task}` as MessageKey) : tpl.id }), async () => {
+      try {
+        await stop("cancel");
+      } finally {
+        setHidden(false);
+      }
+    }, () => setHidden(false));
+  };
   return (
-    <li ref={rowRef} className={`rounded-lg border px-3 py-2 ${focus ? "border-accent ring-1 ring-accent/30" : "border-border"}`} data-pa-template={tpl.id} data-pa-template-state={state} data-pa-template-focus={focus ? "" : undefined}>
+    <li ref={rowRef} hidden={hidden} className={`rounded-lg border px-3 py-2 ${focus ? "border-accent ring-1 ring-accent/30" : "border-border"}`} data-pa-template={tpl.id} data-pa-template-state={state} data-pa-template-focus={focus ? "" : undefined}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="min-w-0 truncate text-ui/[inherit] font-medium">{info ? t(`personal-assistants.templates.task.${info.task}` as MessageKey) : tpl.id}</span>
         <Tag tone={STATE_TONE[state]}>{t(`personal-assistants.templates.state.${state}` as MessageKey)}</Tag>
@@ -190,11 +213,15 @@ function TemplateRow({ tpl, hostId, assistant, host, readOnly, onSaved, onStale,
         {!readOnly && state === "paused" && !why && (
           <Button primary disabled={!canConfirm} onClick={confirm}>{t("personal-assistants.templates.resume")}</Button>
         )}
-        {!readOnly && state !== "cancelled" && (
-          <ArmedButton shape={btnShape()} idle={btnFace({ variant: "secondary" })} hint={t("personal-assistants.templates.cancelHint")} disabled={busy} onConfirm={() => stop("cancel")} testId="pa-template-cancel">
+        {!readOnly && state !== "cancelled" && (runsSoon ? (
+          <ArmedButton shape={btnShape()} idle={btnFace({ variant: "secondary" })} hint={t("personal-assistants.templates.cancelHint")} disabled={busy} onConfirm={() => void stop("cancel")} testId="pa-template-cancel">
             {t("personal-assistants.templates.cancel")}
           </ArmedButton>
-        )}
+        ) : (
+          <button type="button" className={btn({ variant: "secondary" })} disabled={busy} onClick={cancelLater} data-testid="pa-template-cancel">
+            {t("personal-assistants.templates.cancel")}
+          </button>
+        ))}
       </div>
       <div className="mt-0.5 text-caption/[inherit] text-subtle" data-pa-template-meta="">
         {[ref ? projectName(host, ref.projectId) : null, ruleText(t, tpl.rule), tpl.rule && tpl.rule.kind !== "interval" ? t("personal-assistants.templates.hostTime") : null].filter(Boolean).join(" · ")}

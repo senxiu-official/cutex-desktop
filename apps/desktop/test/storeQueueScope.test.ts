@@ -1211,7 +1211,7 @@ describe("explicit owner join submit", () => {
     const join = { askId: "ask-a", attempt: 2, expectedTurnId: "turn-a", runtimeGeneration: 7 };
     mock.responses.set("submit", () => { throw new Error("owner_required: this route is the host owner's"); });
     await expect(store.getState().submit("shared", "auto", [], { sessionId: "a1", hostId: "local", joinDelegation: join })).rejects.toThrow("owner_required");
-    expect(store.getState().outbox[viewKey("local", "a1")]).toEqual([expect.objectContaining({ text: "shared", state: "failed", error: "只有主机所有者可以加入此委托" })]);
+    expect(store.getState().outbox[viewKey("local", "a1")]).toEqual([expect.objectContaining({ text: "shared", state: "failed", error: "只有主机的主人可以执行此操作。" })]);
     expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
   });
 
@@ -1226,7 +1226,7 @@ describe("explicit owner join submit", () => {
     const join = { askId: "ask-a", attempt: 2, expectedTurnId: "turn-a", runtimeGeneration: 7 };
     await store.getState().queueSendNow(item, "a1", "local", join);
     const state = feedback.insertFeedbackOf("local", "a1")(feedback.useQueueInsertFeedback.getState());
-    expect(state).toEqual([expect.objectContaining({ state: "rejected", reason: "只有主机所有者可以加入此委托" })]);
+    expect(state).toEqual([expect.objectContaining({ state: "rejected", reason: "只有主机的主人可以执行此操作。" })]);
     expect(store.getState().queueHidden[viewKey("local", "a1")] ?? []).not.toContain("permission-denied");
     feedback.useQueueInsertFeedback.setState({ byView: {} });
   });

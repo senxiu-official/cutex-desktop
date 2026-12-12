@@ -3,15 +3,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawItem } from "../src/renderer/src/lib/timeline";
 
-const observed = vi.hoisted(() => ({ hostId: "remote-host", images: [] as Array<{ image: unknown; hostId: string }> }));
+const observed = vi.hoisted(() => ({ hostId: "remote-host", images: [] as Array<{ image: unknown; hostId: string }>, stored: true, turnOf: undefined as ((id: string) => string | null) | undefined }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock("../src/renderer/src/bridge", () => ({ bridge: { browser: { forHost: vi.fn() } } }));
 vi.mock("../src/renderer/src/store", () => ({
   useApp: (selector: (state: object) => unknown) => selector({}),
-  viewOf: () => ({ timeline: { entries: new Map([["item-1", { turnId: "turn-1" }]]) } }),
+  viewOf: () => (observed.stored ? { timeline: { entries: new Map([["item-1", { turnId: "turn-1" }]]) } } : undefined),
 }));
 vi.mock("../src/renderer/src/lib/workGroups", () => ({ approvalOutcome: () => null }));
-vi.mock("../src/renderer/src/modules/timelineItemsView", () => ({ useTimelineContext: () => ({ hostId: observed.hostId }) }));
+vi.mock("../src/renderer/src/modules/timelineItemsView", () => ({ useTimelineContext: () => ({ hostId: observed.hostId, turnOf: observed.turnOf }) }));
 vi.mock("../src/renderer/src/modules/browser/browserState", () => ({ browserErrorKey: () => "browser.timeline.imageUnavailable" }));
 vi.mock("../src/renderer/src/modules/browser/hosts", () => ({
   useBrowserHostEpoch: () => "connection-1", browserHostCurrent: () => true, afterBrowserHostsDelivered: async () => {},
@@ -37,7 +37,7 @@ const item = (blocks: unknown[], extra: Partial<RawItem> = {}): RawItem => ({
 });
 const render = (value: RawItem) => renderToStaticMarkup(createElement(BrowserToolRow, { item: value, sessionId: "cutex.session" }));
 
-beforeEach(() => { observed.hostId = "remote-host"; observed.images.length = 0; });
+beforeEach(() => { observed.hostId = "remote-host"; observed.images.length = 0; observed.stored = true; observed.turnOf = undefined; });
 
 describe("browser timeline media references", () => {
   it("delegates descriptors to the shared thumbnail with the row's host, never a raw img URL", () => {
@@ -69,6 +69,18 @@ describe("browser timeline media references", () => {
     expect(html).toContain("browser.timeline.loadImage");
     expect(html).not.toContain("<img");
     expect(observed.images).toEqual([]);
+  });
+  it("loads the screenshot by the row's own timeline when the session is not in the store (侧聊 / 投影 / gallery, 2026-12-05)", () => {
+    const notLoaded = item([{ type: "imageNotLoaded", fullItemRequired: true }], { truncated: true });
+    observed.stored = false;
+    const before = render(notLoaded);
+    expect(before).toContain("browser.timeline.imageUnavailable");
+    expect(before).toMatch(/<button[^>]*disabled=""/);
+    observed.turnOf = (id) => (id === "item-1" ? "turn-own" : null);
+    const after = render(notLoaded);
+    expect(after).toContain("browser.timeline.loadImage");
+    expect(after).not.toContain("browser.timeline.imageUnavailable");
+    expect(after).not.toMatch(/<button[^>]*disabled=""/);
   });
   it("keeps bounded legacy inline screenshots and rejects external image URLs", () => {
     const html = render(item([{ type: "image", mimeType: "image/png", data: PNG }]));

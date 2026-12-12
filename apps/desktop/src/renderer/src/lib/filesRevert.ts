@@ -12,7 +12,11 @@ export type FilesRevertState =
   | { phase: "preview"; plan: FilesRevertPlan; /** cutex answered plan_changed: the files changed since the last preview. */ changed?: boolean }
   | { phase: "applying"; plan: FilesRevertPlan }
   | { phase: "done"; plan: FilesRevertPlan }
-  | { phase: "error"; code: string; message: string; plan: FilesRevertPlan | null; journalPath: string | null };
+  | {
+      phase: "error"; code: string; message: string; plan: FilesRevertPlan | null; journalPath: string | null;
+      /** The dry run (nothing was changed) or the execution (files may have changed) failed. */
+      during: "preview" | "apply";
+    };
 
 interface FilesRevertStore {
   /** `${hostId}|${sessionId}|${turnId}` → state (absent = closed). */
@@ -49,7 +53,7 @@ export async function previewFilesRevert(hostId: string, sessionId: string, turn
   put(key, { phase: "previewing" });
   const r = await hostApi(hostId).filesRevert(sessionId, turnId, { dryRun: true }).catch((e: unknown) => ({ ok: false as const, code: "unreachable", message: String((e as Error)?.message ?? e), plan: null, journalPath: null }));
   if (current(key)?.phase !== "previewing") return;
-  put(key, r.ok ? { phase: "preview", plan: r.plan } : { phase: "error", code: r.code, message: r.message, plan: r.plan, journalPath: r.journalPath });
+  put(key, r.ok ? { phase: "preview", plan: r.plan } : { phase: "error", code: r.code, message: r.message, plan: r.plan, journalPath: r.journalPath, during: "preview" });
 }
 
 /**
@@ -69,7 +73,7 @@ export async function applyFilesRevert(hostId: string, sessionId: string, turnId
     return true;
   }
   if (r.code === "plan_changed" && r.plan) put(key, { phase: "preview", plan: r.plan, changed: true });
-  else put(key, { phase: "error", code: r.code, message: r.message, plan: r.plan, journalPath: r.journalPath });
+  else put(key, { phase: "error", code: r.code, message: r.message, plan: r.plan, journalPath: r.journalPath, during: "apply" });
   return false;
 }
 

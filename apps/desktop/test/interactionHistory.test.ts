@@ -179,3 +179,13 @@ describe("secret answers", () => {
     // Opened: test/interactionHistoryRow.test.tsx.
   });
 });
+
+describe("a saved deny network rule reads as a refusal (bugs §2)", () => {
+  it("glyph", () => {
+    const deny = { applyNetworkPolicyAmendment: { network_policy_amendment: { host: "evil.example", action: "deny" } } };
+    const params = { ...COMMAND_PARAMS, availableDecisions: [deny, "decline"] };
+    const record = savedRecord(row({ native: { id: 9, method: COMMAND.method, params }, result: { decision: deny } }))!;
+    expect(choiceOf(record)?.label).toBe("denyNetworkHost");
+    expect(glyphOf(record)).toBe("reject");
+  });
+});

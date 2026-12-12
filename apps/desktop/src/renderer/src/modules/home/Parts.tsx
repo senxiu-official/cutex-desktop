@@ -1,42 +1,26 @@
-// Pieces the desktop and the 个人页 share: the background (cover, else the launch art over the sky scene,
-// variant C; the desktop's own, remembered across starts and cross-faded: DesktopBackdrop, modules/home/backdrop),
+// Pieces the desktop and the 个人页 share: the background (cover, else the sky scene; the desktop's own, remembered across starts and cross-faded: DesktopBackdrop, modules/home/backdrop),
 // the profile avatar, the heatmap and the stat tiles.
 import { useState, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
-import { useLaunchArtView } from "../../lib/launchArt";
-import type { PortraitProvider } from "../../lib/launchPortraits";
 import { identityInitials } from "../../lib/identity";
 import type { Identity } from "../../lib/identityView";
 import { Avatar } from "../../components/Avatar";
 import { heatWeeks, type HeatCell } from "./stats";
-import { ART_PREFERENCE, backdropId, type DeskBackdrop } from "./backdrop";
-const PROVIDER_NAME: Record<PortraitProvider, string> = { glm: "GLM", kimi: "Kimi", gemini: "Gemini", codex: "Codex", claude: "Claude", deepseek: "DeepSeek" };
+import { backdropId, type DeskBackdrop } from "./backdrop";
 
-/** The background: the home cover (full bleed), else the launch art's portrait over the sky scene. */
-export function Backdrop({ cover, credit = false, className = "" }: { cover: string | null; credit?: boolean; className?: string }) {
-  const { t } = useI18n();
-  const { art } = useLaunchArtView();
-  const provider = ART_PREFERENCE.find((p) => art[p]);
-  const portrait = provider ? art[provider]!.portrait : null;
+/** The background: the home cover (full bleed), else the sky scene. */
+export function Backdrop({ cover, className = "" }: { cover: string | null; className?: string }) {
   return (
-    <div className={`home-scene absolute inset-0 overflow-hidden ${className}`} data-home-backdrop={cover ? "cover" : portrait ? "art" : "scene"} aria-hidden>
-      {cover ? (
-        <img src={cover} alt="" className="absolute inset-0 h-full w-full object-cover" draggable={false} />
-      ) : (
-        portrait && <img src={portrait} alt="" className="absolute right-[4%] bottom-0 h-[92%] max-w-[55%] object-contain object-bottom" draggable={false} />
-      )}
+    <div className={`home-scene absolute inset-0 overflow-hidden ${className}`} data-home-backdrop={cover ? "cover" : "scene"} aria-hidden>
+      {cover && <img src={cover} alt="" className="absolute inset-0 h-full w-full object-cover" draggable={false} />}
       <div className="absolute inset-0" style={{ background: "var(--home-veil)" }} />
-      {credit && !cover && provider && <div className="absolute bottom-3 left-5 text-caption/[inherit] text-white/75 [text-shadow:0_1px_6px_rgba(0,0,0,0.4)]">{`${t("home.artCredit")} · ${PROVIDER_NAME[provider]}`}</div>}
     </div>
   );
 }
 
-/** One drawn desktop background: the cover full bleed, or the art's portrait, over the sky scene. */
+/** One drawn desktop background: the cover full bleed over the sky scene (nothing more for the scene). */
 function BackdropImage({ backdrop }: { backdrop: DeskBackdrop }) {
-  const { art } = useLaunchArtView();
-  if (backdrop.kind === "cover") return backdrop.dataUrl ? <img src={backdrop.dataUrl} alt="" className="absolute inset-0 h-full w-full object-cover" draggable={false} /> : null;
-  const portrait = backdrop.kind === "art" ? art[backdrop.provider]?.portrait : undefined;
-  return portrait ? <img src={portrait} alt="" className="absolute right-[4%] bottom-0 h-[92%] max-w-[55%] object-contain object-bottom" draggable={false} /> : null;
+  return backdrop.kind === "cover" && backdrop.dataUrl ? <img src={backdrop.dataUrl} alt="" className="absolute inset-0 h-full w-full object-cover" draggable={false} /> : null;
 }
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -71,14 +55,6 @@ export function DesktopBackdrop({ backdrop }: { backdrop: DeskBackdrop }) {
   );
 }
 
-/** The launch art's credit line (bottom left) when the background is the art: drawn with the desktop's content. */
-export function ArtCredit({ backdrop }: { backdrop: DeskBackdrop }) {
-  const { t } = useI18n();
-  const { art } = useLaunchArtView();
-  const provider = backdrop.kind === "art" && art[backdrop.provider] ? backdrop.provider : null;
-  if (!provider) return null;
-  return <div className="pointer-events-none absolute bottom-3 left-5 text-caption/[inherit] text-white/75 [text-shadow:0_1px_6px_rgba(0,0,0,0.4)]" data-home-credit="">{`${t("home.artCredit")} · ${PROVIDER_NAME[provider]}`}</div>;
-}
 
 export function MeAvatar({ identity, size, ring = false }: { identity: Identity; size: number; ring?: boolean }) {
   return (

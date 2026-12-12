@@ -15,6 +15,7 @@ import type { CatalogModel, ModelOption } from "../../../shared/ipc";
 import { agentState, featuresOf, hostApi, sidebarOf, useApp } from "../store";
 import { usesInputLedger } from "./deliveryMode";
 import { turnRunning } from "./effortNextTurn";
+import { appliesNextTurn } from "./pendingSettings";
 import { modelOf, profileOf, runtimeOf } from "./agentList";
 import type { AgentRuntime } from "./agentFeatures";
 import { isAcpRuntime } from "./acpRuntimes";
@@ -185,7 +186,12 @@ export async function applyOne(hostId: string, row: BatchRow, model: string, eff
   try {
     if (row.online) {
       if (!row.threadId) throw new Error("no thread");
-      await api.updateThreadSettings(row.id, row.threadId, { model, ...(effort ? { effort } : {}) });
+      const patch = { model, ...(effort ? { effort } : {}) };
+      const result = await api.updateThreadSettings(row.id, row.threadId, patch);
+      // A switch the runtime defers to the next turn (lib/pendingSettings): reported as 「本回合结束后生效」, and the
+      // agent's conversation shows it as pending.
+      useApp.getState().noteSettingsResult(patch, result, row.id, hostId);
+      if (appliesNextTurn(result)) return { id: row.id, ok: true, when: "afterTurn" };
     } else {
       await api.sessionAction(row.id, "cutex/session/defaults/update", { patch: { model, ...(effort ? { reasoningEffort: effort } : {}) } });
     }

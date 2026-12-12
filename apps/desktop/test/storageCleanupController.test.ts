@@ -44,6 +44,12 @@ describe("storage cleanup controller", () => {
     vi.mocked(api.storageCleanupHistory).mockResolvedValue({ items: [{ ...run, requestId: request.requestId }] }); await controller.loadHistory();
     expect(controller.getSnapshot().pending).toBeNull(); expect(controller.getSnapshot().run?.runId).toBe(run.runId); expect(api.storageCleanupExecute).toHaveBeenCalledOnce();
   });
+  it("marks history loaded only after a successful read", async () => {
+    const { api, controller } = setup(); expect(controller.getSnapshot().historyLoaded).toBe(false);
+    vi.mocked(api.storageCleanupHistory).mockRejectedValueOnce(new Error("offline")); await controller.loadHistory();
+    expect(controller.getSnapshot()).toMatchObject({ historyLoaded: false, historyError: "offline" });
+    await controller.loadHistory(); expect(controller.getSnapshot()).toMatchObject({ historyLoaded: true, historyError: null, history: [] });
+  });
   it("clears a definitively refused preview so a new one can be requested", async () => {
     const { controller, store } = setup({ storageCleanupExecute: vi.fn().mockRejectedValue(new Error("cleanup_preview_changed: expired")) });
     await controller.preview({ action: "old-backups" }); await controller.execute("删除"); expect(store.read()).toBeNull(); expect(controller.getSnapshot().preview).toBeNull();

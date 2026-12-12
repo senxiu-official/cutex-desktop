@@ -2,6 +2,9 @@
 // - `wake-busy-wait`: `/v2/settings` agentBus.wakeBusyWaitSecs (PATCH {agentBus} lands in core.settings;
 //   a negative value reads as null = never early, like cutex). Default 120 s; `?wakeoff` starts with null
 //   (the old 本轮结束后处理 label).
+// - `agent-wake-chain-limit-v1` (r332): agentBus.wakeChainLimit 1-20 or null, default 5. `?wakechain=none` starts with
+//   null (不限); `?wakechainold`: a host without it (the row disabled). cutex merges agentBus by key; the core mock
+//   replaces the object, so each field keeps its last value here.
 // - `agent-bus-stuck-messages`: five stuck messages in cutex's wire shape (`GET /v2/agent-bus/stuck-messages`,
 //   run through the same adapter main uses), and a discard that removes them like cutex (a Task / Job /
 //   control message needs allowProtected, a changed digest or a missing id is refused). `?stuck=empty`:
@@ -34,11 +37,17 @@ function settlementFixture(): MessageSettlement {
   };
 }
 
-function wakeBusyWaitSecs(settings: Record<string, unknown>): number | null {
-  const agentBus = settings.agentBus as { wakeBusyWaitSecs?: unknown } | undefined;
-  if (!agentBus || !("wakeBusyWaitSecs" in agentBus)) return startOff ? null : DEFAULT_SECS;
-  const secs = agentBus.wakeBusyWaitSecs;
-  return typeof secs === "number" && secs >= 0 ? secs : null;
+const CHAIN_OLD = params.has("wakechainold");
+let busyWait: number | null = startOff ? null : DEFAULT_SECS;
+let chainLimit: number | null = params.get("wakechain") === "none" ? null : 5;
+/** The last value of each agentBus field (a PATCH carries one of them). */
+function agentBusView(settings: Record<string, unknown>): { wakeBusyWaitSecs: number | null; wakeChainLimit?: number | null } {
+  const agentBus = settings.agentBus as { wakeBusyWaitSecs?: unknown; wakeChainLimit?: unknown } | undefined;
+  if (agentBus && "wakeBusyWaitSecs" in agentBus) busyWait = typeof agentBus.wakeBusyWaitSecs === "number" && agentBus.wakeBusyWaitSecs >= 0 ? agentBus.wakeBusyWaitSecs : null;
+  if (agentBus && "wakeChainLimit" in agentBus) chainLimit = typeof agentBus.wakeChainLimit === "number" ? agentBus.wakeChainLimit : null;
+  // Keep both in the stored object so the next one-field PATCH does not hide the other.
+  if (agentBus) settings.agentBus = { wakeBusyWaitSecs: busyWait, ...(CHAIN_OLD ? {} : { wakeChainLimit: chainLimit }) };
+  return { wakeBusyWaitSecs: busyWait, ...(CHAIN_OLD ? {} : { wakeChainLimit: chainLimit }) };
 }
 
 interface WireRow {
@@ -123,14 +132,14 @@ function wire(row: WireRow, nowSecs: number): Record<string, unknown> {
 }
 
 export const mock: ModuleMock = {
-  features: { new: ["wake-busy-wait", "agent-bus-stuck-messages", MESSAGE_SETTLEMENT_FEATURE, STALE_ACK_SETTLEMENT_FEATURE, ...(STUCK_OLD ? [] : ["agent-bus-owner-end-followup-v1"])] },
+  features: { new: ["wake-busy-wait", ...(CHAIN_OLD ? [] : ["agent-wake-chain-limit-v1"]), "agent-bus-stuck-messages", MESSAGE_SETTLEMENT_FEATURE, STALE_ACK_SETTLEMENT_FEATURE, ...(STUCK_OLD ? [] : ["agent-bus-owner-end-followup-v1"])] },
   cutexState: (sessionId) => ({
     ...(params.has("settlement") && sessionId === "scratch" ? { agentBusMessages: rows.filter((r) => r.settlement).map((r) => ({ ...wire(r, Date.now() / 1000), fromCutexSessionId: "mika", toCutexSessionId: "scratch", body: r.contentPreview, deliveryKind: "wake" })) } : {}),
   }),
   settings: (core) => ({
-    agentBus: { wakeBusyWaitSecs: wakeBusyWaitSecs(core.settings) },
-    agentBusDefault: { wakeBusyWaitSecs: DEFAULT_SECS },
-    agentBusRange: { wakeBusyWaitSecs: [0, 86_400] },
+    agentBus: agentBusView(core.settings),
+    agentBusDefault: { wakeBusyWaitSecs: DEFAULT_SECS, ...(CHAIN_OLD ? {} : { wakeChainLimit: 5 }) },
+    agentBusRange: { wakeBusyWaitSecs: [0, 86_400], ...(CHAIN_OLD ? {} : { wakeChainLimit: [1, 20] as [number, number] }) },
   }),
   api: (core) => ({
     async stuckBusMessages(minAgeSecs) {

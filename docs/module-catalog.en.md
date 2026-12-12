@@ -67,7 +67,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 ### Jobs (`jobs`)
 
 - What it does: Background jobs on the host, shown in the status row and capsule; Linux hosts only
-- Shows up in: Sidebar entry, Page, Status row
+- Shows up in: Sidebar entry, Page, Status row, Timeline
 - Default: on
 - Needed by: NCI remote jobs
 - Lean: turned off
@@ -100,10 +100,10 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 - Default: on
 - Lean: turned off
 
-### Claude Science (`claude-science`)
+### Project agendas (`agenda`)
 
-- What it does: Run several Claude Science accounts side by side on a host: one cutex managed service per account, with its own directory and login, opened in the in-app browser
-- Shows up in: Sidebar entry, Page
+- What it does: Keep a project's directions: a goal, a dated one-line status, notes and references, and what the delegations filed under each returned. Turned on per project; the switch is saved on the project's host.
+- Shows up in: Project tab, Project overview card, Delegation card, Routing approval, Settings page
 - Default: optional, included with the app, off
 
 ## Browsing & files
@@ -141,13 +141,13 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 - What it does: Browse web pages and cutex services with separate browsing environments for each host
 - Shows up in: Shelf tab, Timeline, Tray button, Settings page
 - Default: on
-- Needed by: Claude Science, WhatsApp
+- Needed by: WhatsApp
 - Lean: turned off
 
-### Search old tasks (`session-search`)
+### Message search (`session-search`)
 
-- What it does: Search old tasks on a page: filter, preview, then open the conversation at that turn
-- Shows up in: Page
+- What it does: Search the message history of every conversation: filter, preview, then open the conversation at that turn
+- Shows up in: Sidebar entry, Page
 - Default: on
 - Lean: turned off
 
@@ -169,6 +169,13 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 - What it does: Save references to peek at content or focus existing tools; stored in the desktop app.
 - Shows up in: Shelf tab, Conversation toolbar, Timeline, Desktop widget, Tray button, Settings section
+- Default: on
+- Lean: turned off
+
+### Message popout (`message-popout`)
+
+- What it does: Adds “Open in popout” to a message's action bar and context menu: the message in a small window of its own, shown as in the conversation.
+- Shows up in: Settings section
 - Default: on
 - Lean: turned off
 
@@ -218,14 +225,14 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 ### WhatsApp (`whatsapp`)
 
 - What it does: Keeps WhatsApp Web open in this computer's Cutex browser and sends a service notification for new messages. Leave it off if you don't use WhatsApp
-- Shows up in: Settings page
+- Shows up in: Shelf tab, Settings page
 - Default: optional, included with the app, off
 
 ## Input
 
 ### Feature Profiles (`feature-profiles`)
 
-- What it does: Model endpoints only app features (such as prompt enhance) use; managed in Settings → Profiles, agents can't see or use them
+- What it does: Manage model endpoints for app features such as prompt enhancement under Settings → Profiles. These endpoints are unavailable to agents.
 - Shows up in: Settings section
 - Default: on
 - Lean: turned off
@@ -239,31 +246,10 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ## Hosts & runtimes
 
-### Installed runtimes (`runtimes`)
-
-- What it does: View runtime versions and the agents using each version
-- Shows up in: Settings section
-- Default: on
-- Lean: kept
-
 ### Agent runtime upgrades (`runtime-packages`)
 
 - What it does: Upgrade idle agents to the new runtime
-- Shows up in: Settings section
-- Default: on
-- Lean: kept
-
-### Backend updates (`backend-upgrade`)
-
-- What it does: View, download, install and roll back the cutex release on a host
-- Shows up in: Settings page
-- Default: on
-- Lean: kept
-
-### Desktop updates (`updater`)
-
-- What it does: Check desktop app updates and view error logs
-- Shows up in: Settings page
+- Shows up in: nothing of its own (serves other features)
 - Default: on
 - Lean: kept
 
@@ -276,7 +262,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Claude accounts (`claude-accounts`)
 
-- What it does: Settings → Profiles → Claude accounts: independent Claude logins and API keys, login guide and quota; add a subscription right beside a profile's account select (cutex claude-accounts)
+- What it does: Manage separate Claude subscription and API accounts, sign-in, and quota in Settings → Profiles. Add a subscription account from a Profile’s account picker.
 - Shows up in: Settings section, Profile field button
 - Default: on
 - Lean: kept
@@ -366,6 +352,12 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 - Default: on
 - Lean: turned off
 
+### Chat bubbles (`chat-bubbles`)
+
+- What it does: Choose bubble styles for the messages you send and for each personal assistant's replies. Bubble packs come from your phone or a file and are stored on the host, so your phone and desktop match.
+- Shows up in: Timeline, Personal assistant settings card, Settings page, Settings section
+- Default: optional, included with the app, off
+
 ### Desk pet (`desk-pet`)
 
 - What it does: A small character on your desktop: it types while agents use tokens, shows today's token count below it, and shows a mark over its head when something waits for you. Drag it anywhere on screen
@@ -383,7 +375,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Status capsule (`status-capsule`)
 
-- What it does: The floating status capsule over the conversation, optional. While it is off, items placed in the capsule show in the status row; its position, size and each item's choice are kept
+- What it does: Shows a floating status capsule above the conversation. When disabled, its items appear in the status row. Position, size, and content settings are retained.
 - Shows up in: Settings page
 - Default: off
 - Lean: turned off
@@ -414,6 +406,24 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 - Shows up in: Settings page
 - Default: required, always on: Clean-up confirmations, receipts and retries must stay in reach
 
+### Installed runtimes (`runtimes`)
+
+- What it does: View runtime versions and the agents using each version
+- Shows up in: Settings section
+- Default: required, always on: The only place that shows which runtimes a host has and which one each agent uses
+
+### Backend updates (`backend-upgrade`)
+
+- What it does: View, download, install and roll back the cutex release on a host
+- Shows up in: Settings page
+- Default: required, always on: The only way to update or roll back cutex on a host
+
+### Desktop updates (`updater`)
+
+- What it does: Check desktop app updates and view error logs
+- Shows up in: Settings page
+- Default: required, always on: The only way to update this desktop app; its error logs open here too
+
 ### App shell (`shell`)
 
 - What it does: Manage general settings, appearance, notifications and other desktop app preferences
@@ -440,7 +450,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Notifications (`notifications`)
 
-- What it does: Set event levels, delivery methods and desktop app alerts
+- What it does: Set completed turns, owner notifications and alerts on this device, plus event levels and notification methods
 - Shows up in: Settings page, Notification method
 - Default: core, always on
 
@@ -452,7 +462,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Performance log (`perf-log`)
 
-- What it does: One entry whenever the UI stalls for more than 100 ms: when, what was on screen, what you just did and which code took longest. Kept on this computer only, never sent
+- What it does: Records UI stalls longer than 100 ms, including the time, visible UI, last action, and the code that took longest. Records are stored only on this device.
 - Shows up in: Settings section
 - Default: core, always on
 
@@ -464,7 +474,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### About & known issues (`about`)
 
-- What it does: View known issues, release notes, project links and licenses
+- What it does: View known issues, release notes of earlier versions, project links and licenses
 - Shows up in: Settings section
 - Default: core, always on
 
@@ -476,6 +486,12 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Get started (`start`)
 
-- What it does: The first-run steps (connect a host, set up a Profile, send the first message), Try next, Customize your desktop and the sample project.
+- What it does: The Get started checklist (connect a host, set up a Profile, your first agent, a project team) and its sidebar bubble, Try next, Customize your desktop and the sample project.
 - Shows up in: Page, Settings section
+- Default: core, always on
+
+### Maintenance upgrade (`host-maintenance`)
+
+- What it does: Pause every agent on the host, switch to a verified backend build, then bring everything back in two stages
+- Shows up in: Tray button, Settings section
 - Default: core, always on

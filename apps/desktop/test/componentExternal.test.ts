@@ -258,13 +258,20 @@ const status = (index: Partial<NonNullable<ComponentStatus["index"]>>, selected 
 const rel = (version: string, more: Partial<ComponentIndexRelease> = {}): ComponentIndexRelease => ({ version, yanked: false, yankReason: null, compatible: true, incompatibleReason: null, requirements: {}, externalRuntime: null, externalRuntimeSha256: null, ...more });
 
 describe("signed component index view", () => {
-  it("adapter update for new agents (the fixture's dsh-r3); pins of existing agents (not the default)", () => {
+  it("adapter update for new agents (the fixture's dsh-r3)", () => {
     const fromFixture = readComponentsList({ components: [{ ...status({}), index: getIndex("dsh-runtime") }] }).components[0]!;
     const v = componentIndexView(fromFixture)!;
     expect(v.offer).toEqual({ kind: "adapterUpdate", version: "dsh-r3", requirements: { upstream: "@deepseek-ai/dsh@0.2.1-rc.3", node: ">=24.9.0 <25" } });
-    expect(v.pins).toEqual([{ version: "dsh-r1", agents: 2 }]);
     expect(v.yanked).toBeNull();
     expect(v.sequence).toBe(1);
+  });
+  it("a component the checked index does not carry (EVA 12-09: index seq 3 has DSH and Kimi, no Claude): no view; never-checked, stale or withdrawn still show", () => {
+    expect(componentIndexView(status({ recommended: null, releases: [] }))).toBeUndefined();
+    expect(componentIndexView(status({ recommended: null, releases: [], sequence: null }))).toBeDefined();
+    expect(componentIndexView(status({ recommended: null, releases: [], stale: true, staleReason: "offline" }))).toBeDefined();
+    expect(componentIndexView(status({ recommended: null, releases: [], selectedYanked: true }))!.yanked).toMatchObject({ version: "dsh-r2" });
+    // Listed with no recommendation: said, without guessing why.
+    expect(componentIndexView(status({ recommended: null, releases: [rel("dsh-r2", { yanked: true })] }))!.offer).toEqual({ kind: "none" });
   });
   it("an incompatible recommendation: a newer cutex for capability / payload, else not for this host", () => {
     const v = componentIndexView(status({ recommended: "dsh-r3", releases: [rel("dsh-r3", { compatible: false, incompatibleReason: "capability:external-runtime-root-v2" })] }))!;

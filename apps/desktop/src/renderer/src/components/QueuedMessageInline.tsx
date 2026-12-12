@@ -1,11 +1,10 @@
 // A queued owner message in its one-line 接下来 row (owner 2026-11-18): after the ↵ icon, the message in its own order —
 // text, then each image as a small thumbnail where it sits, skills / file mentions as `$name` / `@name`. Never an item
 // type as text (the old 「[localImage]」). The text shrinks first so a trailing thumbnail stays visible.
+import { rowPreview } from "../lib/rowPreview";
 import { Fragment, type ReactNode } from "react";
 import { Image as ImageIcon } from "lucide-react";
 import { inputSegments, type InputPart } from "../../../shared/inputPreview";
-import { mentionPlainText } from "../lib/mentionWire";
-import { rowText } from "../lib/queueRow";
 import { ImageThumb } from "./ImageThumbs";
 
 /**
@@ -32,7 +31,7 @@ export function QueuedMessageInline({ input, hostId, className = "", textWrap }:
             />
           );
         }
-        const text = seg.kind === "text" ? rowText(mentionPlainText(seg.text)) : seg.text;
+        const text = seg.kind === "text" ? rowPreview(seg.text) : seg.text;
         if (!text) return null;
         return <span key={i} className={`min-w-0 truncate ${seg.kind === "ref" ? "text-muted" : ""}`} title={seg.kind === "ref" ? seg.path : undefined}>{text}</span>;
   });

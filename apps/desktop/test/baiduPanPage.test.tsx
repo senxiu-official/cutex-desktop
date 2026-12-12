@@ -148,7 +148,7 @@ describe("PanPage", () => {
     expect(first).toContain("512 MiB / 1.0 GiB");
     expect(first).toContain("32.0 MiB/s");
     expect(first).toContain("剩余 16s");
-    expect(rows[1]!.textContent).toContain("主机上的文件夹写不进去");
+    expect(rows[1]!.textContent).toContain("无法写入主机上的下载目录");
     expect(rows[1]!.textContent).toContain("由 eva 发起");
     expect(rows[1]!.querySelector("[aria-label=重试]")).not.toBeNull();
     click(rows[0]!.querySelector("[aria-label=暂停]"));

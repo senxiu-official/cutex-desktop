@@ -27,6 +27,7 @@ import { Tag } from "../../components/Tag";
 import { btn } from "../../components/Button";
 import { EntitySelect } from "../../components/EntitySelect";
 import { EntityMention } from "../../components/EntityIcon";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 const PAGE = 100;
 const SELECT = "rounded-md border border-border bg-background px-1.5 py-0.5 text-caption/[inherit] outline-none focus:border-accent";
@@ -77,7 +78,7 @@ function Meta({ hostId, a, now, internal }: { hostId: string; a: ArtifactSummary
             e.stopPropagation();
             void openDelegation(hostId, p.askId!, p.sessionId);
           }}
-          title={p.askId}
+          title={p.askId ? delegationDisplayId(p.askId) : undefined}
           className="press flex shrink-0 items-center gap-0.5 rounded bg-surface-2 px-1 text-caption/[inherit] hover:text-accent"
         >
           <ArrowLeftRight size={10} />

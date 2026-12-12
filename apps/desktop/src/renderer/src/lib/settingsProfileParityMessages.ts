@@ -9,7 +9,7 @@ export const zhCN = {
   "settings.profileParity.modelEntryHint": "这里只编辑这个 Profile 的模型目录。窗口、图片输入和推理等级是给运行时的配置说明，不会改变服务商实际支持的能力；此弹窗的保存独立于详情页底部的保存。",
   "settings.profileParity.capabilityDeclaration": "只勾选服务商实际支持的等级；中文是显示名称，保存时仍使用原有等级标识。",
   "settings.profileParity.entryEffortDefaultHint": "Profile 未指定推理强度时使用此默认值。选择“不指定”让运行时决定，不会替 Profile 写入一个固定等级。",
-  "settings.profileParity.officialQuotaHint": "所选主机读取 Profile「{name}」的 ChatGPT 账户额度；这里无需配置 API 额度读取器。刷新只重新查询，已有数据可能延迟。",
+  "settings.profileParity.officialQuotaHint": "所选主机读取 Profile「{name}」的 ChatGPT 账号额度；这里无需配置 API 额度读取器。刷新只重新查询，已有数据可能延迟。",
   "settings.profileParity.apiQuotaHint": "所选主机的 Profile「{name}」。API 余额和限制来自服务商提供的查询接口，与 ChatGPT 订阅额度分开；没有可用接口时，可不配置读取器。",
   "settings.profileParity.quotaReadings": "读取结果",
   "settings.profileParity.quotaRefreshHint": "刷新按主机当前已保存的配置查询，不会保存下方草稿，也不会修改服务商的额度或限制。",

@@ -1,7 +1,9 @@
 // Final R4 captured replay. Historical C2 files require explicit trace selection.
-import type { InputDisposeResult, InputRecord, InputLease, InputListParams, InputListResult, SessionDelivery, SubmitStrategy, QueueItem, UserInputQueueMergeParams, InputInterruptSendParams, InputInterruptSendResult } from "@cutex-desktop/protocol";
+import type { InputDisposeResult, InputRecord, InputLease, InputListParams, InputListResult, SessionDelivery, SubmitStrategy, QueueItem, UserInputQueueMergeParams, InputInterruptSendParams, InputInterruptSendResult, InputSkipWaitParams, InputSkipWaitResult } from "@cutex-desktop/protocol";
 import { NOTE_DELIVERY_SCENE, noteDeliveryRecords } from "./mockNoteDelivery";
 import { INTERRUPT_MANY_SCENE, interruptManyRecords } from "./mockInterruptMany";
+import { SKIP_WAIT_FAIL, SKIP_WAIT_SCENE, skipWaitRecords } from "./mockSkipWait";
+import { NOTICE_DEDUPE_SCENE, NOTICE_DEDUPE_START, noticeDedupeRecords } from "./mockNoticeDedupe";
 import { capturedOperations, parseCapturedTrace, replayCapturedTrace } from "../lib/inputLedger/capturedTraces";
 import { emptyInputLedgerSession } from "../lib/inputLedger/alignment";
 import { mergeQueueInputs } from "../../../shared/queueMerge";
@@ -79,8 +81,20 @@ export function createMockInputLedger(scene: LedgerScene = "turn", emit: Emit = 
     if (NOTE_DELIVERY_SCENE) for (const record of noteDeliveryRecords(id, clock(), s.revision)) s.records.set(record.inputId, record);
     // ?interruptMany: three SYNTHETIC unread 插话 in the running turn (dev/mockInterruptMany).
     if (INTERRUPT_MANY_SCENE) for (const record of interruptManyRecords(id, s.delivery, clock(), s.revision)) s.records.set(record.inputId, record);
+    // ?skipWait: one SYNTHETIC wake counting down on the busy agent (dev/mockSkipWait).
+    if (SKIP_WAIT_SCENE) for (const record of skipWaitRecords(id, s.delivery, clock(), s.revision)) s.records.set(record.inputId, record);
+    // ?noticeDedupe: kai's ACP-shaped turn read in (dev/mockNoticeDedupe).
+    if (NOTICE_DEDUPE_SCENE && id === "kai") for (const record of noticeDedupeRecords(id, NOTICE_DEDUPE_START, s.revision)) s.records.set(record.inputId, record);
     // A SYNTHETIC delegation status notice (ask-hf-stop was stopped) waiting for Lead; r295 hosts add who ended it (modules/delegations/mock.ts terminal notices).
     if (id === "lead" && typeof location !== "undefined") { const record = terminalNoticeRecord(id, clock(), s.revision); s.records.set(record.inputId, record); }
+    // ?ledgerAskTurn=<occurrence>: Helper's running delegation turn (ask-run, helper-t2) as a delegation turn, its askId the
+    // lease's input id the way cutex r327 reports it — `ask-run` for occurrence 0, `ask-run::input-N` after a re-admission,
+    // `null` = the lease not bound to the turn yet (lib/delegationTurn deliveryTurnIsAsk).
+    const askTurn = typeof location !== "undefined" ? new URLSearchParams(location.search).get("ledgerAskTurn") : null;
+    if (id === "helper" && askTurn !== null) {
+      const askId = askTurn === "null" ? null : Number(askTurn) > 0 ? `ask-run::input-${Number(askTurn)}` : "ask-run";
+      s.delivery = { ...baseDelivery("turn", s.revision), turn: { turnId: "helper-t2", kind: "ask", askId, startedAt: iso(), inputIds: askId ? [askId] : [] } };
+    }
     return s;
   }
   function loadCapture(id: string, trace: string, requestedLine?: number, sourceSessionId?: string) {
@@ -162,6 +176,15 @@ export function createMockInputLedger(scene: LedgerScene = "turn", emit: Emit = 
       // Interactive mock authority only; real captured control results are replayed by line.
       const input = put(id, params.inputId, { state: "sending", reason: "interruptSend", surface: "timeline", actions: [], details: { ...record.details, simulation: "SYNTHETIC interactive interruptSend", interruptedTurnId: params.expectedTurnId } });
       return { ledgerEpoch: s.epoch, stateRevision: s.revision, outcome: "interrupted", interruptedTurnId: params.expectedTurnId, record: input };
+    },
+    /** input-skip-wait-v1 (SYNTHETIC): the wake's busy wait ends now; a replay answers alreadyNextStep. */
+    async inputSkipWait(id: string, params: InputSkipWaitParams): Promise<InputSkipWaitResult> {
+      const s = get(id), record = cas(id, params.inputId, params.expectedRev);
+      if (SKIP_WAIT_FAIL) throw new Error(`${SKIP_WAIT_FAIL}: refused by the mock host (?skipWaitFail)`);
+      if (record.kind === "owner" || record.state !== "waiting" || !record.wakeSchedule) throw new Error("input_not_waiting");
+      if (record.wakeSchedule.timing === "nextStep") return { ledgerEpoch: s.epoch, stateRevision: s.revision, outcome: "alreadyNextStep", record: structuredClone(record) };
+      const input = put(id, params.inputId, { wakeSchedule: { ...record.wakeSchedule, timing: "nextStep", nextStepAt: iso() }, details: { ...record.details, simulation: "SYNTHETIC interactive skipWait" } });
+      return { ledgerEpoch: s.epoch, stateRevision: s.revision, outcome: "nextStep", record: input };
     },
     async queueMerge(id: string, params: UserInputQueueMergeParams) {
       const s = get(id);

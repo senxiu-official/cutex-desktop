@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ImageCacheSettings as Limits, ImageCacheState } from "../../../../shared/imageCache";
 import { bridge } from "../../bridge";
-import { ArmedButton } from "../../components/ArmedButton";
 import { btnFace, btnShape } from "../../components/Button";
 import { ErrorNote, NumberField, RefreshButton, ResetButton, Section, SettingRow } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
@@ -40,10 +39,11 @@ export function ImageCacheSettings() {
         <NumberField label={t("storage.imageCache.cap")} value={gb} step={0.1} range={[0.1, 1024]} unit="GB" disabled={busy} onCommit={v => { if (v != null) configure({ maxBytes: Math.round(v * 1024 ** 3) }); }} />
       </SettingRow>
       <SettingRow label={t("storage.imageCache.clear")} hint={t("storage.imageCache.used", { size: formatBytes(state.bytes, locale), count: state.entries.toLocaleString(locale) })} source="local" agents="now">
-        <ArmedButton shape={`${btnShape()} whitespace-nowrap`} idle={btnFace()} hint={t("storage.imageCache.clearConfirm")} disabled={busy || state.entries === 0} testId="image-cache-clear"
-          onConfirm={() => { void run(async () => { await cache.clear(); resetThumbnailCache(); }); }}>
+        {/* Only a cache (images load again on demand): clears on the first click (owner 2026-12-05). */}
+        <button type="button" className={`${btnShape()} whitespace-nowrap ${btnFace()}`} disabled={busy || state.entries === 0} data-testid="image-cache-clear"
+          onClick={() => { void run(async () => { await cache.clear(); resetThumbnailCache(); }); }}>
           {t("storage.imageCache.clear")}
-        </ArmedButton>
+        </button>
       </SettingRow>
     </>}
   </Section>;

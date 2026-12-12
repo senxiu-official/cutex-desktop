@@ -48,10 +48,15 @@ it("a computer running once does not spell out its launch", () => {
   expect(div.textContent).not.toContain("remoteClose.instance");
 });
 it("announces the confirmed target by name", async () => {
-  fx.close.mockResolvedValue({ ok: true, value: { instanceId: "12345678-first", state: "closing" } });
+  fx.close.mockResolvedValue({ ok: true, value: { instanceId: "12345678-first", state: "closing", outcome: "started" } });
   await click();
   expect(fx.close).toHaveBeenCalledWith("12345678-first");
-  expect(fx.toast).toHaveBeenCalledWith('remoteClose.closed{"device":"remote"}');
+  expect(fx.toast).toHaveBeenCalledWith('remoteClose.closeStarted{"device":"remote"}');
+});
+it.each([["exited", "remoteClose.closed"], ["gone", "remoteClose.closeGone"]])("says what confirmed the close: %s", async (outcome, key) => {
+  fx.close.mockResolvedValue({ ok: true, value: { instanceId: "12345678-first", state: "closing", outcome } });
+  await click();
+  expect(fx.toast).toHaveBeenCalledWith(`${key}{"device":"remote"}`);
 });
 it.each(["remote_close_timeout", "remote_close_cancelled", "remote_close_disconnected"])("restores the close button and explains %s", async code => {
   fx.close.mockResolvedValue({ ok: false, error: { code, message: code } });
@@ -69,4 +74,12 @@ it("does not attach an old host's failure to the new host's settings", async () 
   await act(async () => done({ ok: false, error: { code: "remote_close_timeout", message: "timeout" } }));
   expect(div.querySelector('[role="alert"]')).toBeNull();
   expect(div.querySelector<HTMLButtonElement>("button")!.disabled).toBe(false);
+});
+it("an unknown refusal keeps the host's code beside its message (bugs §16)", async () => {
+  fx.close.mockResolvedValue({ ok: false, error: { code: "close_weird", message: "boom" } });
+  await click();
+  const alert = div.querySelector('[role="alert"]')!.textContent!;
+  expect(alert).toContain("remoteClose.refusal.other");
+  expect(alert).toContain("boom");
+  expect(alert).toContain("close_weird");
 });

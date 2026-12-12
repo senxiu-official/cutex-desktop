@@ -16,6 +16,8 @@ export default defineModule({
   id: "updater",
   titleKey: "updater.title",
   descriptionKey: "updater.description",
+  // Required (owner 2026-12-09, with 已安装的运行时): the only way to update this desktop and reach its error logs.
+  required: true,
   contributes: {
     "settings.page": [
       {

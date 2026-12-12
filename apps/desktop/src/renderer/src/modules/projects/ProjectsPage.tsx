@@ -28,21 +28,30 @@ import { ProjectMemoryList } from "../../components/ProjectMemory";
 import { PROJECT_MEMORY_FEATURE, PROJECT_MEMORY_INDEX_V2_FEATURE } from "../../../../shared/projectMemory";
 import { ProjectMemoryPage } from "./MemoryPage";
 import { PageBody } from "../../components/Page";
-import { Button, FormFields, ScopeBaseline, SettingRow, SettingsGroup, Section, Select, TextInput, Toggle } from "../../components/settings/Form";
+import { Button, FormFields, InfoTip, ScopeBaseline, SettingRow, SettingsGroup, Section, Select, TextInput, Toggle } from "../../components/settings/Form";
 import { MEMBER_SETTINGS_FEATURE } from "../../../../shared/memberSettings";
 import { ProjectColorPicker } from "../../components/ProjectColorPicker";
 import { ProjectIconPicker } from "../../components/ProjectIconPicker";
 import { projectIcon } from "../../lib/projectIcons";
-import { autoBadge, CREATE_ROOT_FEATURE, createProject, independentAgents, OPTIONAL_DIRECTOR_FEATURE, ProjectDirectoryError, slugifyProjectId } from "../../lib/projectCreate";
+import { autoBadge, CREATE_ROOT_FEATURE, createProject, createWithFreeId, independentAgents, isProjectIdTakenError, OPTIONAL_DIRECTOR_FEATURE, ProjectDirectoryError, suggestedProjectDir } from "../../lib/projectCreate";
+import { useHostHomeOf } from "../../lib/hostHome";
+import { ReasonButton } from "../../components/ReasonButton";
+import { ProjectRootPrompt } from "../../components/ProjectRootPrompt";
+import { btn } from "../../components/Button";
+import { firstReason } from "../../lib/disabledReason";
+import { ProjectNameHint, projectNameState } from "../../components/ProjectNameHint";
+import { withCode } from "../../lib/unknownCode";
 import type { ProjectIconChoice } from "../../lib/projectIcons";
 import { setProjectIconOn, useProjectIcons } from "../../lib/projectIconSync";
 import { pickDirectory, useFolderPickBlocked } from "../../lib/remoteMode";
-import { workspaceRootErrorKey } from "../../lib/projectRoot";
+import { workspaceRootErrorCode, workspaceRootErrorKey } from "../../lib/projectRoot";
 import { services } from "../app";
 import { isTerminalRotation, OWNER_ROTATION_FEATURE } from "../../../../shared/directorRotation";
 import { DirectorRotationDialog } from "./DirectorRotationDialog";
+import { refreshMemberScopes } from "../../lib/memberScopes";
 import { MemberPicker, type PickerMode } from "./MemberPicker";
 import { ProjectRootEditor } from "./ProjectRootEditor";
+import { IdCopy } from "../../components/IdCopy";
 import { HostPicker } from "../../components/HostPicker";
 import { TargetHostContext, useTargetApi, useTargetFeatures, useTargetHostId, useTargetIsFocus, useTargetIsRemote, useTargetSidebar } from "../../lib/targetHost";
 import { rememberCreateHost, useCreateHost, type CreateHost } from "../../lib/useCreateHost";
@@ -52,6 +61,7 @@ import { loadProjectRotation, useProjectRotation } from "./rotationStore";
 import { useUiPrefs } from "../../lib/prefs";
 import { editProjectRemark } from "../../lib/projectMenus";
 import { archiveProject, confirmProjectArchive } from "../../lib/projectArchive";
+import { openProjectDelete, useProjectDeleteAvailable } from "../../lib/projectDelete";
 import { isOwnerFeatures } from "../../../../shared/users";
 import type { AgentRow } from "../../lib/sidebar";
 import { operatorIds, operatorSupported, setProjectOperator } from "../../lib/projectOperators";
@@ -64,6 +74,8 @@ import { useProjectFacts, type HostProjectRef } from "./useProjectFacts";
 import { ProjectAssistantsCard } from "../../components/ProjectAssistants";
 import { Icon } from "@cutex-desktop/ui-icons";
 import { OverviewHeading } from "../../components/OverviewSection";
+import { MemberWorktrees } from "./MemberWorktrees";
+import { MANAGED_WORKTREES_OWNERSHIP_FEATURE } from "../../lib/worktreeOwnership";
 import { DirectorPanel } from "./DirectorPanel";
 import { ModuleTabBody } from "./pages/ModuleTabBody";
 import { AddonPageBody } from "./pages/ProjectAddons";
@@ -113,27 +125,49 @@ function NewProjectForm({ target }: { target: CreateHost }) {
   const [color, setColor] = useState<string>("cyan");
   /** 项目图标 (same picker as 项目设置), written to the device-local pref once the project exists. */
   const [icon, setIcon] = useState<ProjectIconChoice | null>(null);
-  const [dir, setDir] = useState("");
+  /** The typed / picked folder; null = untouched: the suggestion (cutex-projects/<name> under the host home) applies. */
+  const [typedDir, setDir] = useState<string | null>(null);
+  /** 不存在就创建 (create_workspace_root), ticked by default. */
+  const [createMissing, setCreateMissing] = useState(true);
   const [director, setDirector] = useState(DIRECTOR_NONE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Older cutex: the project exists but its directory could not be set. */
   const [partial, setPartial] = useState<string | null>(null);
   const pickBlocked = useFolderPickBlocked();
+  // A real suggested folder instead of an example path (owner 2026-12-09) — only where cutex can create it.
+  const home = useHostHomeOf(hostId, createRoot);
+  const suggestion = createRoot ? suggestedProjectDir(home, name) : null;
+  const dir = typedDir ?? suggestion ?? "";
   // Only agents outside every project can direct one (cutex: director_already_has_active_project).
   const agents = independentAgents(sidebar).map((a) => ({ ...a, entity: { kind: "agent" as const, id: a.value, name: a.label } }));
   const badgeText = badge.trim() || autoBadge(name, projectBadgeWidth(features));
   const newDirector = optional && director === DIRECTOR_NEW;
-  const ready = online && !!name.trim() && !busy && !badgeComposing && displayWidth(badge.trim()) <= projectBadgeWidth(features) && (optional || !!director);
+  // What this host already has under the name (active / archived), while typing (owner 2026-12-09).
+  const named = projectNameState(sidebar?.projects, name);
+  const nameTaken = named.match.kind === "active";
+  // Why 创建 cannot act, with the fix (components/ReasonButton).
+  const createReason = firstReason(
+    !online && t("hostPicker.unavailable", { host: hostLabel }),
+    !name.trim() && t("projects.reason.name"),
+    nameTaken && t("projects.reason.nameTaken"),
+    (badgeComposing || displayWidth(badge.trim()) > projectBadgeWidth(features)) && t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint"),
+    !dir.trim() && t("projects.reason.dir"),
+    !optional && !director && t("projects.reason.director"),
+  );
+  const nameInput = useRef<HTMLDivElement>(null);
   const create = async () => {
     if (badgeComposing || displayWidth(badge.trim()) > projectBadgeWidth(features)) return;
     setError(null);
     setPartial(null);
     setBusy(true);
-    const id = slugifyProjectId(name);
     try {
       const existing = director && director !== DIRECTOR_NEW ? director : null;
-      await createProject(api, { id, presentation: { display_name: name.trim(), badge_label: badgeText, color }, workspaceRoot: dir.trim() || null, director: existing, createDirectory: createRoot }, optional);
+      // A free id on this host: an archived project of the same name keeps its own (the new one gets `-2` …).
+      const { projectId: id } = await createWithFreeId(
+        { listProjects: async () => (await api.sidebar()).projects ?? null, create: (spec) => createProject(api, spec, optional) },
+        { id: named.id, presentation: { display_name: name.trim(), badge_label: badgeText, color }, workspaceRoot: dir.trim() || null, director: existing, createDirectory: createRoot && createMissing },
+      );
       if (icon) void setProjectIconOn(hostId, id, icon);
       rememberCreateHost(hostId);
       // The new Director agent is created on the same host (its form opens preset to it).
@@ -151,7 +185,7 @@ function NewProjectForm({ target }: { target: CreateHost }) {
       }
       // A refused directory (create_project's workspace_root, or the follow-up set_workspace_root).
       const rootError = workspaceRootErrorKey(e);
-      setError(rootError ? t(rootError) : isBadgeLabelError(e) ? t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint") : errorText(e));
+      setError(rootError ? withCode(t, t(rootError), workspaceRootErrorCode(e)) : isBadgeLabelError(e) ? t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint") : isProjectIdTakenError(e) ? withCode(t, t("projects.idTaken"), "project_id_already_used") : errorText(e));
     } finally {
       setBusy(false);
     }
@@ -171,7 +205,8 @@ function NewProjectForm({ target }: { target: CreateHost }) {
           )}
         </div>
       )}
-      <Section title={t("projects.basics")} hint={<>{t(optional ? "projects.newHintOptional" : "projects.newHint")}<span className="mt-1 block" data-form-host="">{t("hostPicker.opensOther", { host: hostLabel })}</span></>} actions={<Button primary disabled={!ready} onClick={() => void create()}>{t("projects.create")}</Button>}>
+      <Section title={t("projects.basics")} hint={<>{t(optional ? "projects.newHintOptional" : "projects.newHint")}<span className="mt-1 block" data-form-host="">{t("hostPicker.opensOther", { host: hostLabel })}</span></>} actions={<ReasonButton className={`${btn({ variant: "primary" })} aria-disabled:opacity-50`} disabled={busy} reason={createReason} data-project-create=""
+        onBlocked={() => nameInput.current?.querySelector("input")?.focus()} onClick={() => void create()}>{t("projects.create")}</ReasonButton>}>
         {target.mode !== "none" && (
           <SettingRow
             agents="none"
@@ -183,10 +218,12 @@ function NewProjectForm({ target }: { target: CreateHost }) {
           </SettingRow>
         )}
         <SettingRow agents="none" source={["host", "local"]} label={t("projects.name")} info={t("projects.icon.hint")}>
-          <div className="flex w-full min-w-0 max-w-sm items-center gap-2" data-project-name-field="">
+          <div ref={nameInput} className="flex w-full min-w-0 max-w-sm items-center gap-2" data-project-name-field="">
             <span className="shrink-0"><ProjectIconPicker value={icon} onIcon={setIcon} badge={badgeText || "?"} color={color} onColor={setColor} colorHex={features.has(PROJECT_COLOR_HEX_FEATURE)} /></span>
             <div className="min-w-0 flex-1"><TextInput width="w-full" value={name} onChange={setName} label={t("projects.name")} /></div>
           </div>
+          <ProjectNameHint hostId={hostId} match={named.match} id={named.id} form="project" onError={setError}
+            onOpen={(id) => openProject(id, undefined, hostId)} onRestored={(id) => openProject(id, undefined, hostId)} />
         </SettingRow>
         <SettingRow agents="none" source="host" label={t("projects.badge")} info={t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint")}>
           <BadgeTextInput value={badge} onChange={setBadge} maxWidth={projectBadgeWidth(features)} onCompositionChange={setBadgeComposing} aria-label={t("projects.badge")} placeholder={autoBadge(name, projectBadgeWidth(features))} className="w-20 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent" />
@@ -194,9 +231,9 @@ function NewProjectForm({ target }: { target: CreateHost }) {
         <SettingRow agents="none" source="host" label={t("projects.color")} info={t("projects.colorHint")}>
           <ProjectColorPicker value={color} onChange={setColor} hex={features.has(PROJECT_COLOR_HEX_FEATURE)} preview={{ badge: badgeText || "?", icon }} />
         </SettingRow>
-        <SettingRow agents="next" source="host" label={t("projects.directory")} hint={t(createRoot ? "projects.directoryCreateHint" : "projects.directoryNewHint")}>
+        <SettingRow agents="next" source="host" label={t("projects.directory")} hint={<>{t(createRoot ? "projects.directoryCreateHint" : "projects.directoryNewHint")}{typedDir === null && suggestion ? <span className="mt-0.5 block">{t("projects.dirSuggested")}</span> : null}</>}>
           <div className="flex w-full min-w-0 max-w-xl flex-wrap items-center gap-1.5" data-project-directory-field="">
-            <div className="min-w-0 flex-1 basis-48"><TextInput width="w-full" mono value={dir} onChange={setDir} label={t("projects.directory")} placeholder={remote ? "/home/me/project" : "D:\\path\\to\\project"} /></div>
+            <div className="min-w-0 flex-1 basis-48"><TextInput width="w-full" mono value={dir} onChange={setDir} label={t("projects.directory")} placeholder={t("projects.dirPlaceholder")} /></div>
             <Button
               disabled={pickBlocked}
               onClick={() =>
@@ -208,6 +245,13 @@ function NewProjectForm({ target }: { target: CreateHost }) {
               <FolderOpen size={13} className="mr-1 inline" />
               {t("agent-config.newAgent.pickFolder")}
             </Button>
+            {createRoot && (
+              <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted" data-project-create-missing="">
+                <input type="checkbox" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} className="h-3.5 w-3.5 accent-[var(--accent)]" />
+                {t("projects.createMissing")}
+                <InfoTip>{t("projects.createMissingInfo")}</InfoTip>
+              </label>
+            )}
           </div>
         </SettingRow>
         <SettingRow agents="hostNowRuntimeNext" source="host" label={t("sidebar.director")} hint={optional ? t(newDirector ? "projects.directorNewHint" : "projects.directorHint") : t("projects.directorLegacyHint")}>
@@ -231,7 +275,7 @@ function ProjectDetail({ project, tab: tabParam, focus: focusParam, rotate, pick
   const refreshHostSidebar = useApp((s) => s.refreshHostSidebar);
   const refreshSidebar = () => refreshHostSidebar(hostId);
   // The pages this host offers (pages/registry): the fixed ones, then other modules' tabs; older links land on them.
-  const moduleTabs = useProjectTabs(hostId);
+  const moduleTabs = useProjectTabs(hostId, project.project_id);
   // v1.35 (§32): modules' `project.page` items come last.
   const addonPages = useProjectAddonPages(hostId);
   const pageTabs = useMemo(() => projectPageTabs(moduleTabs, addonPages), [moduleTabs, addonPages]);
@@ -299,6 +343,8 @@ function ProjectDetail({ project, tab: tabParam, focus: focusParam, rotate, pick
   const hasOperators = operatorSupported(operatorWorkspace);
   const grantedOperators = operatorIds(operatorWorkspace);
   const memberIds = useMemo(() => new Set(members.map((s) => s.cutexSessionId)), [members]);
+  // 职责 (cutex project-member-scope-v1): read again whenever 成员 opens (the Director may have changed them).
+  useEffect(() => { if (page === "members") void refreshMemberScopes(hostId); }, [page, hostId, id]);
   const optional = features.has(OPTIONAL_DIRECTOR_FEATURE);
   // users: a non-owner connection may only look (no membership / Director changes; lib/projectMenus).
   const owner = isOwnerFeatures(features);
@@ -503,16 +549,18 @@ function ProjectDetail({ project, tab: tabParam, focus: focusParam, rotate, pick
   };
   const dirty = name !== project.presentation.display_name || badge !== project.presentation.badge_label || color !== project.presentation.color;
   const displayName = project.presentation.display_name;
+  const deleteOffered = useProjectDeleteAvailable(hostId);
 
   // Archive is restorable (confirm by risk): one plain dialog, no typed name. With a live Director it offers
-  // 「同时归档主管」 (lib/projectArchive: project first, then the Director).
+  // 「同时归档主管」 (lib/projectArchive: project first, then the Director); on a host with project-archive-members,
+  // 「同时归档成员」 instead (the host archives them and lists the skipped ones).
   const archive = async () => {
     const director = directorSession && directorSession.lifecycle !== "retired" ? directorSession : null;
     const answer = await confirmProjectArchive({ displayName, memberCount: members.length, director, hostId, t });
     if (!answer.ok) return;
     setError(null);
     try {
-      await archiveProject({ hostId, projectId: id, displayName, expected, directorId: director?.cutexSessionId ?? null, withDirector: answer.withDirector, t });
+      await archiveProject({ hostId, projectId: id, displayName, expected, directorId: director?.cutexSessionId ?? null, withDirector: answer.withDirector, withMembers: answer.withMembers, actionId: answer.actionId, t });
     } catch (e) {
       setError(isBadgeLabelError(e) ? t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint") : errorText(e));
     }
@@ -549,6 +597,8 @@ function ProjectDetail({ project, tab: tabParam, focus: focusParam, rotate, pick
       )}
       {rotating && <DirectorRotationDialog project={project} director={directorSession} onClose={closeRotation} />}
 
+      {/* No 项目目录 yet (owner 2026-12-09): members cannot start; set it here instead of hunting for 设置 → 项目目录. */}
+      {owner && !project.workspace_root && page !== "settings" && <ProjectRootPrompt hostId={hostId} project={project} remote={remote} className="mb-3 rounded-lg border border-warn/30 bg-warn/5 px-3 py-2" />}
       <div ref={(el) => { pageEl.current = el; return bodyRef(el); }} data-project-page-body={page}>
       {current.kind === "module" && current.slot.entry && <ModuleTabBody entry={current.slot.entry} hostId={hostId} projectId={id} />}
       {current.kind === "addon" && <AddonPageBody entry={current.entry} props={slotProps} />}
@@ -582,6 +632,8 @@ function ProjectDetail({ project, tab: tabParam, focus: focusParam, rotate, pick
             members={memberControls}
             renderHeader={(tabs) => <div className="flex flex-wrap items-center gap-2 px-4 pt-3">{tabs}</div>}
           />
+          {/* 成员工作树 (managed-worktrees-ownership-v1): each member's checkouts; nothing on older hosts. */}
+          {features.has(MANAGED_WORKTREES_OWNERSHIP_FEATURE) && <MemberWorktrees hostId={hostId} projectId={id} members={members} canRegister={owner} />}
           {/* 主管交接历史 (owner 2026-12-03): under the members; nothing while there is no record. */}
           <div className="mt-6">
             <DirectorPanel hostId={hostId} projectId={id} nameOf={(sid, fallback) => (sid ? (nameOf(sid) === sid ? (fallback ?? sid) : nameOf(sid)) : null)} page />
@@ -645,6 +697,10 @@ function ProjectDetail({ project, tab: tabParam, focus: focusParam, rotate, pick
             <TextInput width="w-56" value={name} onChange={setName} />
           </div>
         </SettingRow>
+        {/* The ID (owner 2026-12-06): renaming keeps it, agents and tools know the project by it. Read-only, copyable. */}
+        <SettingRow agents="none" source="host" readOnly label={t("projects.idLabel")} info={t("projects.idInfo")}>
+          <IdCopy id={id} attr="data-project-id" />
+        </SettingRow>
         <SettingRow agents="none" source="host" label={t("projects.badge")} info={t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint")}>
           <BadgeTextInput key={`${hostId}:${id}`} value={badge} onChange={setBadge} maxWidth={projectBadgeWidth(features)} onCompositionChange={setBadgeComposing} aria-label={t("projects.badge")} className="w-20 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent" />
         </SettingRow>
@@ -681,6 +737,10 @@ function ProjectDetail({ project, tab: tabParam, focus: focusParam, rotate, pick
       {moduleTabs.filter((x) => x.tab === "delegation-review" && x.entry).map((x) => (
         <div key={x.tab} id="project-settings-delegation-review" data-project-settings-part="delegation-review"><ModuleTabBody entry={x.entry!} hostId={hostId} projectId={id} /></div>
       ))}
+      {/* 项目议程 (module agenda, §34): this project's switch, kept on its host. */}
+      {moduleTabs.filter((x) => x.tab === "agenda-settings" && x.entry).map((x) => (
+        <div key={x.tab} id="project-settings-agenda-settings" data-project-settings-part="agenda-settings"><ModuleTabBody entry={x.entry!} hostId={hostId} projectId={id} /></div>
+      ))}
 
       <Section title={t("projects.mcp")} hint={t("projects.mcpHint")}>
         {mcp === undefined && <p className="py-2 text-xs text-subtle">…</p>}
@@ -706,6 +766,19 @@ function ProjectDetail({ project, tab: tabParam, focus: focusParam, rotate, pick
             {t("projects.archive")}
           </button>
         </div>
+        {/* 永久删除项目 (project-permanent-delete-v1): the dialog previews first; an active project's preview asks to archive it. */}
+        {deleteOffered && (
+          <div className="mt-3 flex items-center gap-3 border-t border-danger/20 pt-3" data-project-delete-entry="">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm">{t("projectDelete.settings")}</div>
+              <div className="text-xs text-subtle">{t("projectDelete.settingsHint")}</div>
+            </div>
+            <button type="button" onClick={() => openProjectDelete({ hostId, projectId: id, name: displayName })} className={btn({ danger: true, size: "sm" })} data-testid="project-delete-open">
+              <Icon name="delete" size="xs" />
+              {t("projectDelete.menu")}
+            </button>
+          </div>
+        )}
       </section>
         </ScopeBaseline>
       )}

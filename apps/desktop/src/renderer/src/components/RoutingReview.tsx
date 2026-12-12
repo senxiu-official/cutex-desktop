@@ -12,6 +12,7 @@ import { ArmedButton } from "./ArmedButton";
 import { runDelegationCommand } from "../lib/delegationMenu";
 import { DelegationReviewerGrant } from "./DelegationReviewerGrant";
 import { refreshDelegation } from "../lib/delegationStore";
+import { RoutingFields, agendaSelectionOf, useRoutingSelections } from "./RoutingFields";
 
 export function RoutingDecision({ record, host, dense = false, onDecision }: { record: UpgradeApprovalRead; host: string; dense?: boolean; onDecision?(decision: ApprovalDecision): void }) {
   const { t } = useI18n();
@@ -21,13 +22,20 @@ export function RoutingDecision({ record, host, dense = false, onDecision }: { r
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const allowed = access.isOwner && features.has(ROUTING_REVIEW_FEATURE) && canDecideApprovals(features, access);
+  // Modules' fields (the agenda it goes under): on the full card only; a dense row approves with the host's default.
+  const fields = useRoutingSelections();
   const run = async (decision: ApprovalDecision) => {
     setBusy(true); setError(null);
-    try { await decideRoutingReviewOn(host, record, decision); onDecision?.(decision); }
-    catch (e) { setError(e instanceof Error && e.message === "approval_changed" ? t("delegation.routing.changed") : e instanceof Error ? e.message : String(e)); }
+    const selection = decision === "approve" && !dense ? fields.first() : undefined;
+    try {
+      const result = await decideRoutingReviewOn(host, record, decision, selection);
+      selection?.settle(agendaSelectionOf(result));
+      onDecision?.(decision);
+    }
+    catch (e) { selection?.settle({ requestFailed: e instanceof Error ? e.message : "failed" }); setError(e instanceof Error && e.message === "approval_changed" ? t("delegation.routing.changed") : e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
-  return <div className={`flex items-center gap-1.5 ${dense ? "shrink-0 flex-nowrap text-caption/[inherit]" : "flex-wrap text-xs"}`} data-routing-review={record.id}>
+  const decision = <div className={`flex items-center gap-1.5 ${dense ? "shrink-0 flex-nowrap text-caption/[inherit]" : "flex-wrap text-xs"}`} data-routing-review={record.id}>
     {/* W3: a stale / cancelled review says so (no decision buttons: those are for pending only). */}
     <span className="text-warn" title={record.state === "approved" ? t("delegation.routing.waitingGrant") : record.state === "stale" || record.state === "cancelled" ? t("delegation.routing.closedHint") : undefined}>{t(record.state === "approved" ? "delegation.routing.approved" : record.state === "denied" ? "delegation.routing.denied" : record.state === "stale" ? "delegation.routing.stale" : record.state === "cancelled" ? "delegation.routing.cancelled" : "delegation.routing.title")}</span>
     {record.state === "pending" && allowed && (['approve', 'deny'] as const).map(decision => record.allowedActions[decision] && <button key={decision} type="button" data-routing-decision={decision}
@@ -38,6 +46,11 @@ export function RoutingDecision({ record, host, dense = false, onDecision }: { r
       event.stopPropagation(); setBusy(true); void checkRoutingOutcome(host, record.projectId, `approval:${record.id}`).catch(() => setError(t("delegation.routing.unknown"))).finally(() => setBusy(false));
     }}>{t("delegation.routing.check")}</button></>}
     {error && <span role="alert" className="text-danger">{error}</span>}
+  </div>;
+  if (dense || record.state !== "pending" || !allowed) return decision;
+  return <div className="space-y-1.5">
+    <RoutingFields hostId={host} projectId={record.projectId} askId={record.delegationRef.id} parentAskId={null} pending selections={fields.map} />
+    {decision}
   </div>;
 }
 

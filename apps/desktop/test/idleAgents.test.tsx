@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // 设置 → 归档 → 整理不常用的智能体 (owner 2026-11-26): active agents filtered by days unused / project / Profile / online;
 // busy, open delegations, Directors, 副主管, cutex's allowedActions without archive and service owners are never archived;
-// pinned / owner-paused start unticked; 归档所选 is an in-place second click; each agent is read again and archived with
-// cutex/session/retire; failures stay listed and selected.
+// pinned / owner-paused start unticked; 归档所选 acts at once and offers 撤销 (restores those archived; owner 2026-12-05);
+// each agent is read again and archived with cutex/session/retire; failures stay listed and selected.
 import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,11 @@ const fx = vi.hoisted(() => ({
   paused: new Set<string>(),
   sessionAction: vi.fn(),
   api: { storageItems: vi.fn() },
+  offerUndo: vi.fn(),
+  restoreArchived: vi.fn(),
 }));
+vi.mock("../src/renderer/src/lib/undoToast", () => ({ offerUndo: fx.offerUndo }));
+vi.mock("../src/renderer/src/lib/menus", () => ({ restoreArchived: fx.restoreArchived }));
 vi.mock("../src/renderer/src/lib/sidebarView", () => ({ useSidebarModel: () => ({ groups: fx.groups, chats: [], archived: [] }) }));
 vi.mock("../src/renderer/src/lib/targetHost", () => ({ useTargetHostId: () => "local", useTargetFeatures: () => new Set(["host-storage"]), useTargetSelect: () => async () => {} }));
 vi.mock("../src/renderer/src/lib/hostLists", () => ({ hostApi: () => fx.api }));
@@ -43,10 +47,6 @@ vi.mock("../src/renderer/src/components/settings/Form", () => ({
   Select: ({ value, options, onChange, label }: { value: string; options: { value: string; label: string }[]; onChange(v: string): void; label?: string }) =>
     h("select", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }, options.map((o) => h("option", { key: o.value, value: o.value }, o.label))),
 }));
-vi.mock("../src/renderer/src/lib/armedConfirm", async () => {
-  const { useState } = await import("react");
-  return { ARMED_FORM_BUTTON: "armed", useArmed: () => useState(false) };
-});
 
 const { IdleAgents } = await import("../src/renderer/src/modules/archive/IdleAgents");
 const { idleExclusion, matchesIdle, sortIdle, defaultPicks, parseDays, DEFAULT_IDLE_FILTER, NO_PROJECT } = await import("../src/renderer/src/modules/archive/idleFilter");
@@ -77,6 +77,8 @@ beforeEach(() => {
   fx.services = [{ ownerCutexSessionId: "svc" }];
   fx.paused = new Set(["paused"]);
   fx.sessionAction.mockReset().mockResolvedValue({});
+  fx.offerUndo.mockReset();
+  fx.restoreArchived.mockReset().mockResolvedValue(undefined);
   fx.api.storageItems.mockReset().mockResolvedValue({ store: "light-homes", nextCursor: null, items: [{ id: "h-old", cutexSessionId: "old", state: "active", bytes: 3 * 1024 ** 2, files: 1 }] });
 });
 afterEach(() => { unmount(); document.body.innerHTML = ""; });
@@ -140,21 +142,26 @@ describe("整理不常用的智能体 page", () => {
     expect(rows()).not.toContain("other");
   });
 
-  it("archives the picked ones after a second click; a refusal stays listed and selected", async () => {
+  it("archives the picked ones at once and offers 撤销 for those archived; a refusal stays listed and selected", async () => {
     fx.sessionAction.mockImplementation(async (id: string) => { if (id === "mid") throw new Error("revision_conflict"); return {}; });
     await mount();
     await click(node.querySelector("[data-idle-batch] [role=checkbox]")!);
     await click(button("归档所选"));
-    expect(fx.sessionAction).not.toHaveBeenCalled();
-    expect(node.textContent).toContain("归档后可以在「已归档的{}」里恢复。");
-    await click(node.querySelector("[data-idle-archive-armed]")!);
     await flush();
+    expect(node.querySelector("[data-idle-archive-armed]")).toBeNull();
     expect(fx.sessionAction.mock.calls.map((c) => [c[0], c[1], c[2], c[3]]).sort()).toEqual([
       ["mid", "cutex/session/retire", { reason: "desktop" }, "local"], ["old", "cutex/session/retire", { reason: "desktop" }, "local"], ["other", "cutex/session/retire", { reason: "desktop" }, "local"],
     ]);
     expect(node.querySelector("[data-idle-progress]")!.textContent).toContain("已归档 2 / 3 个");
     expect(node.querySelector("[data-idle-failures]")!.textContent).toContain("mid：revision_conflict");
     expect(node.querySelector("[data-idle-count]")!.textContent).toContain("已选 1 个");
+    // 撤销: the two archived (not the refused one) restored the way 已归档 restores them, on this host.
+    expect(fx.offerUndo).toHaveBeenCalledOnce();
+    const [text, undo] = fx.offerUndo.mock.calls[0]! as [string, () => Promise<void>];
+    expect(text).toBe("undoToast.archivedN");
+    expect(fx.restoreArchived).not.toHaveBeenCalled();
+    await act(async () => { await undo(); });
+    expect(fx.restoreArchived.mock.calls.map((c) => [(c[0] as SessionResource).cutexSessionId, c[1], c[2]]).sort()).toEqual([["old", true, "local"], ["other", true, "local"]]);
   });
 
   it("reads the agent again before its call: one that started working meanwhile is not archived", async () => {
@@ -162,7 +169,6 @@ describe("整理不常用的智能体 page", () => {
     await click(node.querySelector("[data-idle-batch] [role=checkbox]")!);
     fx.active = fx.active.map((s) => (s.cutexSessionId === "old" ? { ...s, runtime: { ...s.runtime, activeTurnId: "t9" } } as SessionResource : s));
     await click(button("归档所选"));
-    await click(node.querySelector("[data-idle-archive-armed]")!);
     await flush();
     expect(fx.sessionAction.mock.calls.map((c) => c[0]).sort()).toEqual(["mid", "other"]);
     expect(node.querySelector("[data-idle-failures]")!.textContent).toContain("old：正在工作");

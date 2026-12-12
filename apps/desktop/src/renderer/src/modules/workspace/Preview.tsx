@@ -24,6 +24,8 @@ import { fileActions } from "../../lib/fileActions";
 import { openMenuFrom } from "../../lib/contextMenu";
 import { bindingLabel } from "../../lib/keybindings";
 import { withKey } from "../../lib/useKeybindings";
+import { ScriptRunButton } from "./ScriptRunButton";
+import { maybeScript } from "../../lib/scriptRun";
 
 export function PreviewBody(props: SideBodyProps<PreviewState>) {
   const workspace = useSelectedWorkspace();
@@ -139,7 +141,7 @@ function PathCrumbs({ path, line, host, other }: { path: string; line: number | 
   );
 }
 
-/** End of the path row: ◎ 在文件树中显示, 源码 / 预览 (Markdown, SVG, HTML; remembered per kind) and 复制绝对路径. */
+/** End of the path row: ◎ 在文件树中显示, 源码 / 预览 (Markdown, SVG, HTML; remembered per kind), 运行 (a script the host runs) and 复制绝对路径. */
 function PathActions({ instance, setState, other }: SideBodyProps<PreviewState> & { other: OpenSource | undefined }) {
   const { t } = useI18n();
   const { scope, hostId } = useSelectedWorkspace();
@@ -174,6 +176,7 @@ function PathActions({ instance, setState, other }: SideBodyProps<PreviewState> 
           {source ? t("workspace.showRendered") : t("workspace.showSource")}
         </button>
       )}
+      {(root || host) && maybeScript(path) && <ScriptRunButton hostId={hostId} path={absolute} scope={instance.state.scope ?? scope} />}
       {(root || host) && (
         <button
           onClick={() => {

@@ -7,7 +7,7 @@ import type { ArtifactLinkToken } from "@cutex-desktop/cutex-client/mentions";
  */
 export function ArtifactMentionChip({ token }: { token: ArtifactLinkToken }) {
   const label = token.label || `${token.artifactId.slice(0, 11)}… v${token.version}`;
-  return <span data-artifact-mention-chip={token.artifactId} data-artifact-version={token.version} role="img" aria-label={label} title={`${label} · ${token.artifactId}@${token.version}`}
+  return <span data-mention-chip="boxed" data-artifact-mention-chip={token.artifactId} data-artifact-version={token.version} role="img" aria-label={label} title={`${label} · ${token.artifactId}@${token.version}`}
     className="inline-flex max-w-full items-baseline gap-1 rounded border border-accent/25 bg-accent/10 px-1 text-foreground">
     <FileText size={12} className="shrink-0 self-center" aria-hidden />
     <span className="min-w-0 truncate">{label}</span>

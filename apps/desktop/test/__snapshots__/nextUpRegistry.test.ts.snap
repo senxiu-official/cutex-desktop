@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`registry snapshot ↔ docs change log > the table matches its snapshot and REGISTRY_VERSION is the doc's newest change-log entry > registry 2.13 1`] = `
+exports[`registry snapshot ↔ docs change log > the table matches its snapshot and REGISTRY_VERSION is the doc's newest change-log entry > registry 2.15 1`] = `
 {
   "delegationEnding": {
     "approval": {
@@ -275,6 +275,14 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
         "zh": "立即发送",
       },
     },
+    "skipWait": {
+      "action": null,
+      "disposal": false,
+      "label": {
+        "en": "Insert now",
+        "zh": "立即插入",
+      },
+    },
     "start": {
       "action": null,
       "disposal": false,
@@ -310,8 +318,8 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
   },
   "labels": {
     "nextUp.state.afterWork.timed": [
-      "{time} 内发送",
-      "Sends within {time}",
+      "回合结束后发送，或在 {time} 后的下一次工具调用时插入",
+      "Sends after the turn ends or inserts at the next tool call after {time}",
     ],
     "nextUp.state.afterWork.untimed": [
       "本回合后发送",
@@ -322,8 +330,8 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
       "Sends when online",
     ],
     "nextUp.state.awaitingRead": [
-      "已送达，待读取",
-      "Delivered, unread",
+      "等待读入",
+      "Awaiting read",
     ],
     "nextUp.state.awaitingReconnect": [
       "重连后发送",
@@ -486,6 +494,7 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
     "afterWork": {
       "buttons": [
         "interruptSend",
+        "skipWait",
         "hold",
         "dismiss",
         "ignoreNotice",
@@ -713,6 +722,6 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
       "tone": "warn",
     },
   },
-  "version": "2.13",
+  "version": "2.15",
 }
 `;

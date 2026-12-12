@@ -5,6 +5,7 @@ import { TriangleAlert, Check, CircleSlash, LoaderCircle, Undo2 } from "lucide-r
 import { useI18n, type MessageKey } from "../i18n";
 import type { FilesRevertFile, FilesRevertPlan } from "../../../shared/filesRevert";
 import { applyFilesRevert, canApply, closeFilesRevert, filesRevertKey, previewFilesRevert, useFilesRevert } from "../lib/filesRevert";
+import { messageWithCode } from "../lib/unknownCode";
 import { btn } from "./Button";
 
 const ACTIONS = new Set(["restore", "delete", "recreate", "moveBack"]);
@@ -101,7 +102,7 @@ export function FilesRevertPanel({ hostId, sessionId, turnId }: { hostId: string
       <>
         <p className="flex items-start gap-1.5 text-danger-text" role="alert">
           <CircleSlash size={12} className="mt-0.5 shrink-0" />
-          <span>{known ? t(`conversation.filesRevert.error.${state.code}` as MessageKey) : t("conversation.filesRevert.error.other", { message: state.message })}</span>
+          <span>{known ? t(`conversation.filesRevert.error.${state.code}` as MessageKey) : t(state.during === "apply" ? "conversation.filesRevert.error.other" : "conversation.filesRevert.error.otherPreview", { message: messageWithCode(t, state.message, state.code) })}</span>
         </p>
         {state.journalPath && <p className="break-all text-subtle" title={state.journalPath}>{t("conversation.filesRevert.journal", { path: state.journalPath })}</p>}
         {state.plan && state.plan.files.length > 0 && (

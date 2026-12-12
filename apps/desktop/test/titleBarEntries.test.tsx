@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Sidebar v5 (design 040 §4.1, owner 2026-10-23): the `nav.primary` top entries are flat icons in the window bar,
-// right of the host picker — a divider, the pinned entries (新建智能体, 快速启动, 委托, 审批) with a CountBadge for a
-// number, 显示桌面 (owner 2026-10-23: moved here from the right-hand group, last before ⋯), 「⋯ 更多」 with today's
+// right of the host picker — a divider, the pinned entries (by default every entry, owner 2026-12-09: 新建智能体, 快速启动,
+// 项目, …; lib/navPins) with a CountBadge for a number, 显示桌面 (owner 2026-10-23: moved here from the right-hand group, last before ⋯), 「⋯ 更多」 with today's
 // menu; narrow, the first stays and the rest (显示桌面 too) fold into one ⋯ carrying their total.
 // The roster sidebar shows only search + roster (the restore notice stays).
 import { readFileSync } from "node:fs";
@@ -9,21 +9,25 @@ import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const data = vi.hoisted(() => ({ entries: [] as unknown[], width: 1500, panes: 1, menus: [] as { owner?: string; labels: string[] }[], runs: [] as string[], opened: [] as string[] }));
+const data = vi.hoisted(() => ({ navPins: null as string[] | null, set: [] as [string, unknown][], rows: [] as { label: string; onSelect?: () => void }[], entries: [] as unknown[], width: 1500, panes: 1, menus: [] as { owner?: string; labels: string[] }[], runs: [] as string[], opened: [] as string[] }));
 vi.mock("../src/renderer/src/modules/react", () => ({ useSlot: () => data.entries }));
 vi.mock("../src/renderer/src/modules/Outlet", () => ({ ItemBoundary: ({ children }: { children: unknown }) => children }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, v?: Record<string, unknown>) => (v ? `${key}:${JSON.stringify(v)}` : key) }) }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({
-  contextMenu: (build: () => { label: string }[]) => (e: Event) => {
+  contextMenu: (build: () => { label: string; onSelect?: () => void }[]) => (e: Event) => {
     e.preventDefault();
-    data.menus.push({ owner: "context", labels: build().map((r) => r.label) });
+    const rows = build();
+    data.rows = rows;
+    data.menus.push({ owner: "context", labels: rows.map((r) => r.label) });
   },
   openMenuFrom: (_el: unknown, entries: (string | { label: string })[], o?: { owner?: string }) => data.menus.push({ owner: o?.owner, labels: entries.map((r) => (typeof r === "string" ? r : r.label)) }),
   useMenuOwner: () => null,
 }));
 // The bar runs its entries through runBarEntry (Settings in front leaves first: test/pagesOwnPane.test.tsx).
-vi.mock("../src/renderer/src/lib/navEntries", () => ({ runBarEntry: (item: { id: string }) => data.runs.push(item.id), useNavActive: () => false }));
-vi.mock("../src/renderer/src/lib/prefs", () => ({ useUiPrefs: () => ({ navPins: null }), getUiPrefs: () => ({ navPins: null }), setUiPref: () => {} }));
+vi.mock("../src/renderer/src/lib/navEntries", () => ({ runBarEntry: (item: { id: string }) => data.runs.push(item.id), useNavActive: () => false, shelfOpenOf: () => null }));
+vi.mock("../src/renderer/src/lib/publicZone", () => ({ openInZoneEntry: (open: () => unknown) => ({ label: "shelf.zone.open", onSelect: open }) }));
+vi.mock("../src/renderer/src/lib/openSettings", () => ({ leaveCoveringSettings: (go: () => void) => go() }));
+vi.mock("../src/renderer/src/lib/prefs", () => ({ useUiPrefs: () => ({ navPins: data.navPins }), getUiPrefs: () => ({ navPins: data.navPins }), setUiPref: (k: string, v: unknown) => data.set.push([k, v]) }));
 vi.mock("../src/renderer/src/lib/workspaces", () => ({ watchWindow: () => {}, useWsUi: (sel: (s: unknown) => unknown) => sel({ windowWidth: data.width }) }));
 vi.mock("../src/renderer/src/lib/paneStore", () => ({ usePanes: () => data.panes }));
 vi.mock("../src/renderer/src/lib/paneLayout", () => ({ conversationPanes: () => [] }));
@@ -33,7 +37,7 @@ vi.mock("../src/renderer/src/components/ShowDesktopButton", () => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { TitleBarEntries, entriesCompact, badgeCount, unavailableWhy } = await import("../src/renderer/src/components/SidebarNav");
+const { TitleBarEntries, entriesCompact, inlineEntryLimit, badgeCount, unavailableWhy } = await import("../src/renderer/src/components/SidebarNav");
 
 const Icon = () => h("svg");
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({ moduleId: id.split(".")[0], mode: "show", missing: [], waiting: false, item: { id, icon: Icon, titleKey: id, target: { page: `${id}.page` }, ...extra } });
@@ -56,7 +60,7 @@ function mount() {
 }
 
 beforeEach(() => {
-  Object.assign(data, { entries: ENTRIES, width: 1500, panes: 1, menus: [], runs: [], opened: [] });
+  Object.assign(data, { navPins: null, set: [], entries: ENTRIES, width: 1500, panes: 1, menus: [], runs: [], opened: [] });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -74,6 +78,13 @@ describe("pure", () => {
     expect(entriesCompact({ windowWidth: 1200, workspaces: 1 })).toBe(false);
     expect(entriesCompact({ windowWidth: 1200, workspaces: 2 })).toBe(true);
   });
+  it("room for entries: every entry of today's set at 1280 / 1600 px, fewer just above the compact width", () => {
+    expect(inlineEntryLimit(1600)).toBe(32);
+    expect(inlineEntryLimit(1280)).toBe(21);
+    expect(inlineEntryLimit(960)).toBe(10);
+    expect(inlineEntryLimit(900)).toBe(8);
+    expect(inlineEntryLimit(100)).toBe(1);
+  });
   it("the number in a badge", () => {
     expect(badgeCount({ text: "⚠ 7", attention: true })).toBe(7);
     expect(badgeCount({ dot: true })).toBeNull();
@@ -82,11 +93,27 @@ describe("pure", () => {
 });
 
 describe("wide window bar", () => {
-  it("a divider, the four pinned entries in pin order (no lead 桌面, no footer entries, no unpinned ones), 显示桌面, ⋯ last", () => {
+  it("a divider, by default every entry (新建, 快速启动 first, then 项目 and the rest in slot order; no lead 桌面, no footer entries), 显示桌面, ⋯ last", () => {
     mount();
     expect(q('[data-window-bar="entries"]')!.getAttribute("role")).toBe("toolbar");
     expect(q("[data-titlebar-divider]")).not.toBeNull();
+    expect(icons()).toEqual(["agent-config.newAgent", "quick-chats.nav", "projects.nav", "delegations.nav", "approvals.nav", "show-desktop", "more"]);
+  });
+
+  it("pins the owner changed stay as they are: the others wait in ⋯", () => {
+    data.navPins = ["personal-assistants.nav", "agent-config.newAgent", "quick-chats.nav", "delegations.nav", "approvals.nav"];
+    mount();
     expect(icons()).toEqual(["agent-config.newAgent", "quick-chats.nav", "delegations.nav", "approvals.nav", "show-desktop", "more"]);
+  });
+
+  it("unpinning one entry from the defaults keeps the others (right-click and the ⋯ toggle)", () => {
+    mount();
+    const right = (id: string) => act(() => void q(`[data-titlebar-entry="${id}"]`)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    right("projects.nav");
+    expect(data.menus.at(-1)!.labels).toEqual(["navMore.unpin"]);
+    act(() => data.rows[0]!.onSelect!());
+    // From the defaults: the lead (个人助理 kept for a host that has it) and every entry but 项目.
+    expect(data.set).toEqual([["navPins", ["personal-assistants.nav", "agent-config.newAgent", "quick-chats.nav", "delegations.nav", "approvals.nav"]]]);
   });
 
   it("no entries (every module off): 显示桌面 stays, alone after the divider", () => {
@@ -120,7 +147,12 @@ describe("wide window bar", () => {
   it("⋯ is today's 更多 menu: every entry, pinned first", () => {
     mount();
     act(() => q('[data-titlebar-entry="more"]')!.click());
-    expect(data.menus.at(-1)).toEqual({ owner: "titlebar.navMore", labels: ["agent-config.newAgent", "quick-chats.nav", "delegations.nav", "approvals.nav", "separator", "projects.nav"] });
+    // Every entry is pinned by default: no separator, no unpinned part.
+    expect(data.menus.at(-1)).toEqual({ owner: "titlebar.navMore", labels: ["agent-config.newAgent", "quick-chats.nav", "projects.nav", "delegations.nav", "approvals.nav"] });
+    data.navPins = ["agent-config.newAgent", "approvals.nav"];
+    mount();
+    act(() => q('[data-titlebar-entry="more"]')!.click());
+    expect(data.menus.at(-1)).toEqual({ owner: "titlebar.navMore", labels: ["agent-config.newAgent", "approvals.nav", "separator", "quick-chats.nav", "projects.nav", "delegations.nav"] });
   });
 });
 
@@ -153,7 +185,24 @@ describe("narrow window bar", () => {
     const fold = q('[data-titlebar-entry="fold"]')!;
     expect(fold.querySelector("[data-count-badge]")!.textContent).toBe("17");
     act(() => fold.click());
-    expect(data.menus.at(-1)).toEqual({ owner: "titlebar.navFold", labels: ["quick-chats.nav", "delegations.nav", "approvals.nav", "pane.desktop", "separator", "titlebar.entries.more"] });
+    expect(data.menus.at(-1)).toEqual({ owner: "titlebar.navFold", labels: ["quick-chats.nav", "projects.nav", "delegations.nav", "approvals.nav", "pane.desktop", "separator", "titlebar.entries.more"] });
+  });
+
+  it("wide but short of room for every entry: the ones that fit, then one ⋯ with the rest (their total) in place of 「更多」; 显示桌面 stays in the bar", () => {
+    data.entries = [...ENTRIES, ...["a", "b", "c", "d", "e", "f"].map((x) => entry(`plugin.${x}`))];
+    data.width = 1600;
+    mount();
+    expect(icons()).toContain("plugin.f");
+    expect(icons().at(-1)).toBe("more");
+    act(() => root!.unmount());
+    root = createRoot(host);
+    data.width = 940; // room for 10
+    mount();
+    expect(icons()).toEqual(["agent-config.newAgent", "quick-chats.nav", "projects.nav", "delegations.nav", "approvals.nav", "plugin.a", "plugin.b", "plugin.c", "plugin.d", "plugin.e", "show-desktop", "fold"]);
+    const fold = q('[data-titlebar-entry="fold"]')!;
+    expect(fold.querySelector("[data-count-badge]")).toBeNull();
+    act(() => fold.click());
+    expect(data.menus.at(-1)).toEqual({ owner: "titlebar.navFold", labels: ["plugin.f", "separator", "titlebar.entries.more"] });
   });
 
   it("two workspaces side by side fold it too", () => {

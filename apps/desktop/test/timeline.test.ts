@@ -160,6 +160,21 @@ describe("timeline", () => {
       { kind: "sent", id: "sent:m1", turnId: "turn-1", to: "alden", deliveryMode: "soon", text: "ping", messageId: "m1" },
     ]);
   });
+
+  it("a send that lands after its turn ended goes at the end of the last turn, not nowhere (timeline gallery 2026-12-05)", () => {
+    const state = timelineFromThreadRead({ thread: { id: "t", turns: [
+      { id: "turn-0", status: "completed", items: [{ type: "agentMessage", id: "a0", text: "earlier" }] },
+      { id: "turn-1", status: "completed", items: [{ type: "agentMessage", id: "a1", text: "done" }] },
+    ] } });
+    expect(state.activeTurnId).toBeNull();
+    applyEvent(state, {
+      ...native("x", {}), source: "cutex", native: undefined,
+      cutex: { method: "cutex/agentBus/messageSent", params: { messageId: "m2", fromCutexSessionId: "me", toCutexSessionId: "mika", deliveryMode: "passive", content: "late note" } },
+    });
+    expect(orderedEntries(state).map((e) => [e.kind, e.id, e.turnId])).toEqual([
+      ["agent", "a0", "turn-0"], ["agent", "a1", "turn-1"], ["sent", "sent:m2", "turn-1"],
+    ]);
+  });
 });
 
 describe("native r53 protocol tolerance", () => {

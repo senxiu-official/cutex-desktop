@@ -10,6 +10,7 @@ import { useI18n } from "../i18n";
 import { PEER_RECEIPTS_FEATURE } from "../../../shared/crossHost";
 import { featuresOf, useApp } from "../store";
 import { usePeerHost } from "../lib/useCrossHost";
+import { WhoHost } from "./Parties";
 
 /** `instanceId` / `hostId`: the receipt's peer and the host that issued the record (both or neither). */
 /** `face`: the agent's own face in place of the globe mark (null: the globe). */
@@ -20,6 +21,7 @@ export function PeerParty({ text, label, size = 14, quiet = false, instanceId = 
   const host = peer?.name ?? label;
   // 「name @ label」 (delegations) or cutex's 「name@label」 (notes): the host part becomes the current name.
   const shown = peer && label && host !== label && (text.endsWith(`@ ${label}`) || text.endsWith(`@${label}`)) ? `${text.slice(0, text.length - label.length)}${host}` : text;
+  const at = host && (shown.endsWith(`@${host}`) || shown.endsWith(`@ ${host}`)) ? shown.lastIndexOf("@") : -1;
   const title = peer?.ambiguous ? t("crossHost.sameName", { name: host, id: peer.instanceId }) : t("delegation.peer.hostMark", { label: host });
   return (
     <span className={`inline-flex min-w-0 items-center gap-1 ${quiet ? "" : "text-foreground"}`} title={title} data-testid="peer-party" data-cross-host-peer={peer?.instanceId}>
@@ -28,7 +30,8 @@ export function PeerParty({ text, label, size = 14, quiet = false, instanceId = 
           <Globe size={Math.max(9, size - 5)} strokeWidth={1.75} />
         </span>
       )}
-      <span className="truncate">{shown}</span>
+      {/* The host part is the muted @host mark every interaction row uses (owner 2026-12-05). */}
+      {at > 0 ? <><span className="truncate">{shown.slice(0, at).trimEnd()}</span><WhoHost host={host} /></> : <span className="truncate">{shown}</span>}
     </span>
   );
 }

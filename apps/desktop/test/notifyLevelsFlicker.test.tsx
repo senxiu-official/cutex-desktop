@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationLevelsPatch, NotificationLevelsView } from "../src/shared/notificationLevels";
 
 const { I18nProvider } = await import("../src/renderer/src/i18n");
-const { EventsSection, MatrixSection, OwnerNotifyLevelRows, usePatchQueue } = await import("../src/renderer/src/modules/notifications/NotificationsPage");
+const { EventsSection, MatrixSection, OwnerNotifyPresetRow, usePatchQueue } = await import("../src/renderer/src/modules/notifications/NotificationsPage");
 const { mock } = await import("../src/renderer/src/modules/notifications/mock");
 type TargetLevels = import("../src/renderer/src/modules/notifications/targetLevels").TargetLevels;
 
@@ -170,7 +170,7 @@ describe("主人通知's levels and 事件分级's preset share one write queue 
     function Page() {
       const queue = usePatchQueue();
       const levels = fake.levels();
-      return h("div", null, h("div", { "data-owner": "" }, h(OwnerNotifyLevelRows, { levels, queue })), h("div", { "data-events": "" }, h(EventsSection, { levels, queue, without: "ownerNotify" })));
+      return h("div", null, h("div", { "data-owner": "" }, h(OwnerNotifyPresetRow, { levels, queue })), h("div", { "data-events": "" }, h(EventsSection, { levels, queue })));
     }
     const draw = () => root.render(h(I18nProvider, null, h(Page)));
     fake.bind(() => act(draw));

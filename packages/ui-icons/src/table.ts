@@ -8,16 +8,17 @@
 // stacked form of the same glyph, else stackOf / frameOf (derived.tsx) — so 成果 and 成果库, 服务 and 所有服务, 项目 and
 // 全部项目 read as one family at a glance. FAMILIES below is the only place a collection icon is chosen.
 import {
-  Activity, AlarmClock, ArrowRight, Circle, CircleDashed, CircleDot, CircleSlash, File, FileStack, UsersRound, AppWindow, Archive, ArchiveRestore, ArrowLeftRight, ArrowUp, Bell, BellOff, BellRing,
+  Activity, AlarmClock, FilePen, ArrowRight, ClipboardList, Circle, CircleDashed, CircleDot, CircleSlash, File, FileStack, UsersRound, AppWindow, Archive, ArchiveRestore, ArrowLeftRight, ArrowUp, Bell, BellOff, BellRing,
   BookMarked, Check, Cog, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsDownUp, ChevronsUpDown, CircleAlert,
   CircleCheck, CircleHelp, CircleX, Copy, CornerDownLeft, Download, Ellipsis, ExternalLink, Eye, EyeOff, FileText,
-  Folder, FolderKanban, Folders, FolderOpen, Globe, History, Image, Hourglass, Info, Library, ListChecks, ListFilter, LoaderCircle,
-  Crown, LayoutGrid, Link2, Lock, LockOpen, MessageCircleQuestion, MessageSquareText, Minus, NotebookPen, PanelRight, PanelsTopLeft, Paperclip, Pause, Pencil,
+  Cpu, Folder, FolderGit2, FolderKanban, Folders, FolderOpen, Globe, History, Image, Hourglass, Info, Library, ListChecks, ListFilter, LoaderCircle,
+  Crown, LayoutGrid, Link2, Lock, LockOpen, MessageCircleHeart, MessageCircleQuestion, MessageSquare, MessageSquareText, Minus, Moon, NotebookPen, PanelRight, PanelsTopLeft, Paperclip, Pause, Pencil,
   Pin, PinOff, Play, Plug, Plus, RefreshCw, RotateCcw, Search, Server, Settings, ShieldAlert, ShieldCheck,
-  SlidersHorizontal, Square, Star, StickyNote, Trash2, TriangleAlert, Undo2, Upload, UserPlus, UserRound, Users,
-  Workflow, Wrench, X, type LucideIcon,
+  SlidersHorizontal, Square, Star, StickyNote, TextSearch, Trash2, TriangleAlert, Undo2, Upload, UserPlus, UserRound, Users,
+  Workflow, Wrench, X, BookOpen, Signpost, Box, CirclePause, CircleStop, Code, LogOut, ScrollText, Sparkles, SquareTerminal, Terminal, type LucideIcon,
 } from "lucide-react";
 import { frameOf, stackOf } from "./derived";
+import { ChatPhone, OpenAiBlossom } from "./custom";
 
 /**
  * Single item -> collection. `all` is lucide's plural of the same glyph where it has one (FileStack, UsersRound),
@@ -69,6 +70,16 @@ const ACTIONS = {
   send: ArrowUp,
   stop: Square,
   pause: Pause,
+  /** A state that is paused (自动休眠已暂停), not the pause action: the bare bars read as empty boxes at xs. */
+  paused: CirclePause,
+  // A service's kind (服务, owner 2026-12-06): the leading icon of every service row and card.
+  serviceWeb: Globe,
+  serviceWorker: Cpu,
+  serviceStatic: FileText,
+  serviceExternal: Link2,
+  serviceIntegration: Plug,
+  serviceContainer: Box,
+  serviceOther: CircleHelp,
   play: Play,
   download: Download,
   upload: Upload,
@@ -107,6 +118,8 @@ const STATES = {
   help: CircleHelp,
   loading: LoaderCircle,
   waiting: Hourglass,
+  /** A lower-priced period of a provider (DeepSeek off-peak, owner 2026-12-11). */
+  offPeak: Moon,
   secure: ShieldCheck,
   insecure: ShieldAlert,
   muted: BellOff,
@@ -140,6 +153,8 @@ const COLLECTIONS = {
 const AREAS = {
   owner: UserRound,
   message: MessageSquareText,
+  /** A 留言 that does not wake its reader (agent_tell note): the same bubble, without the lines (owner 2026-12-05). */
+  messageNote: MessageSquare,
   peer: Globe,
   browser: Globe,
   workflow: Workflow,
@@ -151,19 +166,47 @@ const AREAS = {
   mcp: Plug,
   folder: Folder,
   folderOpen: FolderOpen,
+  /** 独立工作树 (cutex managed-worktrees): an agent working in its own checkout of the project's repository. */
+  worktree: FolderGit2,
   file: File,
   history: History,
+  /** 消息搜索 (owner 2026-12-05): the page that searches every conversation's message history — its Rail / ＋ / 更多 icon. */
+  messageSearch: TextSearch,
   agentCreate: UserPlus,
   agentView: PanelsTopLeft,
   overview: LayoutGrid,
+  /** 项目议程 (module agenda): a project's directions, each with its goal and where it stands (目标 is the goal module's Target). */
+  agenda: Signpost,
   director: Crown,
   answer: CornerDownLeft,
+  /** A personal assistant's request to its Director (#request vN rows; Director 2026-12-05: not the ↵ arrow). */
+  request: ClipboardList,
   question: MessageCircleQuestion,
   progress: Activity,
   /** An image in a message (an owner's image, one a Director forwarded). */
   image: Image,
   /** An image's stable reference (cutex:attachment/…), the thing the owner copies to have it forwarded. */
   imageRef: Link2,
+  /**
+   * What an agent's tool call did, for the tools without a row of their own (Claude Code's Skill, PowerShell …; desktop
+   * modules/conversation ClaudeToolRow, owner 2026-12-05).
+   */
+  toolCommand: SquareTerminal,
+  toolSkill: Sparkles,
+  toolSlashCommand: Terminal,
+  toolOutput: ScrollText,
+  toolStop: CircleStop,
+  toolCode: Code,
+  toolNotebook: BookOpen,
+  toolPlanExit: LogOut,
+  /** A chat app's own page (WhatsApp on the Shelf, owner 2026-12-04): a bubble with a handset (custom.tsx). */
+  chatApp: ChatPhone,
+  /** 聊天气泡 (owner 2026-12-07, module chat-bubbles): decorated bubbles for the owner's and the assistants' messages. */
+  chatBubble: MessageCircleHeart,
+  /** ChatGPT's own Shelf page and launcher (owner 2026-12-05): the OpenAI blossom as line art (custom.tsx, Tabler, MIT). */
+  chatgpt: OpenAiBlossom,
+  /** An agent's runtime whose own logo the desktop does not have (the conversation header's runtime mark, owner 2026-12-05). */
+  runtime: Cpu,
 } as const satisfies Record<string, LucideIcon>;
 
 export const ICON_GROUPS = { actions: ACTIONS, disclosure: DISCLOSURE, states: STATES, collections: COLLECTIONS, areas: AREAS } as const;
@@ -183,9 +226,13 @@ export const ICONS: Readonly<Record<IconName, LucideIcon>> = {
  */
 export const EVENT_ICONS = {
   message: AREAS.message,
+  messageNote: AREAS.messageNote,
+  /** A cutex notice nothing needs to act on (项目记忆索引已更新 …): one grey line. */
+  systemNotice: STATES.info,
   peerMessage: AREAS.peer,
   delegation: COLLECTIONS.delegation,
-  delegationAnswer: AREAS.answer,
+  /** A delegation's result: the delegation's own icon, not a direction arrow (owner 2026-12-05). */
+  delegationAnswer: COLLECTIONS.delegation,
   delegationQuestion: AREAS.question,
   delegationState: AREAS.progress,
   task: AREAS.task,
@@ -202,3 +249,36 @@ export const EVENT_ICONS = {
 } as const satisfies Record<string, LucideIcon>;
 
 export type EventIconKind = keyof typeof EVENT_ICONS;
+
+/**
+ * Tool rows (desktop timeline + phone agent chat), by the word ids of the shared tool-row module (cutex-client
+ * toolRows): a timeline item's kind (`toolItemKind`), a Claude tool's word id (`claude.<kind>`, read / search …). The
+ * subagent mark is the desktop's own drawing and stays there.
+ */
+export const TOOL_ICONS = {
+  command: SquareTerminal,
+  fileChange: FilePen,
+  mcp: Wrench,
+  web: Globe,
+  imageView: ICONS.image,
+  other: Wrench,
+  read: BookOpen,
+  search: Search,
+  tools: Wrench,
+  taskStop: CircleStop,
+  webSearch: Search,
+  webPage: Globe,
+  "claude.skill": ICONS.toolSkill,
+  "claude.slashCommand": ICONS.toolSlashCommand,
+  "claude.shellOutput": ICONS.toolOutput,
+  "claude.shellKill": ICONS.toolStop,
+  "claude.shell": ICONS.toolCommand,
+  "claude.askUser": ICONS.question,
+  "claude.lsp": ICONS.toolCode,
+  "claude.notebookRead": ICONS.toolNotebook,
+  "claude.mcpResources": ICONS.file,
+  "claude.mcpResource": ICONS.file,
+  "claude.planExit": ICONS.toolPlanExit,
+} as const satisfies Record<string, LucideIcon>;
+
+export type ToolIconKind = keyof typeof TOOL_ICONS;

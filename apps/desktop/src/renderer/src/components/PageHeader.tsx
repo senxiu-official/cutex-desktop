@@ -16,7 +16,7 @@ import { usePanelFull } from "../lib/panelFull";
 import { usePageOf, useSlot } from "../modules/react";
 import type { ItemId, PageParams } from "../modules/types";
 import { PageCrumbs } from "./PageTitle";
-import { pageHeadOf } from "../lib/pageHeads";
+import { PAGE_HEAD_BAND, pageHeadBand, pageHeadOf } from "../lib/pageHeads";
 import { bindingLabel, keyVar } from "../lib/keybindings";
 import { isElement } from "../lib/ownerWindow";
 
@@ -28,6 +28,7 @@ export function PageHeader({ paneId, page, focused, maxed, framed }: { paneId: s
   const nav = useSlot("nav.primary");
   const Icon = pageLookOf(page.page, nav)?.icon ?? AppWindow;
   const Head = open?.entry ? pageHeadOf(open.entry.item.id) : null;
+  const band = !!Head && !!open?.entry && pageHeadBand(open.entry.item.id);
   const full = usePanelFull((s) => s.target?.area === "work" && s.target.id === paneId);
   // 放大 = 最大化 (rule 2: every gap of the row, greyed without one); ⋯ → 独占 (the former 放大).
   const grown = useGrow((s) => s.target?.kind === "conv" && s.target.paneId === paneId);
@@ -58,7 +59,7 @@ export function PageHeader({ paneId, page, focused, maxed, framed }: { paneId: s
         if (isElement(e.target) && e.target.closest("button")) return;
         pressMax();
       }}
-      className={`flex h-9 shrink-0 items-center gap-1.5 border-b pr-1.5 pl-2.5 select-none ${focused && framed ? "border-accent/40" : "border-border"} ${focused ? "text-foreground" : "text-muted"}`}
+      className={`flex h-9 shrink-0 items-center gap-1.5 border-b pr-1.5 pl-2.5 select-none ${focused && framed ? "border-accent/40" : "border-border"} ${focused ? "text-foreground" : "text-muted"} ${band ? PAGE_HEAD_BAND : ""}`}
     >
       <span aria-hidden className="flex size-6 shrink-0 items-center justify-center text-muted">
         <Icon size={15} />

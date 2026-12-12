@@ -29,8 +29,8 @@ import type { SessionSearchHosts } from "../lib/useSessionSearchHosts";
 const targetOf = (hostId: string, v2: ReadonlySet<string>): SearchTarget => ({ hostId, epoch: hostEpoch(useApp.getState().hosts, hostId), v2: v2.has(hostId) });
 
 /**
- * The directory filter in the 筛选 panel (its group names it): which host (several in scope), the path (typed, or one of
- * that host's agents' directories); × clears it while one is set.
+ * The directory filter in the 筛选 panel (its group names it): one field — which host as its prefix (several in scope),
+ * the path (typed, or one of that host's agents' directories), × inside it while one is set.
  */
 export function DirFilterRow({ hosts, cwdsOf, focus }: { hosts: SessionSearchHosts; cwdsOf: (hostId: string) => string[]; focus: string }) {
   const { t } = useI18n();
@@ -66,52 +66,55 @@ export function DirFilterRow({ hosts, cwdsOf, focus }: { hosts: SessionSearchHos
   const hostLabel = (id: string) => hosts.capable.find((h) => h.id === id)?.label ?? id;
   const status = !dir ? null : !available ? t("sidebar.sessionSearch.dirUnavailable") : result?.error ? t("sidebar.sessionSearch.dirFailed", { error: result.error }) : result && !result.ids ? t("sidebar.sessionSearch.dirLoading") : result?.incomplete ? t("sidebar.sessionSearch.dirIncomplete") : null;
   return (
-    <div data-sidebar-dir-filter="" className="flex flex-col gap-1">
-      <div className={`flex items-center gap-1.5 ${!hosts.multi && !dir ? "hidden" : ""}`}>
+    <div data-sidebar-dir-filter="" className="flex min-w-0 flex-col gap-1">
+      {/* One field (owner 2026-12-05): the host is the path's prefix (several hosts in scope), × inside while set. */}
+      <div data-sidebar-dir-field="" className="flex h-6 min-w-0 items-center overflow-hidden rounded-ctl border border-border bg-background focus-within:border-accent">
         {hosts.multi && (
           hosts.capable.length > 1 ? (
             <select
               data-sidebar-dir-host=""
               aria-label={t("sidebar.sessionSearch.dirHost")}
+              data-tip={t("sidebar.sessionSearch.dirHost")}
               value={hostId}
               onChange={(e) => {
                 setHostId(e.target.value);
                 if (path.trim()) apply(e.target.value, path);
               }}
-              className="ml-auto h-5 min-w-0 max-w-[50%] truncate rounded-ctl border border-border bg-background px-1 text-caption outline-none focus:border-accent"
+              className="h-full max-w-[45%] shrink-0 cursor-pointer truncate border-0 border-r border-border bg-surface pr-0.5 pl-1.5 text-caption text-muted outline-none hover:text-foreground focus-visible:text-accent"
             >
               {hosts.capable.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
             </select>
           ) : (
-            <span data-sidebar-dir-host="" className="ml-auto truncate text-caption text-subtle">{hostLabel(hostId)}</span>
+            <span data-sidebar-dir-host="" className="flex h-full max-w-[45%] shrink-0 items-center truncate border-r border-border bg-surface px-1.5 text-caption text-subtle">{hostLabel(hostId)}</span>
           )
         )}
-        {dir && <button type="button" aria-label={t("sidebar.sessionSearch.dirClear")} data-tip={t("sidebar.sessionSearch.dirClear")} onClick={clear} className={`${hosts.multi ? "" : "ml-auto "}inline-flex size-5 shrink-0 items-center justify-center rounded-ctl text-subtle hover:bg-hover hover:text-foreground`}>
+        <input
+          data-sidebar-dir-path=""
+          list={listId}
+          value={path}
+          spellCheck={false}
+          placeholder={t(hosts.multi ? "searchX.pathShort" : "sidebar.sessionSearch.dirPlaceholder")}
+          aria-label={t("sidebar.sessionSearch.dirLabel")}
+          onChange={(e) => {
+            setPath(e.target.value);
+            // Picked from the list: applied at once.
+            if ((e.nativeEvent as InputEvent).inputType === "insertReplacementText") apply(hostId, e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") apply();
+            if (e.key === "Escape" && path) {
+              e.stopPropagation();
+              e.preventDefault();
+              clear();
+            }
+          }}
+          onBlur={() => apply()}
+          className="h-full min-w-0 flex-1 bg-transparent px-1.5 font-mono text-caption outline-none placeholder:font-sans placeholder:text-subtle"
+        />
+        {dir && <button type="button" aria-label={t("sidebar.sessionSearch.dirClear")} data-tip={t("sidebar.sessionSearch.dirClear")} onClick={clear} className="mr-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-ctl text-subtle hover:bg-hover hover:text-foreground">
           <X size={12} aria-hidden />
         </button>}
       </div>
-      <input
-        data-sidebar-dir-path=""
-        list={listId}
-        value={path}
-        spellCheck={false}
-        placeholder={t("sidebar.sessionSearch.dirPlaceholder")}
-        aria-label={t("sidebar.sessionSearch.dirLabel")}
-        onChange={(e) => {
-          setPath(e.target.value);
-          // Picked from the list: applied at once.
-          if ((e.nativeEvent as InputEvent).inputType === "insertReplacementText") apply(hostId, e.target.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") apply();
-          if (e.key === "Escape" && path) {
-            e.stopPropagation();
-            clear();
-          }
-        }}
-        onBlur={() => apply()}
-        className="h-6 min-w-0 rounded-ctl border border-border bg-background px-1.5 font-mono text-caption outline-none placeholder:font-sans placeholder:text-subtle focus:border-accent"
-      />
       <datalist id={listId}>{cwdsOf(hostId).map((c) => <option key={c} value={c} />)}</datalist>
       {status && <p data-sidebar-dir-status="" className="text-caption text-subtle">{status}</p>}
     </div>

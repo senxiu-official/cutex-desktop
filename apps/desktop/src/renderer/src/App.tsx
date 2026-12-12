@@ -8,6 +8,7 @@ import { DesktopBackground, TrayFrame } from "./components/ChipTray";
 import { ForetellLayer } from "./components/ForetellLayer";
 import { startTrayOpen } from "./lib/trayOpen";
 import { startQuotaRunOutAlerts } from "./lib/quotaAlert";
+import { startGpuStatus } from "./lib/gpuStatus";
 import { startWorkspaceSets } from "./lib/workspaceSets";
 import { startConvStrips } from "./lib/convStrips";
 import { startBackKey } from "./lib/workspaceEffects";
@@ -42,6 +43,7 @@ import { useDesktopShell } from "./lib/shell";
 import { useTermsSync } from "./lib/termsSync";
 import { startSideStore } from "./lib/sideLayoutStore";
 import { startDragTrace } from "./lib/dragTrace";
+import { keepStats } from "./lib/keepAliveStats";
 import { startPaneSync, usePanes } from "./lib/paneStore";
 import { conversationPanes, paneBinding } from "./lib/paneLayout";
 import { firstRunCardShown } from "./lib/firstRun";
@@ -55,6 +57,7 @@ import { PageAsideOutlet } from "./modules/Outlet";
 import { useOpenPage } from "./modules/react";
 import { hostApi, useApp } from "./store";
 import { DeskWindows } from "./components/DeskWindows";
+import { MessagePopouts } from "./components/MessagePopouts";
 import { followDesksSetting } from "./lib/deskSync";
 import { startMultiWindowPref } from "./lib/multiWindowPref";
 import { legacyMultiWindow } from "./lib/prefs";
@@ -154,12 +157,16 @@ export function App() {
   useEffect(() => startBackKey(), []);
   // 「快用完」 desktop notification (design 052 §5 item 4): idle unless its switch is on (default off).
   useEffect(() => startQuotaRunOutAlerts(), []);
+  // 显卡加速 (lib/gpuStatus): the status for 设置 → 关于, and a one-time notice per launch while it is off.
+  useEffect(() => startGpuStatus(undefined, () => useApp.getState().openSettings("about")), []);
   // Desk windows (multi-window, lib/deskSync): only with the 多窗口 setting on (also when switched on later).
   useEffect(() => followDesksSetting((listener) => appModules().subscribe(listener)), []);
   // 多窗口 is main's (desktop-prefs.json): follow it; the renderer's old value goes to main once (lib/multiWindowPref).
   useEffect(() => void startMultiWindowPref(bridge.shell, legacyMultiWindow()), []);
   // The width-drag trace (lib/dragTrace): only with its localStorage flag on.
   useEffect(() => startDragTrace(), []);
+  // 后台页面保留's counts (lib/keepAliveStats): a summary in the error log at most every 30 minutes, counts only.
+  useEffect(() => { keepStats.setSink((record) => { try { void Promise.resolve(bridge.shell?.logError({ kind: "reported", message: JSON.stringify(record) })).catch(() => {}); } catch { /* best effort */ } }); return () => keepStats.setSink(null); }, []);
   useSideShortcuts(!fullWindow);
   useStaleFocusGuard();
   // First commit: tells main a just-installed update renders (otherwise it rolls back).
@@ -192,6 +199,7 @@ export function App() {
           <SshPromptDialog />
           <RemoteCloseDialog />
           <DeskWindows />
+          <MessagePopouts />
           <OnboardingHost />
           <FirstUseTips />
           <TipHost />

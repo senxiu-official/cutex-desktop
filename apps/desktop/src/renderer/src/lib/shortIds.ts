@@ -9,6 +9,13 @@
 // is unknown or ambiguous the row shows the text and links nothing. Older daemons send full ids,
 // which pass through unchanged. Mirrors `query` / `Index::short` in cutex `src/short_ids.rs`.
 
+/**
+ * A delegation id as people see it: `delegation-…` (cutex fix/delegation-visible-terms: the name agents and the
+ * owner see). Records, lookups and signed references keep the stored `ask-…` id; only text on screen and copied ids
+ * use this.
+ */
+export const delegationDisplayId = (id: string): string => id.replace(/^ask-/, "delegation-");
+
 export type IdKind = "session" | "ask" | "question" | "document" | "artifact";
 
 const KIND_PREFIX: readonly (readonly [IdKind, string])[] = [

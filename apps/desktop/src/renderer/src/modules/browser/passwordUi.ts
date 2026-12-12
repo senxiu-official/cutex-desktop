@@ -3,6 +3,8 @@
 // request main re-checks (owner input, origin, grant).
 import { create } from "zustand";
 import type { MessageKey } from "../../i18n";
+import { withCode } from "../../lib/unknownCode";
+import { browserRawCode } from "../../lib/browserErrorText";
 import type { BrowserFillOfferView, BrowserIdentityEvent, BrowserPasswordPromptView } from "../../../../shared/browserIdentity";
 import { onBrowserIdentityEvent } from "./identities";
 
@@ -41,9 +43,30 @@ export function forgetPasswordUi(kind: "prompt" | "offer", id: string): void {
 }
 
 const REFUSALS = ["auth_cancelled", "auth_unavailable", "key_lost", "tab_granted", "offer_closed", "origin_changed", "field_gone"] as const;
+const REFUSAL_KEYS: Record<(typeof REFUSALS)[number], MessageKey> = {
+  auth_cancelled: "browser.password.error.auth_cancelled", auth_unavailable: "browser.password.error.auth_unavailable", key_lost: "browser.password.error.key_lost",
+  tab_granted: "browser.password.error.tab_granted", offer_closed: "browser.password.error.offer_closed", origin_changed: "browser.password.error.origin_changed",
+  field_gone: "browser.password.error.field_gone",
+};
 /** A refusal code from main's password service as owner-facing text (unknown codes: a generic line). */
 export function passwordErrorKey(error: unknown): MessageKey {
   const raw = error instanceof Error ? error.message : String(error);
   const code = REFUSALS.find((c) => raw.includes(c));
-  return (code ? `browser.password.error.${code}` : "browser.password.error.failed") as MessageKey;
+  return code ? REFUSAL_KEYS[code] : "browser.password.error.failed";
+}
+
+type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
+/** Why a password list could not be read: a known refusal's words, else 「原因未知（code）」 (R2). */
+export function passwordReasonText(t: T, error: unknown): string {
+  const key = passwordErrorKey(error);
+  if (key !== "browser.password.error.failed") return t(key);
+  const code = browserRawCode(error);
+  return code ? withCode(t, t("browser.password.reasonUnknown"), code) : t("browser.password.reasonUnknown");
+}
+
+/** passwordErrorKey's words; an unknown code keeps the raw code next to the generic line (R2). */
+export function passwordErrorText(t: T, error: unknown): string {
+  const key = passwordErrorKey(error);
+  const code = key === "browser.password.error.failed" ? browserRawCode(error) : null;
+  return code ? withCode(t, t(key), code) : t(key);
 }

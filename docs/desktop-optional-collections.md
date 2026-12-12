@@ -45,8 +45,8 @@ bash apps/desktop/scripts/prepare-portrait-release.sh OUT RELEASE_ASSET_BASE SEQ
 
 ## 模块离线迁移钩子
 
-Claude Science、NCI 远程作业和百度网盘的内置兼容版本均为 1.0.0。签名包沿用模块 ID，以更高版本在 modules-release 分发。`build.mjs nci baidu-pan --out DIR` 生成两个 1.1.0 包，Claude Science 可继续用 `build.mjs claude-science --out DIR --version 1.1.0`。索引继续使用 `index.mjs`。正式签名并复验后，给便携打包设置 CUTEX_DESKTOP_MODULE_UPGRADE_DIR。目录放 modules.json、modules.json.minisig 和需要迁移的模块归档，每个 ID 最多一份。打包器把它们放进应用自己的 module-upgrade 目录。
+NCI 远程作业和百度网盘的内置兼容版本均为 1.0.0。签名包沿用模块 ID，以更高版本在 modules-release 分发。`build.mjs nci baidu-pan --out DIR` 生成两个 1.1.0 包。（Claude Science 已于 2026-12-04 从应用移除：桌面启动时删掉已装的包，索引里的也不再列出或安装。）索引继续使用 `index.mjs`。正式签名并复验后，给便携打包设置 CUTEX_DESKTOP_MODULE_UPGRADE_DIR。目录放 modules.json、modules.json.minisig 和需要迁移的模块归档，每个 ID 最多一份。打包器把它们放进应用自己的 module-upgrade 目录。
 
-`modulePacks.seedBundled(id)` 是仅在主窗口使用的请求，只接受上述三个 ID。桌面先迁移旧默认值，再读取模块开关。开启的旧配置可用内置兼容副本并从升级载荷离线迁移。主进程只读固定目录并验证发布签名、兼容性、档案和每个文件。新装从「模块」下载 NCI 或百度网盘后，再开启开关。NCI 的「设置」在模块已启用且所选主机支持时出现。主机设置、开关与模块数据沿用原位置。
+`modulePacks.seedBundled(id)` 是仅在主窗口使用的请求，只接受上述两个 ID。桌面先迁移旧默认值，再读取模块开关。开启的旧配置可用内置兼容副本并从升级载荷离线迁移。主进程只读固定目录并验证发布签名、兼容性、档案和每个文件。新装从「模块」下载 NCI 或百度网盘后，再开启开关。NCI 的「设置」在模块已启用且所选主机支持时出现。主机设置、开关与模块数据沿用原位置。
 
 模块页读取 `ModulePacksView.migrations[id]`。installed 表示从载荷安装，kept 表示保留已有兼容包或用户确认过的自装包，complete 表示本机已完成过迁移。seed_missing 与 seed_invalid 时，符合旧版兼容条件的设备继续用内置副本。busy 表示模块服务正在执行另一项操作。界面沿用现有下载和更新动作，已手动移除的签名副本不会在下次启动时重新迁入。后续移除内置版本时需重新核对仍在使用兼容副本的设备、离线跳版、手动替换和包激活失败的路径。

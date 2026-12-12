@@ -239,3 +239,29 @@ describe("MCP elicitation form (D3)", () => {
     expect(formProblems([], {})).toEqual({});
   });
 });
+
+describe("rule choices show what they save (bugs §2)", () => {
+  const choices = (decisions: CommandExecutionApprovalDecision[]) => {
+    const m = commandApproval(decisions);
+    if (m.kind !== "approval") throw new Error("expected approval");
+    return m.choices;
+  };
+  it("a command prefix rule shows its prefix", () => {
+    const [c] = choices([{ acceptWithExecpolicyAmendment: { execpolicy_amendment: ["cargo", "build", "--release dir"] } }]);
+    expect(c).toMatchObject({ label: "acceptAndRemember", detail: 'cargo build "--release dir"' });
+  });
+  it("allow and deny network rules are separate buttons naming the host", () => {
+    const [allow, deny] = choices([
+      { applyNetworkPolicyAmendment: { network_policy_amendment: { host: "crates.io", action: "allow" } } },
+      { applyNetworkPolicyAmendment: { network_policy_amendment: { host: "evil.example", action: "deny" } } },
+    ]);
+    expect(allow).toMatchObject({ label: "allowNetworkHost", detail: "crates.io", tone: "neutral" });
+    expect(deny).toMatchObject({ label: "denyNetworkHost", detail: "evil.example", tone: "danger" });
+    // The reply is the decision as offered.
+    expect(deny!.result).toEqual({ decision: { applyNetworkPolicyAmendment: { network_policy_amendment: { host: "evil.example", action: "deny" } } } });
+  });
+  it("an unknown rule action keeps the generic words with the raw action and host", () => {
+    const [c] = choices([{ applyNetworkPolicyAmendment: { network_policy_amendment: { host: "x.io", action: "audit" as never } } }]);
+    expect(c).toMatchObject({ label: "allowNetwork", detail: "audit x.io" });
+  });
+});

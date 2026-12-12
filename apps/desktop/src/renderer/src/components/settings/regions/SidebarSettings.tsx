@@ -8,10 +8,11 @@ import { useI18n, type MessageKey } from "../../../i18n";
 import { migrateOlderProjectsAfter, OLDER_PROJECTS_AFTER } from "../../../lib/rosterTiers";
 import { PROJECT_SEPARATIONS } from "../../../lib/projectSeparation";
 import { STATUS_CHIPS } from "../../../lib/statusChips";
-import { SIDEBAR_LAYOUTS, SYSTEM_ROW_STYLES, setUiPref, uiPrefDefault, useUiPrefs, type ProjectIconStyle, type UiPrefs } from "../../../lib/prefs";
+import { SIDEBAR_BOTTOMS, SIDEBAR_LAYOUTS, SYSTEM_ROW_STYLES, setUiPref, uiPrefDefault, useUiPrefs, type ProjectIconStyle, type UiPrefs } from "../../../lib/prefs";
 import { RUNNING_AGENTS } from "../../../lib/runningAgentsPref";
 import { settingsAnchorId } from "../../../lib/settingsNav";
 import { AppearanceNumberRow } from "../AppearanceRows";
+import { SidebarBottomSketch } from "../SidebarBottomSketch";
 import { Button, ResetButton, Section, Segmented, Select, SettingRow, Toggle, TextLink, SettingsGroup } from "../Form";
 
 /**
@@ -143,6 +144,21 @@ export function SidebarStyleCard() {
           value={ui.systemRows}
           options={SYSTEM_ROW_STYLES.map((v) => ({ value: v, label: t(`appearance.systemRows.${v}` as MessageKey) }))}
           onChange={(v) => setUiPref("systemRows", v)}
+        />
+      </SettingRow>
+      {/* 侧栏底部 (owner 2026-12-05): 未分组 / 更早的项目 / 独立智能体 / 快速对话 apart, merged, or one compact row. */}
+      <SettingRow
+        agents="none"
+        source="local"
+        label={t("appearance.sidebarBottom")}
+        info={t("appearance.sidebarBottomInfo").split("\n").map((line) => <span key={line} className="block">{line}</span>)}
+        reset={prefReset(ui, "sidebarBottom")}
+      >
+        <Segmented
+          label={t("appearance.sidebarBottom")}
+          value={ui.sidebarBottom}
+          options={SIDEBAR_BOTTOMS.map((v) => ({ value: v, label: t(`appearance.sidebarBottom.${v}` as MessageKey), title: t(`appearance.sidebarBottom.${v}Tip` as MessageKey), icon: <SidebarBottomSketch mode={v} /> }))}
+          onChange={(v) => setUiPref("sidebarBottom", v)}
         />
       </SettingRow>
       <AppearanceNumberRow field="sidebarWidth" label="appearance.sidebarWidth" hint="appearance.sidebarWidthHint" unit="px" step={4} />

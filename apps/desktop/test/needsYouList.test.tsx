@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type Item = { chip: { id: string; key: string; hostId: string; name: string; signal: string }; host: string; key: string; row: undefined; need: { count: number; reasons: string[]; askIds: string[] } | undefined };
-const fx = vi.hoisted(() => ({ items: [] as Item[], here: "", elsewhere: 0, strip: true, activate: vi.fn(), dismiss: vi.fn(), scope: vi.fn() }));
+const fx = vi.hoisted(() => ({ items: [] as Item[], here: "", elsewhere: 0, strip: true, activate: vi.fn(), dismiss: vi.fn(), scope: vi.fn(), settings: vi.fn() }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, v?: Record<string, unknown>) => `${key}${v ? JSON.stringify(v) : ""}` }) }));
 vi.mock("../src/renderer/src/lib/needsYouView", async (orig) => ({ ...(await orig<object>()), useNeedsYouView: () => ({ items: fx.items, elsewhere: fx.elsewhere, scope: { showHostMarks: false, host: () => null } }) }));
 vi.mock("../src/renderer/src/lib/attentionActivate", () => ({ activateAttention: fx.activate }));
@@ -19,6 +19,7 @@ vi.mock("../src/renderer/src/lib/workspaces", () => ({ isOnScreen: ({ key }: { k
 vi.mock("../src/renderer/src/lib/prefs", () => ({ useUiPrefs: () => ({ needsYouStrip: fx.strip }) }));
 vi.mock("../src/renderer/src/lib/paneStore", () => ({ usePanes: () => null }));
 vi.mock("../src/renderer/src/lib/sideLayoutStore", () => ({ useSide: () => null }));
+vi.mock("../src/renderer/src/lib/notifySettingsNav", () => ({ openNotifySettings: fx.settings }));
 vi.mock("../src/renderer/src/lib/turnUnread", () => ({ markSeenOn: () => {} }));
 vi.mock("../src/renderer/src/components/AgentStatus", () => ({ StatusAvatar: () => h("i", { "data-avatar": "" }) }));
 
@@ -102,6 +103,29 @@ describe("the tray's 通知中心", () => {
     click(tray());
     click(list()!.querySelector('[aria-label="needsYou.dismiss"]'));
     expect(fx.dismiss).toHaveBeenCalledWith("h0:a0", fx.items[0]!.need);
+    expect(fx.activate).not.toHaveBeenCalled();
+  });
+  it("settings entries: the header opens 通知 on the scope host, a row's gear its host at the event it waits on", async () => {
+    const settled = () => act(async () => void (await vi.dynamicImportSettled()));
+    fx.items = [item(0), item(1, "error")];
+    fx.settings.mockClear();
+    const used = vi.fn();
+    render(h(TrayNeedsYou, { onUsed: used }));
+    click(tray());
+    click(list()!.querySelector("[data-needs-settings]"));
+    await settled();
+    expect(fx.settings).toHaveBeenLastCalledWith({});
+    expect(list()).toBeNull();
+    expect(used).toHaveBeenCalled();
+    click(tray());
+    click(list()!.querySelectorAll("[data-need-settings]")[0]);
+    await settled();
+    expect(fx.settings).toHaveBeenLastCalledWith({ hostId: "h0", event: "native.approval" });
+    click(tray());
+    // 出错 waits on no one event: the page, on its host.
+    click(list()!.querySelectorAll("[data-need-settings]")[1]);
+    await settled();
+    expect(fx.settings).toHaveBeenLastCalledWith({ hostId: "h1" });
     expect(fx.activate).not.toHaveBeenCalled();
   });
   it("other hosts' waiting items are one line that shows all devices", () => {

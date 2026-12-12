@@ -26,6 +26,7 @@ import { defaultComponents, defaultRehypePlugins, Streamdown } from "streamdown"
 import type { FsFile } from "../../../shared/ipc";
 import { baseName, escapeFileHref, HOST_FILE_READ_FEATURE, resolveFileHref, scopeKey, unescapeFileHref, writtenWindowsPath } from "../lib/workspace";
 import { useHostHome } from "../lib/hostHome";
+import { useHostPlatform } from "../lib/codeBlockActions";
 import { LOCAL_HOST_ID } from "../../../shared/hosts";
 import { hostApi, useApp } from "../store";
 import { convFeaturesOf, convNotify, useConvHost, useConvScope, useConvWorkspace } from "../lib/conversationScope";
@@ -52,6 +53,9 @@ import { restoreWindowsText, type HastNode } from "../lib/markdownPathText";
 import { preloadKatex } from "../lib/katexRender";
 import { MathNode } from "./MathNode";
 import { MarkdownOpenSource } from "../lib/markdownOpenSource";
+import { codexPageLinkTitles, withoutPartialCodexPage } from "@cutex-desktop/cutex-client/codexPages";
+import { CODEX_PAGE_TAG, CodexPageLinkTitles, rehypeCodexPages } from "../lib/codexPagesMarkdown";
+import { CodexPageCard } from "./CodexPageCard";
 
 // Markdown math (lib/markdownMath.ts → components/MathNode.tsx): the parser goes in streamdown's math slot (after
 // the CJK plugins); KaTeX renders in MarkdownCode, so the slot's rehype step is empty. A streaming reply's
@@ -99,6 +103,8 @@ const rehypePlugins = [
     .filter(([name]) => name !== "harden")
     .flatMap(([name, plugin]) => (name === "sanitize" ? [escapeFileHrefs, plugin] : [plugin])),
   rehypeCallouts,
+  // Codex page marker lines → title cards (before font runs: the marker text is the element's child).
+  rehypeCodexPages,
   rehypeFontRuns,
 ];
 // Completed messages: the same list plus the cross-mount hast cache (lib/markdownCache), last, so a
@@ -196,8 +202,10 @@ function useFileLink(href: string | undefined): FileLink | null {
   const remote = hostId !== LOCAL_HOST_ID;
   const { t } = useI18n();
   const home = useHostHome(!inert && !scoped && !!href && /^~(?=$|[\\/])/.test(href));
+  // The host's OS decides whether /C:/x is a Windows drive path (owner 2026-12-06 「路径解析bug」).
+  const platform = useHostPlatform(hostId);
   if (!href || inert) return null;
-  const ref = resolveFileHref(href, root, home);
+  const ref = resolveFileHref(href, root, home, { platform });
   if (!ref) return null;
   if (!relativeFiles && !ABSOLUTE_PATH.test(ref.path)) return null;
   // Inside the agent's workspace: the daemon serves it (fs/file), local or remote host alike.
@@ -422,7 +430,16 @@ function MarkdownCode(props: CodeProps) {
   return <ReplyCodeBlock {...props} scope={scope} language={language} />;
 }
 
-const components = { a: MarkdownLink, img: MarkdownImage, code: MarkdownCode, blockquote: MarkdownCallout };
+/** A Codex page marker line (lib/codexPagesMarkdown): a title card; inert Markdown keeps it as text. */
+function MarkdownCodexPage(props: HTMLAttributes<HTMLElement> & { node?: unknown; "data-page-id"?: string }) {
+  const inert = useContext(MarkdownLinkPolicyContext) === "inert";
+  const pageId = props["data-page-id"];
+  if (inert || !pageId) return <p>{props.children}</p>;
+  return <CodexPageCard pageId={pageId} />;
+}
+
+const components = { a: MarkdownLink, img: MarkdownImage, code: MarkdownCode, blockquote: MarkdownCallout, [CODEX_PAGE_TAG]: MarkdownCodexPage };
+const NO_PAGE_TITLES: ReadonlyMap<string, string> = new Map();
 
 /**
  * `document`: a whole file / artifact read on its own (side-pane preview): full-size headings. Everywhere
@@ -445,7 +462,10 @@ export const Markdown = memo(function Markdown({ text, streaming = false, compac
   // Right-click on selected text offers the modules' `selection` actions (解释这段, 批注追问) for the agent the text
   // belongs to — the scoped one (a side chat, a note), else the conversation's (lib/useSelectionMenu).
   const selectionMenu = useSelectionMenu();
+  // Codex pages: titles the reply gives its own page links (the cards read them; lib/codexPagesMarkdown).
+  const pageTitles = useMemo(() => (text.includes("::page-preview") ? codexPageLinkTitles(text) : NO_PAGE_TITLES), [text]);
   return (
+    <CodexPageLinkTitles.Provider value={pageTitles}>
     <FileReads.Provider value={fileReads}>
     <RelativeFiles.Provider value={relativeFiles}>
       <PreserveTextSelection revision={revision} style={{ "--prose-pixel": `${1 / dpr}px` } as CSSProperties} onContextMenu={selectionMenu.onContextMenu} rootRef={selectionMenu.ref}>
@@ -466,10 +486,11 @@ export const Markdown = memo(function Markdown({ text, streaming = false, compac
           {...(uncappedCode || document ? { codeBlockMaxHeight: Number.POSITIVE_INFINITY } : {})}
           {...(document ? { tableMaxHeight: Number.POSITIVE_INFINITY } : {})}
         >
-          {streaming ? withoutPartialFence(text) : text}
+          {streaming ? withoutPartialCodexPage(withoutPartialFence(text)) : text}
         </Streamdown>
       </PreserveTextSelection>
     </RelativeFiles.Provider>
     </FileReads.Provider>
+    </CodexPageLinkTitles.Provider>
   );
 });

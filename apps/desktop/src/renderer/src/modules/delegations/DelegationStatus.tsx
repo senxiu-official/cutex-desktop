@@ -2,10 +2,12 @@
 // delegations in two groups, 我发出的 and 发给我的. A row is one full-width button (opens the
 // delegation's detail on the right side; 跳到委托卡片 / 跳到处理轮次 in its right-click menu) with a sibling 停止; 已结束 · N expands to
 // the recent finished ones (same rows, time = when it ended), then a link to the 委托 page.
+import { rowPreview } from "../../lib/rowPreview";
 import { useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import type { AskSummary } from "../../../../shared/ipc";
-import { DelegationStatusMark, DelegationTag, useContinuationText, useWaitText } from "../../components/DelegationParts";
+import { DelegationTag, useContinuationText, useWaitText } from "../../components/DelegationParts";
+import { DelegationStatusMarkFor } from "../../components/DelegationStatusMarkFor";
 import { FinishedFold } from "../../components/FinishedFold";
 import { StatusChip, StatusChipWords } from "../../components/StatusChip";
 import { useI18n, type Locale } from "../../i18n";
@@ -27,6 +29,7 @@ import { openDelegationDetailHere } from "./refTarget";
 import { HiddenUndo } from "../../components/HiddenUndo";
 import { hiddenKey, useHiddenRows, visibleRows } from "../../lib/legacyDelivery/hiddenRows";
 import { EntityMention } from "../../components/EntityIcon";
+import { AgentLink } from "../../components/AgentLink";
 import { tNodes } from "../../lib/textNodes";
 
 /** Time after a row's status: run time while running, since it stopped when interrupted, else how long it has waited. */
@@ -55,6 +58,8 @@ function Row({ d, sessionId, mine }: { d: AskSummary; sessionId: string; mine: b
   const [armed, setArmed] = useArmed();
   const requester = requesterSession(d.requester);
   const other = mine ? (d.targetName ?? nameOf(d.target)) : isOwnerRequest(d.requester) ? t("delegation.you") : (requesterName(d.requester) ?? (requester ? nameOf(requester) : ""));
+  // The other party opens its agent (its own hit area in the capsule row; owner 2026-12-07).
+  const otherId = mine ? d.target : isOwnerRequest(d.requester) ? null : requester;
   // The open agent's status: `d` is its host's record.
   const host = useAgentHost();
   // users-p2-access: a non-owner stops a delegation only with send (lib/p2Access).
@@ -73,9 +78,9 @@ function Row({ d, sessionId, mine }: { d: AskSummary; sessionId: string; mine: b
         className={`${CAPSULE_ROW_MAIN} gap-1.5`}
       >
         <DelegationTag askId={d.askId} />
-        <span className="min-w-0 flex-1 truncate">{d.title}</span>
-        <span className={`max-w-[5rem] shrink-0 truncate text-caption/[inherit] text-subtle ${swap}`}>{other}</span>
-        <DelegationStatusMark status={delegationStatus(d, ctx)} name={d.targetName ?? nameOf(d.target)} trailing={rowTime(d, ctx, now, locale)} className={`max-w-[40%] shrink-0 text-caption/[inherit] tabular-nums ${swap}`} />
+        <span className="min-w-0 flex-1 truncate">{rowPreview(d.title)}</span>
+        <span className={`max-w-[5rem] shrink-0 truncate text-caption/[inherit] text-subtle ${swap}`}>{otherId && other ? <AgentLink id={otherId} name={other} hostId={host}>{other}</AgentLink> : other}</span>
+        <DelegationStatusMarkFor status={delegationStatus(d, ctx)} name={d.targetName ?? nameOf(d.target)} trailing={rowTime(d, ctx, now, locale)} ask={{ hostId: host, askId: d.askId }} className={`max-w-[40%] shrink-0 text-caption/[inherit] tabular-nums ${swap}`} />
       </button>
       {can.stop && (
         <span className={capsuleRowActions(armed)}>
@@ -181,7 +186,7 @@ export function DelegationLine({ data }: { data: AgentDelegations }) {
     const time = status.cont ? cont.trailing : status.wait ? waitText(status.wait) : rowTime(first, ctx, now);
     return (
       <>
-        <span className="text-subtle">{t("delegations.statusTitle")} ·</span> <span className="font-medium">{name}</span>{" "}
+        <span className="text-subtle">{t("delegations.statusTitle")} ·</span> <span className="font-medium"><AgentLink id={first.target} name={name}>{name}</AgentLink></span>{" "}
         <span className="text-subtle">
           {word(status, name)}
           {time && ` ${time}`}

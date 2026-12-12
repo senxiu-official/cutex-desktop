@@ -1,19 +1,23 @@
 import type { ModuleServices, SideHoldLocator, SideOpenHeldRefusal } from "../slots";
 import { browserKindForUrl, browserNavigationUrl, isBrowserTabKey } from "./browserState";
+import { MAX_PENDING_AGENT_OPENS } from "../../../../shared/browser";
 
 export interface BrowserAgentOpenIntent {
   requestId: string; hostId: string; epoch: string; tabKey: string; cutexSessionId: string; url: string; remainingMs: number;
   /** r308: "owner" when the agent opens in an owner identity (shared BrowserOpenIntent). */
   pool?: "owner" | "agent";
 }
-export type BrowserAgentOpenRefusal = "lease_limit" | "scope_invalid" | "scope_unsupported" | "target_closed" | "stale_connection" | "browser_disabled" | "invalid_request";
+export type BrowserAgentOpenRefusal = "lease_limit" | "scope_invalid" | "scope_unsupported" | "target_closed" | "stale_connection" | "browser_disabled" | "invalid_request" | "unsupported_operation" | "browser_unavailable";
 export function browserOpenRefusal(reason: SideOpenHeldRefusal | "stale"): BrowserAgentOpenRefusal {
   switch (reason) {
     case "hold-limit": return "lease_limit";
     case "scope-invalid": return "scope_invalid";
     case "scope-unsupported": return "scope_unsupported";
     case "stale": case "host-offline": return "stale_connection";
-    case "module-off": case "capability": case "unknown-kind": case "not-holdable": return "browser_disabled";
+    // Only a module that is off says so; a host without the page's capability, a page kind this app does not know or one
+    // that cannot be held is unsupported here (never "the owner turned the browser off", owner 2026-12-12).
+    case "module-off": return "browser_disabled";
+    case "capability": case "unknown-kind": case "not-holdable": return "unsupported_operation";
     case "bad-params": return "invalid_request";
     case "no-agent": case "agent-feature": return "target_closed";
   }
@@ -41,7 +45,7 @@ export function createBrowserAgentOpens(options: {
       const id = key(intent.hostId, intent.requestId);
       // Main never replays open commands, and a duplicate event cannot create another card.
       if (pending.has(id)) return;
-      if (pending.size >= 16) { refuse(intent, "lease_limit"); return; }
+      if (pending.size >= MAX_PENDING_AGENT_OPENS) { refuse(intent, "lease_limit"); return; }
       if (!isBrowserTabKey(intent.tabKey) || !browserNavigationUrl(intent.url) || !Number.isSafeInteger(intent.remainingMs) || intent.remainingMs < 1 || intent.remainingMs > 30_000) {
         refuse(intent, "invalid_request"); return;
       }
@@ -53,7 +57,8 @@ export function createBrowserAgentOpens(options: {
       const ownerPool = intent.pool === "owner";
       try { opened = options.side.openHeld(browserKindForUrl(intent.url), { url: intent.url, tabKey: intent.tabKey, pendingOpen: intent.requestId, ...(ownerPool ? { ownerPool: true } : {}) },
         { binding: { kind: "agent", hostId: intent.hostId, sessionId: intent.cutexSessionId }, hostEpoch: intent.epoch }); }
-      catch { refuse(intent, "browser_disabled"); return; }
+      // The Shell failed to place the card: the browser is on, it could not open the page now.
+      catch { refuse(intent, "browser_unavailable"); return; }
       if (opened.status !== "opened") { refuse(intent, browserOpenRefusal(opened.status === "stale" ? "stale" : opened.reason)); return; }
       // Browser tabs are multi/no dedupe. Do not take over an unexpected reused instance.
       if (opened.reused || !opened.hold.token) { options.side.releaseHold(opened.hold, { discard: true }); refuse(intent, "invalid_request"); return; }

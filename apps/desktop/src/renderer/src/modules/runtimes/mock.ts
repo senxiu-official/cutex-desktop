@@ -3,6 +3,7 @@
 // (r47 – r50) and the Claude runtimes. Not under `?legacy` (the section then says 需要升级 cutex).
 import { RUNTIMES_FEATURE, RUNTIME_PRUNE_FEATURE, type RuntimePrunePlan, type RuntimePruneResult, type RuntimesWire, type RuntimesWireAgent } from "../../../../shared/runtimes";
 import type { ModuleMock } from "../../dev/mockTypes";
+import { ACP_REPIN_FEATURE, type AcpRepinFlavor, type AcpRepinPending, type AcpRepinResult, type AcpRuntimeView } from "../../../../shared/acpRepin";
 import { ANTIGRAVITY_PROFILES_FEATURE, ANTIGRAVITY_RUNTIME_FEATURE, type AntigravityState, type AntigravityStatus } from "../../../../shared/antigravity";
 import { CLAUDE_RUNTIME_DISPLAY_VERSION_FEATURE } from "../../../../shared/claudeRepin";
 
@@ -56,8 +57,39 @@ const VIEW: RuntimesWire = {
   ],
 };
 
+const ACP_REPIN_Q = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+const ACP_REPIN = ACP_REPIN_Q.has("acpRepin");
+const ACP_REPIN_MODE = ACP_REPIN_Q.get("acpRepin") || "idle";
+const ACP_CHANGES: Record<AcpRepinFlavor, string> = { kimi: "kimi_full_access_requests_approval", dsh: "dsh_workspace_commands_refused", antigravity: "antigravity_full_access_auto_approves" };
+const ACP_BACK: Record<AcpRepinFlavor, string> = { kimi: "kimi_full_access_uses_yolo", dsh: "dsh_workspace_commands_use_native_policy", antigravity: "antigravity_full_access_refuses_tools" };
+const acpPins = new Map<string, { flavor: AcpRepinFlavor; current: string; previous: string | null; pending: AcpRepinPending | null; settleAt: number }>();
+function acpPin(id: string) {
+  let pin = acpPins.get(id);
+  if (!pin) {
+    const flavor: AcpRepinFlavor = id.includes("dsh") ? "dsh" : id.includes("agy") || id.includes("antigravity") ? "antigravity" : "kimi";
+    pin = { flavor, current: `${flavor}-r1`, previous: null, pending: null, settleAt: 0 };
+    acpPins.set(id, pin);
+  }
+  if (pin.pending && pin.pending.state !== "failed" && Date.now() >= pin.settleAt) {
+    if (ACP_REPIN_MODE === "rolledBack") pin.pending = { ...pin.pending, state: "failed", error: { code: "acp_repin_failed_rolled_back", message: "the new adapter did not start; the old one is back", causeCode: "adapter_start_failed", rollbackCode: null } };
+    else { pin.previous = pin.current; pin.current = pin.pending.release; pin.pending = null; }
+  } else if (pin.pending && pin.pending.state === "waitingForIdle" && Date.now() >= pin.settleAt - 2000) pin.pending = { ...pin.pending, state: "restarting" };
+  return pin;
+}
+function acpView(id: string): AcpRuntimeView {
+  const pin = acpPin(id);
+  const next = `${pin.flavor}-r2`;
+  const changes = ACP_REPIN_Q.has("acpChanges");
+  return {
+    cutexSessionId: id, flavor: pin.flavor, current: { release: pin.current, missing: false },
+    selected: { release: next, approvalChanges: changes && pin.current !== next ? [ACP_CHANGES[pin.flavor]] : [] },
+    previous: pin.previous ? { release: pin.previous, approvalChanges: changes ? [ACP_BACK[pin.flavor]] : [] } : null,
+    selectedError: null, upgradeAvailable: pin.current !== next && !pin.pending, pending: pin.pending,
+  };
+}
+
 export const mock: ModuleMock = {
-  features: { new: [RUNTIMES_FEATURE, RUNTIME_PRUNE_FEATURE, ...CLAUDE_DISPLAY_FEATURES, ...(AGY ? [ANTIGRAVITY_PROFILES_FEATURE, ...(AGY_MODE !== "componentMissing" ? [ANTIGRAVITY_RUNTIME_FEATURE] : [])] : [])] },
+  features: { new: [...(ACP_REPIN ? [ACP_REPIN_FEATURE] : []), RUNTIMES_FEATURE, RUNTIME_PRUNE_FEATURE, ...CLAUDE_DISPLAY_FEATURES, ...(AGY ? [ANTIGRAVITY_PROFILES_FEATURE, ...(AGY_MODE !== "componentMissing" ? [ANTIGRAVITY_RUNTIME_FEATURE] : [])] : [])] },
   api: (core) => {
     const deleted = new Set<string>();
     async function rawRuntimes(): Promise<RuntimesWire> {
@@ -142,7 +174,8 @@ export const mock: ModuleMock = {
           ],
           claude: [
             { release: "claude-r48", selected: true, ...split("cl", 54, 6) },
-            ...[47, 46, 45, 43, 42].map(n => ({ release: `claude-r${n}`, ...split(`cl-r${n}`, 0, 2) })),
+            // `runtimeInUse`: active agents still on two old Claude versions (owner 2026-12-09).
+            ...[47, 46, 45, 43, 42].map(n => ({ release: `claude-r${n}`, ...split(`cl-r${n}`, new URLSearchParams(location.search).has("runtimeInUse") && n >= 46 ? n - 43 : 0, 2) })),
             ...[41, 40, 39].map(n => ({ release: `claude-r${n}`, agents: [] })),
           ],
         } satisfies RuntimesWire;
@@ -230,6 +263,27 @@ export const mock: ModuleMock = {
           return { id, status: "deleted", freedBytes: version!.bytesEstimated ? 32_000_000 : version!.bytes };
         });
         return { freedBytes: results.reduce((n, r) => n + r.freedBytes, 0), results };
+      },
+      // r329 acp-runtime-repin (docs/acp-runtime-repin.md), `?acpRepin[=applied|idle|rolledBack|failed]` (default idle):
+      // every Kimi / DSH / Gemini agent is on <flavor>-r1 and is offered <flavor>-r2. applied: moves at once; idle: deferred,
+      // done ~4 s later; rolledBack: deferred, then failed with acp_repin_failed_rolled_back; failed: refused at once.
+      // `&acpChanges`: the preview reports approval changes (the confirmation). Undo (back to r1) always applies.
+      async acpRuntime(sessionId: string): Promise<AcpRuntimeView> {
+        await new Promise((r) => setTimeout(r, 120));
+        if (!ACP_REPIN) throw new Error("404 not_found: unknown route");
+        return acpView(sessionId);
+      },
+      async repinAcpRuntime(sessionId: string, target: string, requestId?: string): Promise<AcpRepinResult> {
+        await new Promise((r) => setTimeout(r, 250));
+        const pin = acpPin(sessionId);
+        if (pin.pending) return { ok: false, error: { code: "acp_repin_in_progress", message: "a repin is in progress" } };
+        const back = target === pin.previous;
+        if (!back && ACP_REPIN_MODE === "failed") return { ok: false, error: { code: "acp_repin_refused", message: "the session cannot be repinned" } };
+        const previous = pin.current;
+        if (back || ACP_REPIN_MODE === "applied") { pin.previous = pin.current; pin.current = target; return { ok: true, done: { result: { outcome: "applied", previous, target }, runtime: acpView(sessionId) } }; }
+        pin.pending = { requestId: requestId ?? "mock", release: target, requestedAt: new Date().toISOString(), state: "waitingForIdle", reason: "online", error: null };
+        pin.settleAt = Date.now() + 4000;
+        return { ok: true, done: { result: { outcome: "deferred", previous, target }, runtime: acpView(sessionId) } };
       },
     };
   },

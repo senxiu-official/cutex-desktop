@@ -7,7 +7,8 @@ import { GESTURE_TARGETS, GESTURES, gestureKeys, gestureParts } from "../src/ren
 import { defaultBindings } from "../src/renderer/src/lib/keybindings";
 import { gestureZhCN } from "../src/renderer/src/i18n/gestureCatalog";
 import { gestureEn } from "../src/renderer/src/i18n/gestureCatalog.en";
-import { gestureZhHant } from "../src/renderer/src/i18n/gestureCatalog.locales";
+import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
+const gestureZhHant = Object.fromEntries(Object.keys(gestureZhCN).map((k) => [k, zhHantCN[k as keyof typeof zhHantCN]]));
 
 const zh = gestureZhCN as Record<string, string>;
 const rowOf = (target: string, input: string, mods: string[] = []) =>

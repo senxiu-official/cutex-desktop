@@ -11,7 +11,6 @@ const FILES = [
   "components/settings/AppearanceSettings.tsx",
   "components/settings/AppearanceRows.tsx",
   "components/WorkSurfaceSettings.tsx",
-  "components/settings/LaunchArtSettings.tsx",
   "components/settings/HeadwearSettings.tsx",
   "components/settings/PortraitSettings.tsx",
   "components/settings/AvatarSettings.tsx",

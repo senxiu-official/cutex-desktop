@@ -1,6 +1,7 @@
 // 057: explicit daemon-owned owner/notice joins. A partial snapshot must keep
 // the existing standalone row until both ends of the relation are available.
 import type { InputRecord } from "@cutex-desktop/protocol";
+import { receivedRecords } from "./owner";
 
 export interface CarriedInputs {
   byOwner: ReadonlyMap<string, readonly InputRecord[]>;
@@ -30,6 +31,6 @@ export function carriedInputs(records: ReadonlyMap<string, InputRecord> | undefi
 /** Native bus items can represent several inputs. Never hide an unjoined sibling. */
 export function carriedReceivedRow(entry: import("../timeline").TimelineEntry, index: import("./owner").TimelineRecordIndex, carried: ReadonlySet<string>): boolean {
   if (entry.kind !== "received") return false;
-  const records = index.byItemId.get(entry.id) ?? (index.byInputId.has(entry.id) ? [index.byInputId.get(entry.id)!] : []);
+  const records = receivedRecords(index, entry) ?? [];
   return records.length > 0 && records.every(record => carried.has(record.inputId));
 }

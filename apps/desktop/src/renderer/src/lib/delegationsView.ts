@@ -1,5 +1,6 @@
 // React hooks for the delegation components (kept out of components/*.tsx for Fast Refresh).
 import { useEffect, useMemo } from "react";
+import { statusWords } from "./delegationStatusWords";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n, type MessageKey } from "../i18n";
 import { useApp } from "../store";
@@ -12,10 +13,13 @@ import { hostKey } from "./hostKeys";
 import { findById, isShortId, parseIdRef, resolveId, sameId } from "./shortIds";
 import { orderedEntries, type TimelineState } from "./timeline";
 
+
+export { statusWords };
+
 /** The status word with `{name}` / `{n}` filled in. */
 export function useStatusWord(): (status: DelegationStatus, name: string) => string {
   const { t } = useI18n();
-  return (status, name) => t(`delegation.status.${status.key}` as MessageKey, { name, n: status.n ?? "", host: status.host ?? "" });
+  return (status, name) => statusWords(t, status, name);
 }
 
 

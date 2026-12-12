@@ -27,7 +27,12 @@ export interface SlotDef {
   note: string;
   /** Another slot this one falls back to before the built-in look (`tabbar.icon.work.selected` → `.normal`). */
   fallback?: string;
+  /** Layout options a theme may set on this slot besides paint (the tab bar: `iconSize`, `labels`). */
+  options?: readonly SlotOption[];
 }
+
+/** Non-paint settings a slot can take: `iconSize` (px of its icons), `labels` (false = icons only). */
+export type SlotOption = "iconSize" | "labels";
 
 const SLOT_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*$/;
 const registry = new Map<string, SlotDef>();

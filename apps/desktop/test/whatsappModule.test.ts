@@ -15,7 +15,8 @@ const { syncWhatsAppModule, WHATSAPP_MIGRATION_MARKER } = await import("../src/r
 const { MODULES } = await import("../src/renderer/src/modules/registry");
 const { zhCN: snZh } = await import("../src/renderer/src/modules/service-notify/i18n");
 const { en: snEn } = await import("../src/renderer/src/modules/service-notify/i18n.en");
-const { locales: snHant } = await import("../src/renderer/src/modules/service-notify/i18n.locales");
+const { zhHantCN } = await import("../src/renderer/src/i18n/zh-Hant-CN");
+const snHant = { "zh-Hant-CN": Object.fromEntries(Object.entries(zhHantCN).filter(([k]) => k.startsWith("service-notify."))) };
 const { registerServiceOpener } = await import("../src/renderer/src/lib/serviceOpeners");
 const { openServiceNotification } = await import("../src/renderer/src/modules/service-notify/open");
 
@@ -106,10 +107,13 @@ describe("renderer: module and migration", () => {
     await wa.activate!({ signal: ctrl.signal } as never);
     const tile = useShelfActions.getState().actions.find((a) => a.id === "whatsapp.open");
     expect(tile).toMatchObject({ titleKey: "whatsapp.title", category: "content", order: 470 });
-    // One icon for the settings page and the Shelf entry, not the bubble 侧边对话 uses (owner 2026-12-02).
-    const { MessageCircle, PhoneCall } = await import("lucide-react");
-    expect(tile!.Icon).toBe(PhoneCall);
-    expect(wa.contributes?.["settings.page"]?.[0]?.icon).toBe(PhoneCall);
+    // One icon for the settings page, the Shelf entry and WhatsApp's own page (bubble with a handset, owner 2026-12-04),
+    // not the bubble 侧边对话 uses (owner 2026-12-02).
+    const { MessageCircle } = await import("lucide-react");
+    const { ICONS } = await import("@cutex-desktop/ui-icons");
+    expect(tile!.Icon).toBe(ICONS.chatApp);
+    expect(wa.contributes?.["settings.page"]?.[0]?.icon).toBe(ICONS.chatApp);
+    expect(wa.contributes?.["side.component"]?.[0]?.icon).toBe(ICONS.chatApp);
     expect(tile!.Icon).not.toBe(MessageCircle);
     const pan = MODULES.find((m) => m.id === "baidu-pan")!.contributes?.["side.component"]?.[0];
     expect(tile!.order).toBeGreaterThan(pan!.launcher!.order);

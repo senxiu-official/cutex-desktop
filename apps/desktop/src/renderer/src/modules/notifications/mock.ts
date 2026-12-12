@@ -43,6 +43,7 @@ const EVENTS = [
   ev("ownerNotify.attention", "ownerNotify", tx("Agent message · Needs you", "智能体消息 · 需要你"), "inform", ["cutex"]),
   ev("ownerNotify.urgent", "ownerNotify", tx("Agent message · Urgent", "智能体消息 · 紧急"), "urgent", ["cutex"]),
   ev("ownerNotify.needsReply", "ownerNotify", tx("Agent message · Asks for a reply", "智能体消息 · 需要回复"), "needsYou", ["cutex"]),
+  ev("ownerNotify.rateLimited", "ownerNotify", tx("Agent message · Over the hourly limit", "智能体消息 · 超过条数限制"), "record", ["cutex"]),
   ev("system.quarantine", "system", tx("Agent message quarantined", "智能体消息被隔离"), "record", ["cutex"]),
   ev("system.deliveryFailed", "system", tx("Delegation or result undeliverable", "委托或结果投递不了"), "record", ["cutex"]),
   ev("system.idleDelegation", "system", tx("Delegation without change", "委托长期无变化"), "record", ["cutex"]),
@@ -65,7 +66,7 @@ const EVENTS = [
 /** Stored settings: recommended events (one changed), default methods plus a custom cell. */
 const settings: NotificationLevelSettings = {
   eventPreset: "default",
-  eventLevels: { "turn.owner.completed": "record" },
+  eventLevels: { "turn.other.completed": "inform" },
   methodPreset: "default",
   methods: { inform: { sound: true } },
   projectOverrides: {},
@@ -89,6 +90,25 @@ function effectiveEventLevels(): Record<string, L> {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * cutex r325 (docs/management/turn-completion-notifications.md): on the recommended events, 你的回合已完成 keeps
+ * inform but no desktop notification (in-app mark only) unless the owner saved the cell or the level explicitly.
+ */
+const RECOMMENDED_ROWS: Record<string, Record<string, boolean>> = { "turn.owner.completed": { desktop: false } };
+
+function eventMethods(levels: Record<string, L>, matrix: MethodMatrix): MethodMatrix {
+  const out: MethodMatrix = {};
+  if (settings.eventPreset !== "default") return out;
+  for (const [id, own] of Object.entries(RECOMMENDED_ROWS)) {
+    const level = levels[id];
+    if (!level || id in settings.eventLevels || level !== eventLevelIn(EVENTS.find((e) => e.id === id)!, "default")) continue;
+    const row = { ...matrix[level] };
+    for (const [m, v] of Object.entries(own)) row[m] = settings.methods[level]?.[m] ?? v;
+    if (!same(row, matrix[level])) out[id] = row;
+  }
+  return out;
+}
+
 function view(): NotificationLevelsView {
   const levels = effectiveEventLevels();
   const matrix = effectiveMatrix();
@@ -97,7 +117,7 @@ function view(): NotificationLevelsView {
   const matchMethods = METHOD_PRESETS.find((p) => p.id === settings.methodPreset && same(matrix, p.matrix))?.id ?? METHOD_PRESETS.find((p) => same(matrix, p.matrix))?.id ?? "custom";
   return structuredClone({
     contractVersion: 1,
-    registryVersion: 2,
+    registryVersion: 3,
     levels: LEVELS,
     methods: METHODS,
     fixedCells: FIXED,
@@ -105,7 +125,7 @@ function view(): NotificationLevelsView {
     methodPresets: METHOD_PRESETS.map((p) => ({ id: p.id, title: p.title, methods: p.matrix })),
     events: EVENTS.map((e) => ({ ...e, level: levels[e.id]!, overridden: e.id in settings.eventLevels })),
     settings,
-    effective: { eventPreset: matchEvents, methodPreset: matchMethods, eventLevels: levels, methods: matrix, legacyNeedsYouRequiresChannel: false },
+    effective: { eventPreset: matchEvents, methodPreset: matchMethods, eventLevels: levels, methods: matrix, eventMethods: eventMethods(levels, matrix), legacyNeedsYouRequiresChannel: false },
   });
 }
 
@@ -120,7 +140,8 @@ function applyPatch(raw: NotificationLevelsPatch): void {
   for (const [id, level] of Object.entries(p.events?.levels ?? {})) {
     const e = EVENTS.find((x) => x.id === id);
     if (!e) throw new Error(`notificationLevels.events.levels: unknown event ${id}`);
-    if (level === null || level === eventLevelIn(e, settings.eventPreset)) delete settings.eventLevels[id];
+    // r325: an explicit level of an event with a recommended row is kept even when equal (it opts into the level's row).
+    if (level === null || (level === eventLevelIn(e, settings.eventPreset) && !(id in RECOMMENDED_ROWS))) delete settings.eventLevels[id];
     else settings.eventLevels[id] = level;
   }
   if (p.methods?.preset) {
@@ -157,7 +178,9 @@ function evaluate(raw: unknown): NotificationDecision {
   const muted = project !== undefined && settings.projectOverrides[project] === "mute";
   if (muted && level === "inform") level = "record";
   const matrix = effectiveMatrix();
-  let actions = METHODS.map((m) => m.id).filter((m) => matrix[level]?.[m]);
+  const decided = levels[event];
+  const own = decided === level ? eventMethods(levels, matrix)[event] : undefined;
+  let actions = METHODS.map((m) => m.id).filter((m) => (own ?? matrix[level])?.[m]);
   if (muted) actions = actions.filter((a) => !["desktop", "phone", "sound", "bigAlert"].includes(a));
   return { level, event, actions, channels: ["desktop", "phone", "bigAlert"].filter((c) => actions.includes(c)), muted, needsYou: actions.includes("needsYou") };
 }
@@ -180,3 +203,23 @@ export const mock: ModuleMock = {
     },
   }),
 };
+
+// 置顶提醒窗位置 (本设备): three displays, one a portrait side screen; `?alertDisplay=gone` = a picked display not connected.
+const MOCK_DISPLAYS: import("../../../../shared/alertDisplay").DisplayInfo[] = [
+  { id: 2528732444, key: "DELL U2720Q|3840x2160", label: "DELL U2720Q", width: 3840, height: 2160, portrait: false, primary: true },
+  { id: 2779098405, key: "LG HDR 4K|3840x2160", label: "LG HDR 4K", width: 2160, height: 3840, portrait: true, primary: false },
+  { id: 1, key: "|2560x1600", label: "", width: 2560, height: 1600, portrait: false, primary: false },
+];
+
+export function mockAlertDisplays(state: import("../../../../shared/ipc").ShellState): { displays: typeof MOCK_DISPLAYS; pref: import("../../../../shared/alertDisplay").AlertDisplayPref } {
+  if (state.prefs.ownerAlertDisplay === undefined && typeof location !== "undefined" && new URLSearchParams(location.search).get("alertDisplay") === "gone") {
+    state.prefs.ownerAlertDisplay = { mode: "display", id: 99, key: "BenQ PD2700U|3840x2160", label: "BenQ PD2700U" };
+  }
+  return { displays: MOCK_DISPLAYS, pref: state.prefs.ownerAlertDisplay ?? { mode: "follow" } };
+}
+
+export function mockSetAlertDisplay(state: import("../../../../shared/ipc").ShellState, value: import("../../../../shared/alertDisplay").AlertDisplayPref): import("../../../../shared/ipc").ShellState {
+  if (value.mode === "follow") delete state.prefs.ownerAlertDisplay;
+  else state.prefs.ownerAlertDisplay = value;
+  return structuredClone(state);
+}

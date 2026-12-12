@@ -7,7 +7,7 @@ import type { InputAction, InputKind, InputRecord, InputState, InputWaitingReaso
 import { INPUT_ACTIONS, INPUT_KINDS, INPUT_REASONS_BY_STATE, INPUT_STAGES } from "@cutex-desktop/protocol";
 
 /** docs/design/next-up-registry.md version this table implements. */
-export const REGISTRY_VERSION = "2.13";
+export const REGISTRY_VERSION = "2.15";
 
 export type Lang = "zh" | "en";
 export interface Text { zh: string; en: string }
@@ -22,7 +22,7 @@ export type NextUpStateId = (typeof NEXT_UP_STATE_IDS)[number];
 /** Button effects. One id = one exact behaviour; the same word with another behaviour is another id. */
 export const NEXT_UP_EFFECT_IDS = [
   "insertNow", "sendNow", "edit", "remove", "hold", "releaseHold", "dismiss", "ignoreNotice", "viewDelegation",
-  "interruptSend", "readNow", "resume", "viewDetails", "start", "viewReason", "approve", "reject",
+  "interruptSend", "skipWait", "readNow", "resume", "viewDetails", "start", "viewReason", "approve", "reject",
   "retry", "retryNotice", "moveToComposer", "refresh", "clearNotice", "hideLocal",
 ] as const;
 export type NextUpEffectId = (typeof NEXT_UP_EFFECT_IDS)[number];
@@ -69,15 +69,15 @@ export const NEXT_UP_STATES = {
   /** A message to an agent that is working. It goes in when the agent finishes this turn; with a server deadline (variant `timed`) it goes in at the agent's next tool call once the countdown runs out (then `awaitingRead`). The owner can dismiss it (their own message: interrupt and send). Ends when it is read in or dismissed. */
   afterWork: {
     n: 3,
-    meaning: { zh: "对方正在干活：干完就送；行末倒计时先到，就在它下一次调用工具的间隙插进去（转为第 4 种）。", en: "The agent is working: it gets this when it is done; if the countdown at the row end runs out first, it is put in at its next tool call (then “Delivered, unread”)." },
-    tone: "neutral", buttons: ["interruptSend", "hold", "dismiss", "ignoreNotice", "viewDelegation"], exit: { kind: "owner", disposals: ["dismiss", "ignoreNotice"] },
+    meaning: { zh: "当前回合结束后发送。如果倒计时先结束，消息会在对方下次调用工具时插入，随后等待读入。", en: "Sent once the current turn ends. If the countdown ends first, the message is inserted at the recipient’s next tool call and then awaits read confirmation." },
+    tone: "neutral", buttons: ["interruptSend", "skipWait", "hold", "dismiss", "ignoreNotice", "viewDelegation"], exit: { kind: "owner", disposals: ["dismiss", "ignoreNotice"] },
     /** Shown only for the `timed` variant (the countdown). */
     info: { zh: "当前回合结束后发送。如果倒计时先结束，消息会在对方下次调用工具时插入，当前回合会继续。", en: "Sent once the current turn ends. If the countdown ends first, the message is inserted at the agent's next tool call and the current turn goes on." },
   },
   /** A message that reached the agent but is not read in yet (inserted into a running turn, or waiting for the next read point). The owner can dismiss it (their own message: interrupt and send). Ends when the agent reads it. */
   awaitingRead: {
     n: 4,
-    meaning: { zh: "已经送达，对方还没读入。", en: "It has arrived; the agent has not read it yet." },
+    meaning: { zh: "正在等待接收方读入。确认读入后，此条目会移出「接下来」。", en: "Waiting for the recipient to read the message into context. It leaves Next Up once that is confirmed." },
     tone: "neutral", buttons: ["interruptSend", "dismiss", "ignoreNotice", "viewDelegation"], exit: { kind: "owner", disposals: ["dismiss", "ignoreNotice"] },
   },
   /** A note (passive message): it never wakes the agent; it is read during the agent's next work. The owner can have it read now (agent idle) or dismiss it. */
@@ -181,6 +181,9 @@ export const NEXT_UP_EFFECTS = {
   ignoreNotice: { label: { zh: "忽略此通知", en: "Ignore this notice" }, disposal: true, action: "dismiss" },
   viewDelegation: { label: { zh: "查看委托", en: "View delegation" }, disposal: false, action: null },
   interruptSend: { label: { zh: "打断并发送", en: "Interrupt and send" }, tip: { zh: "中断当前回合，马上发这条", en: "Interrupt the current turn and send this now" }, disposal: false, action: "interruptSend" },
+  /** 2.15 (owner 2026-12-10): another sender's wake counting down on a busy agent — end the wait now, read at the agent's
+   *  next tool call (input-skip-wait-v1, `cutex/input/skipWait`). Shown only on a host that offers it (ctx.canSkipWait). */
+  skipWait: { label: { zh: "立即插入", en: "Insert now" }, tip: { zh: "不等倒计时结束：对方下次调用工具时读入，当前回合继续", en: "Skip the countdown: the agent reads it at its next tool call and the current turn goes on" }, disposal: false, action: null },
   readNow: { label: { zh: "现在读取", en: "Read now" }, disposal: false, action: null },
   resume: { label: { zh: "继续", en: "Resume" }, disposal: false, action: null },
   viewDetails: { label: { zh: "查看详情", en: "View details" }, disposal: false, action: null },
@@ -316,7 +319,7 @@ const kindGroup = (kind: InputKind): KindGroup => kind === "owner" ? "owner" : k
 
 const BUTTONS_BY_GROUP = {
   queued: { owner: ["insertNow", "sendNow", "edit", "remove", "dismiss"], request: ["dismiss", "viewDelegation"], other: ["hold", "dismiss", "viewDelegation"] },
-  afterWork: { owner: ["interruptSend", "dismiss"], request: ["dismiss", "viewDelegation"], other: ["hold", "dismiss", "viewDelegation"] },
+  afterWork: { owner: ["interruptSend", "dismiss"], request: ["skipWait", "dismiss", "viewDelegation"], other: ["skipWait", "hold", "dismiss", "viewDelegation"] },
   awaitingRead: { owner: ["interruptSend", "dismiss"], request: ["dismiss", "viewDelegation"], other: ["dismiss", "viewDelegation"] },
   passiveNote: { owner: ["dismiss"], request: ["dismiss"], other: ["readNow", "dismiss"] },
   held: { owner: ["dismiss"], request: ["dismiss"], other: ["releaseHold", "dismiss"] },
@@ -454,6 +457,9 @@ export interface NextUpContext {
   canResume?: boolean;
   /** The agent can be started from here. */
   canStart?: boolean;
+  /** 立即插入 offered (2.15): the host has input-skip-wait-v1 and this row is counting down (afterWork `timed`).
+   *  Absent / false = the button is not shown at all. */
+  canSkipWait?: boolean;
   /** Read now (wake) possible: the agent is idle. */
   canReadNow?: boolean;
   /** The original text is on this computer (failed owner message). */
@@ -485,6 +491,8 @@ const HOST_DISPOSALS: ReadonlySet<NextUpEffectId> = new Set(["dismiss", "ignoreN
 const DISPOSE_ONLY: Partial<Record<NextUpStateId, ReadonlySet<NextUpEffectId>>> = { sending: new Set(["dismiss", "ignoreNotice"]), unknown: new Set(["dismiss", "ignoreNotice"]) };
 /** 2.4: buttons a state shows only when the record's host actions offer them (never a grey placeholder there). */
 const OFFERED_ONLY: Partial<Record<NextUpStateId, ReadonlySet<NextUpEffectId>>> = { needsAction: new Set(["retry"]) };
+/** 2.15: buttons that exist only when the row's context offers them (never a grey placeholder on an older host). */
+const CONTEXT_ONLY: Partial<Record<NextUpEffectId, keyof NextUpContext>> = { skipWait: "canSkipWait" };
 /** Effects that never change anything (they stay usable while a dispose is pending). */
 const VIEW_ONLY: ReadonlySet<NextUpEffectId> = new Set(["viewDelegation", "viewDetails", "viewReason", "refresh"]);
 
@@ -510,6 +518,7 @@ function available(effect: NextUpEffectId, record: Pick<InputRecord, "actions" |
     case "approve": case "reject":
       if (!ctx.askKnown) return grey("noDelegation");
       return ctx.canReview ? { effect, enabled: true } : grey("notReviewable");
+    case "skipWait": return { effect, enabled: true };
     case "resume": return ctx.canResume ? { effect, enabled: true } : grey("notOffered");
     case "start": return ctx.canStart ? { effect, enabled: true } : grey("notStartable");
     case "readNow":
@@ -526,6 +535,7 @@ export function rowButtons(projection: Extract<NextUpProjection, { kind: "state"
   const all = projection.buttons
     .filter(effect => ctx.disposal || !DISPOSE_ONLY[projection.state]?.has(effect))
     .filter(effect => !OFFERED_ONLY[projection.state]?.has(effect) || (record.actions ?? []).includes(NEXT_UP_EFFECTS[effect].action as InputAction))
+    .filter(effect => { const gate = CONTEXT_ONLY[effect]; return !gate || !!ctx[gate]; })
     .map(effect => available(effect, record, ctx));
   const out: NextUpButton[] = [];
   for (const button of all) {

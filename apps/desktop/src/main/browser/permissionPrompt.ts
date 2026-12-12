@@ -17,6 +17,7 @@ import type { MessageBoxOptions, MessageBoxReturnValue } from "electron";
 import type { BrowserSitePermission } from "../../shared/browser";
 import type { BrowserPermissionQueueSlot } from "./sitePermissions";
 import { browserPermissionPromptText } from "./promptText";
+import { flashFrame } from "../osAlerts";
 
 /** permission-held: waiting for the hidden window; permission-shown: the held request's dialog is up now. */
 export type BrowserPermissionNotice = "permission-waiting" | "permission-hidden" | "permission-timeout" | "permission-held" | "permission-shown";
@@ -83,7 +84,7 @@ export function createBrowserPermissionPrompt<W extends BrowserPermissionPromptW
       if (hold) {
         held++;
         const minimized = window!;
-        call(() => minimized.flashFrame?.(true), undefined); flashing.add(minimized);
+        call(() => flashFrame(minimized, true), undefined); flashing.add(minimized);
         deps.notice("permission-held", request);
         call(() => request.queue?.release(), undefined);
         window = await whenShown(request, abort.signal);
@@ -99,7 +100,7 @@ export function createBrowserPermissionPrompt<W extends BrowserPermissionPromptW
       }
       const shown = window!;
       focused = call(() => shown.isFocused?.() ?? true, false);
-      if (!focused) { call(() => shown.flashFrame?.(true), undefined); flashing.add(shown); if (!hold) deps.notice("permission-waiting", request); }
+      if (!focused) { call(() => flashFrame(shown, true), undefined); flashing.add(shown); if (!hold) deps.notice("permission-waiting", request); }
       const text = browserPermissionPromptText(deps.locale(), request);
       const answer = await deps.showMessageBox(shown, { type: "question", title: text.title, message: text.message, detail: text.detail,
         buttons: [text.allow, text.deny], defaultId: 1, cancelId: 1, noLink: true, checkboxLabel: text.remember, checkboxChecked: false, signal: abort.signal });

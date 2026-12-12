@@ -3,6 +3,7 @@
 // `deskWindow` events (main/deskShell.ts); no admission check (that is main's, test/deskWindows.test.ts).
 import type { DeskBridge, DeskWindowEvent } from "../../../shared/ipc";
 import { useDesks } from "../lib/deskStore";
+import { usePopouts } from "../lib/messagePopoutStore";
 
 export function mockDeskBridge(emit: (event: DeskWindowEvent) => void): DeskBridge {
   let n = 0;
@@ -10,9 +11,11 @@ export function mockDeskBridge(emit: (event: DeskWindowEvent) => void): DeskBrid
   window.addEventListener("pagehide", () => {
     for (const d of useDesks.getState().desks) d.handle.win.close();
   });
+  // Desks (d…) and message popouts (p…, lib/messagePopout) alike.
+  const find = (deskId: string | null) => useDesks.getState().desks.find((d) => d.deskId === deskId) ?? usePopouts.getState().popouts.find((p) => p.deskId === deskId);
   const watch = (deskId: string) => {
     const timer = setInterval(() => {
-      const record = useDesks.getState().desks.find((d) => d.deskId === deskId);
+      const record = find(deskId);
       if (record && !record.handle.win.closed) return;
       clearInterval(timer);
       if (record) emit({ deskId, kind: "closed" });
@@ -25,13 +28,20 @@ export function mockDeskBridge(emit: (event: DeskWindowEvent) => void): DeskBrid
       setTimeout(() => watch(id), 500);
       return { deskId: id, name: `cutex-desk-mock${n}` };
     },
+    // A message popout (main: not behind 多窗口; DeskShell places it by 浮窗位置).
+    async popoutTicket() {
+      n++;
+      const id = `p${n.toString(16).padStart(12, "0")}`;
+      setTimeout(() => watch(id), 500);
+      return { deskId: id, name: `cutex-desk-mockp${n}` };
+    },
     async focus(deskId) {
-      const record = useDesks.getState().desks.find((d) => d.deskId === deskId);
+      const record = find(deskId);
       record?.handle.win.focus();
       return !!record || deskId === null;
     },
     async close(deskId) {
-      useDesks.getState().desks.find((d) => d.deskId === deskId)?.handle.win.close();
+      find(deskId)?.handle.win.close();
     },
   };
 }

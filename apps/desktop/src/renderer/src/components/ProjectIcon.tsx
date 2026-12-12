@@ -19,7 +19,7 @@ export function ProjectIcon({ source, toggle }: { source: GroupIconSource; toggl
       {"glyph" in source ? (
         <source.glyph size={14} strokeWidth={2.2} className={`text-muted ${hides}`} aria-hidden />
       ) : (
-        <ProjectBadge icon={source.icon} badge={source.badge} color={source.color} size="sm" className={hides} />
+        <ProjectBadge icon={source.icon} badge={source.badge} color={source.color} size="sm" className={hides} fit />
       )}
       {toggle && (
         <span aria-hidden className="invisible absolute inset-0 flex items-center justify-center text-muted group-hover/icon:visible group-focus-visible/fold:visible">

@@ -11,15 +11,18 @@ import { create } from "zustand";
 import { NOTIFICATION_PAGES_FEATURE } from "../../../shared/notificationPaging";
 import type { OwnerNotification } from "@cutex-desktop/protocol";
 import type { DaemonApi, OwnerNotifyAction, OwnerNotifyResult, SafetyCheckDecision, SafetyCheckResult } from "../../../shared/ipc";
-import { deletedIdOfEvent, isAlerting, isPending, isSystemNotice, mergeRecords, OWNER_NOTIFY_CREATED, OWNER_NOTIFY_FEATURE, previewText, recordOfEvent } from "../../../shared/ownerNotify";
+import { deletedIdOfEvent, isAlerting, isPending, isSystemNotice, mergeRecords, OWNER_NOTIFY_CREATED, OWNER_NOTIFY_FEATURE, previewText, recordOfEvent, unknownNotifyCodes } from "../../../shared/ownerNotify";
 import { api, apiFor, bridge } from "../bridge";
 import { currentLocale, translate, type MessageKey } from "../i18n";
-import { noticeTextFor, RECURRING_FAILED_KIND, recurringCause, recurringScheduleId, shortScheduleId } from "../../../shared/personalAssistants";
+import { recurringCauseWords, withCode } from "./unknownCode";
+import { noticeTextFor, RECURRING_FAILED_KIND, recurringScheduleId, shortScheduleId } from "../../../shared/personalAssistants";
 import { useFocusRequest } from "./focusRequest";
 import { appHasFocus } from "./appFocus";
 import { onHostReset } from "./hostSwitch";
 import { emitNotify, retractNotify } from "./notifyEvents";
-import { ownerNoteActions } from "./ownerNotify";
+import { ownerNoteActions, ownerNotifyToastTitle } from "./ownerNotify";
+import { previewRefsIn } from "./previewRefs";
+import { refWord } from "./refWords";
 
 type Records = Record<string, OwnerNotification>;
 
@@ -352,7 +355,8 @@ export function startOwnerNotifySync(handle: OwnerNotifyAppHandle): void {
     const s = handle.getState();
     const focus = isFocus(hostId);
     const sidebar = focus ? s.sidebar : s.byHost?.[hostId]?.sidebar;
-    const level = translate(`ownerNotify.level.${record.level}`);
+    const unknownLevel = unknownNotifyCodes(record)?.level;
+    const level = unknownLevel !== undefined ? withCode(translate, translate("ownerNotify.level.other"), unknownLevel) : translate(`ownerNotify.level.${record.level}`);
     const name = agentName(sidebar, record);
     const from = isSystemNotice(record) ? translate("ownerNotify.systemAbout", { name }) : name;
     const row = sidebar?.hostRows[record.agentId];
@@ -369,8 +373,8 @@ export function startOwnerNotifySync(handle: OwnerNotifyAppHandle): void {
       agentId: record.agentId,
       agentName: name,
       projectId: row ? (row.projectId ?? null) : undefined,
-      title: `${label ? `${label} · ` : ""}${from} · ${level}`,
-      body: previewText(noteBody(record, name), 200),
+      title: ownerNotifyToastTitle(translate, { host: label, from, level }),
+      body: previewText(previewRefsIn(noteBody(record, name), refWord), 200),
       looking: focus && appHasFocus() && s.view.kind === "conversation" && s.selectedId === record.agentId,
       skip: ["bigAlert", ...(record.channels.includes("bigAlert") ? ["sound"] : [])],
       onClick: () => focusHostOwnerNote(hostId, record.agentId, record.notificationId),
@@ -404,7 +408,7 @@ export function noteBody(record: OwnerNotification, assistantName: string): stri
   if (h) {
     const id = recurringScheduleId(h.sourceKey);
     const title = translate("personal-assistants.recurringFailed.title" as MessageKey, { assistant: assistantName, task: id ? shortScheduleId(id) : h.sourceKey });
-    return `${title}\n${translate(`personal-assistants.recurringFailed.cause.${recurringCause(h.cause)}` as MessageKey)}`;
+    return `${title}\n${recurringCauseWords(translate, h.cause)}`;
   }
   return isSystemNotice(record) ? noticeTextFor(record.text, currentLocale()) : record.text;
 }

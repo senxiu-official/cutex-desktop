@@ -98,7 +98,7 @@ describe("archive confirm", () => {
     const { confirmProjectArchive } = await import("../src/renderer/src/lib/projectArchive");
     mock.confirms = [true];
     const answer = await confirmProjectArchive({ displayName: "P1", memberCount: 2, director: session("dir", { busy: true }), hostId: "local", t });
-    expect(answer).toEqual({ ok: true, withDirector: true });
+    expect(answer).toMatchObject({ ok: true, withDirector: true, withMembers: false });
     // Confirm by risk: a plain dialog naming the member count, never a typed name (archive is restorable).
     expect(mock.dialogs[0]!.message).toBe("projects.archiveConfirmMembers(P1,2)");
     expect(mock.dialogs).toHaveLength(1);
@@ -117,12 +117,12 @@ describe("archive confirm", () => {
       check!.checked = false;
       return true;
     });
-    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 0, director: session("dir"), hostId: "local", t })).toEqual({ ok: true, withDirector: false });
+    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 0, director: session("dir"), hostId: "local", t })).toMatchObject({ ok: true, withDirector: false });
     mock.confirms = [true];
-    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 1, director: null, hostId: "local", t })).toEqual({ ok: true, withDirector: false });
+    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 1, director: null, hostId: "local", t })).toMatchObject({ ok: true, withDirector: false });
     expect(mock.dialogs.at(-1)!.check).toBeUndefined();
     // Cancel archives nothing (and the Director stays).
-    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 1, director: session("dir"), hostId: "local", t })).toEqual({ ok: false, withDirector: false });
+    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 1, director: session("dir"), hostId: "local", t })).toMatchObject({ ok: false, withDirector: false });
   });
 });
 

@@ -39,7 +39,10 @@ export function serviceTabPath(url: string): string | null {
   // Same form as lib/serviceLink serviceSlugOf (not imported: that module pulls in the app's module host).
   const m = /^cutex:service\/[a-z0-9][a-z0-9-]{0,62}(?=[/?]|$)/.exec(url);
   if (!m) return null;
-  const rest = url.slice(m[0].length);
+  // The cutex: form carries the path and query encoded in its key (main serviceDisplayUrl: `/edit%3Fid%3D40`); the
+  // address is the decoded one (`/edit?id=40`), as the address row shows it.
+  let rest = url.slice(m[0].length);
+  try { rest = decodeURIComponent(rest); } catch { /* keep it as it is */ }
   return rest.startsWith("/") ? rest : `/${rest}`;
 }
 

@@ -123,15 +123,25 @@ export interface PaRequestUpdate {
   detailTruncated: boolean;
 }
 
+/** The cutex service that sends request updates on the Director's behalf (cutex personal_assistants REQUEST_SERVICE). */
+const PA_REQUEST_SERVICE = "cutex-pa-requests";
+
 export function paRequestUpdate(message: ExternalMessage): PaRequestUpdate | null {
-  if (!systemView(message, PA_REQUEST_UPDATE_VIEW)) return null;
   const d = message.data;
+  // A Director's own answer comes with the Director as its source (cutex bus_bridge_external: `directorAuthored` →
+  // source kind agent, owner 2026-12-05 「看起来像 kivo-chief 发来的一条普通消息」); the view is still cutex's, projected
+  // from its request alarm (an agent's message always carries the agent-message view), so it reads as the update.
+  // Hosts before cutex 60739284 (11-30) sent every update as the Director's (source agent, no `directorAuthored`, the
+  // answer in a top-level `response`): those are the Director's too (timeline gallery 2026-12-05: they fell back to
+  // plain message rows). Only an explicit `directorAuthored: false` from an agent source is not an update.
+  const authored = typeof d.directorAuthored === "boolean" ? d.directorAuthored : str(d.senderId) !== PA_REQUEST_SERVICE;
+  if (message.schema !== PA_REQUEST_UPDATE_VIEW || (message.sourceKind === "agent" && !authored)) return null;
   const requestId = str(d.requestId);
   const revision = num(d.requestRevision) ?? num(d.revision);
   const state = str(d.state);
   if (!requestId || revision === null || !state) return null;
   const update = d.update && typeof d.update === "object" ? (d.update as Record<string, unknown>) : {};
-  const kind = update.kind === "response" ? str(update.response) ?? "response" : str(update.kind) ?? "response";
+  const kind = update.kind === "response" ? str(update.response) ?? "response" : str(update.kind) ?? str(d.response) ?? "response";
   return {
     requestId,
     revision,
@@ -142,7 +152,7 @@ export function paRequestUpdate(message: ExternalMessage): PaRequestUpdate | nul
     reportOutcome: str(d.reportOutcome),
     senderId: str(d.senderId),
     senderName: text(d.senderName),
-    directorAuthored: d.directorAuthored === true,
+    directorAuthored: authored,
     detail: text(d.detail),
     detailTruncated: d.detailTruncated === true,
   };

@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({ locale: "zh-CN", offline: true, record: null a
 const catalogs: Record<string, Record<string, string>> = { en: { ...en, ...moduleEn }, "zh-CN": { ...zhCN, ...moduleZh } };
 const t = (key: string, params: Record<string, string | number> = {}) => (catalogs[state.locale]![key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? ""));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: state.locale, t }) }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (value: unknown) => unknown) => select({ features: new Set(), activity: {} }), agentHost: () => "local", featuresOf: (s: { features: ReadonlySet<string> }) => s.features, selectedFeatures: (s: { features: ReadonlySet<string> }) => s.features }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (value: unknown) => unknown) => select({ features: new Set(), activity: {}, sidebar: null, byHost: {}, pinned: new Set(), hosts: null }), agentHost: () => "local", featuresOf: (s: { features: ReadonlySet<string> }) => s.features, selectedFeatures: (s: { features: ReadonlySet<string> }) => s.features }));
 vi.mock("../src/renderer/src/lib/delegationsView", () => ({
   useDelegationContext: () => () => ({ targetOffline: state.offline }),
   useAgentNames: () => (id: string) => id,

@@ -163,13 +163,13 @@ export function NewProfileForm({ existing, haveKinds, onCreated, onCancel, initi
               <span className="font-mono text-xs">deepseek-v4-flash</span>
             </SettingRow>
           ) : (
-            <SettingRow agents="newAgents" source="host" label={t("newProfile.model.label", { runtime: RUNTIME_LABEL[runtime!] })} hint={t("newProfile.model.hint")}>
+            <SettingRow agents="newAgents" source="host" label={t("newProfile.model.label", { runtime: RUNTIME_LABEL[runtime!] })} hint={t(resolved.option.auth === "apiKey" && resolved.preset?.defaultModel ? "newProfile.model.hint" : "newProfile.model.hintNone")}>
               <TextInput
                 mono
                 label={t("newProfile.model.label", { runtime: RUNTIME_LABEL[runtime!] })}
                 value={model}
                 disabled={saving}
-                placeholder={resolved.option.auth === "apiKey" && resolved.preset?.defaultModel ? t("newProfile.model.placeholderDefault", { model: resolved.preset.defaultModel }) : t("newProfile.model.placeholder")}
+                placeholder={resolved.option.auth === "apiKey" && resolved.preset?.defaultModel ? t("newProfile.model.placeholderDefault", { model: resolved.preset.defaultModel }) : t("newProfile.model.placeholderNone")}
                 onChange={(v) => (setModel(v), setError(null))}
               />
             </SettingRow>

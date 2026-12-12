@@ -34,7 +34,8 @@ export function JobStatusMark({ job, trailing, className = "" }: { job: JobRow; 
   return (
     <span className={`inline-flex min-w-0 items-center gap-1 ${className}`} data-tip={tip}>
       <DelegationGlyph glyph={status.glyph} tone={status.tone} />
-      <span className={`truncate ${WORD_TONE[status.tone]}`}>{word}</span>
+      {/* A state this app does not know keeps its code whole (owner 2026-12-06): the command gives way. */}
+      <span className={`${status.unrecognized && status.raw ? "shrink-0" : "truncate"} ${WORD_TONE[status.tone]}`}>{word}</span>
       {trailing && <span className="shrink-0 text-subtle tabular-nums">· {trailing}</span>}
     </span>
   );

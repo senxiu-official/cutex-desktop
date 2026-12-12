@@ -16,7 +16,9 @@ import type { InstalledPackView } from "../src/shared/modulePacks";
 import { matchesModule, moduleFacts, noteInstalled, sortModules, type ModuleFacts, type ModuleListItem } from "../src/renderer/src/modules/moduleTags";
 import { ModuleTags } from "../src/renderer/src/modules/shell/ModulePacks";
 import { I18nProvider } from "../src/renderer/src/i18n";
-import { zhCN, en, zhHant } from "../src/renderer/src/modules/moduleTagsMessages";
+import { zhCN, en } from "../src/renderer/src/modules/moduleTagsMessages";
+import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
+const zhHant = Object.fromEntries(Object.keys(zhCN).map((k) => [k, zhHantCN[k as keyof typeof zhHantCN]])) as Record<keyof typeof zhCN, string>;
 import { devBuildsRunning } from "../src/renderer/src/modules/devRunning";
 
 const installed = (version: string, extra: Partial<InstalledPackView> = {}): InstalledPackView => ({ id: "pilot", version, moduleApi: "^1.16", compat: "ok", entry: "x", styles: [], host: {}, ...extra });
@@ -24,7 +26,7 @@ const row = (r: Partial<PackRow>): PackRow => ({ id: "pilot", bundled: false, bu
 const avail = (version: string) => ({ id: "pilot", version, moduleApi: "^1.16", compat: "ok" as const, size: 1 });
 
 describe("moduleFacts", () => {
-  it.each(["baidu-pan", "claude-science", "nci", "whatsapp"])("marks %s optional regardless of its source", (id) => {
+  it.each(["baidu-pan", "nci", "whatsapp"])("marks %s optional regardless of its source", (id) => {
     const tags = [{ kind: "optional", tone: "plain" }];
     expect(moduleFacts({ id, required: false, pack: null, appVersion: "0.2.4" })).toMatchObject({ origin: "bundled", tags });
     expect(moduleFacts({ required: false, pack: row({ id }), appVersion: "0.2.4" })).toMatchObject({ origin: "available", tags });
@@ -37,7 +39,7 @@ describe("moduleFacts", () => {
     expect(moduleFacts({ required: true, pack: null, appVersion: null })).toEqual({ origin: "core", version: null, versionOf: null, tags: [] });
   });
 
-  it("a bundled module with its own pack version (Claude Science) shows that version; a newer download in use is 已下载", () => {
+  it("a bundled module with its own pack version (NCI) shows that version; a newer download in use is 已下载", () => {
     expect(moduleFacts({ required: false, pack: row({ bundled: true, bundledVersion: "1.0.0" }), appVersion: "0.2.4" })).toEqual({ origin: "bundled", version: "1.0.0", versionOf: "module", tags: [] });
     const p = row({ bundled: true, bundledVersion: "1.0.0", installed: installed("1.1.0"), activeVersion: "1.1.0", decision: { use: true, version: "1.1.0" } });
     expect(moduleFacts({ required: false, pack: p, appVersion: "0.2.4" })).toEqual({ origin: "downloaded", version: "1.1.0", versionOf: "module", tags: [] });
@@ -111,29 +113,29 @@ describe("list toolbar", () => {
     { id: "shell", title: "应用外壳", detail: "管理通用设置", facts: facts("core"), enabled: true, hasUpdate: false, installedAt: null },
     { id: "browser", title: "Browser", facts: facts("bundled"), enabled: false, hasUpdate: false, installedAt: null },
     { id: "desk-pet", title: "Desk pet", facts: facts("local", [{ kind: "unverified", tone: "warn" }]), enabled: true, hasUpdate: true, installedAt: 200 },
-    { id: "claude-science", title: "Claude Science", facts: facts("downloaded"), enabled: false, hasUpdate: false, installedAt: 100 },
+    { id: "nci", title: "NCI remote jobs", facts: facts("downloaded"), enabled: false, hasUpdate: false, installedAt: 100 },
   ];
   const ids = (filter: Parameters<typeof matchesModule>[2], q = "") => items.filter((i) => matchesModule(i, q, filter)).map((i) => i.id);
 
   it("filters by state, origin, update and trust; searches name, description and id", () => {
     expect(ids("all")).toHaveLength(4);
     expect(ids("enabled")).toEqual(["shell", "desk-pet"]);
-    expect(ids("disabled")).toEqual(["browser", "claude-science"]);
+    expect(ids("disabled")).toEqual(["browser", "nci"]);
     expect(ids("core")).toEqual(["shell"]);
     expect(ids("bundled")).toEqual(["browser"]);
-    expect(ids("installed")).toEqual(["desk-pet", "claude-science"]);
+    expect(ids("installed")).toEqual(["desk-pet", "nci"]);
     expect(ids("update")).toEqual(["desk-pet"]);
     expect(ids("unverified")).toEqual(["desk-pet"]);
     expect(ids("all", " 通用 ")).toEqual(["shell"]);
-    expect(ids("all", "SCIENCE")).toEqual(["claude-science"]);
+    expect(ids("all", "REMOTE")).toEqual(["nci"]);
     expect(ids("all", "desk-")).toEqual(["desk-pet"]);
     expect(ids("core", "browser")).toEqual([]);
   });
 
   it("sorts stably: default keeps the order, name by title, recent newest install first", () => {
-    expect(sortModules(items, "default", "en").map((i) => i.id)).toEqual(["shell", "browser", "desk-pet", "claude-science"]);
-    expect(sortModules(items, "name", "en").map((i) => i.id)).toEqual(["browser", "claude-science", "desk-pet", "shell"]);
-    expect(sortModules(items, "recent", "en").map((i) => i.id)).toEqual(["desk-pet", "claude-science", "shell", "browser"]);
+    expect(sortModules(items, "default", "en").map((i) => i.id)).toEqual(["shell", "browser", "desk-pet", "nci"]);
+    expect(sortModules(items, "name", "en").map((i) => i.id)).toEqual(["browser", "desk-pet", "nci", "shell"]);
+    expect(sortModules(items, "recent", "en").map((i) => i.id)).toEqual(["desk-pet", "nci", "shell", "browser"]);
   });
 
   it("remembers when this desktop first saw each installed version", () => {

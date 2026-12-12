@@ -2,6 +2,7 @@ import type { BrowserCursorPreferences } from "../shared/browserCursor";
 import type { BrowserCarrierPreferences } from "../shared/browserCarrier";
 import { BROWSER_CHANNEL, type BrowserBridge, type BrowserEvent, type BrowserRequest, type BrowserTabMount, type BrowserTabView, type BrowserTurnShot, type BrowserImage, type BrowserToolItem, type BrowserAgentView, type BrowserHostSettings, type BrowserIdempotencyClearResult, type BrowserClaimAuditView, type BrowserSendConfirmView, type BrowserSendAuditView, type BrowserExternalPagesView, type BrowserSitePermissionView, type BrowserProfileTools, type BrowserViewMemory } from "../shared/browser";
 import type { HostBinding } from "../shared/hosts";
+import type { BrowserNativeRequest, BrowserNativeTabsPreferences } from "../shared/browserNativeTabs";
 import type { WhatsAppWatchView } from "../shared/browser";
 
 import { BROWSER_IDENTITY_CHANNEL, type BrowserIdentityBridge, type BrowserIdentityEvent, type BrowserIdentityRequest } from "../shared/browserIdentity";
@@ -10,6 +11,8 @@ export interface BrowserPreloadOptions {
   /** 浏览器身份 events (DesktopEvents.browserIdentityEvent). */
   subscribeIdentities?(listener: (event: BrowserIdentityEvent) => void): () => void;
   invoke(channel: string, request: BrowserRequest, binding: HostBinding | null): Promise<unknown>;
+  /** Route C: BROWSER_NATIVE_CHANNEL (layout and app overlays only). */
+  invokeNative?(request: BrowserNativeRequest): Promise<unknown>;
   binding(hostId: string): HostBinding | null;
   /** Existing EVENT_CHANNEL delivery, after the shared HostTag filter. */
   subscribe(listener: (event: BrowserEvent) => void): () => void;
@@ -22,6 +25,10 @@ export function browserBridge(options: BrowserPreloadOptions): BrowserBridge {
     externalPages: enabled => options.invoke(BROWSER_CHANNEL, enabled === undefined ? { op: "externalPages" } : { op: "externalPages", enabled }, null) as Promise<BrowserExternalPagesView>,
     systemProxy: enabled => options.invoke(BROWSER_CHANNEL, enabled === undefined ? { op: "systemProxy" } : { op: "systemProxy", enabled }, null) as Promise<{ enabled: boolean }>,
     cursorColor: color => options.invoke(BROWSER_CHANNEL, color === undefined ? { op: "cursorColor" } : { op: "cursorColor", color }, null) as Promise<BrowserCursorPreferences>,
+    nativeTabs: (enabled, held, features) => options.invoke(BROWSER_CHANNEL, { op: "nativeTabs",
+      ...(enabled !== undefined ? { enabled } : {}), ...(held !== undefined ? { held } : {}),
+      ...(features !== undefined ? { features } : {}) }, null) as Promise<BrowserNativeTabsPreferences>,
+    native: request => options.invokeNative ? options.invokeNative(request) : Promise.resolve(null),
     carrierFrameRate: frameRate => options.invoke(BROWSER_CHANNEL, frameRate === undefined ? { op: "carrierFrameRate" } : { op: "carrierFrameRate", frameRate }, null) as Promise<BrowserCarrierPreferences>,
     sitePermissions: forget => options.invoke(BROWSER_CHANNEL, forget === undefined ? { op: "sitePermissions" } : { op: "sitePermissions", forget }, null) as Promise<BrowserSitePermissionView[]>,
     forHost(hostId) {

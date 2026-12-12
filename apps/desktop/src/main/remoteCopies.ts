@@ -12,6 +12,8 @@ export type RemoteCopyManagerOptions = {
   transport: (source: CopySource) => Promise<{
     metadata(signal: AbortSignal): Promise<TransferMeta>
     chunk(meta: TransferMeta, offset: number, maxBytes: number, signal: AbortSignal): Promise<TransferChunk>
+    /** Ends a stream the transport keeps open across chunks (artifact raw download). */
+    close?(): void
   }>
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -23,13 +25,15 @@ function sourceValue(s: CopySource): CopySource {
   if (!s || !['hostId', 'hostLabel', 'hostIdentity', 'path'].every(k => typeof s[k as keyof CopySource] === 'string') || !s.hostId || !s.hostIdentity || !s.path) throw Error('Invalid copy source')
   if (s.scope && (!['session', 'project'].includes(s.scope.kind) || typeof s.scope.id !== 'string')) throw Error('Invalid scope')
   if (s.artifact && (typeof s.artifact.id !== 'string' || !Number.isSafeInteger(s.artifact.version) || s.artifact.version < 1)) throw Error('Invalid artifact')
+  if (s.file && (typeof s.file.sessionId !== 'string' || !s.file.sessionId || typeof s.file.fileId !== 'string' || !s.file.fileId || s.artifact)) throw Error('Invalid file')
   return { hostId: s.hostId, hostLabel: s.hostLabel, hostIdentity: s.hostIdentity, path: s.path,
     ...(s.scope ? { scope: { kind: s.scope.kind, id: s.scope.id } } : {}),
-    ...(s.artifact ? { artifact: { id: s.artifact.id, version: s.artifact.version } } : {}) }
+    ...(s.artifact ? { artifact: { id: s.artifact.id, version: s.artifact.version } } : {}),
+    ...(s.file ? { file: { sessionId: s.file.sessionId, fileId: s.file.fileId } } : {}) }
 }
 // What the owner saved to this computer on purpose (保存到这台电脑: an artifact) is never deleted automatically
 // (owner 2026-11-10: no timed deletion of user data): always kept, no expiry. Remote file copies follow the retention setting.
-const savedOnPurpose = (s: CopySource): boolean => !!s.artifact
+const savedOnPurpose = (s: CopySource): boolean => !!s.artifact || !!s.file
 function filename(name: string): string {
   return downloadFilename(name)
 }
@@ -150,7 +154,7 @@ export class RemoteCopyManager {
       if (this.active.size >= 2 || [...this.active.values()].some(a => a.host === source.hostId)) throw Error('Transfer capacity reached')
       if (replaceId) {
         const previous = this.row(replaceId)
-        if (previous.source.hostIdentity !== source.hostIdentity || previous.source.path !== source.path || previous.source.hostId !== source.hostId || JSON.stringify(previous.source.scope) !== JSON.stringify(source.scope) || JSON.stringify(previous.source.artifact) !== JSON.stringify(source.artifact)) throw Error('Refresh source mismatch')
+        if (previous.source.hostIdentity !== source.hostIdentity || previous.source.path !== source.path || previous.source.hostId !== source.hostId || JSON.stringify(previous.source.scope) !== JSON.stringify(source.scope) || JSON.stringify(previous.source.artifact) !== JSON.stringify(source.artifact) || JSON.stringify(previous.source.file) !== JSON.stringify(source.file)) throw Error('Refresh source mismatch')
       }
       const id = randomUUID()
       const controller = new AbortController()
@@ -172,11 +176,12 @@ export class RemoteCopyManager {
     let handle: fs.FileHandle | undefined
     let partIdentity = ''
     let published = false
+    let transport: Awaited<ReturnType<RemoteCopyManagerOptions['transport']>> | undefined
     const check = () => { signal.throwIfAborted(); if (this.closed) throw Error('Copies manager disposed') }
     try {
       check()
       const row = this.row(id)
-      const transport = await this.options.transport(clone(row.source))
+      transport = await this.options.transport(clone(row.source))
       check()
       const meta = metaValue(await transport.metadata(signal))
       check()
@@ -246,7 +251,7 @@ export class RemoteCopyManager {
         const row = this.rows.get(id)
         if (row && !published) { row.status = signal.aborted ? 'canceled' : 'failed'; row.error = e instanceof Error ? e.message : 'Transfer failed'; await this.persist() }
       }).catch(() => {})
-    } finally { this.active.delete(id) }
+    } finally { transport?.close?.(); this.active.delete(id) }
   }
   async list(): Promise<CopyState> { return this.serial(async () => clone({ copies: [...this.rows.values()], settings: this.prefs })) }
   async cancel(id: string): Promise<void> {

@@ -127,7 +127,6 @@ const ANCHOR_AFFECTS: Readonly<Record<string, readonly PanelTarget[]>> = {
   fonts: ["window"],
   layout: ["window"],
   "work-surface": ["window"],
-  launchArt: [],
   // 会话
   "shell.composer": ["composer"],
   send: ["composer"],

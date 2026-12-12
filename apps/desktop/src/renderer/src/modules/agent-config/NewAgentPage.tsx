@@ -1,3 +1,4 @@
+import { modalitiesAllowImages } from "../../lib/modelModalities";
 import { CreationRuntimeTag } from "../../components/CreationRuntimeTag";
 import { NewAgentRuntimePicker } from "./NewAgentRuntimePicker";
 import { dshLaunchFromForm } from "../../lib/dshLaunch";
@@ -20,7 +21,7 @@ import { isImeComposing } from "../../lib/ime";
 import { effectiveDefaultEffort } from "../../../../shared/effortFallback";
 import { displayWidth, isBadgeLabelError, projectBadgeWidth } from "../../lib/badgeWidth";
 import { BadgeTextInput } from "../../components/BadgeTextInput";
-import { effortText, effortTip, launchEffortShown, resolutionShown, unsetChoice } from "../../lib/effortDisplay";import { unlistedModel } from "../../lib/models";
+import { effortName as levelName, effortText, effortTip, launchEffortShown, resolutionShown, unsetChoice } from "../../lib/effortDisplay";import { unlistedModel } from "../../lib/models";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MenuLayersContext, menuLayerContains, useMenuLayers } from "../../lib/menuLayers";
 import type { SessionAvatar } from "@cutex-desktop/protocol";
@@ -54,7 +55,15 @@ import { writeMetadataRetrying } from "../../lib/metadataRetry";
 import { modelFamily } from "../../lib/avatarThemes";
 import { projectColor } from "../../lib/sidebar";
 import { projectIcon } from "../../lib/projectIcons";
-import { autoBadge, CREATE_ROOT_FEATURE, createProject, ensureNewProject, OPTIONAL_DIRECTOR_FEATURE, ProjectNameTakenError, sameProjectElsewhere, slugifyProjectId } from "../../lib/projectCreate";
+import { autoBadge, CREATE_ROOT_FEATURE, createProject, ensureNewProject, isProjectIdTakenError, OPTIONAL_DIRECTOR_FEATURE, ProjectNameTakenError, sameProjectElsewhere, slugifyProjectId, suggestedProjectDir } from "../../lib/projectCreate";
+import { workspaceRootErrorCode, workspaceRootErrorKey } from "../../lib/projectRoot";
+import { ProjectNameHint, projectNameState } from "../../components/ProjectNameHint";
+import { ProjectRootPrompt } from "../../components/ProjectRootPrompt";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { ProjectKindChoice, type ProjectKind } from "./ProjectKindChoice";
+import { useHostHomeOf } from "../../lib/hostHome";
+import { firstReason } from "../../lib/disabledReason";
+import { withCode } from "../../lib/unknownCode";
 import { ProjectIconPicker } from "../../components/ProjectIconPicker";
 import type { ProjectIconChoice } from "../../lib/projectIcons";
 import { setProjectIconOn, useProjectIcons } from "../../lib/projectIconSync";
@@ -62,13 +71,18 @@ import { useHostScope } from "../../lib/useHostScope";
 import { ComponentNotice } from "../../components/ComponentCard";
 import { CLAUDE_RUNTIME_COMPONENT, componentBlocks } from "../../lib/componentCard";
 import { ACP_RUNTIME_INFO, acpRuntimeAvailable, isAcpRuntime, type AcpRuntime } from "../../lib/acpRuntimes";
+import { ACP_APPROVALS, ACP_CREATE_PERMISSIONS_FEATURE, acpCreateLaunch, acpPermissionFields, type AcpApproval, type AcpSandbox } from "../../lib/acpPermissions";
+import { permissionFallbackText } from "../../lib/permissionFallback";
 import { runtimeEfforts, variantCatalogModels, variantCatalogView } from "../../lib/runtimeChoices";import { useComponentState } from "../../lib/componentView";
 import { claudeLaunchFromForm, claudeLaunchModes, effectiveProfile, HUMAN_AGENT_CLAUDE_FEATURE, isClaudeCreatorRefusal, isClaudeProfile, shownClaudeMode } from "../../lib/newAgentClaude";
-import { NewAgentStepError, NO_PROGRESS, runNewAgentSteps, type NewAgentProgress, type NewAgentStep } from "../../lib/newAgentSteps";
+import { firstTaskOutcomeUnknown, NewAgentStepError, NO_PROGRESS, runNewAgentSteps, type NewAgentProgress, type NewAgentStep } from "../../lib/newAgentSteps";
 import { isHostBusyActionPending } from "../../lib/hostBusyActions";
 import { ProjectColorPicker } from "../../components/ProjectColorPicker";
 import { ProjectBadge } from "../../components/ProjectBadge";
 import { shortenHome } from "../../lib/workspace";
+import { WorktreeChoice } from "../../components/WorktreeChoice";
+import { MANAGED_WORKTREES_CREATE_FEATURE, recordWorktree, useWorktreeBase, worktreeChoiceShown, worktreeErrorWords, type WorktreeChoice as WorktreeChoiceValue } from "../../lib/managedWorktrees";
+import { RequestIdentity, worktreeErrorCode, worktreeRetryable } from "@cutex-desktop/cutex-client/worktrees";
 import { TargetHostContext, useFocusHostId, useTargetApi, useTargetFeatures, useTargetSidebar } from "../../lib/targetHost";
 import { rememberCreateHost, useCreateHost, type CreateHost } from "../../lib/useCreateHost";
 import { draftFits, dropNewAgentDraft, keepNewAgentDraft, keptNewAgentDraft } from "../../lib/newAgentReturn";
@@ -102,7 +116,6 @@ const HUMAN_AGENT_SCRATCH_FEATURE = "human-agent-scratch-cwd";
 /** Project dropdown entry: create a new project (optional-Director cutex only). */
 const NEW_PROJECT = "__new_project__";
 /** Example workspace path for this computer (the local host); a remote host gets a POSIX one. */
-const localWorkspacePlaceholder = () => (bridge.platform === "win32" ? "D:\\path\\to\\workspace" : bridge.platform === "darwin" ? "/Users/me/project" : "/home/me/project");
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 const formFrom = (d: LaunchPermissions): LaunchForm => ({ ...d, writableRoots: [...d.writableRoots], model: "", reasoningEffort: "" });
@@ -194,7 +207,7 @@ export function NewAgentPage({ params }: { params: PageParams }) {
   }, [params.host, params.project]);
   return (
     <TargetHostContext.Provider value={target.hostId}><FormFields>
-      <NewAgentForm params={params} target={target} presetHost={preset} restored={restored?.hostId === target.hostId ? { ...(restored.form as NewAgentDraft), ...(restored.createdProfile ? { profile: restored.createdProfile, portraitSelected: true, launch: { ...(restored.form as NewAgentDraft).launch, model: "", reasoningEffort: "" } } : {}) } : null} />
+      <NewAgentForm params={params} target={target} presetHost={preset} restored={restored?.hostId === target.hostId ? { ...(restored.form as NewAgentDraft), ...(restored.createdProfile ? { profile: restored.createdProfile, launch: { ...(restored.form as NewAgentDraft).launch, model: "", reasoningEffort: "" } } : {}) } : null} />
     </FormFields></TargetHostContext.Provider>
   );
 }
@@ -213,7 +226,6 @@ interface NewAgentDraft {
   cwd: string;
   cwdTouched: boolean;
   profile: string;
-  portraitSelected: boolean;
   start: boolean;
   /** cutex agent-memory-injection: 使用项目记忆 (absent in older drafts = on). */
   memoryInjection?: boolean;
@@ -290,6 +302,9 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   }, [panel]);
   const sending = useRef(false);
   const messageId = useRef(crypto.randomUUID());
+  // managed-worktrees-create-v1: one requestId per create payload, kept for a retry of the same payload.
+  const createIdentity = useRef(new RequestIdentity(() => crypto.randomUUID()));
+  const [worktreeChoice, setWorktreeChoice] = useState<WorktreeChoiceValue>("source");
   const [project, setProject] = useState<string>(restored?.project ?? projectId ?? INDEPENDENT);
   const [cwd, setCwd] = useState(restored?.cwd ?? "");
   // params.profile (a Profile id): the first-run card's 「用 <Profile> 新建智能体」 picks it.
@@ -297,7 +312,6 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   useEffect(() => {
     if (params.profile) setProfile(params.profile);
   }, [params.profile]);
-  const [portraitSelected, setPortraitSelected] = useState(restored?.portraitSelected ?? false);
   const [start, setStart] = useState(restored?.start ?? true);
   const [memoryOn, setMemoryOn] = useState(restored?.memoryInjection ?? true);
   // From the host's cached list first (shared with 快速启动), so a revisit paints the launcher art in
@@ -316,6 +330,9 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   const [launch, setLaunch] = useState<LaunchForm>(() => restored?.launch ?? formFrom(BUILTIN_THREAD_DEFAULTS.agent));
   const [launchTouched, setLaunchTouched] = useState(restored?.launchTouched ?? false);
   const [claudeMode, setClaudeMode] = useState<ClaudeLaunchMode | null>(restored?.claudeMode ?? null);
+  // ACP runtimes (lib/acpPermissions): null = 继承默认值, the field is left out of the create request.
+  const [acpSandbox, setAcpSandbox] = useState<AcpSandbox | null>(null);
+  const [acpApproval, setAcpApproval] = useState<AcpApproval | null>(null);
   const [cwdTouched, setCwdTouched] = useState(restored?.cwdTouched ?? false);
   const remote = hostId !== LOCAL_HOST_ID;
   const hostLabel = target.look?.label ?? "";
@@ -343,6 +360,8 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   const createdAgent = progress.agent;
   /** The agent exists but could not be made Director / started: offer retry / open the agent. */
   const [failedStep, setFailedStep] = useState<NewAgentStep | null>(null);
+  // The first task's submit failed without a refusal: it may have arrived (said as unconfirmed, not 失败).
+  const [messageUnknown, setMessageUnknown] = useState(false);
   const newProject = optional && project === NEW_PROJECT;
   const selectedSummary = projects.find((p) => p.project_id === project);
   /** 「新项目…」 named like a project of another connected host (wrong host picked?): offer to switch. */
@@ -352,6 +371,8 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
     const lists = [{ hostId: scope.focus, projects: focusSidebar?.projects }, ...Object.entries(byHost).map(([id, slice]) => ({ hostId: id, projects: slice.sidebar?.projects }))];
     return sameProjectElsewhere(lists, hostId, name);
   }, [newProject, projectName, projects, scope.focus, focusSidebar, byHost, hostId]);
+  // 「新项目…」: what this host already has under the name (owner 2026-12-09).
+  const named = newProject ? projectNameState(sidebar?.projects, projectName) : null;
   const icons = useProjectIcons();
   // Director checkbox: a new project, or an existing project that has none.
   const canDirect = optional && (newProject || (!!selectedSummary && !selectedSummary.director_cutex_session_id));
@@ -415,6 +436,14 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   const acp: AcpRuntime | null = chosenVariant ? (isAcpRuntime(chosenVariant.runtime) ? chosenVariant.runtime : null) : isAcpRuntime(chosen?.cliKind) ? chosen.cliKind : null;
   const dsh = acp !== null;
   const dshBlocked = acp !== null && !acpRuntimeAvailable(acp, features);
+  const acpFields = acp ? acpPermissionFields(acp, features) : null;
+  // Gemini asks before tools by default (cutex r328: a new Gemini session is on-request). An older host would inherit
+  // the saved 「新建」 default (often `never` after a migration, which rejects every tool that needs approval), so the
+  // form sends on-request explicitly unless the owner picks 从不询问.
+  const geminiApproval = acp === "antigravity" && !!acpFields?.approval;
+  const createApproval: AcpApproval | null = acpApproval ?? (geminiApproval ? "on-request" : null);
+  // Claude: 继承默认值 until a mode is picked, where the host resolves the saved defaults for Claude too.
+  const claudeInherits = features.has(ACP_CREATE_PERMISSIONS_FEATURE);
   const claudeBlocked = (claude && !claudeOk) || dshBlocked;
   // components spec v2 §5: a Claude agent needs the host's claude-runtime component; creating one
   // cannot work while it is missing / installing / needs the owner (viewing the form never blocks).
@@ -501,18 +530,52 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   }, [name]);
 
   const root = selectedSummary?.workspace_root ?? null;
+  // 独立工作树: the project's own folder only (its Git status is the base); a typed other folder has no Git scope here.
+  const worktreeScopeId = features.has(MANAGED_WORKTREES_CREATE_FEATURE) && project && !newProject && root && (!cwd.trim() || cwd.trim() === root) ? project : null;
+  const worktreeScope = useMemo(() => (worktreeScopeId ? { kind: "project" as const, id: worktreeScopeId } : null), [worktreeScopeId]);
+  const worktreeBase = useWorktreeBase(hostId, worktreeScope);
+  const worktreeShown = !!worktreeScope && worktreeChoiceShown(worktreeBase, worktreeChoice);
+  const worktreeAsked = worktreeShown && worktreeChoice === "worktree";
+  const worktreeBaseSha = worktreeAsked && worktreeBase.state === "ready" ? worktreeBase.sha : null;
+  /** The chosen project has no 项目目录: 选择目录 next to the picker (owner 2026-12-09). */
+  const rootless = !newProject && selectedSummary && !root ? selectedSummary : null;
+  // 临时项目 / 新建项目 / 已有项目 (owner 2026-12-09): three visible choices instead of one dropdown.
+  const kind: ProjectKind = newProject ? "new" : project ? "existing" : "scratch";
+  const lastExisting = useRef<string | null>(project && project !== NEW_PROJECT ? project : null);
+  useEffect(() => {
+    if (project && project !== NEW_PROJECT) lastExisting.current = project;
+  }, [project]);
+  const pickKind = (next: ProjectKind) => {
+    if (next === kind) return;
+    setCwdTouched(false);
+    if (next === "scratch") setProject(INDEPENDENT);
+    else if (next === "new") setProject(NEW_PROJECT);
+    else setProject(projects.some((x) => x.project_id === lastExisting.current) ? lastExisting.current! : (projects[0]?.project_id ?? INDEPENDENT));
+  };
+  /** 不存在就创建 for 新建项目's folder (create_workspace_root), ticked by default. */
+  const [createMissing, setCreateMissing] = useState(true);
+  const createRootOk = features.has(CREATE_ROOT_FEATURE);
+  // 新建项目: a real suggested folder (cutex-projects/<name> under the host home) where cutex can create it.
+  const home = useHostHomeOf(hostId, newProject && createRootOk);
+  const suggestedDir = newProject && createRootOk ? suggestedProjectDir(home, projectName) : null;
+  const [rootSignal, setRootSignal] = useState(0);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const projectNameInput = useRef<HTMLInputElement>(null);
+  const projectDirInput = useRef<HTMLInputElement>(null);
   const scratchOk = features.has(HUMAN_AGENT_SCRATCH_FEATURE);
   const memoryOk = features.has(MEMORY_INJECTION_FEATURE);
   // What cutex needs for a cwd: a directory, or a project with a workspace root, or (with the
   // scratch capability) nothing for an independent agent. 「新项目…」 always needs a directory.
   const missingWorkspace = !cwd.trim() && (newProject ? true : project ? !root : !scratchOk);
+  // 独立工作树 chosen but no base yet (still reading, or the read failed): never fall back to the original folder.
+  const worktreeWaiting = worktreeAsked && !worktreeBaseSha;
   // A project prefills its workspace root. With the scratch capability an independent agent
   // starts with no client-selected path (cutex owns scratch allocation); without it the last
   // directory used on this host is prefilled, as before the launcher redesign.
   useEffect(() => {
     if (cwdTouched) return;
-    setCwd(project && project !== NEW_PROJECT ? (root ?? "") : scratchOk && !newProject ? "" : remote ? (getUiPrefs().remoteAgentCwd[hostId] ?? "") : getUiPrefs().lastAgentCwd);
-  }, [project, root, cwdTouched, hostId, remote, scratchOk, newProject]);
+    setCwd(project && project !== NEW_PROJECT ? (root ?? "") : newProject ? (suggestedDir ?? "") : scratchOk ? "" : remote ? (getUiPrefs().remoteAgentCwd[hostId] ?? "") : getUiPrefs().lastAgentCwd);
+  }, [project, root, cwdTouched, hostId, remote, scratchOk, newProject, suggestedDir]);
   const pickBlocked = useFolderPickBlocked();
   const pick = async () => {
     const dir = await pickDirectory(cwd.trim() || root || undefined, hostId);
@@ -523,7 +586,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   };
   const create = async () => {
     if (newProject && (projectBadgeComposing || displayWidth(projectBadge.trim()) > projectBadgeWidth(features))) return;
-    if (sending.current || imageLoadingRef.current || !online || claudeBlocked || runtimeBlocked || !name.trim() || imageError || modelUnavailable || missingWorkspace || (newProject && !projectName.trim())) return;
+    if (sending.current || imageLoadingRef.current || !online || claudeBlocked || runtimeBlocked || !name.trim() || imageError || modelUnavailable || missingWorkspace || worktreeWaiting || (newProject && !projectName.trim())) return;
     // useTargetApi may be the mutable focus proxy. Every step in this attempt must
     // keep the form's original host even if the owner switches focus while awaiting IO.
     const api = apiFor(hostId);
@@ -555,7 +618,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
           return snapshot.projects;
         };
         const ensured = await ensureNewProject({ listProjects, create: (spec) => createProject(api, spec, true) }, hostId,
-          { id: slugifyProjectId(display), presentation: { display_name: display, badge_label: projectBadge.trim() || autoBadge(display, projectBadgeWidth(features)), color: projectColorName }, workspaceRoot: cwd.trim() || null, director: null, createDirectory: features.has(CREATE_ROOT_FEATURE) });
+          { id: slugifyProjectId(display), presentation: { display_name: display, badge_label: projectBadge.trim() || autoBadge(display, projectBadgeWidth(features)), color: projectColorName }, workspaceRoot: cwd.trim() || null, director: null, createDirectory: createRootOk && createMissing });
         target = ensured.projectId;
         if (ensured.outcome === "created" && projectIconChoice) void setProjectIconOn(hostId, target, projectIconChoice);
         await useApp.getState().refreshHostSidebar(hostId);
@@ -575,14 +638,29 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
         {
           create: async (startNow) => {
             // 自动 = auto reviewer: in `launch` where cutex takes it, else set once the thread runs.
-            const reviewer = dsh ? { launch: dshLaunchFromForm(launch, launchTouched), fallback: null } : reviewerForCreate(launchFromForm(launch, launchTouched), permissionModeOfLaunch(launch.sandbox, launch.approvalPolicy, launch.approvalsReviewer), features.has(LAUNCH_REVIEWER_FEATURE));
+            const reviewer = dsh ? { launch: acpCreateLaunch(dshLaunchFromForm(launch, launchTouched), { sandbox: acpSandbox, approval: createApproval }, acpFields), fallback: null } : reviewerForCreate(launchFromForm(launch, launchTouched), permissionModeOfLaunch(launch.sandbox, launch.approvalPolicy, launch.approvalsReviewer), features.has(LAUNCH_REVIEWER_FEATURE));
             // The variant the page showed, sent explicitly (auto-pick: cutex's pick takes its default variant).
             const variantId = createVariantId(chosenVariant, autoOk ? auto.send : profile);
-            const created = await api.createAgent({ name: name.trim(), ...(createAvatarMode ? { avatarMode: createAvatarMode } : {}), projectId: target ?? undefined, cwd: cwd.trim() || undefined, profile: (autoOk ? auto.send : profile) || undefined, ...(variantId ? { variantId } : {}), ...(memoryOk && !memoryOn ? { memoryInjection: false } : {}), start: startNow, launch: !canLaunch ? undefined : claude ? claudeLaunchFromForm(launch, launchTouched, claudeMode && claudeModes?.includes(claudeMode) ? claudeMode : null, claudeModes) : reviewer.launch });
+            const request = { name: name.trim(), ...(createAvatarMode ? { avatarMode: createAvatarMode } : {}), projectId: target ?? undefined, cwd: cwd.trim() || undefined, profile: (autoOk ? auto.send : profile) || undefined, ...(variantId ? { variantId } : {}), ...(memoryOk && !memoryOn ? { memoryInjection: false } : {}), start: startNow, launch: !canLaunch ? undefined : claude ? claudeLaunchFromForm(launch, launchTouched, claudeMode && claudeModes?.includes(claudeMode) ? claudeMode : null, claudeModes) : reviewer.launch, ...(worktreeBaseSha ? { worktree: { baseSha: worktreeBaseSha } } : {}) };
+            // A worktree create is one operation on cutex: a retry of the same payload on the same host reuses its requestId
+            // (cutex replays it instead of reserving a second worktree); a changed payload is a new operation.
+            const requestId = request.worktree ? createIdentity.current.idFor(JSON.stringify({ hostId, request })) : undefined;
+            let created: Awaited<ReturnType<typeof api.createAgent>>;
+            try {
+              created = await api.createAgent({ ...request, ...(requestId ? { requestId } : {}) });
+            } catch (e) {
+              // Failed for good (a worktree refusal cutex will not retry): the next submit is a new operation.
+              if (worktreeErrorCode(e) && !worktreeRetryable(e)) createIdentity.current.settle();
+              throw e;
+            }
+            createIdentity.current.settle();
+            if (request.worktree) recordWorktree(hostId, created.cutexSessionId, { baseSha: request.worktree.baseSha, branch: null });
             const id = created.cutexSessionId;
             // Design 028 (c): the profile default effort the model does not offer was replaced.
             const fallback = created.effortFallback;
-            if (fallback) useApp.getState().notify(t("createAbandon.effortFallback", { requested: fallback.requested, model: fallback.model, used: fallback.used }), "info");
+            if (fallback) useApp.getState().notify(t("createAbandon.effortFallback", { requested: levelName(t, fallback.requested), model: modelName(fallback.model, null, profile) || fallback.model, used: levelName(t, fallback.used) }), "info");
+            // runtime-create-permissions-v1: the runtime cannot do the resolved sandbox / approval exactly; say what it does.
+            if (created.permissionFallback) useApp.getState().notify(t("agent-config.newAgent.permissionFallback", { detail: permissionFallbackText(created.permissionFallback, t) }), "info", { hostId, sessionId: id });
             if (canLaunch && !claude && !dsh && reviewer.fallback) useApp.getState().expectApprovalsReviewer(id, hostId, reviewer.fallback);
             // Profile auto-pick: say once, on the new agent, which account cutex picked and why.
             if (created.profilePick) useApp.getState().notify(t("autoPick.created", { reason: pickReason(created.profilePick, t) }), "info", { hostId, sessionId: id });
@@ -649,6 +727,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
       await openAgent(agent, hostId);
     } catch (e) {
       if (e instanceof NewAgentStepError && e.step !== "create") setFailedStep(e.step);
+      setMessageUnknown(e instanceof NewAgentStepError && e.step === "message" && firstTaskOutcomeUnknown(e.cause));
       // The action row owns HostBusy feedback. Keep the identity and unfinished step so the
       // page's explicit retry can continue; a runtime-only row retry never sends the first task.
       if (isHostBusyActionPending(e instanceof NewAgentStepError ? e.cause : e)) return;
@@ -656,7 +735,9 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
       // Profile auto-pick: no candidate any more (or the pick closed) — ask the preview again; the form falls back to a manual account.
       const pickRefused = isAutoPickRefusal(message);
       if (pickRefused) setPickNonce((n) => n + 1);
-      const shown = isBadgeLabelError(e) ? t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint") : pickRefused ? t("autoPick.createRefused") : e instanceof ProjectNameTakenError ? t("agent-config.newAgent.projectNameTaken") : isClaudeCreatorRefusal(message) ? t("agent-config.newAgent.claudeUnsupported") : variantCreateRefusalKey(message) ? t(variantCreateRefusalKey(message)!) : message.includes("cwd_required") ? t("agent-config.newAgent.scratchUnsupported") : message;
+      const worktreeWords = worktreeErrorWords(t, e instanceof NewAgentStepError ? e.cause : e);
+      const rootKey = workspaceRootErrorKey(e);
+      const shown = worktreeWords ? worktreeWords : rootKey ? withCode(t, t(rootKey), workspaceRootErrorCode(e)) : isBadgeLabelError(e) ? t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint") : pickRefused ? t("autoPick.createRefused") : e instanceof ProjectNameTakenError ? t("agent-config.newAgent.projectNameTaken") : isProjectIdTakenError(e) ? withCode(t, t("projects.idTaken"), "project_id_already_used") : isClaudeCreatorRefusal(message) ? t("agent-config.newAgent.claudeUnsupported") : variantCreateRefusalKey(message) ? t(variantCreateRefusalKey(message)!) : message.includes("cwd_required") ? t("agent-config.newAgent.scratchUnsupported") : message;
       // The agent itself failed after the project was made: the project stays selected, a retry only creates the agent.
       setError(madeProject && e instanceof NewAgentStepError && e.step === "create" ? t("agent-config.newAgent.agentFailedProjectReady", { project: madeProject.name, error: shown }) : shown);
     } finally {
@@ -680,7 +761,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   const projectChip = newProject ? (
     <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: projectColor(projectColorName) }} />
   ) : selectedSummary ? (
-    <ProjectBadge icon={projectIcon(icons, hostId, project)} badge={selectedSummary.presentation.badge_label || selectedSummary.presentation.display_name.slice(0, 1) || project.slice(0, 1)} color={selectedSummary.presentation.color ?? "blue"} />
+    <ProjectBadge icon={projectIcon(icons, hostId, project)} badge={selectedSummary.presentation.badge_label || selectedSummary.presentation.display_name.slice(0, 1) || project.slice(0, 1)} color={selectedSummary.presentation.color ?? "blue"} fit />
   ) : undefined;
   const projectLabel = newProject ? withHost(projectName || t("agent-config.newAgent.newProject")) : selectedSummary ? withHost(selectedSummary.presentation.display_name || project) : t(cwd.trim() ? "agent-config.newAgent.customCwd" : scratchOk ? "agent-config.newAgent.scratchShort" : "agent-config.newAgent.needWorkspace");
   const locked = busy || !!createdAgent;
@@ -697,13 +778,38 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   const model = launch.model || defaultModel;
   const modelUnavailable = canLaunch && unlistedModel(models, model, secondaryVariant ? !!chosenVariant : !!catalog && !catalog.modelsUnavailableReason);
   const row = models.find((m) => m.id === model);
-  // DSH: only a model cutex lists with image input (r265 DSH accepts images per model; nothing to ask before the agent exists).
-  const canImages = dsh ? !!row?.inputModalities.includes("image") : (row ? row.inputModalities.includes("image") : true);
+  // Unknown modalities allow images and the native decides (lib/modelModalities) — except DSH, which takes images
+  // only on a model cutex lists with them (r265 DSH accepts images per model; nothing to ask before the agent exists).
+  const canImages = modalitiesAllowImages(row?.inputModalities, !dsh);
   const imageLimit = claude ? CLAUDE_MAX_IMAGE_BYTES : MAX_IMAGE_BYTES;
   const oversized = images.find((image) => image.bytes > imageLimit);
   const firstInput = draftSubmit({ text: task, images, skills: claude ? [] : pickedSkills });
   const imageError = images.length && !canImages ? t("composer.image.unsupported") : oversized ? t("composer.image.tooLarge", { name: oversized.name }) : firstInput.extra.length > 20 ? t("agent-config.newAgent.tooManyAttachments") : null;
-  const disabled = !online || claudeBlocked || runtimeBlocked || !name.trim() || busy || imageLoading || !!imageError || modelUnavailable || missingWorkspace || (newProject && (!projectName.trim() || projectBadgeComposing || displayWidth(projectBadge.trim()) > projectBadgeWidth(features)));
+  const disabled = !online || claudeBlocked || runtimeBlocked || !name.trim() || busy || imageLoading || !!imageError || modelUnavailable || missingWorkspace || worktreeWaiting || (newProject && (!projectName.trim() || projectBadgeComposing || displayWidth(projectBadge.trim()) > projectBadgeWidth(features)));
+  // Why 发送 cannot act, with the fix (components/ReasonButton; owner 2026-12-09): the tip on hover / focus, a press leads there.
+  const badgeBad = newProject && (projectBadgeComposing || displayWidth(projectBadge.trim()) > projectBadgeWidth(features));
+  const sendReason = busy || imageLoading ? null : firstReason(
+    !online && t("hostPicker.unavailable", { host: hostLabel }),
+    claudeBlocked && t("agent-config.newAgent.claudeUnsupported"),
+    runtimeBlocked && t("agent-config.newAgent.reason.runtime"),
+    !name.trim() && t("agent-config.newAgent.reason.name"),
+    newProject && !projectName.trim() && t("agent-config.newAgent.reason.newProjectName"),
+    newProject && named?.match.kind === "active" && !named.match.reusable && t("agent-config.newAgent.reason.newProjectTaken"),
+    badgeBad && t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint"),
+    missingWorkspace && (rootless ? t("agent-config.newAgent.reason.projectRoot", { project: rootless.presentation.display_name || rootless.project_id }) : newProject ? t("agent-config.newAgent.reason.newProjectDir") : t("agent-config.newAgent.reason.workspace")),
+    modelUnavailable && t("composer.model.unlisted"),
+    worktreeWaiting && (worktreeBase.state === "error" ? t("worktree.baseError", { error: worktreeBase.error instanceof Error ? worktreeBase.error.message : String(worktreeBase.error) }) : t("worktree.baseLoading")),
+    imageError,
+  );
+  const leadToFix = () => {
+    if (!name.trim()) nameInput.current?.focus();
+    else if (newProject && !projectName.trim()) projectNameInput.current?.focus();
+    else if (newProject && missingWorkspace) projectDirInput.current?.focus();
+    else if (newProject && badgeBad) setPanel("project");
+    else if (missingWorkspace && !rootless) setPanel("project");
+    else if (missingWorkspace && rootless) setRootSignal((n) => n + 1);
+    else if (modelUnavailable) { setPanel(null); setModelSignal((n) => n + 1); }
+  };
   /** First thing the owner still has to fill in, shown in the composer. */
   const missing = !name.trim() ? t("agent-config.newAgent.needName") : missingWorkspace ? t(project && !newProject ? "agent-config.newAgent.projectNoRoot" : "agent-config.newAgent.needWorkspace") : null;
   const addImages = async (files?: File[]) => {
@@ -762,6 +868,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   const workspace = !dsh && !claude && launch.sandbox === "workspace-write";
   const network = launch.sandbox === "danger-full-access" || (workspace && launch.networkAccess);
   const mode = permissionModeOfLaunch(launch.sandbox, launch.approvalPolicy, launch.approvalsReviewer);
+  const approvalLabel = (v: string) => t(v === "never" ? "agent-config.newAgent.approvalNever" : "agent-config.newAgent.approvalAsk");
   const patchLaunch = (patch: Partial<LaunchForm>) => {
     if (locked) return;
     setLaunch((f) => ({ ...f, ...patch }));
@@ -770,7 +877,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   /** Settings → Profiles (添加 or the list) on the form's host; the draft waits in lib/newAgentReturn. */
   const toProfiles = (create: boolean) => {
     if (locked) return;
-    const form: NewAgentDraft = { name, avatar, avatarFollow, picture, task, images, pickedSkills, project, cwd, cwdTouched, profile, portraitSelected, start, memoryInjection: memoryOn, launch, launchTouched, claudeMode, projectName, projectBadge, projectColorName, projectIconChoice, asDirector };
+    const form: NewAgentDraft = { name, avatar, avatarFollow, picture, task, images, pickedSkills, project, cwd, cwdTouched, profile, start, memoryInjection: memoryOn, launch, launchTouched, claudeMode, projectName, projectBadge, projectColorName, projectIconChoice, asDirector };
     keepNewAgentDraft({ hostId, params, form });
     // Host pages open on the form's host (the settings host picker; reset when Settings closes).
     if (hostId !== scope.focus) setSettingsHost(hostId);
@@ -779,7 +886,6 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   const profileList = (close: () => void) => {
     const select = (value: string) => {
       if (locked) return;
-      setPortraitSelected(true);
       setProfile(value);
       setLaunch((f) => ({ ...f, model: "", reasoningEffort: "" }));
       close();
@@ -868,37 +974,25 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
                 {panel === "project" && (
                   <LaunchFieldsBox>
                     <div className="launch-fields">
-                      <label className="launch-field">
+                      <div className="launch-field">
                         {t("agent-config.newAgent.project")}
-                        <Select width="w-full" value={project} options={[
-                          { value: INDEPENDENT, label: t(cwd.trim() || !scratchOk ? "agent-config.newAgent.independent" : "agent-config.newAgent.scratchProject") },
-                          ...projects.map((p) => {
-                            const label = withHost(projects.some((q) => q !== p && q.presentation.display_name === p.presentation.display_name) ? `${p.presentation.display_name} (${p.project_id})` : p.presentation.display_name || p.project_id);
-                            // No 项目目录 yet: say so before it is picked.
-                            return { value: p.project_id, label: p.workspace_root ? label : `${label} · ${t("agent-config.newAgent.projectNoRootTag")}`, entity: projectEntity(hostId, p) };
-                          }),
-                          ...(optional ? [{ value: NEW_PROJECT, label: t("agent-config.newAgent.newProject") }] : []),
-                        ]} onChange={(value) => { setProject(value); setCwdTouched(false); }} />
-                      </label>
+                        <span className="truncate py-1 text-foreground">{projectLabel}</span>
+                      </div>
                       <div className="launch-field">
                         <label htmlFor="agent-launch-cwd">{t("agent-config.newAgent.cwd")}</label>
                         <div className="flex min-w-0 items-center gap-1.5">
                           <input id="agent-launch-cwd" className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-xs outline-none focus:border-accent"
                             value={cwd} onChange={(e) => { setCwd(e.target.value); setCwdTouched(true); }}
-                            placeholder={root ? shortenHome(root) : newProject || !scratchOk ? (remote ? "/home/me/project" : localWorkspacePlaceholder()) : t("agent-config.newAgent.scratchCwd")} />
+                            placeholder={root ? shortenHome(root) : !project && scratchOk ? t("agent-config.newAgent.scratchCwd") : t(remote ? "agent-config.newAgent.cwdRequiredRemote" : "agent-config.newAgent.cwdRequired")} />
                           <button type="button" disabled={pickBlocked} title={pickBlocked ? t("remote.noDirBrowse") : t("agent-config.newAgent.pickFolder")} aria-label={t("agent-config.newAgent.pickFolder")} onClick={() => void pick()} className="shrink-0 rounded-md p-1.5 text-muted hover:bg-surface-2 disabled:opacity-40"><FolderOpen size={15} /></button>
                         </div>
                       </div>
                     </div>
+                    {rootless && <ProjectRootPrompt hostId={hostId} project={rootless} remote={remote} className="mt-3" />}
                     <p className="mt-3 text-xs text-subtle">{t(newProject ? "agent-config.newAgent.cwdNewProjectHint" : project ? (root ? "agent-config.newAgent.cwdHint" : "agent-config.newAgent.projectNoRootHint") : scratchOk ? "agent-config.newAgent.scratchHint" : "agent-config.newAgent.cwdRequiredHint")}</p>
+                    {worktreeShown && <div className="mt-3"><WorktreeChoice value={worktreeChoice} onChange={setWorktreeChoice} base={worktreeBase} hostId={hostId} disabled={busy} /></div>}
                     {newProject && (
                       <div className="mt-3 border-t border-border pt-2">
-                        <SettingRow agents="none" source="host" label={t("agent-config.newAgent.projectName")} info={t("projects.icon.hint")}>
-                          <div className="flex items-center gap-2">
-                            <ProjectIconPicker value={projectIconChoice} onIcon={setProjectIconChoice} badge={projectBadge.trim() || autoBadge(projectName, projectBadgeWidth(features)) || "?"} color={projectColorName} onColor={setProjectColorName} colorHex={features.has(PROJECT_COLOR_HEX_FEATURE)} />
-                            <TextInput width="w-48" value={projectName} onChange={setProjectName} />
-                          </div>
-                        </SettingRow>
                         <SettingRow agents="none" source="host" label={t("projects.badge")} info={t(features.has("project-badge-wide") ? "projects.badgeHintWide" : "projects.badgeHint")}><BadgeTextInput value={projectBadge} onChange={setProjectBadge} maxWidth={projectBadgeWidth(features)} onCompositionChange={setProjectBadgeComposing} aria-label={t("projects.badge")} placeholder={autoBadge(projectName, projectBadgeWidth(features))} className="w-20 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent" /></SettingRow>
                         <SettingRow agents="none" source="host" label={t("projects.color")}><ProjectColorPicker value={projectColorName} onChange={setProjectColorName} hex={features.has(PROJECT_COLOR_HEX_FEATURE)} preview={{ badge: projectBadge.trim() || autoBadge(projectName, projectBadgeWidth(features)) || "?", icon: projectIconChoice }} /></SettingRow>
                       </div>
@@ -925,15 +1019,15 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
   );
 
   return (
-    <LaunchPage intro={<LaunchIntro columns={{ hostId, profileId: chosen?.id, profiles: available ?? null, selected: portraitSelected,
+    <LaunchPage intro={<LaunchIntro columns={{ hostId, profileId: chosen?.id, profiles: available ?? null,
       auto: auto.state.kind === "ready" || auto.state.kind === "loading", disabled: locked,
       unavailable: (p) => (isClaudeProfile(p) && !claudeOk ? t("agent-config.newAgent.claudeUnsupported") : null),
-      onSelect: (id) => { if (locked) return; setPortraitSelected(true); setProfile(id); setLaunch((f) => ({ ...f, model: "", reasoningEffort: "" })); setPanel(null); } }} provider={chosen ? profileProvider(chosen) : undefined} icon={<Sparkles size={24} />} title={t("agent-config.newAgent.welcome")} hint={t(missingWorkspace ? "agent-config.newAgent.welcomeHintWorkspace" : "agent-config.newAgent.welcomeHint")} />}>
+      onSelect: (id) => { if (locked) return; setProfile(id); setLaunch((f) => ({ ...f, model: "", reasoningEffort: "" })); setPanel(null); } }} provider={chosen ? profileProvider(chosen) : undefined} icon={<Sparkles size={24} />} title={t("agent-config.newAgent.welcome")} hint={t(missingWorkspace ? "agent-config.newAgent.welcomeHintWorkspace" : "agent-config.newAgent.welcomeHint")} />}>
       <LaunchDock>
         {/* A host with personal assistants offers one here too (its own create form, on that host). */}
         {features.has(PERSONAL_ASSISTANTS_FEATURE) && !locked && <AssistantChoice hostId={hostId} disabled={!online} />}
         {projectReady?.outcome === "reused" && projectReady.id === project && <p role="status" className="mb-2 text-xs text-subtle">{t("agent-config.newAgent.projectReused", { project: projectReady.name })}</p>}
-        {elsewhere && !locked && (
+        {elsewhere && !locked && named?.match.kind !== "archived" && (
           <p className="mb-2 text-xs text-warn">
             {t("agent-config.newAgent.sameNameElsewhere", { host: scope.host(elsewhere.hostId)?.label ?? elsewhere.hostId, project: elsewhere.displayName })}
             <button type="button" className="ml-2 underline" onClick={() => { pendingSwitch.current = { hostId: elsewhere.hostId, projectId: elsewhere.projectId }; target.setHostId(elsewhere.hostId); }}>{t("agent-config.newAgent.switchHost")}</button>
@@ -944,8 +1038,8 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
             {failedStep === "director"
               ? t("agent-config.newAgent.directorFailed", { error }) + (start ? ` ${t("agent-config.newAgent.notStarted")}` : "")
               : failedStep === "appearance" ? t("agent-config.newAgent.appearanceFailed", { error })
-              : failedStep === "start" ? t("agent-config.newAgent.startFailed", { error })
-              : failedStep === "message" ? t("agent-config.newAgent.messageFailed", { error }) : error}
+              : failedStep === "start" ? t(progress.directorAssigned ? "agent-config.newAgent.startFailed" : "agent-config.newAgent.startFailedMember", { error })
+              : failedStep === "message" ? t(messageUnknown ? "agent-config.newAgent.messageUnconfirmed" : "agent-config.newAgent.messageFailed", { error }) : error}
             {failedStep && createdAgent && (
               <button onClick={() => void openAgent(createdAgent, hostId)} className="ml-2 underline">{t("agent-config.newAgent.openAgent")}</button>
             )}
@@ -995,6 +1089,28 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
                 <button type="button" disabled={!canLaunch} onClick={() => setPanel("model")}><LaunchValue label={t("launch.reasoning")} value={effortLabel} title={effortHover ? `${t("launch.reasoning")}: ${effortLabel}\n${effortHover}` : undefined} /></button>
               )}
             </div>
+            {canLaunch && dsh && acpFields && (
+              <div className="launch-setting-row" data-acp-launch-permissions={acp ?? ""}>
+                {acpFields.sandboxes.length > 0 && (
+                  <Menu<AcpSandbox | "inherit"> title={t("launch.sandbox")} onOpen={() => setPanel(null)}
+                    trigger={<LaunchValue label={t("launch.sandbox")} value={acpSandbox ? t(`launch.sandbox.${acpSandbox}`) : t("agent-config.newAgent.inheritDefault", { value: t(`launch.sandbox.${defaults.sandbox}`) })} />}
+                    items={[{ value: "inherit" as const, label: t("agent-config.newAgent.inheritDefault", { value: t(`launch.sandbox.${defaults.sandbox}`) }) }, ...acpFields.sandboxes.map((v) => ({ value: v, label: t(`launch.sandbox.${v}`) }))]}
+                    selected={acpSandbox ?? "inherit"} onSelect={(v) => !locked && setAcpSandbox(v === "inherit" ? null : v)} />
+                )}
+                {acpFields.sandboxes.length === 0 && <span className="launch-inline-control text-subtle" title={t("agent-config.newAgent.noWorkspaceSandboxHint")} data-acp-no-sandbox="">{t("agent-config.newAgent.noWorkspaceSandbox")}</span>}
+                {geminiApproval ? (
+                  <Menu<AcpApproval> title={t("launch.approval")} onOpen={() => setPanel(null)}
+                    trigger={<LaunchValue label={t("launch.approval")} value={createApproval === "on-request" && !acpApproval ? t("agent-config.newAgent.geminiApprovalDefault") : approvalLabel(createApproval ?? "on-request")} />}
+                    items={ACP_APPROVALS.map((v) => ({ value: v, label: v === "on-request" ? t("agent-config.newAgent.geminiApprovalDefault") : approvalLabel(v) }))}
+                    selected={createApproval} onSelect={(v) => !locked && setAcpApproval(v)} />
+                ) : (
+                <Menu<AcpApproval | "inherit"> title={t("launch.approval")} onOpen={() => setPanel(null)}
+                  trigger={<LaunchValue label={t("launch.approval")} value={acpApproval ? approvalLabel(acpApproval) : t("agent-config.newAgent.inheritDefault", { value: approvalLabel(defaults.approvalPolicy) })} />}
+                  items={[{ value: "inherit" as const, label: t("agent-config.newAgent.inheritDefault", { value: approvalLabel(defaults.approvalPolicy) }) }, ...ACP_APPROVALS.map((v) => ({ value: v, label: approvalLabel(v) }))]}
+                  selected={acpApproval ?? "inherit"} onSelect={(v) => !locked && setAcpApproval(v === "inherit" ? null : v)} />
+                )}
+              </div>
+            )}
             {canLaunch && !dsh && (claude ? (
               <div className="launch-setting-row" title={t("agent-config.newAgent.claudeRulesHint")}>
                 <div className="launch-inline-control">
@@ -1037,12 +1153,51 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
                 </Popover>
               </div>
             )}
+            <ProjectKindChoice value={kind} onChange={(next) => { if (!locked) { setPanel(null); pickKind(next); } }} scratchOk={scratchOk} disabled={locked}
+              reasons={{ new: optional ? null : t("agent-config.newAgent.kind.newUnsupported"), existing: projects.length ? null : t("agent-config.newAgent.kind.noProjects") }} />
+            {kind === "existing" && (
+              <div className="launch-project-fields" data-launch-project-fields="existing">
+                <label className="flex min-w-0 items-center gap-2">
+                  <span className="shrink-0">{t("agent-config.newAgent.kind.pick")}</span>
+                  <span className="min-w-0 flex-1"><Select width="w-full" value={project} label={t("agent-config.newAgent.kind.pick")} options={projects.map((p) => {
+                    const label = withHost(projects.some((q) => q !== p && q.presentation.display_name === p.presentation.display_name) ? `${p.presentation.display_name} (${p.project_id})` : p.presentation.display_name || p.project_id);
+                    return { value: p.project_id, label: p.workspace_root ? label : `${label} · ${t("agent-config.newAgent.projectNoRootTag")}`, entity: projectEntity(hostId, p) };
+                  })} onChange={(value) => { setProject(value); setCwdTouched(false); }} /></span>
+                </label>
+                {rootless && <ProjectRootPrompt hostId={hostId} project={rootless} remote={remote} openSignal={rootSignal} />}
+              </div>
+            )}
+            {kind === "new" && (
+              <div className="launch-project-fields" data-launch-project-fields="new">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="w-14 shrink-0">{t("agent-config.newAgent.projectName")}</span>
+                  <ProjectIconPicker value={projectIconChoice} onIcon={setProjectIconChoice} badge={projectBadge.trim() || autoBadge(projectName, projectBadgeWidth(features)) || "?"} color={projectColorName} onColor={setProjectColorName} colorHex={features.has(PROJECT_COLOR_HEX_FEATURE)} />
+                  <input ref={projectNameInput} value={projectName} onChange={(e) => setProjectName(e.target.value)} aria-label={t("agent-config.newAgent.projectName")} placeholder={t("agent-config.newAgent.kind.namePlaceholder")} />
+                </div>
+                {named && <ProjectNameHint hostId={hostId} match={named.match} id={named.id} form="agent" onError={setError}
+                  onOpen={(id) => { setProject(id); setCwdTouched(false); }} onRestored={(id) => { setProject(id); setCwdTouched(false); }} />}
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="w-14 shrink-0">{t("projects.directory")}</span>
+                  <input ref={projectDirInput} className="font-mono" value={cwd} onChange={(e) => { setCwd(e.target.value); setCwdTouched(true); }} aria-label={t("projects.directory")} placeholder={t(remote ? "agent-config.newAgent.cwdRequiredRemote" : "agent-config.newAgent.cwdRequired")} />
+                  <button type="button" disabled={pickBlocked} title={pickBlocked ? t("remote.noDirBrowse") : t("agent-config.newAgent.pickFolder")} aria-label={t("agent-config.newAgent.pickFolder")} onClick={() => void pick()} className="shrink-0 rounded-md p-1 text-muted hover:bg-surface-2 disabled:opacity-40"><Icon name="folderOpen" size="md" /></button>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-subtle">
+                  {createRootOk && (
+                    <label className="flex items-center gap-1.5" data-launch-create-missing="">
+                      <input type="checkbox" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} className="h-3.5 w-3.5 accent-[var(--accent)]" />
+                      {t("projects.createMissing")}
+                    </label>
+                  )}
+                  <span className="min-w-0">{t(!cwdTouched && suggestedDir ? "agent-config.newAgent.kind.dirSuggested" : "agent-config.newAgent.kind.dirLine")}</span>
+                </div>
+              </div>
+            )}
             <div className="launch-setting-row launch-setting-project">
               <div className="relative launch-project-anchor">
               <button type="button" data-launch-option="project" aria-expanded={panel === "project"}
                 aria-controls={panel === "project" ? "agent-launch-options" : undefined} title={panelTitles.project}
                 onClick={() => setPanel((current) => current === "project" ? null : "project")}>
-                <LaunchValue label={t("agent-config.newAgent.project")} value={projectLabel} icon={projectChip} />
+                <LaunchValue label={t("agent-config.newAgent.workspace")} value={cwd.trim() ? shortenHome(cwd.trim()) : root ? shortenHome(root) : t(scratchOk && kind === "scratch" ? "agent-config.newAgent.scratchShort" : "agent-config.newAgent.cwdNone")} icon={kind === "scratch" ? undefined : projectChip} />
               </button>
                 {panel === "project" && detailsPanel}
               </div>
@@ -1054,7 +1209,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
             <div className="launch-name-row">
               <label className="launch-name">
                 <span className="shrink-0 text-xs text-subtle">{t("agent-config.newAgent.name")}</span>
-                <input value={name} maxLength={128} onChange={(e) => setName(e.target.value)} placeholder={t("agent-config.newAgent.namePlaceholder")}
+                <input ref={nameInput} value={name} maxLength={128} onChange={(e) => setName(e.target.value)} placeholder={t("agent-config.newAgent.namePlaceholder")}
                   className="min-w-0 w-full bg-transparent text-sm outline-none placeholder:text-subtle" />
               </label>
               <AgentAvatarPicker name={name} color={chosen ? profileColor(chosen) : null} value={avatar} picture={picture} director={canDirect && asDirector} family={chosen ? modelFamily(chosen) : null}
@@ -1089,7 +1244,7 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
             },
           }}
           hint={missing ?? t(hasTask ? "agent-config.newAgent.sendHint" : "agent-config.newAgent.emptyHint")}
-          label={actionLabel} disabled={disabled} busy={busy} onSubmit={() => void create()} />
+          label={actionLabel} disabled={disabled} reason={sendReason} onBlocked={leadToFix} busy={busy} onSubmit={() => void create()} />
         <fieldset disabled={locked} className="launch-toolbar">
           <HostPicker value={hostId} onChange={target.setHostId} mode={target.mode} title={t("hostPicker.createTitle")} up />
           {locked ? <button type="button" disabled title={t("composer.attach")} className="px-1.5 py-0.5 text-muted"><Plus size={15} /></button> : <ComposerTools key={`${hostId}:${claude}`}
@@ -1103,10 +1258,12 @@ function NewAgentForm({ params, target, presetHost, restored }: { params: PagePa
             onManage={(tab) => useApp.getState().openSettings(tab)} />}
           {canLaunch && !dsh && <>
             {claude && claudeModes && shownMode ? (
-              <Menu<ClaudeLaunchMode> title={t("composer.permissionTitle")} onOpen={() => setPanel(null)}
-                trigger={<span className={`trim-cap whitespace-nowrap ${shownMode === "bypassPermissions" ? "text-warn" : ""}`} data-testid="new-agent-claude-mode">{t(`composer.claudeMode.${shownMode}` as MessageKey)}</span>}
-                items={claudeModes.map((m) => ({ value: m, label: t(`composer.claudeMode.${m}` as MessageKey), description: t(`composer.claudeModeHint.${m}` as MessageKey) }))}
-                selected={shownMode} onSelect={(m) => !locked && setClaudeMode(m)}
+              <Menu<ClaudeLaunchMode | "inherit"> title={t("composer.permissionTitle")} onOpen={() => setPanel(null)}
+                trigger={claudeInherits && !claudeMode
+                  ? <span className="trim-cap whitespace-nowrap" data-testid="new-agent-claude-mode" data-claude-inherit="">{t("agent-config.newAgent.inheritDefault", { value: t(`composer.mode.${permissionModeOfLaunch(defaults.sandbox, defaults.approvalPolicy)}` as MessageKey) })}</span>
+                  : <span className={`trim-cap whitespace-nowrap ${shownMode === "bypassPermissions" ? "text-warn" : ""}`} data-testid="new-agent-claude-mode">{t(`composer.claudeMode.${shownMode}` as MessageKey)}</span>}
+                items={[...(claudeInherits ? [{ value: "inherit" as const, label: t("agent-config.newAgent.inheritDefault", { value: t(`composer.mode.${permissionModeOfLaunch(defaults.sandbox, defaults.approvalPolicy)}` as MessageKey) }), description: t("agent-config.newAgent.claudeInheritHint") }] : []), ...claudeModes.map((m) => ({ value: m, label: t(`composer.claudeMode.${m}` as MessageKey), description: t(`composer.claudeModeHint.${m}` as MessageKey) }))]}
+                selected={claudeInherits && !claudeMode ? "inherit" : shownMode} onSelect={(m) => !locked && setClaudeMode(m === "inherit" ? null : m)}
                 footer={<p className="px-2.5 py-1.5 text-caption/[inherit] text-subtle">{t("composer.claudeLaunch.footer")}</p>} />
             ) : claude ? <span className="px-1.5 py-0.5 text-xs text-muted">{t("agent-config.newAgent.claudeRules")}</span> : (
               <Menu title={t("composer.permissionTitle")} onOpen={() => setPanel(null)}

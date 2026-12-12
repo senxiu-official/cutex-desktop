@@ -18,6 +18,7 @@ import { en as routingEn } from "../src/renderer/src/modules/delegations/upgrade
 import { zhCN as treeZh } from "../src/renderer/src/modules/delegations/upgradeTreeMessages";
 
 const fx = vi.hoisted(() => ({ record: null as UpgradeApprovalRead | null, refresh: vi.fn(async () => null) }));
+vi.mock("../src/renderer/src/lib/hostSlotItems", () => ({ useHostSlotItems: () => [] })); // no module host here (RoutingDecision's routing fields)
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (s: unknown) => unknown) => select({}), featuresOf: () => new Set(["owner-approvals", "delegation-review-refs"]) }));
 vi.mock("../src/renderer/src/lib/hostAccess", () => ({ useHostAccess: () => OWNER_ACCESS }));

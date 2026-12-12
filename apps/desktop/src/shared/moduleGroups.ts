@@ -20,18 +20,18 @@ export type ModuleGroup = ModuleGroupId | "added" | "core";
 const GROUP_MODULES: Readonly<Record<ModuleGroupId, readonly string[]>> = {
   work: [
     "delegations", "subagents", "goal", "plan", "background-terminals", "alarms", "quick-chats",
-    "project-view", "jobs", "workflows", "services", "personal-assistants", "safety-grants", "claude-science",
+    "project-view", "jobs", "workflows", "services", "personal-assistants", "safety-grants", "agenda",
   ],
   browse: [
-    "workspace", "diff", "terminal", "artifacts", "browser", "session-search", "thread-search", "notes", "bookmarks",
+    "workspace", "diff", "terminal", "artifacts", "browser", "session-search", "thread-search", "notes", "bookmarks", "message-popout",
     "remote-copies", "baidu-pan",
   ],
   comms: ["agent-bus", "owner-notify", "side-chat", "service-notify", "whatsapp"],
   input: ["feature-profiles", "input-refinement"],
   hosts: [
-    "runtimes", "runtime-packages", "backend-upgrade", "updater", "usage", "claude-accounts", "kimi-accounts", "peers", "remote-access", "proxy", "users", "profile-import", "nci", "codex-config",
+    "runtime-packages", "usage", "claude-accounts", "kimi-accounts", "peers", "remote-access", "proxy", "users", "profile-import", "nci", "codex-config",
   ],
-  personal: ["home", "running-agents", "world-clock", "intro", "desk-pet"],
+  personal: ["home", "running-agents", "world-clock", "intro", "chat-bubbles", "desk-pet"],
   dev: ["task-service", "status-capsule"],
 };
 
@@ -40,7 +40,8 @@ const PLACE = new Map<string, { group: ModuleGroupId; rank: number }>(
 );
 
 /** Required modules with a reason of their own (必需, modules.list.keptOn.<id>), first in 核心 in this order. */
-const KEPT_ON: readonly string[] = ["projects", "approvals", "archive", "storage"];
+// 已安装的运行时 / 后端更新 / 桌面应用更新: owner 2026-12-09 (「这个居然是可选的吗？」).
+const KEPT_ON: readonly string[] = ["projects", "approvals", "archive", "storage", "runtimes", "backend-upgrade", "updater"];
 
 /** The group a module is listed under: a required module is 核心, wherever its use would place it. */
 export function moduleGroup(id: string, required = false): ModuleGroup {
@@ -79,10 +80,11 @@ export const GROUPED_MODULE_IDS: readonly string[] = [...PLACE.keys()];
 /**
  * 精简 (owner 2026-11-26: the list in the preview): what day-to-day work needs; every other non-core module off.
  * Presets never change optional modules (shared/moduleMetadata): those stay as the owner set them.
- * 项目 / 存储 / 归档 / 审批 are required since module-dependencies-20261126 (owner 2026-11-26): no preset touches them.
+ * 项目 / 存储 / 归档 / 审批 are required since module-dependencies-20261126 (owner 2026-11-26), 已安装的运行时 / 后端更新 /
+ * 桌面应用更新 since 2026-12-09: no preset touches them.
  */
 export const LEAN_MODULES: ReadonlySet<string> = new Set([
   "delegations", "subagents", "goal", "plan", "background-terminals", "alarms",
   "workspace", "diff", "terminal", "artifacts", "agent-bus", "owner-notify",
-  "runtimes", "runtime-packages", "backend-upgrade", "updater", "usage", "claude-accounts",
+  "runtime-packages", "usage", "claude-accounts",
 ]);

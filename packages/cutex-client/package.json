@@ -17,7 +17,14 @@
     "./models": "./src/models/index.ts",
     "./spend": "./src/spend.ts",
     "./attachmentRefs": "./src/attachmentRefs.ts",
-    "./theme": "./src/theme/index.ts"
+    "./theme": "./src/theme/index.ts",
+    "./toolRows": "./src/toolRows/index.ts",
+    "./bubble": "./src/bubble/index.ts",
+    "./steadyTray": "./src/steadyTray.ts",
+    "./chatTime": "./src/chatTime.ts",
+    "./systemEvents": "./src/systemEvents.ts",
+    "./worktrees": "./src/worktrees.ts",
+    "./codexPages": "./src/codexPages.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json",

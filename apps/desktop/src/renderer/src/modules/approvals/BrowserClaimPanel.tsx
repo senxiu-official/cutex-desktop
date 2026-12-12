@@ -6,7 +6,7 @@ import { btn } from "../../components/Button";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Globe } from "lucide-react";
 import type { ApprovalRecord, ServiceView } from "../../../../shared/ipc";
-import { browserActivation, browserOwnerErrorKey, DEFAULT_BROWSER_CONTROL_SETTINGS, normalizeBrowserControlSettings, type BrowserTabView } from "../../../../shared/browser";
+import { browserActivation, DEFAULT_BROWSER_CONTROL_SETTINGS, normalizeBrowserControlSettings, type BrowserTabView } from "../../../../shared/browser";
 import { browserClaimOpenTarget, browserClaimOrigin, pickBrowserClaimTab } from "../../../../shared/browserClaim";
 import { hostEpoch } from "../../../../shared/hosts";
 import { bridge } from "../../bridge";
@@ -17,9 +17,11 @@ import { useApp } from "../../store";
 import { useModulePref } from "../react";
 import type { Json } from "../types";
 import { BrowserClaimController, browserClaimApproval, browserClaimTabDisplay, type BrowserClaimScope } from "./browserClaimUi";
+import { browserClaimConfirmText } from "./browserClaimConfirm";
 import { ApprovalSource } from "../../components/ApprovalSource";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
+import { browserErrorText } from "../../lib/browserErrorText";
 
 const BUTTON = "shrink-0 rounded-md border border-border px-2.5 py-1 text-xs text-foreground enabled:hover:bg-hover disabled:opacity-40";
 const PRIMARY = btn({ variant: "primary", size: "sm" });
@@ -116,13 +118,14 @@ export function BrowserClaimPanel(props: BrowserClaimPanelProps) {
         // page keeps its confirmation dialog (it is further from the conversation).
         const confirm = props.variant === "card" ? async () => true : async (name: string, current: BrowserTabView) => {
           const shown = browserClaimTabDisplay(current);
-          return confirmDialog(t("approvals.browser.confirmClaim", { name, tab: shown.title || shown.url || t("approvals.browser.tab") }), false,
+          const [key, vars] = browserClaimConfirmText(current, { name, tab: shown.title || shown.url || t("approvals.browser.tab") });
+          return confirmDialog(t(key, vars), false,
             { ok: t("approvals.browser.grant"), cancel: t("approvals.browser.cancel") });
         };
         ok = await controller.grant(scope, tab, settings, confirm, { remember: kind === "session" });
       }
       if (ok && kind !== "deny") setDone(true);
-    } catch (reason) { setFailed(t(browserOwnerErrorKey(reason))); }
+    } catch (reason) { setFailed(browserErrorText(t, reason)); }
     finally { setBusy(null); props.onBusy?.(false); }
   }
 

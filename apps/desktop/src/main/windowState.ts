@@ -22,12 +22,13 @@ function load(): WindowStates {
 }
 
 /** Which record a window is: the main window, or a desk by its id. */
-export type WindowKey = { kind: "main" } | { kind: "desk"; deskId: string };
+export type WindowKey = { kind: "main" } | { kind: "desk"; deskId: string } | { kind: "popout" };
 
 function write(key: WindowKey, state: WindowState | null): void {
   try {
     const states = load();
     if (key.kind === "main") states.main = state;
+    else if (key.kind === "popout") states.popout = state;
     else {
       delete states.desks[key.deskId];
       // The newest record first; the oldest beyond MAX_DESK_RECORDS are dropped.
@@ -102,6 +103,11 @@ export function settleRestoredBounds(win: BrowserWindow, bounds: Partial<Rect> &
 /** A desk window's first bounds: its own record, else next to the main window (`anchor`). */
 export function initialDeskBounds(deskId: string, anchor: Rect | null): { bounds: Rect; maximized: boolean } {
   return restoreDeskBounds(load().desks[deskId] ?? null, workAreas(), anchor);
+}
+
+/** The last message popout's bounds (its 上次的位置), or null. */
+export function lastPopoutState(): WindowState | null {
+  return load().popout ?? null;
 }
 
 /** A desk closed by the owner: its record goes (reopening it later starts next to the main window). */

@@ -117,15 +117,15 @@ function ShelfPage({ entry, registry, ctx, edge, currentWidth, target }: { entry
 
 /**
  * The avatar at the top of a Shelf's rail (owner 2026-10-21; design 009, owner 2026-10-22: the Shelf's toggle and
- * menu): the focused conversation's, the other workspace's for its Shelf (§24.13); a shared page in view or no
- * agent: the neutral icon.
+ * menu): the focused conversation's, the other workspace's for its Shelf (§24.13); no agent: the neutral icon. A
+ * 公共区 page in view keeps the current agent's (owner 2026-12-05): what follows the agent there is that agent's.
  */
-function LiveOwner({ shelfId, collapsed, shared, side }: { shelfId: string; collapsed: boolean; shared: boolean; side: ShelfSide }) {
+function LiveOwner({ shelfId, collapsed, side }: { shelfId: string; collapsed: boolean; shared?: boolean; side: ShelfSide }) {
   const peer = useShelfPeer();
   const selectedHost = useApp(agentHost);
   const selectedId = useApp((s) => s.selectedId);
-  const owner = shared ? null : peer ? { hostId: peer.hostId, sessionId: peer.sessionId } : selectedId ? { hostId: selectedHost, sessionId: selectedId } : null;
-  return <ShelfAvatar shelfId={shelfId} owner={owner} collapsed={collapsed} side={side} pinned={shared} peerKey={peer?.key ?? null} />;
+  const owner = peer ? { hostId: peer.hostId, sessionId: peer.sessionId } : selectedId ? { hostId: selectedHost, sessionId: selectedId } : null;
+  return <ShelfAvatar shelfId={shelfId} owner={owner} collapsed={collapsed} side={side} peerKey={peer?.key ?? null} />;
 }
 
 /**

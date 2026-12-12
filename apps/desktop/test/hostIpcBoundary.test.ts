@@ -9,7 +9,6 @@ import { INVOKE_CHANNEL, SHELL_CHANNEL, UPDATE_CHANNEL, WINDOW_CHANNEL } from ".
 import { FRAMES_CHANNEL } from "../src/shared/frames";
 import { MODULE_DATA_CHANNEL } from "../src/shared/moduleData";
 import { KNOWN_ISSUES_CHANNEL } from "../src/shared/knownIssues";
-import { LAUNCH_ART_CHANNEL } from "../src/shared/launchArt";
 import type { DaemonService } from "../src/main/daemon";
 import type { PreloadBridge } from "../src/shared/ipc";
 import type { HostsState } from "../src/shared/hosts";
@@ -68,6 +67,7 @@ vi.mock("../src/main/browser/install", async original => ({
 vi.mock("electron", () => ({
   app: {
     requestSingleInstanceLock: () => true,
+    commandLine: { appendSwitch() {} },
     on: (name: string, callback: (...args: unknown[]) => void) => {
       const listeners = fake.appEvents.get(name) ?? [];
       listeners.push(callback);
@@ -576,9 +576,6 @@ const channelCases = [
   { name: "desktop shell", channel: SHELL_CHANNEL, args: [{ op: "state" }] },
   { name: "updater", channel: UPDATE_CHANNEL, args: [{ op: "state" }] },
   { name: "known issues", channel: KNOWN_ISSUES_CHANNEL, args: [{ op: "get" }] },
-  { name: "launch art state", channel: LAUNCH_ART_CHANNEL, args: [{ op: "state" }] },
-  { name: "launch art import", channel: LAUNCH_ART_CHANNEL, args: [{ op: "import" }] },
-  { name: "launch art clear", channel: LAUNCH_ART_CHANNEL, args: [{ op: "clear" }] },
   { name: "window controls", channel: WINDOW_CHANNEL, args: ["control", "minimize"] },
   { name: "frame page preparation", channel: FRAMES_CHANNEL, args: [{ op: "filePage", hostId: "page-host", path: "/p/index.html" }] },
   { name: "frame release", channel: FRAMES_CHANNEL, args: [{ op: "release", id: "foreign-lease" }] },
@@ -606,10 +603,9 @@ describe("main IPC authority belongs to the app's exact top frame", () => {
     await expect(invokeAs(appEvent(), UPDATE_CHANNEL, { op: "state" })).resolves.toEqual({ status: "idle" });
     await expect(fake.bridge!.knownIssues!.get()).resolves.toEqual({ source: "none", error: "offline" });
     await expect(invokeAs(appEvent(), KNOWN_ISSUES_CHANNEL, { op: "drop" })).rejects.toThrow("unknown known-issues op");
-    await expect(fake.bridge!.launchArt!.state()).resolves.toEqual({ imported: {} });
-    await expect(invokeAs(appEvent(), LAUNCH_ART_CHANNEL, { op: "drop" })).rejects.toThrow("unknown launch-art op");
-    // The folder comes from main's dialog only: a renderer-named folder is refused.
-    await expect(invokeAs(appEvent(), LAUNCH_ART_CHANNEL, { op: "import", folder: fake.userData })).rejects.toThrow("unknown launch-art op");
+    // 桌面立绘 is gone (owner 2026-12-04): no launch-art channel, no bridge.
+    expect(fake.handlers.has("cutex-desktop:launch-art")).toBe(false);
+    expect("launchArt" in fake.bridge!).toBe(false);
     await expect(invokeAs(appEvent(), WINDOW_CHANNEL, "control", "minimize")).resolves.toBeUndefined();
     expect(fake.windowActions).toEqual(["minimize"]);
     await expect(fake.bridge!.moduleData!.folders()).resolves.toEqual([]);
@@ -678,7 +674,8 @@ describe("frame documents use the owning window and a restricted navigation life
 
   it.each(["render-process-gone", "destroyed"])("revokes prepared documents on %s", async event => {
     const prepared = await preparePage();
-    fake.windowEvents.get(event)!();
+    // A clean exit: the crash reload (main/crashResilience.ts) has its own tests; the documents go either way.
+    fake.windowEvents.get(event)!({}, { reason: "clean-exit", exitCode: 0 });
     expect(requestAllowed(prepared.url)).toBe(false);
     expect(fake.respond!(new Request(prepared.url)).status).toBe(404);
   });
@@ -703,11 +700,12 @@ describe("opaque frames cannot reach the network outside CSP (WebRTC, DNS prefet
     const listeners = fake.appEvents.get("web-contents-created")!;
     for (const listener of listeners) listener({}, {
       getType: () => "webview",
+      on: () => undefined,
       setWindowOpenHandler: popupGuard,
       setWebRTCIPHandlingPolicy: (policy: string) => policies.push(policy)
     });
     expect(policies).toEqual(["disable_non_proxied_udp"]);
-    expect({ listeners: listeners.length, popupGuards: popupGuard.mock.calls.length }).toEqual({ listeners: 2, popupGuards: 1 });
+    expect({ listeners: listeners.length, popupGuards: popupGuard.mock.calls.length }).toEqual({ listeners: 3, popupGuards: 1 }); // + the crash log's hang listener (main/crashResilience.ts)
   });
 
   it("leaves Chromium networking alone until the first frame document, then contains it before serving one", async () => {

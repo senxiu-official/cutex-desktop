@@ -26,7 +26,8 @@ import { useApp } from "../../store";
 import { Avatar } from "../Avatar";
 import { SettingsSections } from "../../modules/Outlet";
 import { MessageTemplatesSection } from "./GlobalSettings";
-import { AddButton, ArmedRemove, Button, EmptyState, ErrorNote, ListFilter, Loading, Notice, ResetButton, SettingRow, Section, Segmented, SettingsGroup, SubPageRow } from "./Form";
+import { AddButton, Button, EmptyState, ErrorNote, ListFilter, Loading, Notice, RemoveButton, ResetButton, SettingRow, Section, Segmented, SettingsGroup, SubPageRow } from "./Form";
+import { offerUndo } from "../../lib/undoToast";
 import { useTargetFeatures, useTargetHostId, useTargetHostLabel, useTargetSelect, useTargetSidebar } from "../../lib/targetHost";
 import { projectIcon } from "../../lib/projectIcons";
 import { useProjectIcons } from "../../lib/projectIconSync";
@@ -148,7 +149,7 @@ function ProjectGrants({ projectId, security, patch, saving, showProject }: { pr
             </button></SettingsGroup>
             <span className="shrink-0 text-xs text-subtle">· {s ? <EntityMention entity={pid ? { kind: "project", id: pid, hostId } : null}>{where}</EntityMention> : t("security.unknownAgent")}</span>
             <span className="ml-auto" />
-            <SettingsGroup agents="now" source="host"><ArmedRemove title={t("security.external.remove")} disabled={saving} onRemove={() => void patch({ externalAgents: removeGrant(grants, projectId, g.agent) })} /></SettingsGroup>
+            <SettingsGroup agents="now" source="host"><RemoveButton title={t("security.external.remove")} disabled={saving} onRemove={() => void patch({ externalAgents: removeGrant(grants, projectId, g.agent) }).then((ok) => { if (ok) offerUndo(t("undoToast.removed", { name: s?.displayName ?? g.agent }), () => patch({ externalAgents: grants })); })} /></SettingsGroup>
           </div>
         );
       })}
@@ -252,7 +253,11 @@ function LinksEditor({ security, patch, saving, projectId }: { security: AgentSe
           <ArrowLeftRight size={13} className="shrink-0 text-subtle" />
           <DomainName domain={link[1]} />
           <span className="ml-auto" />
-          <SettingsGroup agents="now" source="host"><ArmedRemove title={t("security.links.remove")} disabled={saving} onRemove={() => void patch({ links: removeLink(security.links, link) })} /></SettingsGroup>
+          <SettingsGroup agents="now" source="host"><RemoveButton title={t("security.links.remove")} disabled={saving} onRemove={() => {
+            // Acts at once; 撤销 writes back the pairs as they were (lib/undoToast).
+            const before = security.links;
+            void patch({ links: removeLink(before, link) }).then((ok) => { if (ok) offerUndo(t("undoToast.removed", { name: link.map((d) => domainLabel(d, sidebar).label).join(" · ") }), () => patch({ links: before })); });
+          }} /></SettingsGroup>
         </div>
       ))}
     </>

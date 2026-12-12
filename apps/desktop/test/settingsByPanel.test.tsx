@@ -190,7 +190,6 @@ describe("hovering a setting outlines its panel (Q9)", () => {
     expect(settingsAffects("conversation", ["send", "shell.composer"])).toEqual(["composer"]);
     expect(settingsAffects("conversation", ["display"])).toEqual(["conversation"]);
     expect(settingsAffects("sides", ["shelf-place"])).toEqual(["rail", "shelf"]);
-    expect(settingsAffects("appearance", ["launchArt"])).toEqual([]);
     expect(settingsAffects("tray", [])).toEqual(["tray"]);
     expect(settingsAffects("profiles", [])).toEqual([]);
     const el = document.createElement("div");

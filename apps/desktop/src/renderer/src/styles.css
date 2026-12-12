@@ -447,13 +447,15 @@
   --tip-fg: var(--bg);
   --tip-shadow: 0 4px 14px rgb(18 22 32 / 0.18);
   /* Provider colours: only for avatars (components/Avatar: the outline of every round face, and 头像底色 = 按模型's 16 %
-     backdrop), never text or buttons. Qwen: its logo's violet (no family of its own, lib/avatarThemes providerTint). */
+     backdrop), never text or buttons. Qwen: its logo's violet (no family of its own, lib/avatarThemes providerTint).
+     2026-12-10 (owner): GLM magenta (its teal read as green beside OpenAI and the online dot); DeepSeek lifted from
+     #4d6bfe (same hue, lighter) to stand apart from Qwen. */
   --prov-claude: #d97757;
   --prov-openai: #10a37f;
   --prov-gemini: #9b6cf0;
-  --prov-deepseek: #4d6bfe;
+  --prov-deepseek: #6a87ff;
   --prov-kimi: #3a3f4b;
-  --prov-glm: #1fa3b8;
+  --prov-glm: #c2449a;
   --prov-qwen: #6f69f7;
   --prov-other: #8b95a7;
 }
@@ -1699,11 +1701,9 @@ body {
 }
 
 /* ── Timeline intro (v1.12 timeline.intro, docs/desktop-modules.md §19.3) ─────────────────────── */
-/* The session's opening above its first turn: portrait (custom → provider artwork) over the
-   greeting, centred like the launcher's entrance. Its own width drives the narrow behaviour: the
-   portrait shrinks with the reading column and drops out below ~21rem. No CSS size container
-   (lib/sizeFlags): TimelineIntro sets data-compact (≤ 30rem), data-tiny (≤ 21rem) and --cqw (1 % of
-   its width) from a ResizeObserver; the var() fallbacks only cover the first frame. */
+/* The session's opening above its first turn: the greeting, text only (owner 2026-12-04), centred. No CSS size
+   container (lib/sizeFlags): TimelineIntro sets --cqw (1 % of its width) from a ResizeObserver; the var() fallbacks
+   only cover the first frame. */
 .timeline-intro-block {
   display: flex;
   flex-direction: column;
@@ -1712,26 +1712,6 @@ body {
   padding: 0.75rem 0 0.5rem;
   text-align: center;
 }
-.timeline-intro-figure {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  height: clamp(8.5rem, calc(34 * var(--cqw, 1vw)), 14rem);
-  overflow: hidden;
-  /* The shared lower fade: the figure dissolves into the turns below it. */
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.25rem), transparent 100%);
-}
-.timeline-intro-figure img {
-  height: 100%;
-  width: auto;
-  max-width: min(calc(62 * var(--cqw, 1vw)), 24rem);
-  object-fit: contain;
-  object-position: center bottom;
-}
-/* Provider artwork keeps the launcher's monochrome cast; a custom portrait keeps its colours. */
-.timeline-intro-figure.is-provider img {
-  filter: grayscale(1);
-}
 .timeline-intro-greeting {
   max-width: min(calc(88 * var(--cqw, 1vw)), 40rem);
   font-size: clamp(1rem, calc(2.3 * var(--cqw, 1vw)), 1.2rem);
@@ -1739,12 +1719,6 @@ body {
   color: var(--fg-muted);
   text-wrap: balance;
   overflow-wrap: anywhere;
-}
-.timeline-intro[data-compact] .timeline-intro-figure {
-  height: clamp(6.5rem, calc(26 * var(--cqw, 1vw)), 9rem);
-}
-.timeline-intro[data-tiny] .timeline-intro-figure {
-  display: none;
 }
 
 /* Notifications never scroll sideways (components/ClampBox, owner 2026-10-15): inside `.wrap-all`
@@ -2301,6 +2275,15 @@ nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) [data-sti
 /* Stacked titles paint over the 「+N」 row (z 4, components/RosterStick), which paints over titles in their place (z 3):
    a title rising out of the bottom stack slides over 「+N」 as 「+N」 slides down into its place (lib/rosterStick moreKeys). */
 nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) [data-stick="edge"][data-stacked] { z-index: 5; }
+/* The top stack is CSS sticky (owner 2026-12-10: 「科研 / 开发」 jumped by a pixel while rows above changed height): each
+   stacking title sticks at its slot (--stick-slot, components/RosterStick) and its group's box reaches past its end
+   by an empty block (--stick-reach, lib/rosterStick stickReach) so the title can stay stuck after its rows scrolled away. The reach is
+   cancelled by an equal negative margin: nothing after the group moves, and the list's scroll range does not grow.
+   The bottom stack stays a scroll-linked slide (lib/rosterStick bottomKeys). */
+nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) [data-stick="edge"][data-stacked] { position: sticky; top: var(--stick-slot, 0px); }
+nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) > section[data-stick-reach] { margin-bottom: calc(-1 * var(--stick-reach)); }
+/* In flow, so it counts in the group's content box (a sticky title is held inside that, not its padding); never hit. */
+nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) > section[data-stick-reach]::after { content: ""; display: block; height: var(--stick-reach); pointer-events: none; }
 @layer base {
   nav[data-sidebar-roster="roster"] [data-stick] { background-color: var(--bg); }
 }
@@ -2455,3 +2438,20 @@ nav[data-sidebar-roster="roster"] .project-block-tint > .project-block-header[da
 .app-logo-mark {
   filter: var(--app-logo-halo, none);
 }
+
+/* 聊天气泡 (components/SkinnedBubble, module chat-bubbles): a skinned bubble's text colours come from its pack; links
+   and inline code follow it (the pack's link colour, a code background that reads on the pack's body). */
+[data-bubble-skin] a { color: var(--bubble-link, inherit); }
+[data-bubble-skin] :not(pre) > code { color: inherit; background: var(--bubble-code-bg, color-mix(in srgb, currentColor 9%, transparent)); }
+/* Mention chips in a skinned bubble (owner 2026-12-11: @Profile chips were near-white on a light bubble in the dark
+   theme): every chip (`data-mention-chip`: agent, Profile, project, artifact) takes the bubble's link colour, and a
+   boxed chip's fill / border are that colour thinned (like inline code), not the theme accent. Avatars keep theirs;
+   secondary bits (`data-mention-subtle`: 未知, icons) are the chip colour faded. Messages without a bubble are unchanged. */
+[data-bubble-skin] [data-mention-chip] { color: var(--bubble-link, currentColor); }
+[data-bubble-skin] [data-mention-chip="boxed"] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+}
+[data-bubble-skin] :is(button, [role="link"])[data-mention-chip]:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+[data-bubble-skin] button[data-mention-chip="boxed"]:hover { border-color: color-mix(in srgb, currentColor 45%, transparent); }
+[data-bubble-skin] [data-mention-chip] [data-mention-subtle] { color: color-mix(in srgb, currentColor 70%, transparent); }

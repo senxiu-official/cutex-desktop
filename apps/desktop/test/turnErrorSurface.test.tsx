@@ -110,11 +110,11 @@ describe("lastTurnError (pure)", () => {
   });
 
   it("wording: refresh_token_reused is the concurrent refresh clash, unauthorized the login, others their message", () => {
-    expect(turnErrorSummary(tZh, err())).toBe("上一回合失败：并发刷新冲突；下一条消息会自动重试");
-    expect(turnErrorSummary(tEn, err())).toBe("The last turn failed: a concurrent refresh clash; the next message retries automatically");
-    expect(turnErrorSummary(tZh, err({ consecutive: 2 }))).toBe("连续 2 个回合失败：并发刷新冲突；下一条消息会自动重试");
+    expect(turnErrorSummary(tZh, err())).toBe("上一回合失败：登录令牌刷新冲突。发送下一条消息时会重新尝试验证。");
+    expect(turnErrorSummary(tEn, err())).toBe("The last turn failed: sign-in token refresh conflict. Authentication will be retried with the next message.");
+    expect(turnErrorSummary(tZh, err({ consecutive: 2 }))).toBe("连续 2 个回合失败：登录令牌刷新冲突。发送下一条消息时会重新尝试验证。");
     expect(turnErrorSummary(tZh, err({ code: "unauthorized", message: "401" }))).toBe("上一回合失败：登录未通过验证；如果再次出现，可能需要重新登录");
-    expect(turnErrorSummary(tEn, err({ code: "unauthorized", consecutive: 2 }))).toBe("2 turns in a row failed: the sign-in was not accepted; the login may need renewing");
+    expect(turnErrorSummary(tEn, err({ code: "unauthorized", consecutive: 2 }))).toBe("2 turns in a row failed: sign-in verification failed. Sign in again.");
     expect(turnErrorSummary(tZh, err({ code: "httpConnectionFailed", message: "stream disconnected" }))).toBe("上一回合失败：stream disconnected");
     expect(turnErrorSummary(tEn, err({ code: "other", message: "" }))).toBe("The last turn failed: other");
     const long = "x".repeat(400);
@@ -161,7 +161,7 @@ describe("agent list badge", () => {
     setHost([s], [TURN_ERROR_SURFACE_FEATURE]);
     await render(h(AgentRowButton, { row: row(s) as never }));
     expect(badge()).not.toBeNull();
-    expect(badge()!.getAttribute("title")).toBe("上一回合失败：并发刷新冲突；下一条消息会自动重试");
+    expect(badge()!.getAttribute("title")).toBe("上一回合失败：登录令牌刷新冲突。发送下一条消息时会重新尝试验证。");
     expect(badge()!.getAttribute("data-turn-error-code")).toBe("refresh_token_reused");
   });
 
@@ -301,15 +301,15 @@ describe("conversation header banner", () => {
     setHost([s], [TURN_ERROR_SURFACE_FEATURE]);
     await render(h(TurnErrorBanner, { session: s, hostId: "local" }));
     expect(banner()!.querySelector("[data-turn-error-dismiss]")?.getAttribute("aria-label")).toBe("Close");
-    expect(banner()!.querySelector("[data-turn-error-view]")?.textContent).toBe("View");
+    expect(banner()!.querySelector("[data-turn-error-view]")?.textContent).toBe("View failed turn");
   });
 
-  it("refresh_token_reused once: the clash wording and 查看, no 重新登录", async () => {
+  it("refresh_token_reused once: the clash wording and 查看失败回合, no 重新登录", async () => {
     setHost([session("a", err())], [TURN_ERROR_SURFACE_FEATURE]);
     await render(header("a"));
-    expect(banner()?.textContent).toContain("上一回合失败：并发刷新冲突；下一条消息会自动重试");
+    expect(banner()?.textContent).toContain("上一回合失败：登录令牌刷新冲突。发送下一条消息时会重新尝试验证。");
     expect(banner()?.querySelector("[data-turn-error-summary]")?.getAttribute("title")).toBe(REFRESH);
-    expect(banner()?.querySelector("[data-turn-error-view]")?.textContent).toBe("查看");
+    expect(banner()?.querySelector("[data-turn-error-view]")?.textContent).toBe("查看失败回合");
     expect(banner()?.querySelector("[data-turn-error-relogin]")).toBeNull();
     // The header row itself is unchanged (the banner is its sibling, below it).
     expect(container.querySelector('[data-conv-header="main"]')?.nextElementSibling).toBe(banner());
@@ -320,7 +320,7 @@ describe("conversation header banner", () => {
     const openSettings = vi.fn();
     useApp.setState({ openSettings } as never);
     await render(header("a"));
-    expect(banner()?.textContent).toContain("连续 2 个回合失败：并发刷新冲突");
+    expect(banner()?.textContent).toContain("连续 2 个回合失败：登录令牌刷新冲突");
     const relogin = banner()!.querySelector<HTMLButtonElement>("[data-turn-error-relogin]")!;
     expect(relogin.textContent).toBe("重新登录");
     expect(relogin.title).toBe("打开 Profile「gamma」的账户设置");
@@ -335,7 +335,7 @@ describe("conversation header banner", () => {
     expect(banner()?.querySelector("[data-turn-error-relogin]")).toBeNull();
     setHost([session("a", err({ code: "unauthorized", consecutive: 2 }))], [TURN_ERROR_SURFACE_FEATURE]);
     await render(header("a"));
-    expect(banner()?.textContent).toContain("连续 2 个回合失败：登录未通过验证，可能需要重新登录");
+    expect(banner()?.textContent).toContain("连续 2 个回合失败：登录验证未通过。请重新登录。");
     expect(banner()?.querySelector("[data-turn-error-relogin]")).not.toBeNull();
   });
 

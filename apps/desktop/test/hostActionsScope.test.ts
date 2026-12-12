@@ -48,6 +48,7 @@ const fake = vi.hoisted(() => ({
 vi.mock("electron", () => ({
   app: {
     requestSingleInstanceLock: () => true,
+    commandLine: { appendSwitch() {} },
     on() {},
     whenReady: () => Promise.resolve(),
     setPath() {},
@@ -625,6 +626,18 @@ describe("route-scoped actual menu/store/preload/main actions", () => {
     expect(fake.calls).toEqual([expect.objectContaining({ session: "same-session", method: "cutex/session/defaults/update", params: { expectedRevision: 7, patch: { model: "gpt-6.2", reasoningEffort: null } } })]);
     expect(pinnedModelBlock(store.getState().sessions[viewKey("local", "same-session")]?.startError)).not.toBeNull();
   });
+  it("Gemini acpApproval/update reaches the daemon with only its own keys (no revision fence) and its result lands in the store", async () => {
+    // Regression: the store used to add expectedRevision here and main's key check refused the call before cutex saw it.
+    const { saveGeminiAuthority } = await import("../src/renderer/src/lib/geminiAuthoritySave");
+    const { GEMINI_AUTHORITY_METHOD } = await import("../src/shared/geminiAuthority");
+    seed("GEMINI AGENT", 7);
+    const acpApproval = { authority: "native", authorityChosen: true, nativeSupported: true, nativeModes: ["default", "plan"], nativeModeNames: {}, nativeMode: "plan", effectiveAuthority: "cutex", effectiveNativeMode: null, pending: false, skipPermissions: false, skipPermissionsPending: null };
+    fake.calls.length = 0;
+    fake.reply = Promise.resolve({ acpApproval });
+    await saveGeminiAuthority("local", "same-session", { authority: "native", nativeMode: "plan" });
+    expect(fake.calls).toEqual([expect.objectContaining({ session: "same-session", method: GEMINI_AUTHORITY_METHOD, params: { authority: "native", nativeMode: "plan", authorityChosen: true } })]);
+    expect((store.getState().sidebar?.active[0] as { acpApproval?: unknown }).acpApproval).toEqual(acpApproval);
+  });
   it("a runtime start answered with a non-online status counts as failed", async () => {
     const agent = resource("LOCAL OLD AGENT", 7);
     agent.runtime.status = "offline";
@@ -633,13 +646,13 @@ describe("route-scoped actual menu/store/preload/main actions", () => {
     await expect(store.getState().sessionAction("same-session", "cutex/runtime/online", { openVisibleTerminal: false })).rejects.toThrow(/error/);
     expect(store.getState().sessions[viewKey("local", "same-session")]?.startError).toMatch(/error/);
   });
-  it("runtime stop (click twice) preserves the originally displayed runtime generation", async () => {
+  it("runtime stop (idle: at once, owner 2026-12-05) preserves the originally displayed runtime generation", async () => {
     const agent = resource("LOCAL OLD AGENT", 7);
     agent.runtime.status = "online";
     agent.runtime.runtimeGeneration = 11;
     const action = menus.runtimeItem(agent, key => key);
     if (!action) throw Error("missing stop action");
-    expect(action.armed).toBeTruthy();
+    expect(action.armed).toBeUndefined();
     expect(action.confirm).toBeUndefined();
     const replacement = resource("NEWER SAME HOST RUNTIME", 99);
     replacement.runtime.runtimeGeneration = 22;
@@ -649,7 +662,7 @@ describe("route-scoped actual menu/store/preload/main actions", () => {
         active: [replacement]
       }
     });
-    // The second click lands after the sidebar moved on.
+    // The click lands after the sidebar moved on.
     await overlays.runAction(action);
     for (let i = 0; i < 20; i++) await Promise.resolve();
     expect(fake.calls[0]).toEqual({

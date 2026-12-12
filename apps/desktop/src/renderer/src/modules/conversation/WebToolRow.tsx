@@ -1,6 +1,6 @@
 // A web lookup's row (lib/webToolRows): 「搜索网页 · <query>」 / 「打开网页 · <url>」 on the core row; expanded, the
 // page as a link (opened as a message's link is: main decides where), the query / prompt, and what came back.
-import { Globe, Search } from "lucide-react";
+import { TOOL_ICONS } from "@cutex-desktop/ui-icons";
 import type { RawItem } from "../../lib/timeline";
 import { webToolRow, type WebToolModel } from "../../lib/webToolRows";
 import { toolOutput } from "../../lib/workGroups";
@@ -13,7 +13,7 @@ import { contextMenu } from "../../lib/contextMenu";
 import { copyText } from "../../lib/menus";
 import { TimelineRowFallback } from "../TimelineRowFallback";
 
-const icons = { webSearch: Search, webPage: Globe } as const;
+const icons = { webSearch: TOOL_ICONS.webSearch, webPage: TOOL_ICONS.webPage } as const;
 
 function Details({ item, model }: { item: RawItem; model: WebToolModel }) {
   const { t } = useI18n();

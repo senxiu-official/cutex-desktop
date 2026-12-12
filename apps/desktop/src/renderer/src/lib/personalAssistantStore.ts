@@ -286,10 +286,11 @@ async function flush(hostId: string, id: string, areas: ReadonlySet<PaArea>): Pr
  * Creates an assistant. `actionId` is the caller's, kept until the outcome is known (a lost reply is retried with the
  * same id and the same config: cutex returns the same binding, never a second assistant).
  */
-export async function createAssistant(hostId: string, actionId: string, config: PaConfig, permissionMode?: PaPermissionMode, approvalRules?: PaCreateInput["approvalRules"]): Promise<PaView> {
+export async function createAssistant(hostId: string, actionId: string, config: PaConfig, permissionMode?: PaPermissionMode, approvalRules?: PaCreateInput["approvalRules"], projectCreation?: PaCreateInput["projectCreation"]): Promise<PaView> {
   // r299 `personal-assistants-agent-v1`: the permission mode the agent starts in (omitted: the host's default).
   // r303: the default rules the owner changed (omitted: the host's defaults).
-  const view = await hostApi(hostId).paCreate({ actionId, config, ...(permissionMode ? { permissionMode } : {}), ...(approvalRules && Object.keys(approvalRules).length ? { approvalRules } : {}) });
+  // project-workspace-root: the project creation policy, set in the same request (omitted: cutex's default policy).
+  const view = await hostApi(hostId).paCreate({ actionId, config, ...(permissionMode ? { permissionMode } : {}), ...(approvalRules && Object.keys(approvalRules).length ? { approvalRules } : {}), ...(projectCreation ? { projectCreation } : {}) });
   takeView(hostId, view, { items: [], more: false });
   return view;
 }

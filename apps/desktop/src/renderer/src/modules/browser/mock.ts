@@ -219,13 +219,15 @@ function previewChrome(params: URLSearchParams): void {
   window.addEventListener("cutex-preview-browser-tab", (event) => {
     const { hostId, tabKey, url } = (event as CustomEvent<{ hostId: string; tabKey: string; url: string }>).detail;
     const service = url.startsWith("cutex:service/");
+    const whatsApp = url.startsWith("https://web.whatsapp.com/");
     const scene = params.has("browserShowScene");
     const agent = scene ? { sessionId: SHOW_SCENE_AGENT, agentName: "demo-cluster-r3" } : { sessionId: "s-moth", agentName: "Moth" };
     const lease = state === "none" ? undefined : { leaseId: "preview-lease", ...agent, state: state === "pending" ? "pending" as const : "active" as const, origin: "owner" as const };
     const view: BrowserTabView = {
       hostId, tabKey, guestId: "preview-guest", pageGeneration: 1, status: "attached", loading: false, canGoBack: true, canGoForward: false,
       // `&browserBlank`: the page is about:blank (the new tab page of an owner tab).
-      url: service ? url : params.has("browserBlank") ? "about:blank" : "https://example.org/research/notes", title: service ? "RNA velocity" : params.has("browserBlank") ? "" : "Research notes · Example",
+      // WhatsApp's own page (`?wa&browserChrome=none`): its tab on web.whatsapp.com with 3 unread in the title (the Rail badge).
+      url: service || whatsApp ? url : params.has("browserBlank") ? "about:blank" : "https://example.org/research/notes", title: service ? "RNA velocity" : whatsApp ? "(3) WhatsApp" : params.has("browserBlank") ? "" : "Research notes · Example",
       pool: params.get("browserPool") === "agent" || ["own", "once", "legacy"].includes(params.get("browserTabIdentity") ?? "") ? "agent" : "owner", ...previewIdentity(params), ...previewTabIdentity(params), zoom: Number(params.get("browserZoom")) || undefined, lease,
       control: lease && state !== "pending" ? { grantee: agent.agentName, state: state === "paused" ? "paused" : "granted", operating: state === "operating" } : undefined,
       ...(params.has("browserCarried") ? { carrier: "background" as const } : {}),

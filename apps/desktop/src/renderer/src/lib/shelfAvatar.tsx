@@ -106,9 +106,9 @@ export function shelfAvatarMenu(shelfId: string, owner: ShelfOwner | null): Menu
   return out;
 }
 
-/** The avatar's tooltip: whose Shelf it is (a pinned page in view: 「固定页：…」; no owner: 「Shelf」). */
-export function shelfAvatarTip(owner: ShelfOwner | null, pinned = false): string {
-  return owner ? t("shelfAvatar.whose", { name: owner.name }) : pinned ? t("shelf.page.pinnedTip") : t("shelfAvatar.neutral");
+/** The avatar's tooltip: whose Shelf it is (no owner: 「Shelf」). */
+export function shelfAvatarTip(owner: ShelfOwner | null): string {
+  return owner ? t("shelfAvatar.whose", { name: owner.name }) : t("shelfAvatar.neutral");
 }
 
 /** What a click and a right-click on the Rail's avatar do (the Rail's ⓘ, design 040 §2.1: not in the tip). */

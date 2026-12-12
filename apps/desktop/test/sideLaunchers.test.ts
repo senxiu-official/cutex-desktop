@@ -315,10 +315,10 @@ describe("launcher list and ＋ menu", () => {
 
   it("right-click on a launcher: 新… for multi kinds, then 从启动器栏取消固定", () => {
     const rows = launcherContextMenu("x.term").filter((e): e is MenuAction => !!e && e !== "separator");
-    expect(rows).toHaveLength(3); // title, 新…, unpin
-    rows[2]!.onSelect();
+    expect(rows).toHaveLength(4); // title, 在公共区打开 (owner 2026-12-05), 新…, unpin
+    rows[3]!.onSelect();
     expect(env.prefs.sideLauncherPins).toEqual({ "x.term": false });
-    expect(launcherContextMenu("x.chat").filter((e) => !!e && e !== "separator")).toHaveLength(2);
+    expect(launcherContextMenu("x.chat").filter((e) => !!e && e !== "separator")).toHaveLength(3);
   });
 });
 
@@ -358,6 +358,25 @@ describe("Shelf actions are launchers", () => {
       off();
     }
     expect(launchable().map((i) => i.kind)).not.toContain("action:wa");
+  });
+});
+
+// Owner 2026-12-04 (trimmed launch page): one 项目 tile — the project page action sits among the pages and stands in for
+// the projects list's page launcher, which leaves while the action shows.
+describe("a Shelf action can be a page tile and stand in for another launcher", () => {
+  it("category page → group page; replaced kinds leave while it shows, and come back when it goes", async () => {
+    const { registerShelfAction } = await import("../src/renderer/src/lib/shelfActions");
+    const before = launchable().map((i) => i.kind as string);
+    expect(before).toContain("x.notes");
+    const off = registerShelfAction({ id: "proj", titleKey: "project-view.tile" as never, Icon: (() => null) as never, category: "page", order: 300, replaces: ["x.notes"], run: vi.fn() });
+    try {
+      const item = launchable().find((i) => (i.kind as string) === "action:proj")!;
+      expect(item).toMatchObject({ group: "page", category: undefined });
+      expect(launchable().map((i) => i.kind as string)).not.toContain("x.notes");
+    } finally {
+      off();
+    }
+    expect(launchable().map((i) => i.kind as string)).toEqual(before);
   });
 });
 

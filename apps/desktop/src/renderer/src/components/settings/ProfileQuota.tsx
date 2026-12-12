@@ -9,6 +9,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { FIELD_W } from "../../lib/fieldWidths";
 import { defaultQuotaLabel, gaugeErrors, isQuotaReaderPreset, latestObservedAt, observedClock, PROFILE_GENERIC_SWITCHES_FEATURE, QUOTA_CLAUDE_FEATURE, QUOTA_DISPLAY_LABEL_FEATURE, QUOTA_NATIVE_FEATURE, quotaLabelFieldProblem, quotaLabelText, quotaPresetChoices, quotaPresetLabel, quotaReadersOff, readerFollowsBaseUrl, usesQuotaReaders, withLabelText, withPrimaryEnabled } from "../../lib/quota";
 import { GaugeChip } from "../GaugeBar";
+import { QuotaTrend } from "./QuotaTrend";
 import { Button, Loading, NumberField, RefreshButton, SettingRow, Section, Segmented, Select, TextInput, Toggle, RowGroup } from "./Form";
 import { useTargetFeatures, useTargetHostId, useTargetLoadQuota, useTargetQuotas } from "../../lib/targetHost";
 import { RESET_CREDITS_FEATURE } from "../../../../shared/resetCredits";
@@ -161,6 +162,7 @@ export function OfficialQuotaSection({ profile, claude, gemini = false, name = p
   return (
     <Section   title={t("agent-config.quota.title")} hint={gemini ? t("antigravity.quota.hint", { name }) : claude ? undefined : t("settings.profileParity.officialQuotaHint" as MessageKey, { name })} actions={<RefreshButton label={t("composer.quota.refresh")} target={`${hostId}\u0000${profile}`} onClick={() => loadQuota(profile, true)} />}>
       <GaugesRow profile={profile} label={t(label)} empty={t(empty)} />
+      <QuotaTrend profile={profile} />
       {resets && !gemini && (
         <SettingRow source="host" agents="now" label={t("resets.title")} hint={t("resets.hint")}>
           <ResetCreditsDetail hostId={hostId} profile={profile} afterReset={() => void loadQuota(profile, true)} />
@@ -219,6 +221,8 @@ export function QuotaConfigSection({ profile, name = profile, draft, setDraft }:
       ) : (
         <GaugesRow profile={profile} label={t("agent-config.quota.current")} empty={t("agent-config.quota.currentEmpty")} errors />
       )}
+      {/* The history stays readable after a reader is switched off. */}
+      <QuotaTrend profile={profile} />
       </RowGroup>
       {!draft ? (
         <Loading rows={1} />

@@ -15,6 +15,7 @@ import { showShelfToast } from "../lib/shelves";
 import { checkStatusContributions } from "../lib/statusSurfaces";
 import { useApp } from "../store";
 import { pinFlippedDefaults, pinnedBundledFallbacks } from "./defaultFlips";
+import { forgetRetiredModules } from "../lib/retiredModules";
 import { ON_DEMAND_UPGRADE_PACKS } from "../../../shared/modulePacks";
 import { syncWhatsAppModule } from "./whatsappSync";
 import { createModuleHost } from "./host";
@@ -24,7 +25,7 @@ import { agentSummaries, agentSummary, openAgent, subscribeAgentSummaries } from
 import { confirmDialog } from "../lib/contextMenu";
 import { moduleDataFor, moduleFilesFor } from "../lib/moduleData";
 import { SLOT_SPECS, type AppModule, type AppModuleHost, type ModuleServices, type SlotMap } from "./slots";
-import type { HostInput, HostsInput, KeyValueStorage } from "./types";
+import { MODULES_PREFS_KEY, type HostInput, type HostsInput, type KeyValueStorage } from "./types";
 
 const storage: KeyValueStorage = {
   getItem(key) {
@@ -118,10 +119,34 @@ export function hostsInput(s: HostSource & Pick<ReturnType<typeof useApp.getStat
 
 let instance: AppModuleHost | null = null;
 
+/** How long modules wait at startup for the focus host's capabilities before starting without them. */
+export const CAPABILITIES_WAIT_MS = 3000;
+
+/** The focus host's capabilities are known, or it cannot report them now (unreachable / error). */
+export function focusSettled(s: Pick<ReturnType<typeof useApp.getState>, "featuresKnown" | "daemon">): boolean {
+  return s.featuresKnown || s.daemon.kind === "unreachable" || s.daemon.kind === "error";
+}
+
+/**
+ * Resolves once the focus host settles or after `waitMs`. Modules start once, with the host's capabilities,
+ * instead of starting without them and restarting when they arrive (the browser registered its device twice).
+ */
+export function capabilitiesGate(waitMs = CAPABILITIES_WAIT_MS): Promise<void> {
+  return new Promise((resolve) => {
+    if (focusSettled(useApp.getState())) return resolve();
+    let off = () => {};
+    const done = () => { clearTimeout(timer); off(); resolve(); };
+    const timer = setTimeout(done, waitMs);
+    off = useApp.subscribe((s) => { if (focusSettled(s)) done(); });
+  });
+}
+
 export function startAppModules(modules: readonly AppModule[]): AppModuleHost {
   if (instance) return instance;
   // Keep previous defaults on existing installations before constructing the module host.
   pinFlippedDefaults(storage);
+  // Modules removed from the app leave no switch or preference behind.
+  if (typeof localStorage !== "undefined") forgetRetiredModules(localStorage);
   // The browser mock keeps the bundled definitions so its existing preview scenes can render them.
   const retained = bridge.modulePacks?.seedBundled ? pinnedBundledFallbacks(storage) : null;
   const onDemandIds = new Set<string>(ON_DEMAND_UPGRADE_PACKS);
@@ -178,6 +203,15 @@ export function startAppModules(modules: readonly AppModule[]): AppModuleHost {
     },
     t: translate,
     validate: (candidates, existing) => new Map([...checkStatusContributions(candidates, existing), ...checkRefContributions(candidates, existing)]),
+    activationGate: capabilitiesGate(),
+    watchPreferences(changed) {
+      if (typeof window === "undefined") return () => {};
+      const handle = (event: StorageEvent) => {
+        if (event.storageArea === localStorage && event.key === MODULES_PREFS_KEY) changed();
+      };
+      window.addEventListener("storage", handle);
+      return () => window.removeEventListener("storage", handle);
+    },
   });
   const unsubscribe = useApp.subscribe((s, prev) => {
     if (s.hosts !== prev.hosts || s.features !== prev.features || s.featuresKnown !== prev.featuresKnown || s.byHost !== prev.byHost) void host.setHosts(hostsInput(s));

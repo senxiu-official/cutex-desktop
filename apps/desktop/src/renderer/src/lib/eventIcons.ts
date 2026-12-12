@@ -17,9 +17,10 @@ export type EventKind = EventIconKind;
 export { EVENT_ICONS };
 
 /** The kind of a task / delegation / agent tool row (components/TaskRows), by its verb. */
-export function taskVerbEvent(verb: TaskVerb): EventKind {
+export function taskVerbEvent(verb: TaskVerb, cutexEvent?: EventKind): EventKind {
+  if (verb === "cutex") return cutexEvent ?? "task";
   switch (verb) {
-    case "tell": return "message";
+    case "tell": case "tellRevision": return "message";
     case "alarmSet": return "alarm";
     case "ownerNotify": return "ownerNotice";
     case "agentCreate": return "agentCreate";
@@ -27,6 +28,8 @@ export function taskVerbEvent(verb: TaskVerb): EventKind {
     case "questionAnswer": return "delegationQuestion";
     case "delegationRead": case "overlengthRead": case "read": return "read";
     case "delegationProgress": case "delegationDetails": return "delegationState";
+    // The removed task service's assignments read as 委托 (owner 2026-12-05, GLOSSARY), with its icon.
+    case "assign": case "received": case "changesRequested":
     case "delegate": case "delegationWait": case "delegationStop": case "delegationClose": case "delegationAccept":
     case "delegationAbandon": case "delegationChanges": case "delegationReopen": case "delegationResume": case "delegationAwait":
       return "delegation";

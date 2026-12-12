@@ -25,6 +25,16 @@ export interface QuotaContinuePending {
   asksRedelivered?: boolean;
 }
 
+/**
+ * Which hover a pending continuation gets (bugs §4): `exact` a reset time and a send time, `estimated` the reset is
+ * unknown and `at` is when cutex checks, `noReset` a send time without a reset time, `none` no time yet.
+ */
+export function quotaHintKind(pending: Pick<QuotaContinuePending, "at" | "resetAt" | "estimated">): "exact" | "estimated" | "noReset" | "none" {
+  if (!pending.at) return "none";
+  if (pending.estimated) return "estimated";
+  return pending.resetAt ? "exact" : "noReset";
+}
+
 export interface QuotaContinueOutcome {
   at: string;
   result: "fired" | "skipped" | "cancelled" | "failed";

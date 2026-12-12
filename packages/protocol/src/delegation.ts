@@ -88,7 +88,9 @@ export type DelegationControlRequest =
  | { kind: "policy"; projectId: string; body: { actionId: string; expectedRevision: number; memberMode: DelegationMemberMode } }
  | { kind: "grant"; projectId: string; body: { actionId: string; requesterRef: DelegationRef; targetRefs: DelegationRef[]; rootDelegationRef: DelegationRef; purpose: "review"; maxUses: number; expiresAt: string | null } }
  | { kind: "revoke"; grantId: string; body: { actionId: string; expectedRevision: number } }
- | { kind: "decision"; approvalId: string; body: { actionId: string; decision: "approve" | "deny"; expectedDigest: string; expectedRevision: number; decisionNote: string | null } }
+ | { kind: "decision"; approvalId: string; body: { actionId: string; decision: "approve" | "deny"; expectedDigest: string; expectedRevision: number; decisionNote: string | null;
+    /** project-agendas-v1: on 批准 only, the agenda to file the delegation under (an id or "none"); omitted = keep the inherited one. */
+    agenda?: string; expectedBindingRevision?: number } }
  | { kind: "stop"; delegationId: string; body: { actionId: string; cascade: "descendants" | "none"; stopJobs: boolean; expectedRevision: number } }
  | { kind: "pause"; projectId: string; body: { actionId: string; expectedEpoch: number; mode: "afterTurn" | "interrupt"; scope: "members" | "all" } }
  | { kind: "resume"; projectId: string; body: { actionId: string; pauseId: string; expectedEpoch: number } }

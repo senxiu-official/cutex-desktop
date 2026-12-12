@@ -3,11 +3,16 @@
 // conditions by what they narrow — 工作目录 (names and message history), then 含已归档 / 发送方 / 类型 / 时间 (message
 // history only). Set conditions stay visible as removable chips while the panel is closed. The conditions are
 // lib/sessionSearchStore's state (dir, archived, choice), as before.
-import { SlidersHorizontal, X } from "lucide-react";
+// Compact panel (owner 2026-12-05, 「只能用灾难来形容」): the host is the path field's prefix, the conditions are chips
+// on one wrapping row, each group's explanation is its title's ⓘ, and there is no 完成 — a click outside the panel, Esc
+// or the 筛选 button again closes it.
+import { useEffect, useRef, type ReactNode } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
 import { setArchivedSearch, setDirFilter, setSearchChoice, useSessionSearch } from "../lib/sessionSearchStore";
-import { NO_FILTERS } from "../lib/sessionSearchView";
+import { CHIP_SELECT, chipTone, NO_FILTERS } from "../lib/sessionSearchView";
 import type { SessionSearchHosts } from "../lib/useSessionSearchHosts";
+import { InfoMark } from "./InfoMark";
 import { DirFilterRow } from "./SidebarSessionSearch";
 import { SearchFilterSelects, SenderFilterSelect } from "./SessionSearchParts";
 
@@ -25,52 +30,79 @@ export function FilterToggle({ open, onToggle }: { open: boolean; onToggle(): vo
   const label = n ? t("searchX.filtersCount", { n }) : t("searchX.filters");
   return (
     <button type="button" data-search-filters-toggle="" aria-expanded={open} aria-label={label} data-tip={t("searchX.filtersTip")} onClick={onToggle}
-      className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-ctl px-1.5 text-caption hover:bg-hover ${open || n ? "text-accent" : "text-muted"}`}>
-      <SlidersHorizontal size={13} aria-hidden />
+      className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-ctl px-1.5 text-caption hover:bg-hover ${open ? "bg-accent/10 text-accent" : n ? "text-accent" : "text-muted"}`}>
+      <Icon name="options" size="sm" />
       {n > 0 && <span className="tabular-nums" data-search-filters-count="">{n}</span>}
     </button>
   );
 }
 
-function Group({ title, hint, children, data }: { title: string; hint: string; children: React.ReactNode; data: string }) {
+function Group({ title, hint, children, data }: { title: string; hint: string; children: ReactNode; data: string }) {
   return (
-    <div className="flex flex-col gap-1" data-search-filter-group={data}>
-      <div className="flex items-baseline gap-1.5">
-        <span className="text-caption font-semibold text-muted">{title}</span>
-        <span className="truncate text-caption text-subtle">{hint}</span>
+    <div className="flex min-w-0 flex-col gap-1" data-search-filter-group={data}>
+      <div className="flex items-center gap-1 text-caption font-semibold text-muted">
+        {title}
+        <InfoMark text={hint} />
       </div>
       {children}
     </div>
   );
 }
 
+/** Clicks here do not close the panel: the 筛选 button (it toggles) and the search field beside it. */
+const KEEPS_OPEN = "[data-search-filters-toggle], [data-sidebar-search]";
+
 /** The panel (inline under the field: no popover to aim at on a narrow or portrait sidebar). */
 export function SearchFilterPanel({ hosts, cwdsOf, focus, onClose }: { hosts: SessionSearchHosts; cwdsOf: (hostId: string) => string[]; focus: string; onClose(): void }) {
   const { t } = useI18n();
   const archived = useSessionSearch((s) => s.archived);
   const choice = useSessionSearch((s) => s.choice);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  // A press outside (in this window: the sidebar may be in a popped-out one) or Esc closes it.
+  useEffect(() => {
+    const doc = ref.current?.ownerDocument;
+    if (!doc) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (!target || ref.current?.contains(target) || target.closest?.(KEEPS_OPEN)) return;
+      close.current();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (!ref.current?.contains(doc.activeElement) && !doc.activeElement?.closest?.("[data-search-filters-toggle]")) return;
+      e.preventDefault();
+      close.current();
+      doc.querySelector<HTMLElement>("[data-search-filters-toggle]")?.focus();
+    };
+    doc.addEventListener("pointerdown", onDown, true);
+    doc.addEventListener("keydown", onKey);
+    return () => {
+      doc.removeEventListener("pointerdown", onDown, true);
+      doc.removeEventListener("keydown", onKey);
+    };
+  }, []);
   // 含已归档: owner connections only (cutex answers owner_required otherwise).
   const canArchived = hosts.capable.some((h) => hosts.owner.has(h.id));
   const anyV2 = hosts.capable.some((h) => hosts.v2.has(h.id));
   return (
-    <div data-search-filters="" className="mx-2 mb-1.5 flex flex-col gap-2 rounded-ctl border border-border bg-surface px-2 py-1.5">
+    <div ref={ref} data-search-filters="" className="mx-2 mb-1.5 flex flex-col gap-2 rounded-ctl border border-border bg-surface p-1.5">
       <Group data="dir" title={t("searchX.dir")} hint={t("searchX.dirHint")}>
         <DirFilterRow hosts={hosts} cwdsOf={cwdsOf} focus={focus} />
       </Group>
       <Group data="history" title={t("searchX.historyGroup")} hint={t("searchX.historyGroupHint")}>
-        {canArchived && (
-          <label className="flex items-center gap-1.5 text-caption" data-search-filter-archived="">
-            <input type="checkbox" checked={archived} onChange={(e) => setArchivedSearch(e.target.checked)} />
-            {t("searchX.archived")}
-          </label>
-        )}
-        <div className="flex min-w-0 flex-col gap-1 [&>*]:w-full">
-          {anyV2 ? <SearchFilterSelects choice={choice} selectClass="h-5 flex-1" onChange={setSearchChoice} /> : <SenderFilterSelect className="min-w-0 [&>select]:h-5" />}
+        <div className="flex min-w-0 flex-wrap gap-1">
+          {canArchived && (
+            <label data-search-filter-archived="" className={`${CHIP_SELECT} relative cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/60 ${chipTone(archived)}`}>
+              <input type="checkbox" className="absolute size-0 opacity-0" checked={archived} onChange={(e) => setArchivedSearch(e.target.checked)} />
+              {archived && <Icon name="checked" size="xs" />}
+              {t("searchX.archived")}
+            </label>
+          )}
+          {anyV2 ? <SearchFilterSelects choice={choice} chip onChange={setSearchChoice} /> : <SenderFilterSelect chip />}
         </div>
       </Group>
-      <div className="flex justify-end">
-        <button type="button" data-search-filters-done="" onClick={onClose} className="rounded-ctl px-1.5 py-0.5 text-caption text-accent hover:bg-hover">{t("searchX.done")}</button>
-      </div>
     </div>
   );
 }
@@ -80,7 +112,7 @@ function Chip({ label, data, onRemove }: { label: string; data: string; onRemove
   return (
     <span className="inline-flex h-5 min-w-0 max-w-full items-center gap-0.5 rounded-full bg-accent/10 pr-0.5 pl-2 text-caption text-accent" data-search-chip={data}>
       <span className="truncate">{label}</span>
-      <button type="button" aria-label={t("searchX.remove")} data-tip={t("searchX.remove")} onClick={onRemove} className="inline-flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-accent/15"><X size={10} aria-hidden /></button>
+      <button type="button" aria-label={t("searchX.remove")} data-tip={t("searchX.remove")} onClick={onRemove} className="inline-flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-accent/15"><Icon name="close" size="xs" /></button>
     </span>
   );
 }

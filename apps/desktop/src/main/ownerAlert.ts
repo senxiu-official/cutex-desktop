@@ -16,11 +16,13 @@ import { devRendererUrl } from "./devRenderer";
 import { app, BrowserWindow, ipcMain, nativeTheme, screen, type WebContents } from "electron";
 import type { EventEnvelope, OwnerNotification } from "@cutex-desktop/protocol";
 import type { DaemonState, OwnerNotifyAction, ShellEventAlert } from "../shared/ipc";
-import { OWNER_ALERT_CHANNEL, OWNER_ALERT_SIZE, OWNER_ALERT_STATE, type OwnerAlertItem, type OwnerAlertRequest, type OwnerAlertResult, type OwnerAlertState } from "../shared/ownerAlert";
+import { alertSettingsTarget, OWNER_ALERT_CHANNEL, OWNER_ALERT_SIZE, OWNER_ALERT_STATE, QUICK_METHODS, sanitizeNotifySettingsTarget, type NotifySettingsShellTarget, type OwnerAlertItem, type OwnerAlertQuick, type OwnerAlertRequest, type OwnerAlertResult, type OwnerAlertState, type QuickMethod } from "../shared/ownerAlert";
+import { describeDisplays, parseAlertDisplay, pickAlertDisplay, type AlertDisplayPref } from "../shared/alertDisplay";
+import { cellPatch, cellValue, fixedCell, isNotificationLevel, retractMatches, type RetractRequest } from "../shared/notificationLevels";
 import { applyAlertRecord, compareAlerts, deletedIdOfEvent, isNotificationId, OWNER_NOTIFY_FEATURE, reconcileAlerts, recordOfEvent, wantsBigAlert } from "../shared/ownerNotify";
-import { retractMatches, type RetractRequest } from "../shared/notificationLevels";
 import type { DaemonService } from "./daemon";
 import type { DesktopShell } from "./shell";
+import { flashFrame } from "./osAlerts";
 import { userAccessOf } from "../shared/users";
 
 export interface OwnerAlertDeps {
@@ -33,6 +35,13 @@ export interface OwnerAlertDeps {
   openInApp(hostId: string, agentId: string, notificationId: string): void;
   /** 打开 on an event alert: the renderer runs the click of that key. */
   openEvent(key: string): void;
+  /** Whether this run may open the window at all (main/osAlerts.ts; false in an agent's side instance). */
+  osAlerts?(): boolean;
+  /** Where the window shows on this device (DesktopPrefs.ownerAlertDisplay) and its change (main stores it). */
+  alertDisplay(): AlertDisplayPref;
+  setAlertDisplay(pref: AlertDisplayPref): void;
+  /** 全部设置… in the quick panel: show the app window at Settings › 通知, at the alert's host and event when known. */
+  openNotifySettings(target?: NotifySettingsShellTarget): void;
 }
 
 const EVENT_PREFIX = "evt:";
@@ -172,6 +181,11 @@ export class OwnerAlerts {
     else this.push();
   }
 
+  /** The display choice changed or a display came / went: the shown window moves to where it now belongs. */
+  replace(): void {
+    if (this.win && !this.win.isDestroyed()) this.place(this.win);
+  }
+
   /** Close everything (app quit). */
   dispose(): void {
     this.win?.destroy();
@@ -228,7 +242,8 @@ export class OwnerAlerts {
 
   private setAlerts(input: OwnerAlertItem[]): void {
     // This device does not want big alerts: none are kept (the demo still shows in dev runs).
-    const next = this.deps.shell.notifyOff.bigAlert ? input.filter((a) => a.demo) : input;
+    // A side instance (an agent's isolated / QA run, main/osAlerts.ts) opens no window on the owner's screen.
+    const next = this.deps.osAlerts?.() === false ? [] : this.deps.shell.notifyOff.bigAlert ? input.filter((a) => a.demo) : input;
     const added = next.some((a) => !this.alerts.some((b) => b.notificationId === a.notificationId));
     this.alerts = next;
     if (next.length === 0) {
@@ -262,15 +277,23 @@ export class OwnerAlerts {
     if (!main || main.isDestroyed() || this.flashing === on) return;
     if (on && main.isFocused()) return;
     this.flashing = on;
-    main.flashFrame(on);
+    flashFrame(main, on);
     if (on) main.once("focus", () => this.flash(false));
   }
 
-  /** Centred on the display of the window the owner is using (a desk on another display included), else the primary one. */
+  /**
+   * Centred on the display this device picked (shared/alertDisplay.ts): by default the display of the window the owner
+   * is using (a desk on another display included), else the primary one; a picked display that is not connected
+   * falls back to following the window.
+   */
   private area(): Electron.Rectangle {
-    const owner = this.deps.ownerWindow();
     try {
-      return owner && !owner.isDestroyed() && owner.isVisible() ? screen.getDisplayMatching(owner.getBounds()).workArea : screen.getPrimaryDisplay().workArea;
+      const owner = this.deps.ownerWindow();
+      const ownerId = owner && !owner.isDestroyed() && owner.isVisible() ? screen.getDisplayMatching(owner.getBounds()).id : null;
+      const displays = screen.getAllDisplays();
+      const primary = screen.getPrimaryDisplay();
+      const { id } = pickAlertDisplay(this.deps.alertDisplay(), displays, primary.id, ownerId);
+      return (displays.find((d) => d.id === id) ?? primary).workArea;
     } catch {
       return screen.getPrimaryDisplay().workArea;
     }
@@ -330,12 +353,28 @@ export class OwnerAlerts {
     else void win.loadFile(join(__dirname, "../renderer/owner-alert.html"));
   }
 
-  private async handle(request: OwnerAlertRequest): Promise<OwnerAlertState | OwnerAlertResult> {
+  private async handle(request: OwnerAlertRequest): Promise<OwnerAlertState | OwnerAlertResult | OwnerAlertQuick> {
     if (request?.op === "state") return this.state();
+    if (request?.op === "openSettings") {
+      // Only an alert this window shows names a target (its host and event); anything else opens the page.
+      const asked = (request as { notificationId?: unknown }).notificationId;
+      const target = sanitizeNotifySettingsTarget(alertSettingsTarget(this.alerts.find((a) => a.notificationId === asked)));
+      this.deps.openNotifySettings(target);
+      return { ok: true };
+    }
+    if (request?.op === "setDisplay") {
+      const pref = parseAlertDisplay((request as { display?: unknown }).display);
+      if (!pref) throw new Error("bad alert display");
+      this.deps.setAlertDisplay(pref);
+      this.replace();
+      return this.quick(null); // the panel keeps the shown alert's methods
+    }
     const id = (request as { notificationId?: unknown })?.notificationId;
     if (!isNotificationId(id)) throw new Error("bad notification id");
     const alert = this.alerts.find((a) => a.notificationId === id);
     if (!alert) return { ok: true }; // already gone (acked elsewhere)
+    if (request.op === "quick") return this.quick(alert);
+    if (request.op === "setMethod") return this.setMethod(alert, (request as { method?: unknown }).method, (request as { on?: unknown }).on);
     if (alert.kind === "event") return this.handleEvent(alert, request.op);
     switch (request.op) {
       case "ack":
@@ -350,6 +389,47 @@ export class OwnerAlerts {
         return this.act(alert, "ack");
       default:
         throw new Error("unknown owner alert op");
+    }
+  }
+
+  /** The quick panel: the displays and this device's choice; the alert's level methods on its host when it has a table. */
+  private async quick(alert: OwnerAlertItem | null): Promise<OwnerAlertQuick> {
+    let displays: OwnerAlertQuick["displays"] = [];
+    try {
+      displays = describeDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay().id);
+    } catch {
+      // no screen info: the list stays empty (跟随 / 主显示器 still apply)
+    }
+    const base: OwnerAlertQuick = { displays, display: this.deps.alertDisplay(), level: null, methods: null, phonePaired: true };
+    const level = alert?.notificationLevel;
+    const daemon = alert && alert.kind !== "event" && !alert.demo && alert.hostId ? this.deps.daemonFor(alert.hostId) : null;
+    if (!alert || !level || !isNotificationLevel(level) || !daemon) return { ...base, level: level ?? null };
+    try {
+      const [view, settings] = await Promise.all([daemon.notificationLevels(), daemon.getSettings().catch(() => null)]);
+      if (!view) return { ...base, level };
+      const known = new Set(view.methods.map((m) => m.id));
+      const methods: NonNullable<OwnerAlertQuick["methods"]> = {};
+      for (const m of QUICK_METHODS) if (known.has(m)) methods[m] = { on: cellValue(view, level, m), fixed: fixedCell(view, level, m) !== null };
+      return { ...base, level, methods, phonePaired: settings?.ownerNotify?.phonePaired !== false };
+    } catch {
+      return { ...base, level };
+    }
+  }
+
+  /** One method of the alert's level on its host (the 通知方式 table; fixed cells refused). */
+  private async setMethod(alert: OwnerAlertItem, method: unknown, on: unknown): Promise<OwnerAlertQuick | OwnerAlertResult> {
+    if (!QUICK_METHODS.includes(method as QuickMethod) || typeof on !== "boolean") throw new Error("bad method");
+    const level = alert.notificationLevel;
+    const daemon = alert.kind !== "event" && !alert.demo && alert.hostId ? this.deps.daemonFor(alert.hostId) : null;
+    if (!level || !isNotificationLevel(level) || !daemon) return { ok: false, message: "no notification levels" };
+    try {
+      const view = await daemon.notificationLevels();
+      const patch = view && cellPatch(view, level, method as QuickMethod, on);
+      if (!patch) return { ok: false, message: "fixed" };
+      await daemon.patchNotificationLevels(patch);
+      return this.quick(alert);
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
   }
 

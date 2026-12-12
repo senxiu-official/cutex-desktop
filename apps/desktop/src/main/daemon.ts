@@ -7,12 +7,16 @@ import type { InteractionHistoryPage } from "@cutex-desktop/protocol";
 import { currentImageCache } from "./imageCache";
 import { portraitThemeFeatures, prepareProfilePortraitPatch, ProfilePortraitThemeError, PROFILE_PORTRAIT_THEME_32_FEATURE, type ProfilePortraitThemeProblem } from "../shared/profilePortraitThemes";
 import { isPortraitThemeKey } from "../shared/portraitDefaults";
-import type { ProfilePatchResult, AskIdLookup, AskIdLookupHit, JobListParams } from "../shared/ipc";
+import type { ProjectWorkspaceRootView, ProfilePatchResult, AskIdLookup, AskIdLookupHit, JobListParams, ThreadSettingsUpdateResult } from "../shared/ipc";
 import { daemonFetch } from "./daemonFetch";
+import { SharedReads, eventChangesSharedReads } from "./sharedReads";
 import { collectOwnerPages, ownerPageQuery } from "./ownerStorePages";
 import { NOTIFICATION_PAGES_FEATURE, type ApprovalPage, type OwnerStorePageQuery } from "../shared/notificationPaging";
 import { BACKGROUND_WORK_METHOD, BackgroundWorkProjection, backgroundWorkChange } from "../shared/backgroundWork";
 import { CLAUDE_DIAGNOSTICS_METHOD, claudeDiagnosticsChange } from "../shared/claudeDiagnostics";
+import { OUTCOME_UNKNOWN, projectActionIdOf } from "../shared/projectMutationAction";
+import { actionRequest, deleteFailure, readPreview, readReceipt, type ProjectDeleteActionResult, type ProjectDeletePreview, type ProjectDeletePreviewResult, type ProjectDeleteRequest, type ProjectDeleteResult } from "../shared/projectDelete";
+import { COMPONENT_NAME_RE, readRuntimeSetup, RUNTIME_SETUP_PATH, setupPath, VERSION_RE, type RuntimeSetup, type SetupQuery } from "../shared/runtimeSetup";
 import { readDelegationUpgrade, executeDelegationUpgrade, projectDelegationApproval, readContinuationResume, readContinuationApprovals, decideContinuation } from "../shared/delegationUpgradeAdapter";
 import { checkLifecycleRequest, controlOutcome, runControlRequest, writeErrorOutcome, type RunControlWrite, type WriteOutcome } from "../shared/projectBatchOutcome";
 import { SidebarReadCache, SidebarRefresh } from "./sidebarReadCache";
@@ -27,7 +31,8 @@ import { projectOperatorMembers } from "../shared/projectOperatorMembers";
 import { AGENT_PAUSE_METHOD, AGENT_RESUME_METHOD, type AgentPauseResult } from "../shared/agentPause";
 import type { EventEnvelope, SessionResource } from "@cutex-desktop/protocol";
 import { readProjectOperators } from "./projectOperators";
-import { forkPreview, forkRequestParams, forkResult } from "./sessionFork";
+import { forkPreview, forkRequestParams, forkResult, requestIdOf, worktreeOf } from "./sessionFork";
+import { worktreeListPath, worktreeRowOf, worktreeRowsOf, type ExternalWorktreeRequest, type WorktreeFilter, type WorktreeRow } from "@cutex-desktop/cutex-client/worktrees";
 import { agentMcpView, type AgentMcpResult, type AgentMcpView } from "../shared/sessionMcp";
 import { definitionProblems, parseAuditPage, parseGrant, parseRegisteredState, parseService, type RegisteredMcpAuditPage, type RegisteredMcpDefinition, type RegisteredMcpGrant, type RegisteredMcpResult, type RegisteredMcpService, type RegisteredMcpState } from "../shared/registeredMcp";
 import type { ConfirmRegister } from "./registeredMcpPrompt";
@@ -35,21 +40,26 @@ import { MEMBER_SETTINGS_REVERT, type MemberSettingsRevertResult } from "../shar
 import { FILES_REVERT_METHOD, filesRevertFailure, filesRevertPlan, type FilesRevertRequest, type FilesRevertResult } from "../shared/filesRevert";
 import { localFileAction } from "./localFiles";
 import { remoteCopyTransport } from "./remoteCopyTransport";
+import { fileAttachmentsForSubmit, fileAttachmentsSent } from "./fileUploadsIpc";
 import type { CopySource } from "../shared/remoteCopies";
 import type { SessionForkRequest, SessionForkResult, SessionForkPreviewRequest } from "../shared/sessionFork";
 import { storageApi } from "./storage";
 import { storageCleanupApi } from "./storageCleanup";
+import { storageLocationsApi } from "./storageLocations";
+import type { DefaultDirectoryChanges } from "../shared/storageLocations";
+import { archivedWorkspacesApi } from "./archivedWorkspaces";
 import type { StorageCleanupPreviewRequest, StorageCleanupExecuteRequest } from "../shared/storageCleanup";
 import type { StorageItemQuery } from "../shared/storage";
 import type { ApprovalRuleAuditPage, ApprovalRuleDraft, ApprovalRuleMutation, ApprovalRulesView, ProjectPresentationUpdate } from "../shared/ipc";
 import { readAgentPicture, withPictureAvatar, withPictureAvatars } from "./agentAvatarPictures";
-import { NOT_MODIFIED, PICTURE_VERSION, type SessionAvatarUpload, type SessionAvatarUploadResult } from "@cutex-desktop/cutex-client";
+import { ARTIFACT_RAW_DOWNLOAD, NOT_MODIFIED, PICTURE_VERSION, type SessionAvatarUpload, type SessionAvatarUploadResult } from "@cutex-desktop/cutex-client";
 import { directorScopeCandidates, directorReviewContent, projectDirector, directorHandovers, directorStartReviews, decideDirectorItem, approveDirectorScope, type DirectorFence, type DirectorScope } from "@cutex-desktop/cutex-client";
 import { appWindows } from "./appWindows";
 import { downloadFilename, downloadFilters } from "../shared/downloadFilename";
 import { createHash, randomUUID } from "node:crypto";
 import { promoteDoneOf, QUICK_CHAT_PROMOTE_FEATURE, QUICK_CHAT_PROMOTE_FLAG, validPromoteRequest, validPromoteTarget, type PromoteRequest, type PromoteResult } from "../shared/quickChatPromote";
 import { pinnedModelWire } from "../shared/pinnedModel";
+import { directoryRootWire } from "../shared/directoryRootBlock";
 import { runtimeUnreachableWire } from "../shared/runtimeUnreachable";
 import { creatorPathsWire, reapproveFailureWire, validReapproveTarget, withoutCreatorPathsDetail, type ReapprovePathsResult } from "../shared/creatorPaths";
 import { FORMAL_RENAME_FEATURE, FORMAL_RENAME_FLAG, holderIds, restoreNameWire, nameHistoryPath, validRenameRequest, validRenameTarget, type FormalRenameRequest, type FormalRenameResult, type NameHistoryEvent, type NameHistoryPage } from "../shared/agentRename";
@@ -71,6 +81,8 @@ import { paProjectCreationSelection, type PaProjectCreationSelection } from "../
 import type { SessionSearchQuery } from "../shared/sessionSearch";
 import type { ExportReply, ImportReply } from "./profileTransfer";
 import { remoteJobsApi } from "./remoteJobsApi";
+import { chatBubblesApi } from "./chatBubblesApi";
+import { agendasApi } from "./agendasApi";
 import { followPanEvents, panApi } from "./panApi";
 import { TextRewrites, type RewriteOwner } from "./textRewrite";
 import type { TextRewriteRequest } from "../shared/textRewrite";
@@ -81,6 +93,7 @@ import {
 import { featureProfileCreateBody, featureProfilePatchBody, featureProfileTestBody, isFeatureProfileId, parseFeatureProfileList, parseFeatureProfileReply, parseFeatureProfileTestResult, type FeatureProfile, type FeatureProfileCreate, type FeatureProfileListView, type FeatureProfilePatch, type FeatureProfileTestRequest, type FeatureProfileTestResult } from "../shared/featureProfiles";
 import { BAIDU_PAN_FEATURE, type PanAppInput, type PanDownloadAction, type PanDownloadRequest } from "../shared/baiduPan";
 import type { InboundMailInput, MarkExternalInput, NciVerificationInput } from "../shared/remoteJobs";
+import type { AppearanceUser, BubbleColorsPatch, UserAppearancePatch } from "../shared/chatBubbles";
 import type { NoteCreate, NotesQuery, NoteUpdate } from "../shared/notes";
 import type { SideMessageInput, SideOpenInput, SideReply } from "../shared/sideChat";
 import { readFile, stat, writeFile } from "node:fs/promises";
@@ -118,6 +131,7 @@ const HISTORY_MEDIA_REFS = "history-media-refs";
 import type { AdmissionRef, GuidesPreferences, HostSessionRow, SessionList, OwnerNotification, OwnerNotificationList, OwnerNotifyFilter, OwnerNotifySettingsPatch, ProjectsResponse, QueueItem, QueueMoveResult, QueueYieldResult } from "@cutex-desktop/protocol";
 import { SAFETY_CHECK_DISMISS, SAFETY_CHECK_GRANT } from "@cutex-desktop/protocol";
 import { asRecord, isNotificationId, sanitizeOwnerNotifyPatch } from "../shared/ownerNotify";
+import { sanitizeOwnerNotifyAgentPatch, validAgentId, type OwnerNotifyAgentPatch, type OwnerNotifyAgentView } from "../shared/ownerNotifyAgent";
 import { ASK_DISPOSE_OUTCOMES, CONNECTION_CHANGED, jobCanCloseFollowUp, OWNER_DISPOSITION_UNSUPPORTED, ownerDispositionFeatureList, ownerDispositionSupport, type AskDisposeOutcome, type AskDisposeResult, type MessageEndFollowUpRequest, type MessageEndFollowUpResult, type OwnerDispositionSupport, type OwnerMessageSettlement } from "../shared/ownerDispositions";
 import { asDecision, asLevelsView, sanitizeEvaluate, sanitizeLevelsPatch, type NotificationDecision, type NotificationEvaluateRequest, type NotificationLevelsPatch, type NotificationLevelsView } from "../shared/notificationLevels";
 import { OWNER_REPLY_MAX, type OwnerNotifyAction, type OwnerNotifyResult, type SafetyCheckDecision, type SafetyCheckResult } from "../shared/ipc";
@@ -138,21 +152,24 @@ import type {
 } from "@cutex-desktop/protocol/codex/v2";
 import type { ThreadMemoryMode } from "@cutex-desktop/protocol/codex";
 import { checkDefaultsPatch } from "../shared/sessionDefaults";
+import { GEMINI_AUTHORITY_METHOD, checkGeminiAuthorityParams } from "../shared/geminiAuthority";
+import { AUTO_ONLINE_METHOD, checkAutoOnlineParams } from "../shared/autoOnline";
 import { MAX_IMAGE_BYTES, SESSION_ACTION_METHODS, type DaemonApi, type DirBrowse, type ExtraInput, type ExperimentalFeaturesView, type PickedImage, type QueuePromoteResult, type SessionActionMethod, type SubmitOptions, type ThreadSearchHit, type ThreadSearchPage } from "../shared/ipc";
 import { ASK_COMMAND_METHODS, type ArtifactView, type AskAnswerPage, type AskCommandMethod, type AskDetail, type AskFilter, type AskSummary } from "../shared/ipc";
 import type { JobListPage, JobOutputPage, JobResult, JobRow, JobServiceCapabilities, JobStream } from "../shared/ipc";
 import { dataUrlImage, sanitizeExtraInput, uploadKind } from "../shared/input";
 import { shownSessions } from "../shared/hiddenSessions";
 import { queueMoveErrorKind, queueMoveErrorMessage } from "../shared/queueMove";
-import { queueSteerBusyDetail, queueSteerErrorDetail, queueSteerErrorKind, queueSteerErrorMessage, queueSteerRawDetail, type QueueSteerErrorKind } from "../shared/queueSteer";
+import { queueSteerBusyDetail, queueSteerErrorDetail, queueSteerErrorKind, queueSteerShownKind, queueSteerErrorMessage, queueSteerRawDetail, type QueueSteerErrorKind } from "../shared/queueSteer";
 import { imageDeliveryOf } from "../shared/imageDelivery";
 import { mergeableOwnerItem, mergeQueueInputs, planQueueMerge, queueMergeErrorMessage, type QueueMergeResult } from "../shared/queueMerge";
 import { RUNTIME_PRUNE_PLAN_TIMEOUT, type RuntimesWire } from "../shared/runtimes";
 import type { HostServiceInfo, UpgradeApplyRequest, UpgradeResult, UpgradeRollbackRequest, UpgradeRollbackResult, UpgradeRun, UpgradeSettings, UpgradeSettingsPatch, UpgradeStaging, UpgradeStatus } from "../shared/backendUpgrade";
+import { checkMaintenanceCommand, checkMaintenanceGrant, checkMaintenanceStart, isMaintenanceId, MAINTENANCE_PATH, readHostMaintenance, readMaintenanceGrant, readMaintenanceReceipt, type HostMaintenance, type MaintenanceGrant, type MaintenanceReceipt, type MaintenanceResult } from "../shared/hostMaintenance";
 import { COMPONENT_INDEX_CHECK_PATH, COMPONENT_NAME, componentConfigureBody, readComponentOperation, readComponentsList, sourceOnlyOffer, type ComponentAction, type ComponentRefusal, type ComponentConfigureRequest, type ComponentResult, type ComponentsList } from "../shared/components";
 import { consumeResultOf, resetCreditsViewOf, validIdempotencyKey, type ResetConsumeResult, type ResetCreditsView } from "../shared/resetCredits";
 import { resetScheduleBody, resetScheduleViewOf, type ResetSchedulePolicy, type ResetScheduleView } from "../shared/resetCreditSchedule";
-import { effortFallbackOf, validActionId, type CreateAbandonResult } from "../shared/createAbandon";
+import { effortFallbackOf, permissionFallbackOf, validActionId, type CreateAbandonResult } from "../shared/createAbandon";
 import { autoPickPreviewOf, autoPickQuery, profilePickOf } from "../shared/profileAutoPick";
 import { credentialSourceBody, profileApiKey, variantBaseUrl, variantAddBody, variantIdOf, variantPatchBody, type ProfileRuntimeVariant, type VariantResult } from "../shared/profileVariants";
 import { antigravityStatusOf, type AntigravityRefreshResult, type AntigravityStatus } from "../shared/antigravity";
@@ -160,7 +177,7 @@ import { kimiAccountCreateBody, kimiAccountId, kimiAccountRenameBody, kimiLoginI
 import { claudeAccountCreateBody, claudeAccountId, claudeAccountKeyBody, claudeAccountRenameBody, DEFAULT_CLAUDE_ACCOUNT, writeOnlyApiKey, type ClaudeAccount, type ClaudeAccountCreate, type ClaudeAccountList, type ClaudeAccountRemoved, type ClaudeAccountRemoveResult, type ClaudeAccountResult, type ProfileQuotaDetail } from "../shared/claudeAccounts";
 import { directorRotationBody, ROTATION_ID } from "../shared/directorRotation";
 import { ccSwitchImportBody, type CcSwitchImportItem, type CcSwitchImportList, type CcSwitchImportResult } from "../shared/ccSwitchImport";
-import { artifactContentQuery, artifactDiffQuery, artifactId, artifactListQuery, artifactPatchBody, artifactPublishBody, artifactResolveBody, artifactVersionSel, type ArtifactContent, type ArtifactDeleteResult, type ArtifactDetail, type ArtifactDiff, type ArtifactList, type ArtifactListQuery, type ArtifactPatch, type ArtifactPatchResult, type ArtifactPublished, type ArtifactPublishRequest, type ArtifactPublishResult, type ArtifactResolveItem, type ArtifactSummary, type ArtifactUsage } from "../shared/artifactStore";
+import { artifactContentQuery, artifactDiffQuery, artifactId, artifactListQuery, artifactNotifyVersion, artifactReadersQuery, type ArtifactNotifyReadersResult, type ArtifactReadersPage, artifactPatchBody, artifactPublishBody, artifactResolveBody, artifactVersionSel, type ArtifactContent, type ArtifactDeleteResult, type ArtifactDetail, type ArtifactDiff, type ArtifactList, type ArtifactListQuery, type ArtifactPatch, type ArtifactPatchResult, type ArtifactPublished, type ArtifactPublishRequest, type ArtifactPublishResult, type ArtifactResolveItem, type ArtifactSummary, type ArtifactUsage } from "../shared/artifactStore";
 import { ALARM_ID, type AlarmCancelResult, type AlarmList, type AlarmView } from "../shared/alarms";
 import { asOwnerPin, OWNER_PIN_ID, OWNER_PINS_MAX_LIMIT, type OwnerPinChange, type OwnerPinList, type OwnerPinUpdateResult } from "../shared/ownerPins";
 import { USAGE_SOURCE_ID, USAGE_SOURCE_KINDS, type UsageSource, type UsageSourceCreate, type UsageSourceDeleteResult, type UsageSourcePatch, type UsageSourceResult, type UsageSourcesView } from "../shared/usageSources";
@@ -190,16 +207,32 @@ import { SERVICES_WORKERS_FEATURE, SERVICES_WORKERS_FLAG, servicesSettingsPatch 
 import { historyQuery, SERVICE_SLUG, settingsBody, type ServiceNotificationHistoryQuery } from "../shared/serviceNotificationQueries";
 import type { ServiceNotificationConfiguration, ServiceNotificationPage, ServiceNotificationSettings } from "../shared/serviceNotifications";
 import type { ClaudeRepinDone, ClaudeRepinResult, ClaudeRuntimeView } from "../shared/claudeRepin";
+import type { AcpRepinDone, AcpRepinResult, AcpRuntimeView } from "../shared/acpRepin";
+import { MEMBER_SCOPES_PATH, memberScopeRequest, parseMemberScopeRow, parseMemberScopes, type MemberScopeList, type MemberScopeRow } from "../shared/memberScope";
+import { externalUrlAllowed, serviceDirectUrl } from "./browser/services";
+import { pricePeriodParam, type PricePeriods } from "../shared/pricePeriods";
 import type { AgentSecurityPatch, ApprovalDecision, ApprovalDecisionOrigin, ApprovalDecisionResult, ApprovalRecord, CutexRefusal, RuntimePackageRun, RuntimePackageRunResult, RuntimePackagesView, MutationResult, ProfileCreateBody, ProfilePreset, NotificationLevel, ProfileAccountView, ServiceView, ServicesList, ServicesSettings, ServicesSettingsPatch, ProfileLogin, TerminalSummary, ProjectMemoryMutation, ProjectMemoryView, ProjectMutationOperation, BackgroundTerminal, CapabilitiesView, CatalogModelPatch, GlobalSettings, ProfileDetail, ProfileItem, ProfileModelsView, ProfilePatch, UserInstructions, AgentHarnessPreview, ClaudeCodeSources, ClaudePermissionRules, ClaudeSkillsImportList, ClaudeSkillsImportResult, SessionSandboxExtras, SessionSandboxExtrasPatch, FsDir, FsFile, GitStatus, UsageDimension, UsagePrices, UsageReport, UsageSourceFilter, WorkspaceScope, DaemonState, DesktopApi, DaemonEvents, ModelOption, QuotaConfigView, QuotaGauge, ServerRequestReply, SidebarSnapshot, DirectorRotation, DirectorRotationResult, DirectorRotationStart, StuckBusDiscardRequest, StuckBusDiscardResult, StuckBusView } from "../shared/ipc";
 // cutex-client SESSION_AVATAR_PICTURES_FEATURE / PEER_AGENT_AVATAR_PICTURES_FEATURE, spelled here like main's other
 // capability names (the capability path also runs under tests that mock the client).
 const SESSION_AVATAR_PICTURES_FEATURE = "session-avatar-pictures";
 const PEER_AGENT_AVATAR_PICTURES_FEATURE = "peer-agent-avatar-pictures";
+// Shared file transfer v1 (cutex-client fileTransfers), spelled here for the same reason; test/fileUploads pins them to the client's.
+const FILE_TRANSFER_BINARY = "file-transfer-binary-v1";
+const SESSION_FILE_ATTACHMENTS = "session-file-attachments-v1";
+const ARTIFACT_BINARY_DOWNLOAD = "artifact-binary-download-v1";
+const FILE_ATTACHMENTS_PER_MESSAGE = 8;
 
 /** What a queue-steer refusal carries after its kind: the native refusal, or an unknown outcome's raw answer (详情). */
 function steerErrorDetail(kind: QueueSteerErrorKind, error: CutexApiError): string {
   if (kind === "runtimeRefused") return queueSteerErrorDetail(error.details);
-  return kind === "outcomeUnknown" || kind === "unrecognized" ? queueSteerRawDetail(error.message, error.details) : "";
+  // The code on the owner's line (feedback: unknown / not retryable answers show their code).
+  if (kind === "notRetryable" || kind === "attachmentConflict") return error.code;
+  if (kind === "unrecognized") {
+    // An unknown steer_unavailable reason is the code the owner needs to quote (renderer queueSteerUnrecognizedCode).
+    const reason = (error.details as { reason?: unknown } | null | undefined)?.reason;
+    return queueSteerRawDetail(error.code === "steer_unavailable" && typeof reason === "string" ? `${error.message} (reason: ${reason})` : error.message, error.details);
+  }
+  return kind === "outcomeUnknown" ? queueSteerRawDetail(error.message, error.details) : "";
 }
 
 /** Keep protocol reason codes in diagnostics; never log input or native error messages. */
@@ -351,6 +384,27 @@ export class DaemonService implements DaemonApi {
   storageCleanupExecute(request: StorageCleanupExecuteRequest) { return storageCleanupApi(this.requireClient()).storageCleanupExecute(request); }
   storageCleanupHistory() { return storageCleanupApi(this.requireClient()).storageCleanupHistory(); }
   storageCleanupRun(runId: string) { return storageCleanupApi(this.requireClient()).storageCleanupRun(runId); }
+  storageDefaultDirectories() { return storageLocationsApi(this.requireClient()).storageDefaultDirectories(); }
+  setStorageDefaultDirectories(expectedRevision: number, changes: DefaultDirectoryChanges) { return storageLocationsApi(this.requireClient()).setStorageDefaultDirectories(expectedRevision, changes); }
+  archiveLocation() { return storageLocationsApi(this.requireClient()).archiveLocation(); }
+  setArchiveLocation(input: { path?: string | null; automatic?: boolean }) { return storageLocationsApi(this.requireClient()).setArchiveLocation(input); }
+  archivePreview(sessionIds: string[]) { return storageLocationsApi(this.requireClient()).archivePreview(sessionIds); }
+  archiveStart(id: string) { return storageLocationsApi(this.requireClient()).archiveStart(id); }
+  archiveJobs() { return storageLocationsApi(this.requireClient()).archiveJobs(); }
+  archiveJob(id: string) { return storageLocationsApi(this.requireClient()).archiveJob(id); }
+  workspaceMigrationPreview(sessionIds: string[]) { return storageLocationsApi(this.requireClient()).workspaceMigrationPreview(sessionIds); }
+  workspaceMigrationStart(requestId: string, sessions: { sessionId: string; confirmation: string }[]) { return storageLocationsApi(this.requireClient()).workspaceMigrationStart(requestId, sessions); }
+  workspaceMigrationJob(jobId: string) { return storageLocationsApi(this.requireClient()).workspaceMigrationJob(jobId); }
+  workspaceMigrationCancel(jobId: string) { return storageLocationsApi(this.requireClient()).workspaceMigrationCancel(jobId); }
+  storageTempRoot(rootId: string, after?: string) { return storageLocationsApi(this.requireClient()).storageTempRoot(rootId, after); }
+  storageTempRootRebind(rootId: string, expectedRevision: number) { return storageLocationsApi(this.requireClient()).storageTempRootRebind(rootId, expectedRevision); }
+  storageDirectoryRoot(rootId: string) { return storageLocationsApi(this.requireClient()).storageDirectoryRoot(rootId); }
+  storageDirectoryRootRebind(rootId: string, expectedRevision: number) { return storageLocationsApi(this.requireClient()).storageDirectoryRootRebind(rootId, expectedRevision); }
+  storageTempRootResetSessions(rootId: string, sessions: { sessionId: string; expectedRuntimeGeneration: number }[]) { return storageLocationsApi(this.requireClient()).storageTempRootResetSessions(rootId, sessions); }
+  archivedWorkspaces(query?: { limit?: number; after?: string }) { return archivedWorkspacesApi(this.requireClient()).archivedWorkspaces(query); }
+  archivedWorkspace(projectId: string) { return archivedWorkspacesApi(this.requireClient()).archivedWorkspace(projectId); }
+  archivedWorkspaceScan(projectId: string) { return archivedWorkspacesApi(this.requireClient()).archivedWorkspaceScan(projectId); }
+  archivedWorkspaceCancelScan(projectId: string, scanId: string) { return archivedWorkspacesApi(this.requireClient()).archivedWorkspaceCancelScan(projectId, scanId); }
   storageRefresh(stores?: string[]) { return storageApi(this.requireClient()).storageRefresh(stores); }
   storageItems(storeId: string, query?: StorageItemQuery) { return storageApi(this.requireClient()).storageItems(storeId, query); }
   notesList(query?: NotesQuery) { return notesApi(this.requireClient()).notesList(query); }
@@ -436,6 +490,8 @@ export class DaemonService implements DaemonApi {
   paCalendarSubscriptionRemove(id: string, input: PaCalendarSubscriptionRemove) { return personalAssistantsApi(this.requireClient()).paCalendarSubscriptionRemove(id, input); }
   private backgroundWork = new BackgroundWorkProjection();
   /** Authority events seen during a list read, released as soon as that read settles. */
+  /** Identical startup reads share one request (main/sharedReads); writes, host events and reconnects drop them. */
+  private readonly sharedReads = new SharedReads();
   private approvalReads = new Set<{ client: CutexClient; changes: Map<string, ApprovalRecord> }>();
   private sidebarRefresh = new SidebarRefresh<SidebarSnapshot>(2000);
   private retiredCache = new SidebarReadCache<SessionList>();
@@ -466,6 +522,8 @@ export class DaemonService implements DaemonApi {
   private hostTraffic = new RecentFeedTraffic();
   private sessionTraffic = new RecentFeedTraffic();
   private sessionFeeds = new Map<string, EventFeed>();
+  /** The last permanent-delete preview per project: remediations run only from it, by index (shared/projectDelete). */
+  private projectDeletePreviews = new Map<string, ProjectDeletePreview>();
   private fullTextActive = 0;
   private fullTextQueue: { client: CutexClient; envelope: EventEnvelope; sessionId: string; feed: EventFeed; key: string }[] = [];
   private fullTextKeys = new Set<string>();
@@ -523,7 +581,8 @@ export class DaemonService implements DaemonApi {
     this.remote = options.remote;
     // A copy: `retarget` mutates it in place so feeds / handles follow a moved tunnel port.
     this.endpoint = { ...endpoint };
-    this.client = new CutexClient(this.endpoint, { backgroundReads: true, fetch: daemonFetch });
+    this.sharedReads.clear();
+    this.client = new CutexClient(this.endpoint, { backgroundReads: true, fetch: this.sharedReads.clearingFetch(daemonFetch) });
     void this.connect();
   }
 
@@ -596,6 +655,7 @@ export class DaemonService implements DaemonApi {
 
   private teardown(): void {
     this.textRewrites.cancelAll();
+    this.sharedReads.clear();
     this.resetSessionDeltas();
     this.client?.dispose?.();
     this.mediaResyncSeen.clear();
@@ -803,7 +863,7 @@ export class DaemonService implements DaemonApi {
     const feed = new EventFeed(
       client,
       {
-        event: (envelope) => { if (current()) { this.invalidateSidebarEvent(envelope); this.emit("hostEvent", withoutLiveImages(withoutCreatorPathsDetail(envelope))); this.resyncPartialMedia(envelope); } },
+        event: (envelope) => { if (current()) { if (eventChangesSharedReads(envelope)) this.sharedReads.clear(); this.invalidateSidebarEvent(envelope); this.emit("hostEvent", withoutLiveImages(withoutCreatorPathsDetail(envelope))); this.resyncPartialMedia(envelope); } },
         traffic: (sample) => { if (current()) this.hostTraffic.add(sample); },
         resync: (reason, detail) => {
           if (!current()) return;
@@ -1517,8 +1577,11 @@ export class DaemonService implements DaemonApi {
     // interrupt-send-many-v1: only with an interrupt and never with a join (the host refuses both combinations).
     const interruptSend = strategy === "interrupt" && !joinDelegation ? interruptSendSelection(options.interruptSend, clientUserMessageId) : undefined;
     const trace = { sessionId, clientUserMessageId, hostId: this.state.kind === "connected" ? this.state.hostId : undefined };
+    const extra = sanitizeExtraInput(options.extra ?? []);
+    // Plain files of the draft (shared file transfer 1C) are not input items: they go as `fileAttachments` below.
+    const uploadIds = extra.flatMap((item) => (item.type === "cutexFileUpload" ? [item.id] : []));
     const items = await traceSendStage({ ...trace, stage: "prepare-input" }, (record) => logError({ ...record }),
-      () => this.remoteInput(sessionId, sanitizeExtraInput(options.extra ?? []), client, generation));
+      () => this.remoteInput(sessionId, extra.filter((item) => item.type !== "cutexFileUpload"), client, generation));
     this.assertInputScope(client, generation);
     // An image-only message has no text item (cute-codex accepts any non-empty input list).
     const input = text.trim() || items.length === 0 ? [{ type: "text", text, text_elements: [] }, ...items] : items;
@@ -1533,13 +1596,17 @@ export class DaemonService implements DaemonApi {
     if (options.mentionGrants !== undefined && !mentionGrants) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify({ code: "invalidIntent", retryable: false }));
     if (mentionGrants && caps?.featureList?.includes(MENTION_GRANTS_FEATURE) !== true) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify({ code: "featureUnsupported", retryable: false }));
     if (mentionGrants && clientUserMessageId === undefined) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify({ code: "invalidIntent", retryable: false }));
+    // session-file-attachments-v1: the draft's committed files, only to a host that has them (an older host never sees the field).
+    if (uploadIds.length > FILE_ATTACHMENTS_PER_MESSAGE) throw new Error("file_attachments_too_many");
+    if (uploadIds.length && (caps?.featureList?.includes(SESSION_FILE_ATTACHMENTS) !== true || this.state.kind !== "connected")) throw new Error("file attachments are unavailable on this host");
+    const fileAttachments = uploadIds.length && this.state.kind === "connected" ? fileAttachmentsForSubmit(this.state.hostId, sessionId, uploadIds) : undefined;
     const hostTraffic = this.hostTraffic, sessionTraffic = this.sessionTraffic;
     const result = await traceSendStage({ ...trace, stage: "daemon-submit" }, (record) => logError({
       ...record, httpStages: httpTrace.snapshot(),
       hostSse: hostTraffic.snapshot(), sessionSse: sessionTraffic.snapshot(),
     }), async () => {
       try {
-        return await client.submitInput(sessionId, input, strategy, { startIfOffline: joinDelegation ? false : startIfOffline, clientUserMessageId, joinDelegation, ...(allowHeld ? { allowHeld: true } : {}), ...(interruptSend ? { interruptSend } : {}), ...(mentionGrants ? { mentionGrants } : {}), onHttpTrace: httpTrace.observe });
+        return await client.submitInput(sessionId, input, strategy, { startIfOffline: joinDelegation ? false : startIfOffline, clientUserMessageId, joinDelegation, ...(allowHeld ? { allowHeld: true } : {}), ...(interruptSend ? { interruptSend } : {}), ...(mentionGrants ? { mentionGrants } : {}), ...(fileAttachments?.length ? { fileAttachments } : {}), onHttpTrace: httpTrace.observe });
       } catch (error) {
         // A grant refusal (per chip): said as such, so the composer keeps the draft and marks the chip.
         const grantError = mentionGrants ? mentionGrantErrorOf(error) : null;
@@ -1554,6 +1621,7 @@ export class DaemonService implements DaemonApi {
       }
     });
     this.assertInputScope(client, generation);
+    if (fileAttachments?.length) fileAttachmentsSent(uploadIds);
     return result;
   }
 
@@ -1628,8 +1696,11 @@ export class DaemonService implements DaemonApi {
     }));
   }
 
-  async updateThreadSettings(sessionId: string, threadId: string, patch: Record<string, unknown>): Promise<void> {
-    await this.requireClient().native(sessionId, "thread/settings/update", { ...patch, threadId });
+  async updateThreadSettings(sessionId: string, threadId: string, patch: Record<string, unknown>): Promise<ThreadSettingsUpdateResult> {
+    const result = await this.requireClient().native<{ appliesOn?: unknown } | null | undefined>(sessionId, "thread/settings/update", { ...patch, threadId });
+    // Only the two known values pass to the renderer; anything else (older runtimes answer {} or nothing) = applied now.
+    const appliesOn = result && typeof result === "object" ? result.appliesOn : undefined;
+    return appliesOn === "now" || appliesOn === "nextTurn" ? { appliesOn } : {};
   }
 
   async profileQuota(profile: string, refresh = false): Promise<QuotaGauge[]> {
@@ -1861,6 +1932,17 @@ export class DaemonService implements DaemonApi {
     }
   }
 
+  /** cutex `usage-price-periods`: the provider's price period now for one profile / model; null on hosts without it. */
+  async usagePricePeriods(query: { profile?: string | null; model?: string | null }): Promise<PricePeriods | null> {
+    try {
+      const r = await this.requireClient().request<PricePeriods>("GET", "/v2/usage/price-periods", { query: { profile: pricePeriodParam(query?.profile), model: pricePeriodParam(query?.model) } });
+      return r && Array.isArray(r.providers) ? r : null;
+    } catch (error) {
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
   usagePrices(): Promise<UsagePrices> {
     return this.requireClient().request<UsagePrices>("GET", "/v2/usage/prices");
   }
@@ -1993,16 +2075,29 @@ export class DaemonService implements DaemonApi {
     return image ? { ...meta, content: Buffer.from(image.bytes).toString("base64"), encoding: "base64", truncated: false, mime: image.mime } : original ?? await read();
   }
 
+  /** Main-only: this host's client for plain file uploads (session-file-attachments-v1 over file-transfer-binary-v1). */
+  async fileTransferClient(check: () => void): Promise<CutexClient> {
+    const client = this.requireClient();
+    const caps = await this.capabilities();
+    check();
+    if (!caps?.featureList?.includes(FILE_TRANSFER_BINARY) || !caps.featureList.includes(SESSION_FILE_ATTACHMENTS)) throw new Error("file attachments are unavailable on this host");
+    return client;
+  }
+
   /** Main-only byte transport; never exposed through DaemonApi or the renderer. */
   async copyTransport(source: CopySource, check: () => void) {
     const client = this.requireClient(), generation = this.generation;
     const caps = await this.capabilities();
     check();
     // A pinned artifact version is read through the artifact store; only a plain file needs the file transfer.
-    if (source.artifact ? !caps?.featureList?.includes("artifacts") : !caps?.featureList?.includes("fs-file-transfer-v1")) throw new Error(source.artifact ? "artifact reads are unavailable on this host" : "file transfer is unavailable on this host");
+    if (source.file && (!caps?.featureList?.includes(FILE_TRANSFER_BINARY) || !caps.featureList.includes(SESSION_FILE_ATTACHMENTS))) throw new Error("file attachments are unavailable on this host");
+    if (!source.file && (source.artifact ? !caps?.featureList?.includes("artifacts") : !caps?.featureList?.includes("fs-file-transfer-v1"))) throw new Error(source.artifact ? "artifact reads are unavailable on this host" : "file transfer is unavailable on this host");
     return remoteCopyTransport(client, source, () => {
       check();
       if (this.client !== client || this.generation !== generation) throw new Error("source connection changed");
+    }, {
+      artifactRaw: !!caps?.featureList?.includes(ARTIFACT_RAW_DOWNLOAD),
+      artifactBinary: !!caps?.featureList?.includes(FILE_TRANSFER_BINARY) && !!caps?.featureList?.includes(ARTIFACT_BINARY_DOWNLOAD),
     });
   }
 
@@ -2207,6 +2302,23 @@ export class DaemonService implements DaemonApi {
 
   // ---------- 转为智能体 (quick-chat-promote-v1) ----------
 
+  // ---------- managed worktree ownership (managed-worktrees-ownership-v1) ----------
+
+  async worktrees(filter: WorktreeFilter): Promise<WorktreeRow[]> {
+    const one = filter && typeof filter === "object" ? Object.keys(filter) : [];
+    const value = (filter as Record<string, unknown> | null)?.[one[0] ?? ""];
+    if (one.length !== 1 || !["projectId", "cutexSessionId"].includes(one[0]!) || typeof value !== "string" || !value || value.length > 200) throw new Error("bad worktree filter");
+    return worktreeRowsOf(await this.requireClient().request<unknown>("GET", worktreeListPath(filter)));
+  }
+
+  async registerExternalWorktree(request: ExternalWorktreeRequest): Promise<WorktreeRow> {
+    const { requestId, cutexSessionId, path } = request ?? ({} as ExternalWorktreeRequest);
+    if (typeof cutexSessionId !== "string" || !validRenameTarget(cutexSessionId) || typeof path !== "string" || !path.trim() || path.length > 4096) throw new Error("bad worktree registration");
+    const row = worktreeRowOf(await this.requireClient().request<unknown>("POST", "/v2/worktrees/external", { body: { requestId: requestIdOf(requestId) ?? randomUUID(), cutexSessionId, path } }));
+    if (!row) throw new Error("unexpected worktree registration answer");
+    return row;
+  }
+
   async promoteQuickChat(id: string, request: PromoteRequest): Promise<PromoteResult> {
     if (!validPromoteTarget(id) || !validPromoteRequest(request)) throw new Error("bad promote request");
     const body = { requestId: request.requestId, expectedRevision: request.expectedRevision, name: request.name, projectId: request.projectId };
@@ -2243,7 +2355,8 @@ export class DaemonService implements DaemonApi {
 
   async listProfiles(): Promise<{ defaultProfile: string | null; profiles: ProfileItem[] } | null> {
     try {
-      return await this.requireClient().request<{ defaultProfile: string | null; profiles: ProfileItem[] }>("GET", "/v2/profiles");
+      const client = this.requireClient();
+      return await this.sharedReads.get("profiles", () => client.request<{ defaultProfile: string | null; profiles: ProfileItem[] }>("GET", "/v2/profiles"));
     } catch (error) {
       if (error instanceof CutexApiError && error.status === 404) return null;
       throw error;
@@ -2436,7 +2549,8 @@ export class DaemonService implements DaemonApi {
   }
 
   getSettings(): Promise<GlobalSettings> {
-    return this.requireClient().request<GlobalSettings>("GET", "/v2/settings");
+    const client = this.requireClient();
+    return this.sharedReads.get("settings", () => client.request<GlobalSettings>("GET", "/v2/settings"));
   }
 
   patchAgentSecurity(patch: AgentSecurityPatch): Promise<GlobalSettings> {
@@ -2464,10 +2578,15 @@ export class DaemonService implements DaemonApi {
   }
 
   private noteApprovalDuringRead(record: ApprovalRecord, client = this.client): void {
+    if (client === this.client) this.sharedReads.clear();
     for (const read of this.approvalReads) if (read.client === client) read.changes.set(record.approvalId, record);
   }
 
-  async approvals(state: "pending" | "all"): Promise<ApprovalRecord[] | null> {
+  approvals(state: "pending" | "all"): Promise<ApprovalRecord[] | null> {
+    return this.sharedReads.get(`approvals:${state}`, () => this.readApprovals(state));
+  }
+
+  private async readApprovals(state: "pending" | "all"): Promise<ApprovalRecord[] | null> {
     const { client, verify, paged } = await this.ownerPagesContext();
     const read = { client, changes: new Map<string, ApprovalRecord>() };
     this.approvalReads.add(read);
@@ -2940,10 +3059,10 @@ export class DaemonService implements DaemonApi {
     }
   }
 
-  async createPairingCode(label?: string, userId?: string, scope?: DeviceScope): Promise<PairingCodeView> {
+  async createPairingCode(label?: string, userId?: string, scope?: DeviceScope, includeTailnet?: boolean): Promise<PairingCodeView> {
     if (scope !== undefined && scope !== null && !DEVICE_SCOPES.includes(scope)) throw new Error("bad scope");
     // The reply carries a one-time code: returned to the renderer only, never logged here.
-    const r = await this.requireClient().createPairingCode(typeof label === "string" ? label : undefined, { ...(typeof userId === "string" ? { userId } : {}), ...(scope ? { scope } : {}) });
+    const r = await this.requireClient().createPairingCode(typeof label === "string" ? label : undefined, { ...(typeof userId === "string" ? { userId } : {}), ...(scope ? { scope } : {}), ...(includeTailnet === true ? { includeTailnet: true } : {}) });
     const bound = (r as { userId?: unknown }).userId;
     const ttl = r.ttlSeconds;
     const granted = readDeviceScope(r.scope);
@@ -2965,7 +3084,7 @@ export class DaemonService implements DaemonApi {
     return this.usersCall(() => this.requireClient().pairingInvites());
   }
 
-  createPairingInvite(options: { userId?: string; scope?: DeviceScope; label?: string; deviceId?: string }): Promise<UsersResult<CreatedPairingInviteView>> {
+  createPairingInvite(options: { userId?: string; scope?: DeviceScope; label?: string; deviceId?: string; includeTailnet?: boolean }): Promise<UsersResult<CreatedPairingInviteView>> {
     const o = options && typeof options === "object" ? options : {};
     // The reply carries the invite secret (in `qr`): returned to the renderer only, never logged here.
     return this.usersCall(() => this.requireClient().createPairingInvite({
@@ -2974,6 +3093,8 @@ export class DaemonService implements DaemonApi {
       ...(typeof o.label === "string" ? { label: o.label } : {}),
       // 补开中继: existing-device mode (the host takes that device's user and scope).
       ...(typeof o.deviceId === "string" ? { deviceId: o.deviceId } : {}),
+      // r327: Tailscale addresses in the QR only when the owner ticked it.
+      ...(o.includeTailnet === true ? { includeTailnet: true } : {}),
     }));
   }
 
@@ -3187,6 +3308,17 @@ export class DaemonService implements DaemonApi {
     return this.requireClient().request<GlobalSettings>("PATCH", "/v2/settings", { body: { proxy } });
   }
 
+  /** Feature project-workspace-root: where new projects go on this host. */
+  projectWorkspaceRoot(): Promise<ProjectWorkspaceRootView> {
+    return this.requireClient().request<ProjectWorkspaceRootView>("GET", "/v2/settings/project-workspace-root");
+  }
+
+  /** Owner only; null = back to the default. cutex checks the path (absolute, outside .cutex). */
+  setProjectWorkspaceRoot(root: string | null): Promise<ProjectWorkspaceRootView> {
+    if (root !== null && (typeof root !== "string" || !root.trim())) throw new Error("invalid project workspace root");
+    return this.requireClient().request<ProjectWorkspaceRootView>("PUT", "/v2/settings/project-workspace-root", { body: { root } });
+  }
+
   patchNewThreadDefaults(patch: NewThreadDefaultsPatch): Promise<GlobalSettings & { restartRequired: string[] }> {
     // Forward only the known kinds; cutex validates the field values (enums, absolute roots).
     const body: Record<string, unknown> = {};
@@ -3214,6 +3346,24 @@ export class DaemonService implements DaemonApi {
     if (typeof target !== "string" || !target || target.length > 200) throw new Error("bad runtime target");
     try {
       const done = await this.requireClient().request<ClaudeRepinDone>("POST", `/v2/sessions/${encodeURIComponent(sessionId)}/claude-runtime/repin`, { body: { target } });
+      return { ok: true, done };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
+  }
+
+  /** cutex r329 acp-runtime-repin: an Antigravity / Kimi / DSH agent's pin, the selected and previous components. */
+  acpRuntime(sessionId: string): Promise<AcpRuntimeView> {
+    return this.requireClient().request<AcpRuntimeView>("GET", `/v2/sessions/${encodeURIComponent(sessionId)}/acp-runtime`);
+  }
+
+  async repinAcpRuntime(sessionId: string, target: string, requestId?: string): Promise<AcpRepinResult> {
+    if (typeof target !== "string" || !target || target.length > 200) throw new Error("bad runtime target");
+    if (requestId !== undefined && (typeof requestId !== "string" || !requestId || requestId.length > 200)) throw new Error("bad request id");
+    try {
+      const done = await this.requireClient().request<AcpRepinDone>("POST", `/v2/sessions/${encodeURIComponent(sessionId)}/acp-runtime/repin`, { body: requestId ? { target, requestId } : { target } });
       return { ok: true, done };
     } catch (error) {
       const refusal = refusalOf(error);
@@ -3270,7 +3420,8 @@ export class DaemonService implements DaemonApi {
   }
 
   services(): Promise<ServicesList> {
-    return this.requireClient().request<ServicesList>("GET", "/v2/services", { query: { visibility: "all" } });
+    const client = this.requireClient();
+    return this.sharedReads.get("services", () => client.request<ServicesList>("GET", "/v2/services", { query: { visibility: "all" } }));
   }
 
   serviceEligibleOwners(slug: string): Promise<import("../shared/serviceOwners").EligibleServiceOwners> {
@@ -3365,7 +3516,10 @@ export class DaemonService implements DaemonApi {
   }
 
   async createAgent(request: Parameters<DesktopApi["createAgent"]>[0]) {
-    const body: Record<string, unknown> = { requestId: randomUUID(), name: request.name, start: request.start };
+    const body: Record<string, unknown> = { requestId: requestIdOf(request.requestId) ?? randomUUID(), name: request.name, start: request.start };
+    // managed-worktrees-create-v1: only when chosen (older cutex refuses the field); the renderer checks the capability.
+    const worktree = worktreeOf(request.worktree);
+    if (worktree) body.worktree = worktree;
     if (request.projectId) body.projectId = request.projectId;
     if (request.cwd) body.cwd = request.cwd;
     if (request.profile) body.profile = request.profile;
@@ -3380,9 +3534,9 @@ export class DaemonService implements DaemonApi {
     const client = this.requireClient();
     let created: string | undefined;
     try {
-      const r = await client.request<{ cutexSessionId: string; effortFallback?: unknown; profilePick?: unknown }>("POST", "/v2/human/agents", { body });
+      const r = await client.request<{ cutexSessionId: string; effortFallback?: unknown; profilePick?: unknown; permissionFallback?: unknown }>("POST", "/v2/human/agents", { body });
       created = r.cutexSessionId;
-      return { cutexSessionId: r.cutexSessionId, effortFallback: effortFallbackOf(r.effortFallback), profilePick: profilePickOf(r.profilePick) };
+      return { cutexSessionId: r.cutexSessionId, effortFallback: effortFallbackOf(r.effortFallback), profilePick: profilePickOf(r.profilePick), permissionFallback: permissionFallbackOf(r.permissionFallback) };
     } finally {
       // Joining a project changes its summary too (the Director CAS reads its revision next).
       if (this.client === client) { this.invalidateSidebarParts(false); this.noteSidebarWrite(created); }
@@ -3422,12 +3576,14 @@ export class DaemonService implements DaemonApi {
     }
   }
 
-  async sessionAction(sessionId: string, method: SessionActionMethod, params: Record<string, unknown>) {
+  async sessionAction(sessionId: string, method: SessionActionMethod, params: Record<string, unknown>, requestId?: string) {
     if (!(SESSION_ACTION_METHODS as readonly string[]).includes(method)) throw new Error(`method not allowed: ${method}`);
     if (method === "cutex/session/defaults/update") checkDefaultsPatch(params);
+    if (method === GEMINI_AUTHORITY_METHOD) checkGeminiAuthorityParams(params);
+    if (method === AUTO_ONLINE_METHOD) checkAutoOnlineParams(params);
     const client = this.requireClient();
     // A defaults save is never sent twice (Z5: the owner reviews a choice against one revision; no transport retry).
-    try { return await (method === "cutex/session/defaults/update" ? client.cutex<unknown>(sessionId, method, params, { retryable: false }) : client.cutex<unknown>(sessionId, method, params)); }
+    try { return await (method === "cutex/session/defaults/update" ? client.cutex<unknown>(sessionId, method, params, { retryable: false }) : requestId ? client.cutex<unknown>(sessionId, method, params, { requestId: requestIdOf(requestId) }) : client.cutex<unknown>(sessionId, method, params)); }
     catch (error) {
       // Restore refused because its own name is someone else's now: the renderer offers 改名 (shared/agentRename).
       const nameBlocked = method === "cutex/session/restore" ? restoreNameWire(error) : null;
@@ -3438,6 +3594,9 @@ export class DaemonService implements DaemonApi {
       // An old agent whose saved model / effort is no longer offered: the renderer offers 更换模型 (shared/pinnedModel).
       const pinned = pinnedModelWire(error);
       if (pinned) throw new Error(pinned);
+      // A registered default directory is unavailable: the renderer links to its recovery (shared/directoryRootBlock).
+      const directory = directoryRootWire(error);
+      if (directory) throw new Error(directory);
       // r295: the runtime could not be reached (classified by cutex): a fixed message, the renderer words it.
       const unreachable = method === "cutex/runtime/online" ? runtimeUnreachableWire(error) : null;
       if (unreachable) throw new Error(unreachable);
@@ -3462,7 +3621,7 @@ export class DaemonService implements DaemonApi {
 
   async forkSession(sessionId: string, request: SessionForkRequest): Promise<SessionForkResult> {
     const client = this.requireClient();
-    const result = forkResult(await this.sessionAction(sessionId, "cutex/session/fork", forkRequestParams(request)));
+    const result = forkResult(await this.sessionAction(sessionId, "cutex/session/fork", forkRequestParams(request), requestIdOf(request.requestId)));
     if (this.client === client) this.noteSidebarWrite(result.cutexSessionId);
     return result;
   }
@@ -3619,19 +3778,82 @@ export class DaemonService implements DaemonApi {
     finally { if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); } }
   }
 
-  async projectMutation(projectId: string, expected: { authorityEpoch: number; projectRevision: number }, operation: ProjectMutationOperation) {
+  async projectMutation(projectId: string, expected: { authorityEpoch: number; projectRevision: number }, operation: ProjectMutationOperation, opts?: { actionId?: string }) {
+    // One id for an archive / restore confirm and its retries (shared/projectMutationAction); else a fresh one.
+    const actionId = projectActionIdOf(opts);
     const client = this.requireClient();
     try { return await client.request<unknown>("POST", "/v2/agent-management/project-mutations", {
       body: {
         schema: "cutex/human-management-project-mutation/v1",
-        action_id: `desktop-${randomUUID()}`,
+        action_id: actionId,
         project_id: projectId,
         expected_authority_epoch: expected.authorityEpoch,
         expected_project_revision: expected.projectRevision,
         operation,
       },
     }); }
+    catch (e) {
+      // A confirm with its own id (archive / restore) learns here, where the status is still known, whether the
+      // reply proves anything: a lost one reads `outcome_unknown: …` so the renderer can offer the same request again.
+      if (opts?.actionId !== undefined && writeErrorOutcome(e).outcome === "unknown") throw new Error(`${OUTCOME_UNKNOWN}: ${e instanceof Error ? e.message : String(e)}`);
+      throw e;
+    }
     finally { if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); } }
+  }
+
+  // ---- permanent project deletion (cutex project-permanent-delete-v1; shared/projectDelete) ----
+
+  /** `GET …/projects/{id}/delete-preview` (read-only); kept for projectDeleteAction. */
+  async projectDeletePreview(projectId: string): Promise<ProjectDeletePreviewResult> {
+    try {
+      const raw = await this.requireClient().request<unknown>("GET", `/v2/agent-management/projects/${encodeURIComponent(projectId)}/delete-preview`);
+      const preview = readPreview(raw);
+      this.projectDeletePreviews.set(projectId, preview);
+      return { ok: true, preview };
+    } catch (error) {
+      return { ok: false, error: deleteFailure(error) };
+    }
+  }
+
+  /**
+   * One remediation of the kept preview (`digest` must still be its digest): the request cutex filled in, with a fresh
+   * id; `resume_delete` continues the original delete. Paths outside the contract are refused here.
+   */
+  async projectDeleteAction(projectId: string, digest: string, blocker: number, action: number): Promise<ProjectDeleteActionResult> {
+    const preview = this.projectDeletePreviews.get(projectId);
+    const chosen = preview && preview.previewDigest === digest ? preview.blockers[blocker]?.actions[action] : undefined;
+    if (!chosen) return { ok: false, error: { code: "project_delete_preview_stale", message: "read the preview again", status: null, uncertain: false } };
+    const request = actionRequest(chosen, projectId, randomUUID());
+    if (!request) return { ok: false, error: { code: "action_not_supported", message: `${chosen.code} ${chosen.path}`, status: null, uncertain: false } };
+    if (request.kind === "resume") {
+      const result = await this.projectDelete(projectId, request.request);
+      return result.ok ? { ok: true } : result;
+    }
+    const client = this.requireClient();
+    try {
+      await client.request<unknown>("POST", request.path, { body: request.body });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: deleteFailure(error) };
+    } finally {
+      if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); }
+    }
+  }
+
+  /** `POST …/projects/{id}/delete` with `{actionId, previewDigest}`; the same request again continues it or returns its receipt. */
+  async projectDelete(projectId: string, request: ProjectDeleteRequest): Promise<ProjectDeleteResult> {
+    if (typeof request?.actionId !== "string" || typeof request.previewDigest !== "string") throw new Error("invalid_request: actionId and previewDigest");
+    const body = { actionId: request.actionId, previewDigest: request.previewDigest };
+    const client = this.requireClient();
+    try {
+      const receipt = readReceipt(await client.request<unknown>("POST", `/v2/agent-management/projects/${encodeURIComponent(projectId)}/delete`, { body }));
+      this.projectDeletePreviews.delete(projectId);
+      return { ok: true, receipt };
+    } catch (error) {
+      return { ok: false, error: deleteFailure(error, body) };
+    } finally {
+      if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); }
+    }
   }
 
   /**
@@ -3673,6 +3895,19 @@ export class DaemonService implements DaemonApi {
       },
     }); }
     finally { if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); } }
+  }
+
+  /** Members' 职责 (cutex project-member-scope-v1, owner only): the local memberships that have one. */
+  async memberScopes(): Promise<MemberScopeList> {
+    return parseMemberScopes(await this.requireClient().request<unknown>("GET", MEMBER_SCOPES_PATH));
+  }
+
+  /** Sets (or, with null / "", clears) one member's 职责; checked here, so only this field is ever sent. */
+  async memberScopeSet(projectId: string, sessionId: string, scope: string | null): Promise<MemberScopeRow> {
+    const body = memberScopeRequest(projectId, sessionId, scope);
+    const row = parseMemberScopeRow(await this.requireClient().request<unknown>("POST", MEMBER_SCOPES_PATH, { body }));
+    if (!row || row.projectId !== body.projectId || row.sessionId !== body.sessionId) throw new Error("bad member scope reply");
+    return row;
   }
 
   async projectMemory(projectId: string): Promise<ProjectMemoryView | null> {
@@ -4079,6 +4314,22 @@ export class DaemonService implements DaemonApi {
     return this.artifactRead<ArtifactDiff>(`/v2/artifact-store/${artifactId(id)}/diff`, { query: artifactDiffQuery(from, to) });
   }
 
+  artifactStoreReaders(id: string, cursor?: number | null): Promise<ArtifactReadersPage | null> {
+    return this.artifactRead<ArtifactReadersPage>(`/v2/artifact-store/${artifactId(id)}/readers`, { query: artifactReadersQuery(cursor) });
+  }
+
+  async artifactStoreNotifyReaders(id: string, version: number): Promise<ArtifactNotifyReadersResult> {
+    const path = `/v2/artifact-store/${artifactId(id)}/versions/${artifactNotifyVersion(version)}/notify-readers`;
+    try {
+      const r = await this.requireClient().request<{ ref?: unknown; enqueued?: unknown; pending?: unknown; notifiedAt?: unknown }>("POST", path, { body: {} });
+      return { ok: true, ref: typeof r?.ref === "string" ? r.ref : `${id}@${version}`, enqueued: r?.enqueued === true, pending: r?.pending === true, notifiedAt: typeof r?.notifiedAt === "string" ? r.notifiedAt : null };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
+  }
+
   async artifactStoreResolve(refs: string[]): Promise<ArtifactResolveItem[] | null> {
     const r = await this.artifactRead<{ items?: ArtifactResolveItem[] }>("/v2/artifact-store/resolve", { method: "POST", body: artifactResolveBody(refs) });
     return r ? (r.items ?? []) : null;
@@ -4338,7 +4589,8 @@ export class DaemonService implements DaemonApi {
   // Owner only; refusals (owner_required, user_in_use, owner_immutable, …) come back as values.
 
   async users(): Promise<UsersList | null> {
-    return this.requireClient().users();
+    const client = this.requireClient();
+    return this.sharedReads.get("users", () => client.users());
   }
 
   private async usersCall<T>(run: () => Promise<T>): Promise<UsersResult<T>> {
@@ -4477,6 +4729,55 @@ export class DaemonService implements DaemonApi {
   // ---------- optional components (cutex `components`, shared/components.ts) ----------
   // Owner only. The desktop only asks cutex to install / remove; cutex downloads, verifies, starts.
 
+  // ---------- host maintenance (cutex maintenance-mode-v1, shared/hostMaintenance.ts) ----------
+  // Bodies are rebuilt from checked fields only (no free path or field from the renderer); refusals come back as values.
+
+  /** `GET /v2/host/maintenance`; null on a cutex without the route. */
+  async hostMaintenance(): Promise<HostMaintenance | null> {
+    try {
+      return readHostMaintenance(await this.requireClient().request<unknown>("GET", MAINTENANCE_PATH));
+    } catch (error) {
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405) && (error.code.startsWith("http_") || error.code === "not_found")) return null;
+      throw error;
+    }
+  }
+
+  /** `POST /v2/host/maintenance/operations` (owner; a verified plan only). */
+  hostMaintenanceStart(request: unknown): Promise<MaintenanceResult<MaintenanceReceipt>> {
+    const body = checkMaintenanceStart(request);
+    if (!body) return Promise.resolve({ ok: false, error: { status: 400, code: "invalid_request", message: "start" } });
+    return this.maintenanceCall(async () => readMaintenanceReceipt(await this.requireClient().request<unknown>("POST", `${MAINTENANCE_PATH}/operations`, { body: { ...body } }), body.requestId));
+  }
+
+  /** `POST /v2/host/maintenance/operations/{operationId}/commands`: extendWait / interruptAgent / cancel. */
+  hostMaintenanceCommand(operationId: unknown, command: unknown): Promise<MaintenanceResult<MaintenanceReceipt>> {
+    const body = checkMaintenanceCommand(command);
+    if (!isMaintenanceId(operationId) || !body) return Promise.resolve({ ok: false, error: { status: 400, code: "invalid_request", message: "command" } });
+    return this.maintenanceCall(async () => readMaintenanceReceipt(await this.requireClient().request<unknown>("POST", `${MAINTENANCE_PATH}/operations/${encodeURIComponent(operationId)}/commands`, { body: { ...body } }), body.requestId));
+  }
+
+  /** `PUT /v2/host/maintenance/grants/{sessionId}` (owner; an empty list revokes). */
+  hostMaintenanceGrant(sessionId: unknown, change: unknown): Promise<MaintenanceResult<MaintenanceGrant>> {
+    const body = checkMaintenanceGrant(change);
+    if (!isMaintenanceId(sessionId) || !body) return Promise.resolve({ ok: false, error: { status: 400, code: "invalid_request", message: "grant" } });
+    return this.maintenanceCall(async () => {
+      const grant = readMaintenanceGrant(await this.requireClient().request<unknown>("PUT", `${MAINTENANCE_PATH}/grants/${encodeURIComponent(sessionId)}`, { body: { ...body } }));
+      return grant ?? { hostId: null, sessionId, revision: body.expectedRevision + 1, permissions: body.permissions };
+    });
+  }
+
+  private async maintenanceCall<T>(run: () => Promise<T>): Promise<MaintenanceResult<T>> {
+    try {
+      return { ok: true, value: await run() };
+    } catch (error) {
+      if (!(error instanceof CutexApiError) || (error.code.startsWith("http_") && error.status !== 403 && error.status !== 409 && error.status !== 503)) throw error;
+      const message = error.message.startsWith(`${error.code}: `) ? error.message.slice(error.code.length + 2) : error.message;
+      const details = error.details as { operationId?: unknown } | null | undefined;
+      const operationId = typeof details?.operationId === "string" ? details.operationId : undefined;
+      return { ok: false, error: { status: error.status, code: error.code, message, ...(operationId ? { operationId } : {}) } };
+    }
+  }
+
   /** `GET /v2/components` (null on a cutex without the route), read raw so the r269 `external` / `index` / `indexOperation` / `result` fields survive (shared/componentIndex.ts). */
   async components(): Promise<ComponentsList | null> {
     try {
@@ -4505,6 +4806,33 @@ export class DaemonService implements DaemonApi {
   /** r269 `POST /v2/components/index/check`: refresh the configured signed index (own operation slot; no selection change). */
   componentIndexCheck(): Promise<ComponentResult> {
     return this.componentCall(COMPONENT_INDEX_CHECK_PATH, {});
+  }
+
+  // ---- runtime setup (cutex runtime-setup-v1 + onboarding extension; shared/runtimeSetup) ----
+
+  async runtimeSetup(query?: SetupQuery | null): Promise<RuntimeSetup | null> {
+    const path = setupPath(query);
+    if (!path) throw new Error("invalid_request: runtime setup query");
+    try {
+      return readRuntimeSetup(await this.requireClient().request<unknown>("GET", path));
+    } catch (error) {
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
+  /** Only the three contract routes, with only their own fields (names and versions checked here). */
+  runtimeSetupAction(action: "refresh" | "install" | "detect", body: { name?: string; version?: string } = {}): Promise<ComponentResult> {
+    if (action === "refresh") return this.componentCall(`${RUNTIME_SETUP_PATH}/refresh`, {});
+    const name = body?.name;
+    if (typeof name !== "string" || !COMPONENT_NAME_RE.test(name)) throw new Error("invalid_request: component name");
+    if (action === "detect") return this.componentCall(`${RUNTIME_SETUP_PATH}/detect`, { name });
+    if (action === "install") {
+      const version = body.version;
+      if (typeof version !== "string" || !VERSION_RE.test(version)) throw new Error("invalid_request: component version");
+      return this.componentCall(`${RUNTIME_SETUP_PATH}/install`, { name, version });
+    }
+    throw new Error("invalid_request: runtime setup action");
   }
 
   private componentName(name: string): string {
@@ -4579,6 +4907,26 @@ export class DaemonService implements DaemonApi {
     return this.requireClient().putSessionAvatar(sessionId, upload);
   }
 
+  // 项目议程 (cutex project-agendas-v1; main/agendasApi.ts).
+  agendaSettings(projectId: string) { return agendasApi(this.requireClient()).agendaSettings(projectId); }
+  setAgendaSettings(projectId: string, patch: Parameters<DaemonApi["setAgendaSettings"]>[1]) { return agendasApi(this.requireClient()).setAgendaSettings(projectId, patch); }
+  agendas(projectId: string, query?: Parameters<DaemonApi["agendas"]>[1]) { return agendasApi(this.requireClient()).agendas(projectId, query); }
+  agenda(projectId: string, agendaId: string) { return agendasApi(this.requireClient()).agenda(projectId, agendaId); }
+  agendaEvents(projectId: string, agendaId: string, cursor?: string | null) { return agendasApi(this.requireClient()).agendaEvents(projectId, agendaId, cursor); }
+  agendaAction(projectId: string, action: Parameters<DaemonApi["agendaAction"]>[1]) { return agendasApi(this.requireClient()).agendaAction(projectId, action); }
+  agendaLookup(projectId: string, askRefs: Parameters<DaemonApi["agendaLookup"]>[1]) { return agendasApi(this.requireClient()).agendaLookup(projectId, askRefs); }
+  // 聊天气泡 (cutex chat-bubbles-v1; main/chatBubblesApi.ts).
+  chatBubbles() { return chatBubblesApi(this.requireClient()).chatBubbles(); }
+  chatBubbleBytes(sha256: string) { return chatBubblesApi(this.requireClient()).chatBubbleBytes(sha256); }
+  importChatBubble() { return chatBubblesApi(this.requireClient()).importChatBubble(); }
+  pickChatBubbleFiles() { return chatBubblesApi(this.requireClient()).pickChatBubbleFiles(); }
+  importChatBubbleFile(token: string) { return chatBubblesApi(this.requireClient()).importChatBubbleFile(token); }
+  deleteChatBubble(sha256: string) { return chatBubblesApi(this.requireClient()).deleteChatBubble(sha256); }
+  userAppearance(user: AppearanceUser) { return chatBubblesApi(this.requireClient()).userAppearance(user); }
+  setUserAppearance(user: AppearanceUser, patch: UserAppearancePatch) { return chatBubblesApi(this.requireClient()).setUserAppearance(user, patch); }
+  bubbleColors(sha256: string) { return chatBubblesApi(this.requireClient()).bubbleColors(sha256); }
+  setBubbleColors(sha256: string, patch: BubbleColorsPatch) { return chatBubblesApi(this.requireClient()).setBubbleColors(sha256, patch); }
+
   async userAvatar(userId: string): Promise<{ dataUrl: string; etag: string | null } | null> {
     const avatar = await this.requireClient().userAvatar(userId);
     return avatar ? { dataUrl: `data:${avatar.contentType};base64,${avatar.data}`, etag: avatar.etag } : null;
@@ -4603,7 +4951,8 @@ export class DaemonService implements DaemonApi {
   putLayoutPointer(pointer: import("@cutex-desktop/cutex-client").MemoryHost) { return this.homeCall(() => this.requireClient().putLayoutPointer(pointer)); }
 
   userHome(): Promise<HomeResult<HomeView | null>> {
-    return this.homeCall(() => this.requireClient().userHome());
+    const client = this.requireClient();
+    return this.sharedReads.get("userHome", () => this.homeCall(() => client.userHome()));
   }
 
   putUserHome(revision: number, home: HomeDoc | null): Promise<HomeResult<HomeView>> {
@@ -4707,7 +5056,21 @@ export class DaemonService implements DaemonApi {
   }
 
   async openExternal(url: string) {
-    if (!/^https?:\/\//.test(url)) throw new Error("only http(s) URLs can be opened externally");
+    if (!/^https?:\/\//.test(url) || !externalUrlAllowed(url)) throw new Error("only http(s) URLs that are not service proxy addresses can be opened externally");
+    await shell.openExternal(url);
+  }
+
+  /**
+   * 在系统浏览器打开 for a service tab (owner 2026-12-11): main looks the service up on this host and opens its own
+   * loopback port with the tab's path, only when the service runs on this machine. Never the ticketed proxy URL.
+   */
+  async openServiceExternal(slug: string, path: string): Promise<void> {
+    if (this.remote) throw new Error("service_remote: the service runs on another host");
+    if (typeof slug !== "string" || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) throw new Error("bad service slug");
+    const found = (await this.services()).services.find((s) => s.slug === slug);
+    if (!found) throw new Error("service_not_found");
+    const url = serviceDirectUrl(found.port, path);
+    if (!url) throw new Error("service_no_port: the service has no direct port");
     await shell.openExternal(url);
   }
 
@@ -4732,6 +5095,7 @@ export class DaemonService implements DaemonApi {
   inputList(sessionId: string, query: import("@cutex-desktop/protocol").InputListParams = {}) { return this.requireClient().inputList(sessionId, query); }
   inputInterruptSend(sessionId: string, params: import("@cutex-desktop/protocol").InputInterruptSendParams) { return this.requireClient().inputInterruptSend(sessionId, params); }
   inputHold(sessionId: string, params: import("@cutex-desktop/protocol").InputHoldParams) { return this.requireClient().inputHold(sessionId, params); }
+  inputSkipWait(sessionId: string, params: import("@cutex-desktop/protocol").InputSkipWaitParams) { return this.requireClient().inputSkipWait(sessionId, params); }
   inputRetry(sessionId: string, inputId: string, expectedRev: number) { return this.requireClient().inputRetry(sessionId, inputId, expectedRev); }
   queueMerge(sessionId: string, params: import("@cutex-desktop/protocol").UserInputQueueMergeParams) { return this.requireClient().queueMerge(sessionId, params); }
   inputDismiss(sessionId: string, inputId: string, expectedRev: number) { return this.requireClient().inputDismiss(sessionId, inputId, expectedRev); }
@@ -4824,7 +5188,7 @@ export class DaemonService implements DaemonApi {
         return { result: { ...(r.input ? { input: r.input } : {}), disposition: r.disposition, turnId: r.turnId, ...(imageDelivery ? { imageDelivery } : {}) }, clientUserMessageId: r.clientUserMessageId };
       } catch (error) {
         logSteerFailure("queuePromote", sessionId, error);
-        const kind = error instanceof CutexApiError ? retryableHostBusy(error) ? "hostBusy" : retryableSteerPreflight(error) ? "runtimeNotReady" : queueSteerErrorKind(error.code, error.details) : null;
+        const kind = error instanceof CutexApiError ? retryableHostBusy(error) ? "hostBusy" : retryableSteerPreflight(error) ? "runtimeNotReady" : queueSteerShownKind(queueSteerErrorKind(error.code, error.details), error.retryable) : null;
         if (kind === null) throw error;
         // A definite pre-send busy refusal names its wait: the renderer asks again quietly (shared/queueSteer queueSteerBusyWait).
         const detail = kind === "hostBusy" && retryableHostBusy(error) ? queueSteerBusyDetail(hostBusyRetryDelay(error, 0)) : steerErrorDetail(kind, error as CutexApiError);
@@ -4897,7 +5261,7 @@ export class DaemonService implements DaemonApi {
       } catch (error) {
         this.assertInputScope(client, generation);
         logSteerFailure("queueMergeInsert", sessionId, error);
-        const kind = error instanceof CutexApiError ? retryableHostBusy(error) ? "hostBusy" : retryableSteerPreflight(error) ? "runtimeNotReady" : queueSteerErrorKind(error.code, error.details) : null;
+        const kind = error instanceof CutexApiError ? retryableHostBusy(error) ? "hostBusy" : retryableSteerPreflight(error) ? "runtimeNotReady" : queueSteerShownKind(queueSteerErrorKind(error.code, error.details), error.retryable) : null;
         // May have reached the native: never moved or re-sent from here.
         if (kind === "outcomeUnknown" || kind === "unrecognized" || kind === null) throw new Error(queueSteerErrorMessage("outcomeUnknown", kind ? steerErrorDetail(kind, error as CutexApiError) : error instanceof Error ? error.message : String(error)));
         await this.moveToFront(sessionId, carrier.queueId, () => this.assertInputScope(client, generation));
@@ -5140,6 +5504,18 @@ export class DaemonService implements DaemonApi {
 
   patchOwnerNotify(patch: OwnerNotifySettingsPatch): Promise<GlobalSettings> {
     return this.requireClient().request<GlobalSettings>("PATCH", "/v2/settings", { body: { ownerNotify: sanitizeOwnerNotifyPatch(patch) } });
+  }
+
+  /** cutex owner-notify-agent-allowlist: one agent's 可以通知你 and delivery override. */
+  ownerNotifyAgent(cutexSessionId: string): Promise<OwnerNotifyAgentView> {
+    if (!validAgentId(cutexSessionId)) throw new Error("bad agent id");
+    return this.requireClient().request<OwnerNotifyAgentView>("GET", `/v2/settings/owner-notify/agents/${encodeURIComponent(cutexSessionId)}`);
+  }
+
+  /** Never retried: the write is fenced by the revision the owner saw. */
+  patchOwnerNotifyAgent(cutexSessionId: string, patch: OwnerNotifyAgentPatch): Promise<OwnerNotifyAgentView> {
+    if (!validAgentId(cutexSessionId)) throw new Error("bad agent id");
+    return this.requireClient().request<OwnerNotifyAgentView>("PATCH", `/v2/settings/owner-notify/agents/${encodeURIComponent(cutexSessionId)}`, { body: sanitizeOwnerNotifyAgentPatch(patch), retryable: false });
   }
 
   // ---------- notification levels (capability notification-levels) ----------

@@ -63,3 +63,18 @@ describe("the pet's window", () => {
     service.dispose();
   });
 });
+
+describe("before the art has loaded", () => {
+  it("a second start (or a display change) while the first load runs makes no window from no character", async () => {
+    // Owner 2026-12-04 (Linux): \"Cannot read properties of null (reading 'art')\" from DeskPetService.artSize via
+    // onDisplays → apply → createWindow. apply ran while the character was still loading; it now waits for the load.
+    const service = new DeskPetService({ dir, isAppSender: () => true, packArt: () => null, locale: () => "en", sendView() {}, openSettings() {}, openPath: async () => {} });
+    service.register();
+    const labels = { clickThrough: "x", translucent: "x", mirror: "x", onlyInFront: "x", showCount: "x", size: "x", character: "x", hide: "x", settings: "x" };
+    const start = () => handlers.get(DESK_PET_CHANNEL)!({}, { op: "start", labels });
+    const first = start();
+    await expect(start()).resolves.toBeTruthy();
+    await first;
+    expect(created).toHaveLength(1);
+  });
+});

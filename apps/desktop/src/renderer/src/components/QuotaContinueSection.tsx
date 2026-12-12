@@ -3,11 +3,13 @@
 // the composer tray, like 委托已暂停 · 继续.
 import { useState } from "react";
 import { BatteryWarning } from "lucide-react";
-import type { QuotaContinueView } from "../../../shared/quotaContinue";
+import { quotaHintKind, type QuotaContinueView } from "../../../shared/quotaContinue";
 import { useI18n } from "../i18n";
 import { cancelQuotaContinue, continueClock } from "../lib/quotaContinue";
 import { useClock } from "../lib/time";
 import { useApp } from "../store";
+
+const HINT_KEYS = { exact: "quotaContinue.hint", estimated: "quotaContinue.hintEstimated", noReset: "quotaContinue.hintNoReset", none: "quotaContinue.hintNone" } as const;
 
 export function QuotaContinueSection({ hostId, sessionId, view }: { hostId: string; sessionId: string; view: QuotaContinueView }) {
   const { t, locale } = useI18n();
@@ -30,7 +32,7 @@ export function QuotaContinueSection({ hostId, sessionId, view }: { hostId: stri
   return (
     <div className="flex h-6 items-center gap-2 px-2 text-caption/[inherit] text-warn-text" data-testid="quota-continue">
       <BatteryWarning size={12} className="shrink-0" />
-      <span className="min-w-0 flex-1 truncate" title={t("quotaContinue.hint", { reset: resetAt ?? "?", at })}>
+      <span className="min-w-0 flex-1 truncate" title={t(HINT_KEYS[quotaHintKind(pending)], { reset: resetAt ?? "", at })}>
         {/* W1: a time only from a pending schedule; an estimate (the reset time is unknown) says it checks then. */}
         {!at ? t("quotaContinue.stripNone") : pending.estimated ? t("quotaContinue.stripEstimated", { at }) : t("quotaContinue.strip", { at })}
       </span>

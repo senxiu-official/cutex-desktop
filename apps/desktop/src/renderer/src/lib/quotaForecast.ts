@@ -174,6 +174,55 @@ export function loadQuotaHistory(hostId: string, profile: string, read: (q: { pr
   return pending;
 }
 
+/** 额度变化 (lib/quotaTrend): one read of the last `days` local days (cutex allows up to 366 per request), cached
+ *  like the forecast's; a fresh answer also stands in for the forecast's 4-day read (no second request). */
+const trendCache = new Map<string, { at: number; snapshots: QuotaSnapshot[] | null; pending?: Promise<QuotaSnapshot[] | null> }>();
+
+export function loadQuotaTrendHistory(hostId: string, profile: string, days: number, read: (q: { profile: string; from: string; to: string }) => Promise<QuotaHistory | null>, now = Date.now()): Promise<QuotaSnapshot[] | null> {
+  const key = `${hostId}
+${profile}
+${days}`;
+  const hit = trendCache.get(key);
+  if (hit?.pending) return hit.pending;
+  if (hit && now - hit.at < HISTORY_TTL_MS) return Promise.resolve(hit.snapshots);
+  const pending = Promise.resolve()
+    .then(() => read({ profile, from: localDay(now - (days - 1) * 24 * HOUR * 1000), to: localDay(now) }))
+    .then((r) => r?.snapshots ?? null)
+    .catch(() => null)
+    .then((snapshots) => {
+      const at = Date.now();
+      trendCache.set(key, { at, snapshots });
+      const forecastKey = `${hostId}
+${profile}`;
+      const since = (now - 4 * 24 * HOUR * 1000) / 1000;
+      if (snapshots && days >= 4 && !cache.get(forecastKey)?.pending) cache.set(forecastKey, { at, snapshots: snapshots.filter((s) => s.ts >= since - 24 * HOUR) });
+      return snapshots;
+    });
+  trendCache.set(key, { at: hit?.at ?? 0, snapshots: hit?.snapshots ?? null, pending });
+  return pending;
+}
+
+export function cachedQuotaTrendHistory(hostId: string, profile: string, days: number): QuotaSnapshot[] | null {
+  return trendCache.get(`${hostId}
+${profile}
+${days}`)?.snapshots ?? null;
+}
+
+/** 额度变化's history (capability `usage-ledger`): read once when shown; undefined while loading, null without the route. */
+export function useQuotaTrendHistory(hostId: string, profile: string, days: number, enabled: boolean): QuotaSnapshot[] | null | undefined {
+  const [snapshots, setSnapshots] = useState<QuotaSnapshot[] | null | undefined>(() => cachedQuotaTrendHistory(hostId, profile, days) ?? undefined);
+  useEffect(() => {
+    if (!enabled) return setSnapshots(null);
+    let live = true;
+    setSnapshots(cachedQuotaTrendHistory(hostId, profile, days) ?? undefined);
+    void loadQuotaTrendHistory(hostId, profile, days, (q) => hostApi(hostId).quotaHistory(q)).then((s) => live && setSnapshots(s));
+    return () => {
+      live = false;
+    };
+  }, [hostId, profile, days, enabled]);
+  return snapshots;
+}
+
 /** The cached snapshots without reading (null = none yet). */
 export function cachedQuotaHistory(hostId: string, profile: string): QuotaSnapshot[] | null {
   return cache.get(`${hostId}\n${profile}`)?.snapshots ?? null;
@@ -182,6 +231,7 @@ export function cachedQuotaHistory(hostId: string, profile: string): QuotaSnapsh
 /** Tests only. */
 export function clearQuotaHistoryCache(): void {
   cache.clear();
+  trendCache.clear();
 }
 
 /**

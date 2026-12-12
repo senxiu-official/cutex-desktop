@@ -14,7 +14,8 @@ const STOP_METHODS = new Set(["cutex/runtime/closing", "cutex/runtime/closed", "
 
 /** self: the agent stopped its own runtime; agent: another agent's command; cli: `cutex` CLI outside an agent;
  *  owner: a stop without a reason (the desktop's 停止). */
-export type RuntimeStopBy = { kind: "self" } | { kind: "agent"; name: string } | { kind: "cli" } | { kind: "owner" };
+/** `reason`: a stop reason this app has no words for (a newer cutex, a package run, a restart): shown with its code. */
+export type RuntimeStopBy = { kind: "self" } | { kind: "agent"; name: string } | { kind: "cli" } | { kind: "owner" } | { kind: "reason"; code: string };
 
 export interface RuntimeStop {
   /** Epoch seconds, like TurnView.completedAt. */
@@ -26,7 +27,7 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-/** The stop an event names, or null (another event, or a stop for another reason: a package run, a restart). */
+/** The stop an event names, or null (another event, or a stop no one asked for: none). A reason without words of its own keeps its code (kind "reason"). */
 export function runtimeStopOf(envelope: EventEnvelope, features: ReadonlySet<string>): RuntimeStop | null {
   if (!features.has(RUNTIME_STOP_REQUESTED_BY_FEATURE)) return null;
   const method = envelope.cutex?.method;
@@ -42,6 +43,7 @@ export function runtimeStopOf(envelope: EventEnvelope, features: ReadonlySet<str
     else if (text(requester.name) ?? id) by = { kind: "agent", name: (text(requester.name) ?? id)! };
   } else if (params.reason === undefined || params.reason === null || params.reason === "owner_requested") by = { kind: "owner" };
   else if (params.reason === "cutex_cli") by = { kind: "cli" };
+  else if (text(params.reason)) by = { kind: "reason", code: text(params.reason)! };
   return by ? { at: at / 1000, by } : null;
 }
 

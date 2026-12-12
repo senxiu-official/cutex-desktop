@@ -11,9 +11,10 @@
 // background throttling is off exactly while a desk is visible.
 import { app, BrowserWindow, nativeTheme, screen, shell, type HandlerDetails, type NativeImage, type WindowOpenHandlerResponse } from "electron";
 import { TITLEBAR_HEIGHT, type DeskWindowEvent } from "../shared/ipc";
-import { MIN_DESK_SIZE, MIN_WINDOW_SIZE, refitBounds } from "../shared/windowBounds";
-import { DeskRegistry, isDeskId, type DeskEntry, type DeskTicket } from "./deskWindows";
-import { forgetDeskBounds, initialDeskBounds, settleRestoredBounds, trackWindowState, workAreas } from "./windowState";
+import { MIN_DESK_SIZE, MIN_POPOUT_SIZE, MIN_WINDOW_SIZE, placePopout, refitBounds, type Rect } from "../shared/windowBounds";
+import { pickPopoutDisplay, type PopoutDisplayPref } from "../shared/popoutDisplay";
+import { DeskRegistry, deskKindOf, isDeskId, type DeskEntry, type DeskKind, type DeskTicket } from "./deskWindows";
+import { forgetDeskBounds, initialDeskBounds, lastPopoutState, settleRestoredBounds, trackWindowState, workAreas } from "./windowState";
 
 export interface DeskShellDeps {
   mainWindow(): BrowserWindow | null;
@@ -37,6 +38,10 @@ export interface DeskShellDeps {
    * opened now gets the webview tag only then), and adding a desk as one of its embedders (false: not added).
    */
   browser?: { embeddable(): boolean; add(win: BrowserWindow): boolean };
+  /** Where a message popout opens (DesktopPrefs.messagePopoutDisplay, shared/popoutDisplay); absent: follow. */
+  popoutDisplay?(): PopoutDisplayPref;
+  /** The app window the owner is using (main/appWindows ownerWindow): 跟随当前窗口 opens a popout on its display. */
+  ownerWindow?(): BrowserWindow | null;
 }
 
 /** Linux Wayland: the compositor places windows; an app can only ask for a size. */
@@ -60,9 +65,24 @@ export class DeskShell {
     app.on("before-quit", () => (this.quitting = true));
   }
 
-  /** WINDOW_CHANNEL desk ticket for the main window's renderer. */
-  ticket(senderId: number, requested: unknown): DeskTicket | null {
-    return this.registry.issue(senderId, requested);
+  /** WINDOW_CHANNEL desk ticket for the main window's renderer (`kind` "popout": a message popout, deskWindows.ts). */
+  ticket(senderId: number, requested: unknown, kind: DeskKind = "desk"): DeskTicket | null {
+    return this.registry.issue(senderId, requested, kind);
+  }
+
+  /**
+   * A message popout's first bounds (在浮窗中打开, owner 2026-12-12): centred on the display its setting picks (跟随当前窗口:
+   * the display of the window the owner is using), or 上次的位置; each one opened while others are open steps aside.
+   */
+  private popoutBounds(): Rect {
+    const displays = screen.getAllDisplays();
+    const primary = screen.getPrimaryDisplay();
+    const owner = this.deps.ownerWindow?.() ?? this.deps.mainWindow();
+    const ownerId = owner && !owner.isDestroyed() && owner.isVisible() ? screen.getDisplayMatching(owner.getBounds()).id : null;
+    const pick = pickPopoutDisplay(this.deps.popoutDisplay?.(), displays, primary.id, ownerId);
+    const areaOf = (id: number) => (displays.find((d) => d.id === id) ?? primary).workArea;
+    const open = this.registry.list().filter((e) => deskKindOf(e.deskId) === "popout").length;
+    return placePopout(pick.id === null ? null : areaOf(pick.id), lastPopoutState(), workAreas(), areaOf(pick.follow), open);
   }
 
   /**
@@ -72,9 +92,11 @@ export class DeskShell {
   openResponse(main: BrowserWindow, details: Pick<HandlerDetails, "url" | "frameName">): WindowOpenHandlerResponse | null {
     const deskId = this.registry.admit({ url: details.url, frameName: details.frameName, openerId: main.webContents.id });
     if (!deskId) return null;
+    const popout = deskKindOf(deskId) === "popout";
     // A new desk cascades from the newest open desk (else the main window), so two never open on top of each other.
-    const anchor = this.windows().at(-1) ?? (main.isDestroyed() ? null : main);
-    const initial = initialDeskBounds(deskId, anchor ? anchor.getNormalBounds() : null);
+    const anchor = this.windows().filter((w) => deskKindOf(this.idOf(w)) === "desk").at(-1) ?? (main.isDestroyed() ? null : main);
+    const initial = popout ? { bounds: this.popoutBounds(), maximized: false } : initialDeskBounds(deskId, anchor ? anchor.getNormalBounds() : null);
+    const min = popout ? MIN_POPOUT_SIZE : MIN_DESK_SIZE;
     this.initial.set(deskId, initial);
     const bounds = wayland ? { width: initial.bounds.width, height: initial.bounds.height } : initial.bounds;
     return {
@@ -82,8 +104,8 @@ export class DeskShell {
       outlivesOpener: false,
       overrideBrowserWindowOptions: {
         ...bounds,
-        minWidth: MIN_DESK_SIZE.width,
-        minHeight: MIN_DESK_SIZE.height,
+        minWidth: min.width,
+        minHeight: min.height,
         show: false,
         // Not a child window: it lives on another display, minimises and stacks on its own.
         parent: undefined,
@@ -122,11 +144,12 @@ export class DeskShell {
       return null;
     }
     const { deskId } = entry;
+    const popout = deskKindOf(deskId) === "popout";
     const contents = win.webContents;
     // First: the browser's per-window hardening (will-attach / did-attach checks, prompt parent, input). Without
     // it every <webview> attach in this desk is refused here too.
     if (this.deps.browser?.add(win) !== true) contents.on("will-attach-webview", (event) => event.preventDefault());
-    const initial = this.initial.get(deskId) ?? initialDeskBounds(deskId, null);
+    const initial = this.initial.get(deskId) ?? (popout ? { bounds: this.popoutBounds(), maximized: false } : initialDeskBounds(deskId, null));
     this.initial.delete(deskId);
     // Nothing navigates the desk document away; links open in the system browser, no window opens from here.
     contents.setWindowOpenHandler(({ url }) => {
@@ -149,8 +172,9 @@ export class DeskShell {
     contents.on("render-process-gone", releaseFrames);
     contents.on("destroyed", releaseFrames);
     this.deps.contextMenu(win);
-    this.deps.created(win);
-    trackWindowState(win, { kind: "desk", deskId });
+    // A popout is not a desk: no attention badge of its own; its bounds are the one 上次的位置 record, not a desk's.
+    if (!popout) this.deps.created(win);
+    trackWindowState(win, popout ? { kind: "popout" } : { kind: "desk", deskId });
     win.once("ready-to-show", () => {
       // Windows, mixed DPI: a window created at a position on another display can come up with its size
       // scaled by the wrong factor once; setting the bounds again on that display fixes it. Then exactly those bounds
@@ -171,7 +195,7 @@ export class DeskShell {
       this.syncThrottling();
       // Closed with the app / the main document: not the owner's close, nothing is handed back or forgotten.
       if (this.keep.delete(deskId) || this.quitting) return;
-      forgetDeskBounds(deskId);
+      if (!popout) forgetDeskBounds(deskId);
       this.deps.emit({ deskId, kind: "closed" });
     });
     // Its drawn buttons (components/WindowControls) show maximised / restored and hide in full screen.
@@ -184,6 +208,11 @@ export class DeskShell {
     if (this.zoom !== null) contents.setZoomFactor(this.zoom);
     this.syncThrottling();
     return entry;
+  }
+
+  /** The id a window was admitted under ("" for none). */
+  private idOf(win: BrowserWindow): string {
+    return this.registry.list().find((d) => d.window === win)?.deskId ?? "";
   }
 
   /** The desk windows, open now. */
@@ -248,7 +277,7 @@ export class DeskShell {
   /** Displays changed: an app window no longer on any display moves to the primary one. */
   refit(main: BrowserWindow | null): void {
     const areas = workAreas();
-    for (const [win, min] of [...(main && !main.isDestroyed() ? [[main, MIN_WINDOW_SIZE] as const] : []), ...this.windows().map((w) => [w, MIN_DESK_SIZE] as const)]) {
+    for (const [win, min] of [...(main && !main.isDestroyed() ? [[main, MIN_WINDOW_SIZE] as const] : []), ...this.windows().map((w) => [w, deskKindOf(this.idOf(w)) === "popout" ? MIN_POPOUT_SIZE : MIN_DESK_SIZE] as const)]) {
       if (win.isMinimized() || win.isFullScreen()) continue;
       const moved = refitBounds(win.getNormalBounds(), areas, min);
       if (moved) win.setBounds(moved);

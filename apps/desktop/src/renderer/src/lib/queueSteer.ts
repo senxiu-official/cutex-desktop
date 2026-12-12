@@ -1,7 +1,7 @@
 import { captureDebugError } from "./debugState";
 // Queue tray 插入 / 立即发送 on cutex with queue-steer (r223): main uses the atomic
 // `cutex/userInput/queue/steer`; its refusals arrive as `queue_steer_refused:` messages.
-import { parseQueueSteerError, STEER_BUSY_DETAIL, type QueueSteerErrorKind } from "../../../shared/queueSteer";
+import { parseQueueSteerError, queueSteerUnrecognizedCode, STEER_BUSY_DETAIL, type QueueSteerErrorKind } from "../../../shared/queueSteer";
 import { parseQueueMergeError, type QueueMergeErrorKind } from "../../../shared/queueMerge";
 import type { MessageKey } from "../i18n";
 
@@ -38,6 +38,8 @@ const KEYS: Record<QueueSteerErrorKind, MessageKey> = {
   outcomeUnknown: "queue.steer.outcomeUnknown",
   changed: "queue.steer.changed",
   gone: "queue.steer.gone",
+  attachmentConflict: "queue.steer.attachmentConflict",
+  notRetryable: "queue.steer.notRetryable",
 };
 
 /**
@@ -60,6 +62,11 @@ export function queueSteerNotice(message: string, t: (key: MessageKey, vars?: Re
   // A 插话 asked again for ~15 s (lib/steerRetries) and still refused as busy.
   if (parsed.kind === "hostBusy" && parsed.detail.startsWith(STEER_BUSY_DETAIL)) return t("queue.steer.busyGaveUp");
   if (ctx.images && ctx.imageSteering === "unsupported" && (parsed.kind === "runtimeNoSteer" || parsed.kind === "runtimeRefused")) return t("queue.steer.imageUnsupported");
+  // An unrecognized answer names the host's code on the line itself, not only in 详情 (bugs §16).
+  const code = parsed.kind === "unrecognized" ? queueSteerUnrecognizedCode(parsed.detail) : null;
+  if (code) return t("queue.steer.unrecognizedCode", { code });
+  // Not retryable (owner 2026-12-10): the real reason, what to do, and the host's code.
+  if (parsed.kind === "attachmentConflict" || parsed.kind === "notRetryable") return t(KEYS[parsed.kind], { code: parsed.detail || (parsed.kind === "attachmentConflict" ? "attachment_message_conflict" : "—") });
   return t(KEYS[parsed.kind]);
 }
 

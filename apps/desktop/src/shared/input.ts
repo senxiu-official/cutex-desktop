@@ -22,6 +22,7 @@ export function sanitizeExtraInput(extra: readonly unknown[]): ExtraInput[] {
     if (x.type === "image" && typeof x.url === "string" && ((DATA_IMAGE.test(x.url) && dataUrlBytes(x.url) <= MAX_IMAGE_BYTES) || parseCutexMediaRef(x.url) || parseCutexBlobRef(x.url))) out.push({ type: "image", url: x.url });
     else if (x.type === "localImage" && typeof x.path === "string" && x.path.length > 0 && x.path.length < 4096) out.push({ type: "localImage", path: x.path });
     else if ((x.type === "skill" || x.type === "mention") && typeof x.name === "string" && typeof x.path === "string") out.push({ type: x.type, name: x.name, path: x.path });
+    else if (x.type === "cutexFileUpload" && typeof x.id === "string" && x.id.length > 0 && x.id.length <= 200 && typeof x.name === "string" && Number.isSafeInteger(x.size) && (x.size as number) >= 0 && typeof x.mime === "string") out.push({ type: "cutexFileUpload", id: x.id, name: x.name.slice(0, 255), size: x.size as number, mime: x.mime.slice(0, 200) });
   }
   return out;
 }

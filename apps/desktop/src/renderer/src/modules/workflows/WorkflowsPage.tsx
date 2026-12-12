@@ -19,12 +19,14 @@ import { ArmedButton } from "../../components/ArmedButton";
 import { btnFace, btnShape } from "../../components/Button";
 import { services } from "../app";
 import type { PageParams } from "../slots";
-import { autoExpandWaiting } from "./model";
+import { autoExpandWaiting, runListView } from "./model";
 import { loadRun, loadRuns, useFocusHost, useRunDetailState, useRuns } from "./store";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "@cutex-desktop/ui-icons";
+import { workflowProposal } from "../../lib/workflowProposal";
+import { WorkflowProposalLine } from "../../components/WorkflowProposalLine";
 
 type Scope = "open" | "closed" | "all";
 
@@ -194,6 +196,7 @@ function PlanCard({ hostId, run, claude }: { hostId: string; run: WorkflowRunVie
   return (
     <section className="mt-1 rounded-xl border border-warn/40 bg-warn/5 px-4 py-3">
       <div className="text-sm font-medium">{t("workflows.plan")}</div>
+      <WorkflowProposalLine proposal={workflowProposal(run)} className="mt-1" />
       <p className="mt-0.5 text-xs text-muted">{run.description}</p>
       <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
         {run.phases.length > 0 &&
@@ -443,6 +446,7 @@ export function WorkflowsPage({ params }: { params: PageParams }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(initial ? [initial] : []));
   const openCount = runs.filter((r) => isWorkflowRunOpen(r.state)).length;
   const shown = runs.filter((r) => (scope === "all" ? true : scope === "open" ? isWorkflowRunOpen(r.state) : !isWorkflowRunOpen(r.state)));
+  const listView = runListView(loaded, error, shown.length);
   // Runs waiting for approval open by themselves (the card is the point of coming here) — once each,
   // so one the owner collapsed stays collapsed through the next polls.
   const autoOpened = useRef<ReadonlySet<string>>(new Set(initial ? [initial] : []));
@@ -482,9 +486,9 @@ export function WorkflowsPage({ params }: { params: PageParams }) {
         />
       </PageToolbar>
       {error && <p className="mb-3 text-xs text-danger">{t("workflows.loadFailed", { error })}</p>}
-      {!loaded ? (
+      {listView === "loading" ? (
         <p className="py-8 text-center text-sm text-subtle">…</p>
-      ) : shown.length === 0 ? (
+      ) : listView === "error" ? null : listView === "empty" ? (
         <div className="flex flex-col items-center gap-2 py-12 text-sm text-subtle">
           <Workflow size={22} strokeWidth={1.5} />
           {t(scope === "open" ? "workflows.emptyOpen" : "workflows.empty")}

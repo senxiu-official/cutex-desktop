@@ -5,7 +5,10 @@
 import { MODULE_MOCKS } from "./mockModules";
 import { NOTE_DELIVERY_FEATURES } from "./mockNoteDelivery";
 import { INTERRUPT_MANY_FEATURES } from "./mockInterruptMany";
+import { SKIP_WAIT_FEATURES } from "./mockSkipWait";
+import { GEMINI_AUTHORITY_FEATURE } from "../lib/geminiAuthority";
 import { OWNER_IDLE_BUSY_TIMELINE_FEATURE } from "@cutex-desktop/protocol";
+import { MEMBER_SCOPE_FEATURE } from "../../../shared/memberScope";
 
 /** Every mock cutex reports these. */
 const CORE_BASE_FEATURES: readonly string[] = [
@@ -23,6 +26,19 @@ const CORE_BASE_FEATURES: readonly string[] = [
 
 /** Newer cutex only (absent under `?legacy`). */
 const CORE_NEW_FEATURES: readonly string[] = [
+  // Host project workspace root (dev/mockBridge.ts mockProjectRoot; PA create carries projectCreation).
+  "project-workspace-root",
+  // managed-worktrees-create-v1: 独立工作树 for a new agent or fork (dev/mockWorktrees; ?worktreeFail, ?worktreeClean).
+  "managed-worktrees-create-v1",
+  // managed-worktrees-ownership-v1: 成员工作树 and the header's ownership (dev/mockWorktrees; ?worktreeOffline, ?worktreeInspect).
+  "managed-worktrees-ownership-v1",
+  // project-permanent-delete-v1: 永久删除项目 (dev/mockProjectDelete; ?projectDeleteBlocked, ?projectDeleteInterrupt, ?projectDeleteRetry).
+  "project-permanent-delete-v1",
+  // runtime-setup-v1 + onboarding extension: 开始使用 「你想用什么」 (dev/mockRuntimeSetup).
+  "runtime-setup-v1",
+  "runtime-setup-onboarding-v1",
+  // r318 members' 职责 (dev/mockMemberScope).
+  MEMBER_SCOPE_FEATURE,
   "session-background-work",
   // r295 Claude launch / runtime diagnostics (data only under `?claudeDiag`: dev/mockClaudeDiagnostics).
   "claude-runtime-diagnostics-v1",
@@ -37,6 +53,14 @@ const CORE_NEW_FEATURES: readonly string[] = [
   "quota-attribution",
   "user-input-options-v1",
   "dsh-runtime",
+  // Create-time sandbox / approval for every runtime, inheriting the saved defaults, + permissionFallback
+  // (lib/acpPermissions); `?nofeat=runtime-create-permissions-v1` = an older host.
+  "runtime-create-permissions-v1",
+  // Shared file transfer v1 (plain file attachments, binary downloads; dev/mockFileUploads): `?nofeat=session-file-attachments-v1`
+  // = a host without plain files.
+  "file-transfer-binary-v1",
+  "session-file-attachments-v1",
+  "artifact-binary-download-v1",
   // r264 images in steers; `?noimagesteer` drops it (dev/mockBridge IMAGE_STEER).
   "image-input-steering",
   // Owner image references and forwarded images (owner-attachment-forward-v1); `?nofeat=owner-attachment-forward-v1` hides them.
@@ -142,10 +166,19 @@ export const MOCK_NEW_FEATURES: readonly string[] = [...CORE_NEW_FEATURES, ...MO
 export function mockScenarioFeatures(search: string): string[] {
   const q = new URLSearchParams(search);
   if (q.has("legacy")) return [];
+  // ?agyAuthority (with ?variants&agy): the proposed Gemini 「Cutex 接管 / agy 原生」 feature (dev/mockGeminiAuthority).
+  if (q.has("agyAuthority")) return [...mockScenarioFeaturesBase(q), GEMINI_AUTHORITY_FEATURE];
+  // ?autoOnline: cutex r331 runtime-auto-online-on-boot (shared/autoOnline; the agents carry autoOnlineOnBoot).
+  if (q.has("autoOnline")) return [...mockScenarioFeaturesBase(q), "runtime-auto-online-on-boot"];
+  return mockScenarioFeaturesBase(q);
+}
+
+function mockScenarioFeaturesBase(q: URLSearchParams): string[] {
   // ?interruptMany (with ?inputLedger): cutex interrupt-send-many-v1 + SYNTHETIC unread 插话 (dev/mockInterruptMany).
   // ?noteDelivery (with ?inputLedger): cutex fix/nextup-delivery capabilities + SYNTHETIC note rows (dev/mockNoteDelivery).
+  // ?skipWait (with ?inputLedger): proposed input-skip-wait-v1 (「立即插入」) + a SYNTHETIC counting wake (dev/mockSkipWait).
   // ?inputDisposal (with ?inputLedger): cutex input-disposal-v1 — id-only dispose (dev/mockInputLedger inputDispose).
-  const ledgerFeatures = q.has("inputLedger") ? ["input-ledger-v1", OWNER_IDLE_BUSY_TIMELINE_FEATURE, ...(q.has("inputDisposal") ? ["input-disposal-v1"] : []), ...(q.has("noteDelivery") ? NOTE_DELIVERY_FEATURES : []), ...(q.has("interruptMany") ? INTERRUPT_MANY_FEATURES : [])] : [];
+  const ledgerFeatures = q.has("inputLedger") ? ["input-ledger-v1", OWNER_IDLE_BUSY_TIMELINE_FEATURE, ...(q.has("inputDisposal") ? ["input-disposal-v1"] : []), ...(q.has("noteDelivery") ? NOTE_DELIVERY_FEATURES : []), ...(q.has("interruptMany") ? INTERRUPT_MANY_FEATURES : []), ...(q.has("skipWait") ? SKIP_WAIT_FEATURES : [])] : [];
   if (q.has("overloadretry") && !q.has("no-retry-visible")) return ["model-overload-retry-visible", ...ledgerFeatures];
   // ?turnerror: cutex turn-error-surface (dev/mockTurnError.ts). ?variants: cutex profile-runtime-variants (r265; dev/mockProfileVariants.ts).
   // ?rename: cutex formal-agent-name-rename-v1 (dev/mockAgentRename.ts); without it the host lacks it, as today.

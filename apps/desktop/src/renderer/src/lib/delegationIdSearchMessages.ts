@@ -22,14 +22,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "sidebar.delegationId.hasMore": "Too many results; type a longer id",
   "sidebar.delegationId.openDetail": "Open delegation details",
 };
-
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "sidebar.noMatch": "沒有找到匹配的{{agent}}",
-  "sidebar.delegationId.title": "委託 {id}",
-  "sidebar.delegationId.searching": "正在查找委託…",
-  "sidebar.delegationId.none": "沒有找到這個委託",
-  "sidebar.delegationId.failed": "未能查詢 {hosts}",
-  "sidebar.delegationId.truncated": "每台主機只查了最近 {n} 條委託，更早的可能沒找到",
-  "sidebar.delegationId.hasMore": "結果太多，輸入更長的編號",
-  "sidebar.delegationId.openDetail": "打開委託詳情",
-};

@@ -339,7 +339,9 @@ describe("an agent of a host other than the focus (multi-host sidebar, P1 2a)", 
     await settle();
     expect(store.getState().views).toEqual({});
     expect(mock.calls.filter((c) => c.method === "unsubscribe").map((c) => [c.host, c.args[0]])).toEqual([[WORKSTATION, "b2"]]);
-    expect(store.getState().sessions[viewKey(WORKSTATION, "b2")]).toBeUndefined();
+    // Its feed closed, its copy kept in memory under its own host's key (owner 2026-12-10 「切回来立即显示」).
+    expect(store.getState().sessions[viewKey(WORKSTATION, "b2")]).toBeDefined();
+    expect(store.getState().sessions[viewKey("local", "b2")]).toBeUndefined();
   });
 
   // 2026-10-13 (host-a): a Workstation agent opened from a link in a Workstation agent's timeline (delegation card,

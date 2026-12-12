@@ -28,10 +28,12 @@ describe("host file preview", { timeout: 20_000 }, () => {
     const labels = (entries: ReturnType<typeof outsideFileMenu>) =>
       normalizeEntries(entries).map((e) => (e === "separator" ? "|" : (e as MenuAction).label));
     const withPreview = outsideFileMenu(ref, "/home/jy/.cutex/reports/issue.md:12", true, t as never, preview);
-    expect(labels(withPreview).slice(0, 3)).toEqual(["/home/jy/.cutex/reports/issue.md:12", "|", "menu.preview"]);
+    // 公共区 (owner 2026-12-05): 在公共区打开 is the first action, under the path.
+    expect(labels(withPreview).slice(0, 4)).toEqual(["/home/jy/.cutex/reports/issue.md:12", "|", labels(withPreview)[2], "menu.preview"]);
+    expect(labels(withPreview)[2]).toMatch(/shelf.zone.open|Open in shared area|在公共区打开/);
     const note = normalizeEntries(withPreview)[0] as MenuAction;
     expect(note.hint).toBe("menu.fileOutsideWorkspaceHost");
-    (normalizeEntries(withPreview)[2] as MenuAction).onSelect();
+    (normalizeEntries(withPreview)[3] as MenuAction).onSelect();
     expect(preview).toHaveBeenCalledOnce();
     const without = outsideFileMenu(ref, "/home/jy/.cutex/reports/issue.md:12", true, t as never);
     expect(labels(without)).not.toContain("menu.preview");

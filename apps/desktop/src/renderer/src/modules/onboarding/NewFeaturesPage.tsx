@@ -1,9 +1,11 @@
 // Settings → 新功能 (onboarding v3, owner 2026-11-26): every 0.2.x version's notes, newest first, from the bundled
 // changelog — the same notes the upgrade dialog shows (lib/releaseNotes: internal build names left out). The installed
-// version (else the newest) opens; older ones fold. 0.1.x stays in 关于 → 更新记录 only. Always reachable, no daemon calls.
+// version (else the newest) opens; older ones fold. The one place for what is new (owner 2026-12-09): 更新摘要 on top,
+// 0.1.x under 更早版本 at the end (about module). Always reachable, no daemon calls.
 import { useMemo, useState } from "react";
 import { changelogText, type ChangelogRelease } from "../../../../shared/changelog";
 import { Section } from "../../components/settings/Form";
+import { SettingsSections } from "../Outlet";
 import { useI18n } from "../../i18n";
 import { useBundledReleases } from "../../lib/onboarding";
 import { featureReleases, releaseItems } from "../../lib/releaseNotes";
@@ -58,8 +60,11 @@ export function NewFeaturesPage() {
   });
   return (
     <div className="space-y-4" data-new-features="">
+      {/* 更新摘要 (its switch and replay), the versions, then 更早版本 (the about module's changelog before 0.2). */}
+      <SettingsSections page="whats-new" only={["onboarding.section"]} />
       <p className="text-meta text-muted">{t("start.whatsNew.hint")}</p>
       {releases.map((r) => <Release key={r.version} release={r} current={r.version === installed} open={open.has(r.version)} onToggle={() => toggle(r.version)} />)}
+      <SettingsSections page="whats-new" only={["about.changelog"]} />
     </div>
   );
 }

@@ -100,6 +100,16 @@ describe("lookOf", () => {
     // (`claude_subscription` backend → animals); a Claude creator is never inherited through an OpenAI Profile.
   });
 
+  // Owner 2026-12-09: a GPT member's Profile names a model the app cannot place; the session's own model decides.
+  it("a Profile model the app cannot place does not hide the session's known model", () => {
+    const alias = { ...gpt, model: "house-relay-default" };
+    const member = session("peer-relay", { runtimeDefaults: { model: "gpt-6.2-sol" } as never });
+    expect(lookOf(entry(member), alias, null)).toMatchObject({ family: "openai", tint: "openai", themes: ["gems"] });
+    // A known Profile model still wins over the session's; unknown on both sides stays other.
+    expect(lookOf(entry(session("c", { runtimeDefaults: { model: "claude-opus-5-5" } as never })), gpt, null).tint).toBe("openai");
+    expect(lookOf(entry(session("x", { runtimeDefaults: { model: "mystery" } as never })), alias, null).tint).toBe("other");
+  });
+
   it("the cached entry carries follow intent and an explicit empty fixed letter", () => {
     expect(lookOf(entry(session("follow", { avatarMode: "inherit", avatar: null })), null, null)).toMatchObject({ avatarMode: "inherit", fixedLetter: false });
     expect(lookOf(entry(session("letter", { avatarMode: "fixed", avatar: null })), null, null)).toMatchObject({ avatarMode: "fixed", fixedLetter: true });

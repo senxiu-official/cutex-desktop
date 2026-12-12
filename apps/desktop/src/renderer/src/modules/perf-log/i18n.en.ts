@@ -4,10 +4,10 @@ import type { zhCN } from "./i18n";
 
 export const en: Record<keyof typeof zhCN, string> = {
   "perf-log.moduleTitle": "Performance log",
-  "perf-log.description": "One entry whenever the UI stalls for more than 100 ms: when, what was on screen, what you just did and which code took longest. Kept on this computer only, never sent",
+  "perf-log.description": "Records UI stalls longer than 100 ms, including the time, visible UI, last action, and the code that took longest. Records are stored only on this device.",
   "perf-log.section": "Performance log",
   "perf-log.enabled": "Record stalls",
-  "perf-log.enabled.hint": "An entry for every stall over 100 ms; the newest 500 are kept (about 5 MB), on this computer only. Next to no cost while nothing stalls",
+  "perf-log.enabled.hint": "Records UI stalls longer than 100 ms and keeps the latest 500 records on this device (about 5 MB)",
   "perf-log.range": "Time",
   "perf-log.range.15m": "15 min",
   "perf-log.range.1h": "1 hour",
@@ -28,7 +28,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "perf-log.noAction": "No action before it",
   "perf-log.screen": "Screen",
   "perf-log.code": "Costliest code",
-  "perf-log.noCode": "The browser gave no code attribution (likely painting or garbage collection)",
+  "perf-log.noCode": "The browser did not provide attribution for the time spent",
   "perf-log.hiddenWindow": "window in the background",
   "perf-log.desktop": "desktop",
   "perf-log.workspaces": "{n} workspaces",

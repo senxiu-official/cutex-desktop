@@ -45,7 +45,7 @@ export interface ChipGrant {
   duration: GrantDuration;
   check: ChipCheck;
   /** The last send refused this chip: the host's code (shown beside the chip with Retry / 仅发送引用). */
-  failure?: { code: string; retryable: boolean } | null;
+  failure?: { code: string; retryable: boolean; cause?: string } | null;
   /** The id this chip's checks carry (resolve `actionId`, optional; set at the first check). */
   actionId?: string;
 }

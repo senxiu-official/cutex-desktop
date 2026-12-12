@@ -425,7 +425,7 @@ describe("wording (owner 2026-11-25)", () => {
     const root = resolve(process.cwd(), "src/renderer/src"); // vitest runs from apps/desktop
     const files = [
       "i18n/zh-CN.ts", "i18n/zh-Hant-CN.ts", "lib/continuationWaitMessages.ts",
-      "modules/delegations/upgradeTreeMessages.ts", "modules/delegations/upgradeRunMessages.ts", "modules/delegations/i18n.locales.ts",
+      "modules/delegations/upgradeTreeMessages.ts", "modules/delegations/upgradeRunMessages.ts",
     ];
     for (const f of files) expect(readFileSync(resolve(root, f), "utf8"), f).not.toMatch(/续接|续跑|續接|續跑/);
   });

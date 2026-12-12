@@ -14,7 +14,7 @@ export function createRemoteCopies(userData: string, getHosts: () => HostManager
     const hosts = getHosts(), conn = hosts?.connection(source.hostId);
     const host = hosts?.state().hosts.find(h => h.id === source.hostId);
     const identity = conn?.daemon.currentState;
-    if (!conn || !host || (host.kind === "local" && !source.artifact) || identity?.kind !== "connected" || source.hostIdentity !== identity.hostId) throw new Error("source host unavailable or changed");
+    if (!conn || !host || (host.kind === "local" && !source.artifact && !source.file) || identity?.kind !== "connected" || source.hostIdentity !== identity.hostId) throw new Error("source host unavailable or changed");
     const generation = conn.daemon.generation;
     const check = () => {
       if (getHosts()?.connection(source.hostId) !== conn || conn.daemon.generation !== generation || conn.daemon.currentState.kind !== "connected") throw new Error("source connection changed");
@@ -88,11 +88,12 @@ export function createRemoteCopies(userData: string, getHosts: () => HostManager
           const host = getHosts()?.state().hosts.find(h => h.id === request.binding.hostId);
           const raw = request.source;
           // The local host's files are already here; only a pinned artifact version is saved from it.
-          if (!host || (host.kind === "local" && !raw?.artifact) || state?.kind !== "connected") throw new Error("source host unavailable");
+          if (!host || (host.kind === "local" && !raw?.artifact && !raw?.file) || state?.kind !== "connected") throw new Error("source host unavailable");
+          if (raw.file && (typeof raw.file.sessionId !== "string" || !raw.file.sessionId || raw.file.sessionId.length > 200 || typeof raw.file.fileId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(raw.file.fileId))) throw new Error("invalid file attachment");
           if (typeof raw.path !== "string" || raw.path.length > 32768 || /[\0\r\n]/.test(raw.path)) throw new Error("invalid source path");
           if (raw.scope && (!["session", "project"].includes(raw.scope.kind) || typeof raw.scope.id !== "string" || !raw.scope.id || raw.scope.id.length > 160)) throw new Error("invalid workspace scope");
           if ((request.kind === "start" || raw.hostIdentity) && raw.hostIdentity !== state.hostId) throw new Error("source identity changed; inspect again");
-          const source: CopySource = { hostId: host.id, hostLabel: host.label, hostIdentity: state.hostId, path: raw.path, ...(raw.scope ? { scope: { kind: raw.scope.kind, id: raw.scope.id } } : {}), ...(raw.artifact ? { artifact: { id: raw.artifact.id, version: raw.artifact.version } } : {}) };
+          const source: CopySource = { hostId: host.id, hostLabel: host.label, hostIdentity: state.hostId, path: raw.path, ...(raw.scope ? { scope: { kind: raw.scope.kind, id: raw.scope.id } } : {}), ...(raw.artifact ? { artifact: { id: raw.artifact.id, version: raw.artifact.version } } : {}), ...(raw.file ? { file: { sessionId: raw.file.sessionId, fileId: raw.file.fileId } } : {}) };
           if (request.kind === "inspect") {
             const meta = await manager.inspect(source); fence.check(); return { source, meta };
           }

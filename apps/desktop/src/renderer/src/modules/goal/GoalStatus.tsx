@@ -2,6 +2,7 @@
 // done), a non-running state's word after the button so it never moves; body = the objective.
 // Editing and clearing live in the status row (GoalBar), which is mounted whatever the placement.
 import type { ThreadGoal } from "@cutex-desktop/protocol/codex/v2";
+import { knownOr } from "../../lib/unknownCode";
 import { CircleCheck, Pause, Play } from "lucide-react";
 import { GoalBar } from "../../components/GoalBar";
 import { GoalMark } from "../../components/GoalMark";
@@ -48,7 +49,7 @@ export function GoalMeta({ sessionId, data: goal }: { sessionId: string; data: T
           <Play size={13} />
         </button>
       )}
-      {!active && goal.status !== "complete" && <span className={goalTone(goal.status)}>{t(`goal.status.${goal.status}` as MessageKey)}</span>}
+      {!active && goal.status !== "complete" && <span className={goalTone(goal.status)}>{knownOr(t, "goal.status", goal.status, "goal.status.other")}</span>}
     </>
   );
 }

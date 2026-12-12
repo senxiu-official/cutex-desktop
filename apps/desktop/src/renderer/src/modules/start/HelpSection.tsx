@@ -11,7 +11,7 @@ import { loadProfileList } from "../../lib/profileSnapshot";
 import { useApp } from "../../store";
 import { chosenProfile, profileStage } from "./model";
 import { START_PAGE } from "./pages";
-import { getStartState, rememberSample, reopenTryNext } from "./state";
+import { getStartState, rememberSample, reopenRuntimeCard, reopenStartBubble, reopenTryNext } from "./state";
 
 const SCRATCH_FEATURE = "human-agent-scratch-cwd";
 
@@ -23,6 +23,9 @@ export function StartHelpSection() {
   const [note, setNote] = useState<string | null>(null);
   const openStart = () => {
     reopenTryNext();
+    // The sidebar bubble (「开始使用 n/4」) shows again too, also after 「不再显示」 (owner 2026-12-09).
+    reopenStartBubble();
+    reopenRuntimeCard();
     useApp.getState().openPage(START_PAGE);
   };
   const openSample = async () => {

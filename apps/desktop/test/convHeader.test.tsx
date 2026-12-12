@@ -153,9 +153,9 @@ describe("conversation headers (rendered)", () => {
     expect(left.querySelector('[data-conv-item="name"]')?.textContent).toContain("Secondary");
     expect(right.querySelector('[data-conv-item="name"]')?.textContent).toContain("Setting UI");
     // Line 1 (design 040 step 7): name, role (only the Director); on its right the start / stop button, the bell,
-    // the services tag, then the pane's controls. Line 2: project + star · cwd · branch — over the whole width.
-    expect(items(left)).toEqual(["name", "role", "speed", "online", "mute", "project", "star", "cwd", "branch", "network"]);
-    expect(items(right)).toEqual(["name", "speed", "online", "mute", "project", "star", "cwd", "branch"]);
+    // the services tag, then the pane's controls. Line 2: project + star · (host ·) runtime · cwd · branch — over the whole width.
+    expect(items(left)).toEqual(["name", "role", "speed", "online", "mute", "project", "star", "runtime", "cwd", "branch", "network"]);
+    expect(items(right)).toEqual(["name", "speed", "online", "mute", "project", "star", "runtime", "cwd", "branch"]);
     for (const el of [left, right]) {
       const line1 = el.querySelector('[data-conv-line="1"]')!;
       expect(line1.querySelector("[data-conv-right] [data-pane-controls]")).not.toBeNull();
@@ -186,12 +186,12 @@ describe("conversation headers (rendered)", () => {
     widths.main = CONV_HEADER_FOLD_BELOW.network - 10;
     widths.c2 = CONV_HEADER_FOLD_BELOW.project - 10;
     await render([pane("main", "local", "lead", true), pane("c2", "local", "solo", false)]);
-    expect(items(header("main"))).toEqual(["name", "role", "speed", "online", "mute", "project", "star", "cwd", "branch"]);
+    expect(items(header("main"))).toEqual(["name", "role", "speed", "online", "mute", "project", "star", "runtime", "cwd", "branch"]);
     expect(header("main")?.querySelector("[data-conv-overflow]")?.getAttribute("data-conv-overflow")).toBe("network");
     // A small dot on ⋯: something is folded into it.
     expect(header("main")?.querySelector("[data-pane-more] [data-conv-folded-dot]")).not.toBeNull();
     // The independent agent has no services: ⋯ holds what it has, in fold order.
-    expect(items(header("c2"))).toEqual(["name", "speed", "online", "cwd", "branch"]);
+    expect(items(header("c2"))).toEqual(["name", "speed", "online", "runtime", "cwd", "branch"]);
     expect(header("c2")?.querySelector("[data-conv-overflow]")?.getAttribute("data-conv-overflow")).toBe("mute project");
 
     widths.c3 = CONV_HEADER_FOLD_BELOW.mute - 10;
@@ -240,7 +240,7 @@ describe("conversation headers (rendered)", () => {
   it("a single conversation: the same two-line header; 放大 is there and on (§24.16: alone it takes the whole work row); no page ×", async () => {
     widths.main = 900;
     await render(h(ConversationHeader, { paneId: "main", hostId: "local", sessionId: "lead", focused: true, closable: false, maxed: false, framed: false }));
-    expect(items(header("main"))).toEqual(["name", "role", "speed", "online", "mute", "project", "star", "cwd", "branch", "network"]);
+    expect(items(header("main"))).toEqual(["name", "role", "speed", "online", "mute", "project", "star", "runtime", "cwd", "branch", "network"]);
     expect(header("main")?.querySelector("[data-conv-folded-dot]")).toBeNull();
     expect(header("main")?.querySelector<HTMLButtonElement>("[data-pane-max]")?.disabled).toBe(false);
     expect(header("main")?.querySelector("[data-pane-close]")).toBeNull();

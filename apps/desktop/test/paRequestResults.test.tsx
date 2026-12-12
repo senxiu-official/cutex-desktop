@@ -3,7 +3,7 @@
 // - the reader keeps acceptanceCriteria / evidenceToReturn, reportOutcome + reportedAt, the assistant's verification,
 //   stopRequested / stopReceipt and waitingOn / nextCheckAt; a malformed part is dropped, old records get nothing;
 // - `completed` reads 已回报, never 成功, unless the Director's outcome says so;
-// - a stop replaces the state while it waits (正在叫停 / 正在叫停（暂无主管）) and after its receipt on a cancelled
+// - a stop replaces the state while it waits (已请求停止 / 已请求停止（暂无主管）) and after its receipt on a cancelled
 //   request (已停止 / 已停止（部分已发生）); a report or decline that came first keeps its state, the receipt in the card;
 // - 撤回 is an in-card confirmation that calls the cancel route; while a stop waits there is no second 撤回 and 改… is
 //   greyed;
@@ -156,7 +156,7 @@ describe("rows", () => {
     expect(row("r5")?.querySelector("[data-pa-waiting-on]")?.textContent).toBe("在等 Waveline 主管回复");
     expect(row("r5")?.querySelector("[data-pa-next-check]")?.textContent).toMatch(/^下次检查 (\d+\/\d+ )?\d\d:\d\d$/);
   });
-  it("stops replace the state: 正在叫停, 正在叫停（暂无主管）, 已停止, 已停止（部分已发生）; a decline first stays 已拒绝", async () => {
+  it("shows a stop request until its receipt, including when there is no director; an earlier decline stays declined", async () => {
     seed(ALL_CAPS, read(
       wire("s1", "accepted", { stopRequested: stop() }),
       wire("s2", "queued", { stopRequested: stop({ recipient: undefined }) }),
@@ -165,7 +165,7 @@ describe("rows", () => {
       wire("s5", "declined", { stopRequested: stop(), stopReceipt: receipt("stopped") }),
     ));
     await render(h(Rows));
-    expect(["s1", "s2", "s3", "s4", "s5"].map(statusOf)).toEqual(["正在叫停", "正在叫停（暂无主管）", "已停止", "已停止（部分已发生）", "已拒绝"]);
+    expect(["s1", "s2", "s3", "s4", "s5"].map(statusOf)).toEqual(["已请求停止", "已请求停止（暂无主管）", "已停止", "已停止（部分已发生）", "已拒绝"]);
   });
   it("a host without the capabilities: the plain state, nothing on the second line", async () => {
     seed({ agenda: true }, read(
@@ -220,14 +220,14 @@ describe("the card", () => {
     expect($("[data-testid=pa-cancel-request]")).toBeNull();
     // 不撤回: nothing is sent.
     await click($("[data-pa-withdraw]"));
-    expect($("[data-pa-withdraw-confirm]")?.textContent).toContain("会通知主管停下，收到回执前显示「正在叫停」");
+    expect($("[data-pa-withdraw-confirm]")?.textContent).toContain("将请求主管停止工作。收到回执前，状态为「已请求停止」。");
     await click($("[data-pa-withdraw-no]"));
     expect($("[data-pa-withdraw-confirm]")).toBeNull();
     expect(calls).toHaveLength(0);
     await click($("[data-pa-withdraw]"));
     await click($("[data-pa-withdraw-yes]"));
     expect(calls.map((c) => [c.method, c.args[1], (c.args[2] as { expectedRevision: number }).expectedRevision])).toEqual([["paCancel", "r1", 4]]);
-    expect($("[data-pa-card-note=ok]")?.textContent).toBe("已通知主管停下，等回执");
+    expect($("[data-pa-card-note=ok]")?.textContent).toBe("停止请求已记录，等待主管回执");
     expect($("[data-pa-card-field=stop]")?.textContent).toContain("你");
     expect($("[data-pa-withdraw]")).toBeNull();
   });
@@ -237,7 +237,7 @@ describe("the card", () => {
     cancelReply = (x) => ({ ...x, state: "cancelled", revision: x.revision + 1 });
     await render(card(r));
     await click($("[data-pa-withdraw]"));
-    expect($("[data-pa-withdraw-confirm]")?.textContent).toContain("还没人接过的会直接取消");
+    expect($("[data-pa-withdraw-confirm]")?.textContent).toContain("尚未接收的请求将取消。若已接收，将请求主管停止工作，收到回执前显示「已请求停止」。");
     await click($("[data-pa-withdraw-yes]"));
     expect($("[data-pa-card-note=ok]")?.textContent).toBe("已取消");
   });
@@ -265,6 +265,6 @@ describe("the card", () => {
     seed(ALL_CAPS, read(wire("r1", "completed"), wire("s1", "queued", { stopRequested: stop({ recipient: undefined }) })));
     await render(h(Rows));
     expect(statusOf("r1")).toBe("Reported");
-    expect(statusOf("s1")).toBe("Stopping (no director yet)");
+    expect(statusOf("s1")).toBe("Stop requested (no director)");
   });
 });

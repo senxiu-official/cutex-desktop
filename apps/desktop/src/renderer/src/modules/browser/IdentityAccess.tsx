@@ -1,5 +1,5 @@
-// 浏览器身份与智能体 in Settings → 浏览器 (owner 2026-12-01, r308): an owner identity's 谁可以用 (只有我 / 选定的助理 /
-// 所有助理, 项目主管也可用, 发送、提交前问我) on its page, a one-line summary on its list row, and the agents' own
+// 浏览器身份与智能体 in Settings → 浏览器 (owner 2026-12-01, r308): an owner identity's access (助理: 不授权 / 选定的助理 /
+// 所有助理 — its own labelled group; 项目主管也可用 is a separate switch; 发送、提交前问我) on its page, a one-line summary on its list row, and the agents' own
 // identities (替它登录 / 清除登录). Explanations sit behind (i). Main owns and re-checks every value; on a main without
 // identity access (lib/browserIdentityAccess) none of this shows.
 import { useEffect, useMemo, useState } from "react";
@@ -11,14 +11,15 @@ import { confirmDialog, openMenuFrom } from "../../lib/contextMenu";
 import { hostLabel } from "../../lib/stopIdle";
 import { usePa } from "../../lib/personalAssistantStore";
 import {
-  accessBridge, accessOf, BROWSER_ACCESS_CHOSEN_MAX, sameAssistant, saveIdentityAccess, useBrowserAccess, watchBrowserAccess,
+  accessBridge, accessOf, BROWSER_ACCESS_CHOSEN_MAX, refreshBrowserAccess, sameAssistant, saveIdentityAccess, useBrowserAccess, watchBrowserAccess,
   type BrowserAssistantAccess, type BrowserAssistantRef, type BrowserIdentityAccess, type BrowserIdentityWithAccess,
 } from "../../lib/browserIdentityAccess";
-import { identityBridge } from "./identities";
+import { identityBridge, rereadBrowserIdentities } from "./identities";
+import { browserErrorText, browserOutcomeUnconfirmed } from "../../lib/browserErrorText";
 import { openSide } from "../../lib/sideOpen";
 import { sidebarOf, useApp } from "../../store";
 import type { BrowserAgentIdentityView } from "../../lib/browserIdentityAccess";
-import { BROWSER_TAB, browserErrorKey } from "./browserState";
+import { BROWSER_TAB } from "./browserState";
 
 /** Every assistant the desktop knows (all hosts), named; for the picker and the summary. */
 function useAssistantNames(): { ref: BrowserAssistantRef; name: string }[] {
@@ -26,7 +27,8 @@ function useAssistantNames(): { ref: BrowserAssistantRef; name: string }[] {
   return useMemo(() => Object.entries(byHost).flatMap(([hostId, h]) => h.assistants.map((a) => ({ ref: { hostId, assistantId: a.id }, name: a.config.name }))), [byHost]);
 }
 
-/** 「小爱、岸宝 可用 · 项目主管可用」 / 「只有你」: on the identity's list row. */
+/** 「小爱、岸宝 可用 · 项目主管可用」 / 「项目主管可用」 / 「仅本人」: on the identity's list row. The assistants' and the
+ *  Directors' access are two separate facts: no assistant access never hides a Director's. */
 export function IdentityAccessSummary({ view }: { view: BrowserIdentityWithAccess }) {
   const { t } = useI18n();
   const names = useAssistantNames();
@@ -34,8 +36,9 @@ export function IdentityAccessSummary({ view }: { view: BrowserIdentityWithAcces
   const access = accessOf(view);
   const named = access.chosen.map((c) => names.find((n) => sameAssistant(n.ref, c))?.name ?? c.assistantId.slice(0, 8));
   const who = access.assistants === "all" ? t("browser.access.summary.all")
-    : access.assistants === "chosen" && named.length ? t("browser.access.summary.chosen", { names: named.join("、") }) : t("browser.access.summary.none");
-  return <span data-identity-access-summary={access.assistants}>{access.directors ? `${who} · ${t("browser.access.summary.directors")}` : who}</span>;
+    : access.assistants === "chosen" && named.length ? t("browser.access.summary.chosen", { names: named.join("、") }) : null;
+  const text = who && access.directors ? `${who} · ${t("browser.access.summary.directors")}` : who ?? (access.directors ? t("browser.access.summary.directors") : t("browser.access.summary.none"));
+  return <span data-identity-access-summary={access.assistants} data-identity-access-directors={access.directors ? "" : undefined}>{text}</span>;
 }
 
 /** One identity's 谁可以用 (its Settings page). Saved on each change at the identity's revision. */
@@ -49,7 +52,12 @@ export function IdentityAccessSection({ identity }: { identity: BrowserIdentityW
   const save = async (next: BrowserIdentityAccess) => {
     setBusy(true); setError(null);
     try { await saveIdentityAccess(identity, next); }
-    catch (e) { setError(t("browser.access.saveFailed", { reason: t(browserErrorKey(e)) })); }
+    catch (e) {
+      // Refused: nothing changed, say why. Unknown outcome: say so and read the identity again, so the controls show
+      // what main actually holds.
+      if (browserOutcomeUnconfirmed(e)) { setError(t("browser.access.saveUnconfirmed", { reason: browserErrorText(t, e) })); rereadBrowserIdentities(); refreshBrowserAccess(); }
+      else setError(t("browser.access.saveFailed", { reason: browserErrorText(t, e) }));
+    }
     finally { setBusy(false); }
   };
   const nameOf = (r: BrowserAssistantRef) => names.find((n) => sameAssistant(n.ref, r))?.name ?? r.assistantId.slice(0, 8);
@@ -61,8 +69,9 @@ export function IdentityAccessSection({ identity }: { identity: BrowserIdentityW
     <Section title={t("browser.access.title")} info={t("browser.access.info")} id={settingsAnchorId("browser-identity-access")}>
       <SettingsGroup agents="now" source="local"><div data-identity-access={access.assistants}>
         {identity.legacy && <p className="pt-1 text-xs text-subtle" data-identity-legacy="">{t("browser.access.legacyInfo")}</p>}
-        <div className="flex flex-col gap-2 py-2">
-          <Segmented<BrowserAssistantAccess> wrap value={access.assistants} disabled={busy} label={t("browser.access.title")}
+        <div className="flex flex-col gap-2 py-2" role="group" aria-labelledby={`identity-access-assistants-${identity.id}`}>
+          <span id={`identity-access-assistants-${identity.id}`} className="text-xs text-muted">{t("browser.access.assistants")}</span>
+          <Segmented<BrowserAssistantAccess> wrap value={access.assistants} disabled={busy} label={t("browser.access.assistants")}
             options={[{ value: "none", label: t("browser.access.none") }, { value: "chosen", label: t("browser.access.chosen") }, { value: "all", label: t("browser.access.all") }]}
             onChange={(assistants) => void save({ ...access, assistants })} />
           {access.assistants === "chosen" && (
@@ -99,7 +108,8 @@ export function AgentIdentitiesSection() {
   useEffect(() => watchBrowserAccess(), []);
   const supported = useBrowserAccess((s) => s.supported);
   const agents = useBrowserAccess((s) => s.agents);
-  const [sites, setSites] = useState<Record<string, number>>({});
+  // Per agent identity: its cookie-site count, or "failed"; absent while reading.
+  const [sites, setSites] = useState<Record<string, number | "failed">>({});
   const [failed, setFailed] = useState<string | null>(null);
   // Gone: its host's agent list is read and has no such agent (an unread host: not judged).
   const goneKeys = useApp((s) => (agents ?? []).filter((a) => {
@@ -111,16 +121,18 @@ export function AgentIdentitiesSection() {
     let live = true;
     const ids = identityBridge();
     if (!ids || !agents) return;
-    void Promise.all(agents.map(async (a) => [a.key, (await ids.signedInSites(a.key, a.hostId).catch(() => [])).length] as const))
+    void Promise.all(agents.map(async (a) => [a.key, await ids.signedInSites(a.key, a.hostId).then((list) => list.length, () => "failed" as const)] as const))
       .then((list) => { if (live) setSites(Object.fromEntries(list)); });
     return () => { live = false; };
   }, [agents]);
   if (!supported || !accessBridge()) return null;
+  const siteWords = (host: string, n: number | "failed" | undefined) => n === undefined ? host
+    : `${host} · ${n === "failed" ? t("browser.agentIds.sitesFailed") : n ? t("browser.agentIds.sites", { n }) : t("browser.agentIds.noSites")}`;
   // 替它登录: an owner tab reserved in the agent's identity (main accepts only the agent's own host).
   const signIn = (a: BrowserAgentIdentityView) => openSide(BROWSER_TAB, { url: "about:blank", browserIdentityId: a.key }, { focus: true, reveal: true, binding: { kind: "host", hostId: a.hostId } });
   const run = async (work: () => Promise<void>) => {
     setFailed(null);
-    try { await work(); } catch (e) { setFailed(t("browser.actionFailed", { reason: t(browserErrorKey(e)) })); }
+    try { await work(); } catch (e) { setFailed(t("browser.actionFailed", { reason: browserErrorText(t, e) })); }
   };
   return (
     <Section id={settingsAnchorId("browser-agent-identities")} title={t("browser.agentIds.title")} info={t("browser.agentIds.info")}>
@@ -130,7 +142,7 @@ export function AgentIdentitiesSection() {
             <ListRow
               title={<span className="flex min-w-0 items-center gap-1.5"><span className="truncate">{a.agentName}</span><span className="shrink-0 text-subtle">· {t("browser.agentIds.own")}</span>
                 {gone && <span className="shrink-0 rounded-chip bg-surface-2 px-1.5 text-caption text-muted" title={t("browser.agentIds.goneInfo")}>{t("browser.agentIds.gone")}</span>}</span>}
-              detail={`${hostLabel(a.hostId)} · ${sites[a.key] ? t("browser.agentIds.sites", { n: sites[a.key]! }) : t("browser.agentIds.noSites")}`}
+              detail={siteWords(hostLabel(a.hostId), sites[a.key])}
               actions={<span className="flex shrink-0 items-center gap-1.5">
                 {!gone && <Button onClick={() => signIn(a)}>{t("browser.agentIds.signIn")}</Button>}
                 <Button onClick={() => void run(async () => {

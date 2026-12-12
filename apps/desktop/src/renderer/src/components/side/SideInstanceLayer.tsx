@@ -22,9 +22,15 @@ import { peerView, rememberedInstances, reportTabInfo, setFocusedCard, setInstan
 import { workspaceKeyFor } from "../../lib/sideComponents";
 import { focusPeer, installFramePress, paneOfConversation } from "../../lib/shelfSource";
 import { ShelfSourceContext, type ShelfPeer } from "../../lib/shelfSourceContext";
+import { InstanceShownContext } from "../../lib/instanceShown";
 import { usePanes } from "../../lib/paneStore";
 import { clearHeldDirty, holdKey, keepHiddenLimit, mountPlan, pruneHolds, useSideKeep, type SideHold } from "../../lib/sideKeep";
 import { useUiPrefs } from "../../lib/prefs";
+import { keepClassOfKind } from "../../lib/keepAlivePolicy";
+import { useKeepAlive, keepAliveNow } from "../../lib/keepAliveState";
+import { cacheManaged, reportResident, type KeepResident } from "../../lib/keepManaged";
+import { favouriteKeys, recordReturn } from "../../lib/keepFavourites";
+import { keepStats } from "../../lib/keepAliveStats";
 import { useApp } from "../../store";
 import { hostEpoch } from "../../../../shared/hosts";
 import { animationMovesBoxes, LAYOUT_PROPS, moving, onSlotsMotion, onSlotsRelayout, slotBox, useSideAnchors, useSideSlots, type SideSlot, type SlotBox, type SlotRect } from "../../lib/sideSlots";
@@ -152,7 +158,8 @@ function Instance({ id, inst, entry, slot, box, outOfScope, peer, wsPane }: { id
         className={`absolute flex flex-col overflow-hidden ${bodyCorners(slot?.el ?? null)}`}
         style={clip && rect ? { left: rect.left - clip.left, top: rect.top - clip.top, width: rect.width, height: rect.height } : { left: 0, top: 0, width: 1, height: 1 }}
       >
-        <InstanceBody entry={entry} id={id} props={props} />
+        {/* Kept mounted while hidden: the body can pause its clocks (lib/instanceShown). */}
+        <InstanceShownContext.Provider value={shown}><InstanceBody entry={entry} id={id} props={props} /></InstanceShownContext.Provider>
       </div>
     </div>
   );
@@ -217,6 +224,16 @@ export function SideInstanceLayer() {
   const anchors = useMemo(() => new Set([...allAnchors].filter((el) => el.ownerDocument === win.document)), [allAnchors, win]);
   const [rects, setRects] = useState<ReadonlyMap<string, SlotBox>>(new Map());
   const kept = useRef<string[]>([]);
+  // 后台页面保留 (lib/keepAlivePolicy): when each hidden instance left the screen, the policy in force, and a minute's
+  // tick while hidden ones are mounted (their minutes run out without any other render).
+  const hiddenAt = useRef(new Map<string, number>());
+  const lastOnScreen = useRef<string[]>([]);
+  const lastMounted = useRef<string[]>([]);
+  const layerKey = useRef(`layer:${Math.random().toString(36).slice(2)}`);
+  useEffect(() => () => reportResident(layerKey.current, {}), []);
+  keepAliveNow(); // starts following main's signals and the setting (once)
+  const keepNow = useKeepAlive();
+  const [, setKeepTick] = useState(0);
   const scope = useSide((s) => s.scope);
   const holds = useSideKeep((s) => s.holds);
   const hosts = useApp((s) => s.hosts);
@@ -356,9 +373,10 @@ export function SideInstanceLayer() {
     if (!mode) beforeMode.current = onScreen;
   });
   const modeKept = mode || lastMode.current ? beforeMode.current.filter((id) => !slots.has(id) && all[id] && registry.has(all[id]!.kind) && visible(id)) : [];
+  // A page the browser's view cache manages is kept or let go by it (modules/browser/viewCache), not by these places.
   const keepable = (id: string) => {
     const inst = all[id];
-    return !!inst && registry.get(inst.kind)?.item.keepAlive === "hidden" && visible(id);
+    return !!inst && registry.get(inst.kind)?.item.keepAlive === "hidden" && visible(id) && !cacheManaged(id);
   };
   // Held instances (§18.13) of the loaded scope; held ones of other scopes render hidden from their snapshot.
   const keeps = (kind: string) => registry.get(kind as ItemId)?.item.keepAlive === "hidden";
@@ -368,7 +386,33 @@ export function SideInstanceLayer() {
   useConvShelfVersion((v) => v.n);
   const remembered = rememberedInstances();
   const away: SideHold[] = Object.values(holds).filter((h) => (h.scope !== scope || (!all[h.id] && remembered[h.id])) && keeps(h.inst.kind));
-  const mounts = mountPlan({ onScreen, kept: kept.current, keepable, held, modeKept, keepHidden: keepHiddenLimit() });
+  const keepAt = Date.now();
+  const mounts = mountPlan({ onScreen, kept: kept.current, keepable, held, modeKept, keepHidden: keepHiddenLimit(),
+    keep: { classOf: (id) => keepClassOfKind(all[id]?.kind ?? ""), lastSeen: (id) => hiddenAt.current.get(id) ?? keepAt, now: keepAt, policy: keepNow.policy,
+      pressure: !!keepNow.signals?.pressure, away: !!keepNow.signals?.away, favourites: favouriteKeys(keepAt) } });
+  useEffect(() => {
+    const at = Date.now(), shown = new Set(onScreen), mountedNow = new Set(mounts.mounted);
+    for (const id of lastOnScreen.current) if (!shown.has(id)) hiddenAt.current.set(id, at);
+    for (const id of onScreen) {
+      const since = hiddenAt.current.get(id);
+      // Back on screen: found still mounted (a hit, an active return for 常用) or mounted anew (it was let go).
+      if (since !== undefined && keepable(id)) { keepStats.returned(keepClassOfKind(all[id]?.kind ?? ""), at - since, lastMounted.current.includes(id)); recordReturn(id, at); }
+      hiddenAt.current.delete(id);
+    }
+    for (const id of lastMounted.current) if (!mountedNow.has(id) && !shown.has(id) && mounts.evicted.has(id)) keepStats.evicted(keepClassOfKind(all[id]?.kind ?? ""), mounts.evicted.get(id)!);
+    for (const id of [...hiddenAt.current.keys()]) if (!all[id]) hiddenAt.current.delete(id);
+    lastOnScreen.current = onScreen;
+    lastMounted.current = mounts.mounted;
+    const resident: KeepResident = {};
+    for (const id of mounts.kept) if (!shown.has(id)) { const line = (resident[keepClassOfKind(all[id]?.kind ?? "")] ??= { pages: 0, memoryMB: 0 }); line.pages++; }
+    reportResident(layerKey.current, resident);
+  });
+  const hiddenMounted = mounts.kept.length > onScreen.filter(keepable).length;
+  useEffect(() => {
+    if (!hiddenMounted) return;
+    const timer = setInterval(() => setKeepTick((n) => n + 1), 60_000);
+    return () => clearInterval(timer);
+  }, [hiddenMounted]);
   useEffect(() => {
     kept.current = mounts.kept;
   });

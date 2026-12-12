@@ -30,7 +30,8 @@ describe("delegation tool rows", () => {
     box = document.createElement("div"); document.body.append(box); root = createRoot(box);
     act(() => root!.render(h("div", null, h(Probe), ...items.map((item) => h(Profiler, { key: item.id, id: item.id, onRender: () => { renders++; } }, h(TaskToolRow, { item, task: taskToolRow(item)! }))))));
     act(() => useDelegations.setState((s) => ({ byKey: mergeHostRows(s.byKey, host, [summary(`ask-${hex(1)}`, "Known one")]) })));
-    expect(box.textContent).toContain("Known one → worker");
+    const first = () => box.querySelector<HTMLElement>("[data-delegation-row-ref]")!.getAttribute("aria-label");
+    expect(first()).toBe("Known one → worker");
     renders = 0;
     act(() => useDelegations.setState((s) => ({ byKey: mergeHostRows(s.byKey, "other-host", [summary(`ask-${hex(5000)}`, "elsewhere")]) })));
     act(() => useDelegations.setState((s) => ({ byKey: mergeHostRows(s.byKey, host, [summary(`ask-${hex(7000)}`, "unrelated")]) })));
@@ -38,7 +39,7 @@ describe("delegation tool rows", () => {
     // The row whose own record changes does update.
     act(() => useDelegations.setState((s) => ({ byKey: mergeHostRows(s.byKey, host, [summary(`ask-${hex(1)}`, "Renamed", 2)]) })));
     expect(renders).toBe(1);
-    expect(box.textContent).toContain("Renamed → worker");
+    expect(first()).toBe("Renamed → worker");
   });
 
   it("the delegation link is beside the expand button, never inside it; Tab reaches the expand button, then the link", () => {
@@ -48,9 +49,10 @@ describe("delegation tool rows", () => {
     for (const button of box.querySelectorAll("button")) expect(button.querySelector("a, button, input, select, textarea, [tabindex], [role=link], [role=button]")).toBeNull();
     const link = box.querySelector<HTMLElement>("[data-delegation-row-ref]")!;
     expect(link.closest("button")).toBeNull();
-    // Keyboard order: the expand button, then the link (the mouse-only tail is not a Tab stop).
+    // Keyboard order: the expand button, then the delegation link (its title; the handler is its own agent link when
+    // that agent is in the lists — not here; the mouse-only tail is not a Tab stop).
     const stops = [...box.querySelectorAll<HTMLElement>("button, [tabindex]")].filter((n) => n.tabIndex >= 0);
-    expect(stops.map((n) => (n.hasAttribute("data-delegation-row-ref") ? "link" : n.tagName))).toEqual(["BUTTON", "link"]);
+    expect(stops.map((n) => (n.hasAttribute("data-delegation-row-open") ? "link" : n.tagName))).toEqual(["BUTTON", "link"]);
     const expand = stops[0] as HTMLButtonElement;
     expect(expand.getAttribute("aria-expanded")).toBe("false");
     act(() => expand.click());
@@ -67,7 +69,7 @@ describe("tool row with a delegation link: no reserved width", () => {
     box = document.createElement("div"); document.body.append(box); root = createRoot(box);
     act(() => root!.render(h("div", null, h(Probe), h(TaskToolRow, { item, task: taskToolRow(item)! }))));
   };
-  it("a revision note: the name has no percentage cap, the head can shrink, the link follows the · and shrinks first", () => {
+  it("a revision note: the name has no percentage cap, the head can shrink, the 补充委托 link follows it and shrinks first", () => {
     render(tell({ delegation: "delegation-5fa1c2", text: "sidebar top group" }, { title: "个人助理: sidebar top group" }));
     const head = box.querySelector<HTMLElement>("[data-task-head]")!;
     expect(head.className).not.toMatch(/\bshrink-0\b/);
@@ -75,10 +77,12 @@ describe("tool row with a delegation link: no reserved width", () => {
     const who = head.querySelector<HTMLElement>("[data-task-who]")!;
     expect(who.className).not.toContain("max-w-[35%]");
     expect(who.textContent).toContain("state-surfaces-review");
-    // The · is the head's last part and the link is the very next element (no blank segment between them).
-    expect(head.lastElementChild!.textContent).toBe("·");
+    // Owner 2026-12-05: 「给 [avatar] X 补充委托「title」」 — no · before the link, the link says it (never the id).
+    expect(head.lastElementChild!.textContent).not.toBe("·");
     const link = head.nextElementSibling as HTMLElement;
     expect(link.hasAttribute("data-delegation-row-ref")).toBe(true);
+    expect(link.textContent).toBe("taskrow.revisionOf");
+    expect(link.textContent).not.toContain("delegation-5fa1c2");
     expect(link.className).toMatch(/shrink-\[1000\]/);
     // Every span in the head has text or an avatar: nothing empty that could hold width.
     for (const span of head.querySelectorAll(":scope > span")) expect((span.textContent ?? "").trim().length > 0 || span.querySelector("img, svg, [data-who]")).toBeTruthy();

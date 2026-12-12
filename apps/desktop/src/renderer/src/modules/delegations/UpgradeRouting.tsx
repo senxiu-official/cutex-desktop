@@ -2,13 +2,20 @@ import { useId, useRef, useState } from "react";
 import { Button } from "../../components/Button";
 import { Tag } from "../../components/Tag";
 import { useI18n } from "../../i18n";
+import { upgradeOutcomeOf, type UpgradeSubmitOutcome } from "../../lib/delegationOperations";
 import { formatWhen, useClock } from "../../lib/time";
 import type { DelegationRef, UpgradeApproval, UpgradeActor, UpgradeIntent, UpgradeNode, UpgradeSectionProps } from "./upgradeTypes";
 import { partyName } from "./upgradeParty";
 import { APPROVAL_TONE, BLOCK, CHECK, FIELD, GROUP_TITLE, SECTION_TITLE } from "./upgradeLook";
 import { EntitySelect } from "../../components/EntitySelect";
+import { ListFilter } from "../../components/settings/Form";
+import { matchesFilter } from "../../lib/listFilter";
+import type { RoutingSelection } from "../slots";
+import { RoutingFields, agendaSelectionOf } from "../../components/RoutingFields";
 
 const field = `${FIELD} w-full`;
+/** 已有授权 rows shown before 全部 N 条 ›. */
+const GRANTS_SHOWN = 3;
 const modes = ["approvalRequired", "allowlistedOnly", "open"] as const;
 const refKey = (ref: DelegationRef) => JSON.stringify([ref.hostId, ref.id]);
 
@@ -17,7 +24,7 @@ const refKey = (ref: DelegationRef) => JSON.stringify([ref.hostId, ref.id]);
  * to approve or deny (项目页 › 委托), "policy" = the project's member_mode policy and the one-time grants inside a root
  * delegation (项目页 › 设置 › 委托与审核). No part: both, as before.
  */
-export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectionProps & { part?: "approvals" | "policy" }) {
+export function UpgradeRouting({ snapshot, busy, onAction, part, hostId }: UpgradeSectionProps & { part?: "approvals" | "policy"; /** This connection (module fields read through it); without it, no fields. */ hostId?: string }) {
   const showApprovals = part !== "policy";
   const showPolicy = part !== "approvals";
   const { t, locale } = useI18n();
@@ -27,11 +34,14 @@ export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectio
   const [targetKey, setTargetKey] = useState("");
   const [rootKey, setRootKey] = useState("");
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<UpgradeSubmitOutcome | null>(null);
   const inFlight = useRef(false);
   const locked = busy || pending;
   const canUpdate = snapshot.policy.allowedActions.update;
   const canCreate = snapshot.grants.allowedActions.create;
+  // 已有授权: the usable ones first (not revoked, uses left), then the rest, each in the host's order; a long list folds.
+  const [allGrants, setAllGrants] = useState(false);
+  const [grantQuery, setGrantQuery] = useState("");
   const nodes = snapshot.nodes.filter((node): node is UpgradeNode => node.kind === "delegation");
   const roots = nodes.filter(node => node.closed === null && node.lineageState === "verified" && !node.redactedParent
     && node.parentState === "none" && node.parent === null && node.rootState === "visible"
@@ -46,6 +56,11 @@ export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectio
   const memberName = (ref: DelegationRef) => snapshot.parties.find(member => member.hostId === ref.hostId && member.id === ref.id)?.name
     ?? t("delegations.upgrade.routing.actorUnknown");
   const partyLabel = (ref: DelegationRef) => `${memberName(ref)} (${ref.hostId} · ${ref.id})`;
+  const usable = (g: (typeof snapshot.grants.items)[number]) => g.revokedAt === null && g.usedCount < g.maxUses;
+  const orderedGrants = [...snapshot.grants.items.filter(usable), ...snapshot.grants.items.filter(g => !usable(g))];
+  const shownGrants = allGrants
+    ? orderedGrants.filter(g => matchesFilter(grantQuery, partyLabel(g.requesterRef), ...g.targetRefs.map(partyLabel), g.rootDelegationRef.id, g.rootDelegationRef.hostId))
+    : orderedGrants.slice(0, GRANTS_SHOWN);
   function actorLabel(actor: UpgradeActor | null): string {
     if (actor === null) return t("delegations.upgrade.routing.actorUnknown");
     if (actor.kind === "owner") return t("delegations.upgrade.routing.actorOwner");
@@ -56,13 +71,27 @@ export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectio
     });
   }
 
+  // Modules' choices per approval (RoutingFields), sent inside the 批准 request (project-agendas-v1: `agenda`).
+  const fieldSelections = useRef(new Map<string, Map<string, RoutingSelection>>());
+  const selectionsOf = (approvalId: string) => { let m = fieldSelections.current.get(approvalId); if (!m) fieldSelections.current.set(approvalId, (m = new Map())); return m; };
   async function run(intent: UpgradeIntent) {
     if (busy || inFlight.current) return;
     inFlight.current = true;
     setPending(true);
-    setFailed(false);
-    try { await onAction(intent); }
-    catch { setFailed(true); }
+    setFailed(null);
+    // 批准 carries the first field's choice in the same request; 拒绝 carries none.
+    const selection = intent.kind === "decision" && intent.decision === "approve" ? [...fieldSelections.current.get(intent.approvalId)?.values() ?? []][0] : undefined;
+    const sent: UpgradeIntent = selection && intent.kind === "decision"
+      ? { ...intent, agenda: selection.agenda, ...(selection.expectedBindingRevision !== undefined ? { expectedBindingRevision: selection.expectedBindingRevision } : {}) }
+      : intent;
+    try {
+      const result = await onAction(sent);
+      selection?.settle(agendaSelectionOf(result));
+    }
+    catch (error) {
+      selection?.settle({ requestFailed: error instanceof Error ? error.message : "failed" });
+      setFailed(upgradeOutcomeOf(error));
+    }
     finally { inFlight.current = false; setPending(false); }
   }
 
@@ -75,7 +104,7 @@ export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectio
   };
   return <section aria-labelledby={`${id}-title`} className="space-y-3" data-routing-part={part ?? "all"}>
     <h2 id={`${id}-title`} className={SECTION_TITLE}>{t(part === "policy" ? "delegations.upgrade.routing.policy" : "delegations.upgrade.routing.title")}</h2>
-    {failed && <p role="alert" className="text-meta text-danger">{t("delegations.upgrade.routing.failed")}</p>}
+    {failed && <p role="alert" className="text-meta text-danger">{t(failed === "refused" ? "delegations.upgrade.routing.failed" : "delegations.upgrade.routing.unconfirmed")}</p>}
     {showApprovals && reviews.length === 0 && <p className="text-meta text-subtle">{t("delegations.upgrade.routing.empty")}</p>}
     {showApprovals && reviews.map(compact => {
       const node = nodes.find(node => node.ref.hostId === compact.delegationRef.hostId && node.ref.id === compact.delegationRef.id);
@@ -99,6 +128,7 @@ export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectio
           {approval.decisionNote !== null && fact(t("delegations.upgrade.routing.decisionNote"), approval.decisionNote)}
         </div>
         }
+        {hostId && (node?.projectId ?? compact.projectId) && <RoutingFields hostId={hostId} projectId={node?.projectId ?? compact.projectId} askId={compact.delegationRef.id} parentAskId={node ? node.parent?.id ?? node.parentId : null} pending={state === "pending"} selections={selectionsOf(compact.id)} />}
         {/* Decided / stale approvals keep their (disabled) buttons in the DOM but not on screen: nothing to decide there. */}
         <div className="flex flex-wrap gap-2 pt-1" hidden={state !== "pending"}>
           <Button size="sm" variant="primary" disabled={disabled || !approval?.allowedActions.approve} onClick={() => approval && void run({ kind: "decision", approvalId: approval.id, decision: "approve", expectedDigest: approval.requestDigest, expectedRevision: approval.revision })}>{t("delegations.upgrade.routing.approve")}</Button>
@@ -146,11 +176,12 @@ export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectio
       {requesterKey && requesterKey === targetKey && <p role="status" className="text-meta text-muted">{t("delegations.upgrade.routing.selfTarget")}</p>}
       <div className="flex justify-end"><Button type="submit" size="sm" disabled={locked || !canCreate || !validGrant}>{t("delegations.upgrade.routing.grant")}</Button></div>
     </form>
-    <div>
+    <div data-routing-grants={allGrants ? "all" : "first"}>
       <h3 className={GROUP_TITLE}>{t("delegations.upgrade.routing.grants")}<span className="font-normal text-subtle tabular-nums">{snapshot.grants.items.length}</span></h3>
       {snapshot.grants.items.length === 0 && <p className="text-meta text-subtle">{t("delegations.upgrade.routing.noGrants")}</p>}
+      {allGrants && <ListFilter count={snapshot.grants.items.length} value={grantQuery} onChange={setGrantQuery} />}
       <div className="space-y-2">
-        {snapshot.grants.items.map(grant => <div key={grant.id} className={`flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 ${BLOCK}`}>
+        {shownGrants.map(grant => <div key={grant.id} data-routing-grant={grant.id} className={`flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 ${BLOCK}`}>
           <div className="min-w-0 flex-1 space-y-0.5">
             <p className="break-words text-ui">{partyLabel(grant.requesterRef)} → {grant.targetRefs.map(partyLabel).join(", ")}</p>
             <p className="break-all text-meta text-muted">{t("delegations.upgrade.routing.root")}: {grant.rootDelegationRef.hostId} · {grant.rootDelegationRef.id}</p>
@@ -158,7 +189,13 @@ export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectio
           </div>
           {grant.revokedAt !== null ? <Tag>{t("delegations.upgrade.routing.revoked")}</Tag> : <Button size="sm" danger disabled={locked || !grant.allowedActions.revoke} onClick={() => void run({ kind: "revoke", grantId: grant.id, expectedRevision: grant.revision })}>{t("delegations.upgrade.routing.revoke")}</Button>}
         </div>)}
+        {allGrants && grantQuery && !shownGrants.length && <p className="text-meta text-subtle">{t("delegations.upgrade.routing.grantsNoMatch")}</p>}
       </div>
+      {/* Long lists (owner 2026-12-11: they pushed the rest of 设置 down): the first few, then 全部 N 条 › / 收起. */}
+      {snapshot.grants.items.length > GRANTS_SHOWN && <button type="button" data-routing-grants-toggle="" className="press mt-2 inline-flex items-center gap-0.5 rounded text-meta text-accent hover:underline"
+        onClick={() => { setAllGrants(v => !v); setGrantQuery(""); }}>
+        {allGrants ? t("delegations.upgrade.routing.grantsFewer") : t("delegations.upgrade.routing.grantsAll", { count: String(snapshot.grants.items.length) })}
+      </button>}
     </div>
     </>}
   </section>;
@@ -168,3 +205,4 @@ export function UpgradeRouting({ snapshot, busy, onAction, part }: UpgradeSectio
 function memberOption(member: { hostId: string; id: string; name: string }) {
   return { value: refKey(member), label: `${member.name} (${member.hostId} · ${member.id})`, searchText: member.id, entity: { kind: "agent" as const, id: member.id, name: member.name } };
 }
+

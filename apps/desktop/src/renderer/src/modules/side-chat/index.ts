@@ -37,7 +37,8 @@ export default defineModule({
   requires: { capabilities: [SIDE_CHAT_CAPABILITY] },
   contributes: {
     "side.component": [{
-      id: "side-chat.chat", titleKey: "side-chat.title", icon: MessageCircle, agentFeature: "sideChat",
+      // The launcher's words say what it opens (owner 2026-12-04); the tab keeps 「侧边对话」 (hooks useSideTab).
+      id: "side-chat.chat", titleKey: "side-chat.launcher", icon: MessageCircle, agentFeature: "sideChat",
       instances: "singleton", defaultBinding: "agent", placement: { home: "chat" },
       parseParams: parseSideParams, init: (params: SideParams, previous: SideState | null) => initSide(params, previous), restore: restoreSide,
       useTab: useSideTab, Body: SideChatCard,

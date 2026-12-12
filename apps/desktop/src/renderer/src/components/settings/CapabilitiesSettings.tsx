@@ -8,6 +8,7 @@ import type { ConfigEdit, HookMetadata, HooksListResponse, ListMcpServerStatusRe
 import type { DaemonApi, FsFile } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
 import { settingsAnchorId } from "../../lib/settingsNav";
+import { deferWithUndo } from "../../lib/undoToast";
 import { useSettingsDraft } from "../../lib/settingsDrafts";
 import {
   emptyMcpDraft,
@@ -33,7 +34,7 @@ import {
 } from "../../lib/codexTools";
 import { HOST_FILE_READ_FEATURE } from "../../lib/workspace";
 import { Markdown } from "../Markdown";
-import { useSettingsRowDecoration, AddButton, ArmedRemove, Button, EmptyState, ErrorNote, IconButton, LinkRow, ListRow, Loading, NumberField, RefreshButton, Section, Segmented, SettingRow, TextArea, TextInput, Toggle, SettingsGroup } from "./Form";
+import { useSettingsRowDecoration, AddButton, RemoveButton, Button, EmptyState, ErrorNote, IconButton, LinkRow, ListRow, Loading, NumberField, RefreshButton, Section, Segmented, SettingRow, TextArea, TextInput, Toggle, SettingsGroup } from "./Form";
 import { useTargetApi, useTargetFeatures } from "../../lib/targetHost";
 import { useApp } from "../../store";
 import { SKILLS_ARCHIVE_FEATURE, type SkillArchiveRecord, type SkillArchiveResult } from "../../../../shared/skillsArchive";
@@ -300,14 +301,36 @@ export function McpPage() {
     config.reload();
     status.reload();
   };
-  const write = async (edits: ConfigEdit[]) => {
+  /** Whether the write went through (a failure shows in the card). */
+  const write = async (edits: ConfigEdit[]): Promise<boolean> => {
     try {
       await writeCodexConfig(api, edits);
       reloadAll();
+      return true;
     } catch (e) {
       config.setError(errorText(e));
+      return false;
     }
   };
+  /** Rows deleted in the UI whose write waits for the undo toast to go. */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const unhide = (name: string) => setHidden((h) => { const n = new Set(h); n.delete(name); return n; });
+  /**
+   * Hides the row; the delete is written only when the 撤销 toast goes, and 撤销 just shows the row again. Never an
+   * inverse write: config/read hands back env/headers values as <redacted>, so writing the read config back would
+   * replace the secrets with the placeholder (owner 2026-12-05: undo, not click-twice).
+   */
+  const remove = (name: string) => {
+    setHidden((h) => new Set(h).add(name));
+    // A failed write shows the row again (with the card's error); a done one stays hidden until the reload drops it.
+    deferWithUndo(t("undoToast.deleted", { name }), async () => {
+      if (!(await write([{ keyPath: serverPath(name), value: null, mergeStrategy: "replace" }]))) unhide(name);
+    }, () => unhide(name));
+  };
+  // Forget hidden names the config no longer has, so a server added again under the same name shows.
+  useEffect(() => {
+    if (config.data) setHidden((h) => (h.size && [...h].some((n) => !(n in config.data!)) ? new Set([...h].filter((n) => n in config.data!)) : h));
+  }, [config.data]);
   const login = async (name: string) => {
     try {
       const r = (await api.codexRequest("mcpServer/oauth/login", { name })) as { authorizationUrl: string };
@@ -317,7 +340,7 @@ export function McpPage() {
     }
   };
   const statusOf = (name: string): McpServerStatus | undefined => status.data?.data.find((s) => s.name === name);
-  const names = Object.keys(config.data ?? {}).sort();
+  const names = Object.keys(config.data ?? {}).filter((name) => !hidden.has(name)).sort();
   const serverPath = (name: string) => `mcp_servers.${quoteKey(name)}`;
   return (
     <>
@@ -341,7 +364,7 @@ export function McpPage() {
             name={form || null}
             original={form ? (config.data[form] ?? null) : null}
             tools={form ? toolNamesOf(statusOf(form)) : []}
-            taken={names}
+            taken={Object.keys(config.data)}
             onDone={(saved) => {
               setForm(null);
               if (saved) reloadAll();
@@ -369,7 +392,7 @@ export function McpPage() {
                     <Pencil size={13} />
                   </IconButton>
                   <Toggle label={name} checked={cfg.enabled !== false} onChange={(v) => void write([{ keyPath: `${serverPath(name)}.enabled`, value: v, mergeStrategy: "replace" }])} />
-                  <ArmedRemove title={t("codex-config.mcp.remove", { name })} onRemove={() => void write([{ keyPath: serverPath(name), value: null, mergeStrategy: "replace" }])} />
+                  <RemoveButton title={t("codex-config.mcp.remove", { name })} onRemove={() => remove(name)} />
                 </>
               }
               below={st?.toolsError ? <p className="pb-1 text-xs break-words whitespace-pre-wrap text-danger">{st.toolsError}</p> : undefined}

@@ -1,6 +1,7 @@
 // Small pieces of agent messages v2 (lib/agentMessages): the 留言 / 唤醒 tag, the sender's status
 // (dot + word: 未读 / 已读入 hh:mm / 失败, never colour alone) and the received envelope's facts.
 import { useI18n } from "../i18n";
+import { settlementWords } from "../lib/settlementWords";
 import type { AgentEnvelope, DeliveryKind } from "../lib/legacyDelivery/agentMessages";
 import { useAgentMessage } from "../lib/agentMessageStore";
 import { formatAbsolute } from "../lib/time";
@@ -9,7 +10,7 @@ import { Tag } from "./Tag";
 /** The 唤醒 chip (owner 2026-12-03: a chip qualifies an event; the kind itself, 留言, is the row's icon — lib/eventIcons):
  *  nothing for a plain note. `downgraded`: a wake the loop guard delivered as a note (「已降级」).
  *  `wakeHint`: the 唤醒 tooltip when the caller knows better (cutex wake-busy-wait). */
-export function KindTag({ kind, downgraded = false, wakeHint }: { kind: DeliveryKind | null; downgraded?: boolean; wakeHint?: string }) {
+export function KindTag({ kind, downgraded = false, wakeHint, downgradedHint }: { kind: DeliveryKind | null; downgraded?: boolean; wakeHint?: string; /** 「已降级」's tooltip when the caller knows why (another host's wake limit). */ downgradedHint?: string }) {
   const { t } = useI18n();
   if (!kind) return null;
   return (
@@ -18,7 +19,7 @@ export function KindTag({ kind, downgraded = false, wakeHint }: { kind: Delivery
         <Tag tone="accent" title={wakeHint ?? t("agentMsg.kind.wakeHint")} data-testid="delivery-kind">{t("agentMsg.kind.wake")}</Tag>
       )}
       {downgraded && (
-        <span className="shrink-0 text-caption/[inherit] whitespace-nowrap text-subtle" title={t("agentMsg.kind.downgradedHint")}>
+        <span className="shrink-0 text-caption/[inherit] whitespace-nowrap text-subtle" title={downgradedHint ?? t("agentMsg.kind.downgradedHint")} data-testid="delivery-downgraded">
           {t("agentMsg.kind.downgraded")}
         </span>
       )}
@@ -36,7 +37,7 @@ export function SentStatus({ messageId }: { messageId: string }) {
   const state = record?.state ?? "pending";
   const at = record?.deliveredAt ?? null;
   const settlement = record?.settlement;
-  const label = settlement ? t(settlement.state === "closed" ? "agent-bus.settlement.closed" : "agent-bus.settlement.unknown") : state === "delivered" ? (at ? t("agentMsg.state.deliveredAt", { time: formatAbsolute(at).slice(11, 16) }) : t("agentMsg.state.delivered")) : state === "failed" ? t("agentMsg.state.failed") : t("agentMsg.state.pending");
+  const label = settlement ? settlementWords(settlement.state, t) : state === "delivered" ? (at ? t("agentMsg.state.deliveredAt", { time: formatAbsolute(at).slice(11, 16) }) : t("agentMsg.state.delivered")) : state === "failed" ? t("agentMsg.state.failed") : t("agentMsg.state.pending");
   const title = settlement ? t("agent-bus.settlement.disclaimer") : state === "failed" ? (record?.error ?? undefined) : state === "delivered" ? (at ? formatAbsolute(at) : undefined) : t("agentMsg.state.pendingHint");
   const dot = settlement?.state === "outcome_unknown" ? "bg-warn-text" : state === "delivered" ? "bg-accent" : state === "failed" ? "bg-danger" : "border border-subtle";
   const text = state === "failed" ? "text-danger" : state === "delivered" ? "text-muted" : "text-subtle";

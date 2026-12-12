@@ -11,7 +11,8 @@ import { RUNTIME_RESTORE_FEATURE, type RestoreCandidates } from "../../../shared
 import { apiFor } from "../bridge";
 import { useI18n } from "../i18n";
 import { beginOperation, trackedOperationItem } from "../lib/backgroundOperations";
-import { chosenCandidates, restoreSequentially, type RestoreOutcome } from "../lib/runtimeRestore";
+import { autoOnlineFailureOf, chosenCandidates, onlyBootFailures, restoreSequentially, type RestoreOutcome } from "../lib/runtimeRestore";
+import type { RestoreCandidate } from "../../../shared/runtimeRestore";
 import { useTrackOverlay } from "../lib/openOverlays";
 import { useApp } from "../store";
 import { useOwnerWindow } from "../lib/ownerContext";
@@ -97,9 +98,17 @@ function useRestoreState() {
   const message = busy
     ? t("restore.running", { done: progress.done, total: progress.total })
     : items.length > 0
-      ? t(data?.reason === "host_rebooted" ? "restore.promptReboot" : "restore.prompt", { count: items.length })
+      ? t(onlyBootFailures(items) ? "restore.promptBoot" : data?.reason === "host_rebooted" ? "restore.promptReboot" : "restore.prompt", { count: items.length })
       : t("restore.failedSummary", { count: failed.length });
   return { items, failed, choosing, chosen, busy, message, restore, dismiss, toggle, startChoosing, clearFailed: () => setFailed([]) };
+}
+
+/** Why cutex could not start this agent at boot (r331 `autoOnlineFailure`), in one sentence; unknown codes raw. */
+function FailureReason({ item }: { item: RestoreCandidate }) {
+  const { t } = useI18n();
+  const f = autoOnlineFailureOf(item);
+  if (!f) return null;
+  return <span className="block text-subtle" data-restore-reason={"code" in f ? f.code : item.autoOnlineFailure}>{"key" in f ? t(f.key) : t("restore.failure.other", { code: f.code })}</span>;
 }
 
 /** The notice's body: message, the agent ticks while choosing, failures, then the actions. */
@@ -116,13 +125,25 @@ function RestoreCard({ state: s, className }: { state: RestoreState; className: 
       {s.choosing && !s.busy && (
         <div className="mt-1.5 flex flex-col gap-0.5 pl-5">
           {s.items.map((item, i) => (
-            <label key={item.cutexSessionId} className="flex min-w-0 cursor-pointer items-center gap-1.5" data-tip={t("restore.lastOnline", { at: new Date(item.lastOnlineAt).toLocaleString() })}>
+            <label key={item.cutexSessionId} className="flex min-w-0 cursor-pointer items-start gap-1.5" data-tip={item.lastOnlineAt && Number.isFinite(Date.parse(item.lastOnlineAt)) ? t("restore.lastOnline", { at: new Date(item.lastOnlineAt).toLocaleString() }) : undefined}>
               <input type="checkbox" checked={s.chosen.has(item.cutexSessionId)} onChange={() => s.toggle(item.cutexSessionId)} />
               {i < icons ? <EntityIcon entity={{ kind: "agent", id: item.cutexSessionId, name: item.displayName }} /> : <span className="h-4 w-4 shrink-0" aria-hidden />}
-              <span className="truncate">{item.displayName}</span>
+              <span className="min-w-0"><span className="block truncate">{item.displayName}</span><FailureReason item={item} /></span>
             </label>
           ))}
         </div>
+      )}
+      {/* Agents cutex could not start at boot, each with why and what to do (hidden while ticking: the ticks show it). */}
+      {!s.choosing && !s.busy && s.items.some((i) => autoOnlineFailureOf(i)) && (
+        <ul className="mt-1.5 space-y-1 pl-5" data-testid="restore-reasons">
+          {s.items.filter((i) => autoOnlineFailureOf(i)).map((item) => (
+            <li key={item.cutexSessionId} className="min-w-0">
+              <span className="block truncate text-foreground">{item.displayName}</span>
+              <FailureReason item={item} />
+            </li>
+          ))}
+          <li className="text-muted" data-testid="restore-retry-hint">{t("restore.failure.retry")}</li>
+        </ul>
       )}
       {s.failed.length > 0 && !s.busy && (
         <ul className="mt-1.5 space-y-0.5 pl-5 text-danger">

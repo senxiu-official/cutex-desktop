@@ -4,7 +4,7 @@ import { ProtocolError, MAX_SNAPSHOT_NODES } from '@cutex-desktop/browser-protoc
 import type { BrowserAction } from '@cutex-desktop/browser-protocol';
 import { BrowserCdpExecutor } from '../src/index.js';
 import type { CdpTransport, CdpEvent, ExecutorOptions } from '../src/index.js';
-import { SELECT_VALUE, SELECT_OPTIONS, ARM_MOTION, INSPECT, ARM_RECEIPT } from '../src/page-functions.js';
+import { SELECT_VALUE, SELECT_OPTIONS, SET_TEMPORAL_VALUE, ARM_MOTION, INSPECT, ARM_RECEIPT } from '../src/page-functions.js';
 import { imageDimensions } from '../src/image.js';
 
 type Json = Record<string, any>;
@@ -74,6 +74,71 @@ function setup(overrides: Partial<ExecutorOptions> = {}) {
 }
 const getRef = async (executor: BrowserCdpExecutor) => (await executor.read()).nodes[0]!.ref;
 const turns = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+
+describe('typed form fills', () => {
+  it.each([['First\r\nSecond', 'First\nSecond\n', 'First\nSecond'], ['', '\n', '']])(
+    'normalizes editable text %j with readback %j', async (text, observed, value) => {
+      const { executor, transport } = setup();
+      const ref = await getRef(executor);
+      transport.handler = (method, params) => {
+        if (method !== 'Runtime.callFunctionOn') return undefined;
+        if (params.functionDeclaration === INSPECT) return { result: { value: { x: 20, y: 30, fillKind: 'contenteditable' } } };
+        if (params.functionDeclaration.includes('return this.read()')) return { result: { value: { seen: true, value: observed, connected: true } } };
+        return undefined;
+      };
+      await expect(executor.act(ref, 'fill', text)).resolves.toMatchObject({ readback: value });
+    });
+  it('reports an uncertain outcome if the editor disappears on Shift+Enter', async () => {
+    const { executor, transport } = setup();
+    const ref = await getRef(executor);
+    transport.handler = (method, params) => {
+      if (method !== 'Runtime.callFunctionOn') return undefined;
+      if (params.functionDeclaration === INSPECT) return { result: { value: { x: 20, y: 30, multiline: true } } };
+      if (params.functionDeclaration.includes('return this.read()')) return { result: { value: { seen: true, connected: false } } };
+      return undefined;
+    };
+    await expect(executor.act(ref, 'press', 'Shift+Enter')).rejects.toMatchObject({ code: 'outcome_unknown' });
+  });
+  it('trims a number, rejects invalid input before dispatch, and reports the observed number', async () => {
+    const { executor, transport } = setup();
+    const ref = await getRef(executor);
+    transport.handler = (method, params) => method === 'Runtime.callFunctionOn' && params.functionDeclaration === INSPECT
+      ? { result: { value: { x: 20, y: 30, fillKind: 'number' } } } : undefined;
+    await expect(executor.act(ref, 'fill', ' nope ')).rejects.toMatchObject({ code: 'invalid_request' });
+    expect(transport.input()).toHaveLength(0);
+    await expect(executor.act(ref, 'fill', ' 2 ')).resolves.toMatchObject({ readback: '2' });
+  });
+  it.each(['date', 'time', 'datetime-local', 'month', 'week'])('%s uses the native setter and restores the original value on rejection', kind => {
+    const outcome = runInNewContext(`
+      class HTMLInputElement {
+        tagName = 'INPUT'; type = kind; isConnected = true;
+        ownerDocument = { createElement: () => new HTMLInputElement() };
+        _value = 'previous'; events = [];
+        get value() { return this._value; } set value(v) { this._value = v; }
+        matches() { return false; } getAttribute() { return null; }
+        dispatchEvent(e) { this.events.push(e.type); if (e.type === 'change') this._value = 'rejected'; }
+      }
+      const field = new HTMLInputElement();
+      Object.defineProperty(field, 'value', { set() { throw Error('own setter'); } });
+      const result = (${SET_TEMPORAL_VALUE}).call(field, kind, 'next', true);
+      ({ result, value: field._value, events: field.events });
+    `, { kind, Event: class { constructor(public type: string) {} } });
+    expect(outcome).toMatchObject({ result: { error: 'outcome_unknown', reason: 'temporal_value_rolled_back' },
+      value: 'previous', events: ['input', 'change'] });
+  });
+  it('does not send Shift+Enter to a single-line field', async () => {
+    const { executor, transport } = setup();
+    const ref = await getRef(executor);
+    await expect(executor.act(ref, 'press', 'Shift+Enter')).rejects.toMatchObject({ code: 'not_actionable' });
+    expect(transport.input()).toHaveLength(0);
+  });
+  it('dispatches Ctrl+Enter with the same modifier bits on key down and up', async () => {
+    const { executor, transport } = setup();
+    await expect(executor.act(await getRef(executor), 'press', 'Ctrl+Enter')).resolves.toMatchObject({ observed: true });
+    expect(transport.input().filter(call => call.method === 'Input.dispatchKeyEvent')
+      .map(call => call.params.modifiers)).toEqual([2, 2]);
+  });
+});
 
 describe('I2c S3 DOM-derived value redaction', () => {
   const sensitive = ['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc', 'cc-exp',
@@ -341,5 +406,30 @@ describe('INSPECT hit test', () => {
     const receipt = runInNewContext(`(${ARM_RECEIPT}).call(node, 'click', '')`, { node });
     listeners.forEach(l => l({ isTrusted: true, target: node }));
     expect(receipt.read()).toMatchObject({ seen: true });
+  });
+});
+
+// PA dr-7f73a5 (2026-12-07): one press on a spinbutton sends exactly one key; a press refused before input
+// (busy: the tab is moving to the background) sends none, so its retry after a fresh read cannot add a second ticket.
+describe('press is sent once', () => {
+  it('one press = one keyDown + one keyUp', async () => {
+    const { transport, executor } = setup();
+    transport.nodes = [ax(1, 'Quantity', 'spinbutton')];
+    const ref = await getRef(executor);
+    await expect(executor.act(ref, 'press', 'ArrowUp')).resolves.toMatchObject({ status: 'dispatched', observed: true });
+    const keys = transport.input().filter(call => call.method === 'Input.dispatchKeyEvent');
+    expect(keys.map(call => [call.params.type, call.params.key])).toEqual([['keyDown', 'ArrowUp'], ['keyUp', 'ArrowUp']]);
+  });
+  it('a press refused before input sends no key; the retry sends exactly one', async () => {
+    let moving = true;
+    const { transport, executor } = setup({ ensureVisible() { if (moving) throw new ProtocolError('busy', 'moving to the background'); } });
+    transport.nodes = [ax(1, 'Quantity', 'spinbutton')];
+    const ref = await getRef(executor);
+    await expect(executor.act(ref, 'press', 'ArrowUp')).rejects.toMatchObject({ code: 'busy' });
+    expect(transport.input()).toEqual([]);
+    moving = false;
+    const again = await getRef(executor);
+    await executor.act(again, 'press', 'ArrowUp');
+    expect(transport.input().filter(call => call.params.type === 'keyDown')).toHaveLength(1);
   });
 });

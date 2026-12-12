@@ -97,3 +97,15 @@ export function useArtifactWhere(chip: ChipGrant | undefined, recipientHost: str
   return useMemo(() => (artifactId && hostId ? { ...artifactWhere(artifactId, hostId), remote: hostId !== recipientHost } : null),
     [artifactId, hostId, recipientHost, origin, hostsKey]); // eslint-disable-line react-hooks/exhaustive-deps -- origin / hostsKey: re-read the labels
 }
+
+/**
+ * The other host's name when a chip's shared thing (an agent or an artifact) lives on another host than the recipient's,
+ * for refusals that are about reaching it (lib/mentionGrantMenu failureText `peerHost`); null on the same host.
+ */
+export function useChipPeerHost(chip: ChipGrant | undefined, recipientHost: string, reportedPeer?: string | null): string | null {
+  // The chip's own host first; else the peer the host named in its refusal (cutex r323 details.peerHostId).
+  const chipHost = chip?.resource.kind === "artifact" ? chip.resource.hostId : chip?.resource.kind === "agent" ? chip.resource.agent.hostId : null;
+  const hostId = chipHost && chipHost !== recipientHost ? chipHost : reportedPeer ?? null;
+  const label = useApp(s => (hostId ? s.hosts?.hosts.find(h => h.id === hostId)?.label ?? null : null));
+  return hostId && hostId !== recipientHost ? label || hostId : null;
+}

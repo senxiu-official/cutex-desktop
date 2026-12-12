@@ -1,7 +1,7 @@
 // A project pause on a member (lib/projectPause; owner 2026-11-29, 2026-12-02): the sidebar row and conversation
 // header tag 「项目已暂停」 — worded apart from the agent's own 已暂停, and kept while the agent's own pause comes and
 // goes (继续 on a member cannot lift the project's pause, so its tag never flips back and forth) — with who paused the
-// project (the owner or the Director by name) in its tooltip; the queue card's row with 恢复项目 (click twice: every
+// project (the owner or the Director by name) in its tooltip; the queue card's row with 恢复项目 (one click: every
 // member of the project goes on); the project header's 已暂停 (sidebar group, one-row project, 项目视图). Without the
 // project's run control on this host, or when cutex says the owner cannot resume it here, the button is disabled with why.
 import { useState } from "react";
@@ -9,7 +9,6 @@ import { CirclePause } from "lucide-react";
 import { useI18n } from "../i18n";
 import { pauserText, resumeProject, useProjectPause, useProjectPauser, usePausedProject, useRunControl } from "../lib/projectPause";
 import { useAgentPause } from "../lib/agentPause";
-import { ArmedButton } from "./ArmedButton";
 import { btnFace, btnShape } from "./Button";
 import { InfoTip } from "./settings/Form";
 import { Tag } from "./Tag";
@@ -111,18 +110,19 @@ function ResumeProjectButton({ hostId, projectId, pauseId, name }: { hostId: str
     );
   }
   return (
-    <ArmedButton
-      shape={btnShape({ size: "sm" })}
-      idle={btnFace({ variant: "secondary" })}
-      hint={t("projectPause.resumeHint", { project: name })}
+    // owner 2026-12-05 (「二次确认太过分」): one click. Resuming only lets the members go on (nothing running is
+    // interrupted) and 暂停 is there again to take it back.
+    <button
+      type="button"
+      className={`${btnShape({ size: "sm" })} ${btnFace({ variant: "secondary" })}`}
       disabled={busy || allowed === null}
-      onConfirm={() => {
+      onClick={() => {
         setBusy(true);
         void resumeProject(hostId, projectId, name).finally(() => setBusy(false));
       }}
-      testId="project-resume"
+      data-testid="project-resume"
     >
       {t("projectPause.resume")}
-    </ArmedButton>
+    </button>
   );
 }

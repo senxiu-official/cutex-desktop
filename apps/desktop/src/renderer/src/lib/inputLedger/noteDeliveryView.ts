@@ -5,7 +5,7 @@ import type { InputRecord } from "@cutex-desktop/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
 import { agentState, featuresOf, useApp } from "../../store";
 import { formatAbsolute } from "../time";
-import { rowText } from "../queueRow";
+import { rowPreview } from "../rowPreview";
 import { hasNoteDiagnostics, noteDiagnostics, passiveNotesReport, reportsPreTurnNotes, type NoteDiagnostics, type PassiveNotesReport, type WaitingFor } from "./noteDelivery";
 
 type T = ReturnType<typeof useI18n>["t"];
@@ -59,7 +59,7 @@ export function reportLines(t: T, report: PassiveNotesReport): string[] {
 /** A blocking row as words: its sender and first words, else its id. */
 function who(blocker: InputRecord | undefined, id: string): string {
   if (!blocker) return id;
-  const text = blocker.preview ? rowText(blocker.preview) : "";
+  const text = blocker.preview ? rowPreview(blocker.preview) : "";
   const short = text.length > 40 ? `${text.slice(0, 39)}…` : text;
   return [blocker.sender?.name, short].filter(Boolean).join(" · ") || id;
 }

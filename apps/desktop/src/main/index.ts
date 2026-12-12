@@ -11,9 +11,13 @@ import { localFileAction, localFileOpenInfo } from "./localFiles";
 import { runFileConfirm } from "./localFileRunPrompt";
 import { registerConfirm } from "./registeredMcpPrompt";
 import { createRemoteCopies } from "./remoteCopiesIpc";
+import { createFileUploads } from "./fileUploadsIpc";
+import { removeFileConfirm } from "./fileRemovePrompt";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell, webContents, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, screen, session, shell, webContents, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
+import { describeDisplays } from "../shared/alertDisplay";
+import { flashFrame, OS_ALERTS } from "./osAlerts";
 import { EVENT_CHANNEL, HOST_METHOD_NAMES, INVOKE_CHANNEL, SHELL_CHANNEL, TITLEBAR_HEIGHT, UPDATE_CHANNEL, WINDOW_CHANNEL, type DaemonApi, type DaemonEvents, type DesktopApi, type DesktopEvents, type HostApi, type InvokeMethod, type ShellRequest, type UpdateRequest, type WindowAction, type WindowState } from "../shared/ipc";
 import { isCloseBehavior, isShellLocale, isUpdateCheckMinutes } from "../shared/shell";
 import { CutexApiError } from "@cutex-desktop/cutex-client";
@@ -24,16 +28,17 @@ import { HostManager } from "./hosts";
 import { hasImplicitLocalHost, localCutexConfigured } from "./localHost";
 import { PersonIdentityService } from "./personIdentity";
 import { DesktopShell } from "./shell";
+import { readLoginItem, startedHiddenAtLogin, systemLoginIo, writeLoginItem } from "./loginItem";
 import { initialWindowBounds, settleRestoredBounds, trackWindowState, loadWindowBackground, saveWindowBackground } from "./windowState";
+import { keepAlivePresenceChanged, keepAliveSignals, startKeepAliveSignals } from "./keepAliveSignals";
 import { setAppScheme } from "./appScheme";
 import { MIN_WINDOW_SIZE } from "../shared/windowBounds";
 import { Updater } from "./updater";
 import { handleKnownIssuesRequest, KnownIssuesSource } from "./knownIssues";
+import { GpuStatusMonitor, handleGpuStatusRequest } from "./gpuStatus";
+import { GPU_STATUS_CHANNEL, type GpuStatusRequest } from "../shared/gpuStatus";
 import { KNOWN_ISSUES_CHANNEL, type KnownIssuesRequest } from "../shared/knownIssues";
-import { handleLaunchArtRequest, LaunchArtStore } from "./launchArt";
-import { LAUNCH_ART_CHANNEL, LAUNCH_ART_DIR, type LaunchArtRequest } from "../shared/launchArt";
 import { nativeImage } from "electron";
-import { shrinkImage } from "./imageShrink";
 import { randomUUID } from "node:crypto";
 import { DirectorAvatarStore, handleDirectorAvatarsRequest } from "./directorAvatars";
 import { DIRECTOR_AVATAR_DIR, DIRECTOR_AVATAR_PX, DIRECTOR_AVATARS_CHANNEL, type DirectorAvatarsRequest } from "../shared/directorAvatars";
@@ -49,7 +54,11 @@ import { PORTRAIT_PACK_DIR, PORTRAIT_PACKS_CHANNEL, type PortraitPacksRequest } 
 import { resolveUpdateRemote } from "../shared/update";
 import { resolveQuickstart, type QuickstartTarget } from "../shared/quickstart";
 import { errorFields, logDir, logError } from "./errorLog";
+import { applyCrashSwitches, CrashLog, crashSource, RECOVERY_RELOAD_URL, recoveryPageUrl, RendererRecovery } from "./crashResilience";
 import { setWindowAppDetails, setWindowsAppId, styleIcoPath, syncWindowsShortcuts } from "./winShortcuts";
+import { syncLinuxDesktopEntry } from "./linuxDesktopEntry";
+import { DesktopUninstall, registerWindowsUninstall, uninstallLaunchBase } from "./uninstall";
+import { UNINSTALL_CHANNEL, type UninstallRequest } from "../shared/uninstall";
 import { DEFAULT_APP_ICON } from "../shared/appIcons";
 import { DeskPetService } from "./deskPet";
 import { packArtOf } from "./deskPetPackArt";
@@ -117,12 +126,17 @@ protocol.registerSchemesAsPrivileged([
 // Windows taskbar grouping: an explicit AppUserModelID shared with the launchers (before any window).
 setWindowsAppId();
 
+// A crashing GPU process restarts instead of ending the whole app on its 6th crash (main/crashResilience.ts).
+applyCrashSwitches(app.commandLine);
+
 // Dev: a separate profile dir (own prefs, own single-instance lock) — see AGENTS.md "UI preview".
 if (process.env.CUTEX_DESKTOP_USER_DATA) app.setPath("userData", process.env.CUTEX_DESKTOP_USER_DATA);
 
 // Single instance: a second launch focuses the running window. CUTEX_DESKTOP_MULTI_INSTANCE=1 skips
 // the lock (e.g. a dev build from a worktree next to the owner's running instance).
-const primaryInstance = process.env.CUTEX_DESKTOP_MULTI_INSTANCE === "1" || app.requestSingleInstanceLock();
+let openUninstall = process.argv.includes("--uninstall");
+const primaryInstance = process.env.CUTEX_DESKTOP_MULTI_INSTANCE === "1"
+  || app.requestSingleInstanceLock(openUninstall ? { uninstallBase: uninstallLaunchBase() } : {});
 if (!primaryInstance) app.quit();
 
 /** 外观 → 应用图标's .ico for shortcuts and the taskbar relaunch icon (Windows; null = the default style (螺钿) in the release). */
@@ -132,6 +146,10 @@ const desktopShell = new DesktopShell(
   () => createWindow(),
   (command) => sendEvent("shellCommand", { command }),
 );
+/** 开机时自动打开 (main/loginItem.ts): the system login item, read back on every request. */
+const loginIo = () => systemLoginIo({ macHidden: () => desktopShell.loginStartHiddenMac, setMacHidden: (v) => desktopShell.setLoginStartHiddenMac(v) });
+/** This start came from the login item with 启动后最小化到托盘 (checked once, for the first window). */
+let loginHiddenStart: boolean | null = null;
 
 // Desk windows (multi-window, main/deskShell.ts): drawn by the main window's renderer, admitted only by ticket.
 const desks = new DeskShell({
@@ -151,12 +169,26 @@ const desks = new DeskShell({
   created: (win) => {
     debugMode.register(win);
     markOwnerWindow(win);
+    watchKeepAlivePresence(win);
     desktopShell.attachDesk(win);
   },
   // The in-app browser in desks (multi-window P5): the same per-window hardening as the main window's.
   browser: { embeddable: browserEmbeddable, add: addBrowserWindow },
+  // 在浮窗中打开 (message popouts): where one opens (its module's setting) and the window it follows.
+  popoutDisplay: () => desktopShell.messagePopoutDisplay,
+  ownerWindow: () => ownerWindow(mainWindow),
 });
 desktopShell.desks = desks;
+
+// 后台页面保留 (main/keepAliveSignals.ts): one memory sampler and the 离开 watch, started with the main window; every owner
+// window's show / hide / minimize / restore checks presence at once.
+let keepAliveStop: (() => void) | null = null;
+function watchKeepAlivePresence(win: BrowserWindow): void {
+  const check = () => keepAlivePresenceChanged((signals) => sendEvent("keepAliveSignals", signals));
+  for (const name of ["show", "hide", "minimize", "restore", "closed"] as const) win.on(name as "show", check);
+  try { if (!keepAliveStop) keepAliveStop = startKeepAliveSignals((signals) => sendEvent("keepAliveSignals", signals)); }
+  catch (error) { console.warn("[cutex-desktop] 后台页面保留 signals unavailable", error); } // never breaks opening the window
+}
 
 function sendEvent<K extends keyof DesktopEvents>(event: K, payload: DesktopEvents[K]): void {
   if (event === "hostsState" || event === "daemonState") syncBrowserHosts();
@@ -232,6 +264,13 @@ const ownerAlerts = new OwnerAlerts({
   ownerWindow: () => ownerWindow(mainWindow),
   openInApp: (hostId, agentId, notificationId) => sendEvent("ownerNotifyOpen", { hostId, agentId, notificationId }),
   openEvent: (key) => sendEvent("notifyClick", { key }),
+  alertDisplay: () => desktopShell.ownerAlertDisplay,
+  osAlerts: () => OS_ALERTS,
+  setAlertDisplay: (pref) => void desktopShell.setOwnerAlertDisplay(pref),
+  openNotifySettings: (target) => {
+    desktopShell.show();
+    sendEvent("shellCommand", { command: "notifySettings", ...(target ? { target } : {}) });
+  },
 });
 
 /** 项目看板 (main/board.ts): its own window and reads; a click shows the main window at the target. */
@@ -276,7 +315,7 @@ function revealForRemoteClose(): void {
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.showInactive();
-  if (!win.isFocused()) win.flashFrame(true);
+  if (!win.isFocused()) flashFrame(win, true);
 }
 
 /** Created after app ready (userData for the install id). */
@@ -303,6 +342,7 @@ app.on("will-quit", () => serviceNotifications.dispose());
 // Created after app ready (it needs userData / safeStorage).
 let hosts: HostManager | null = null;
 let remoteCopies: ReturnType<typeof createRemoteCopies> | null = null;
+let fileUploads: ReturnType<typeof createFileUploads> | null = null;
 /** P2 person identity (main/personIdentity.ts); kept so quitting can clear a copied identity key. */
 let identity: PersonIdentityService | null = null;
 
@@ -352,6 +392,27 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "storageCleanupExecute",
   "storageCleanupHistory",
   "storageCleanupRun",
+  "storageDefaultDirectories",
+  "setStorageDefaultDirectories",
+  "archiveLocation",
+  "setArchiveLocation",
+  "archivePreview",
+  "archiveStart",
+  "archiveJobs",
+  "archiveJob",
+  "workspaceMigrationPreview",
+  "workspaceMigrationStart",
+  "workspaceMigrationJob",
+  "workspaceMigrationCancel",
+  "storageTempRoot",
+  "storageTempRootRebind",
+  "storageTempRootResetSessions",
+  "storageDirectoryRoot",
+  "storageDirectoryRootRebind",
+  "archivedWorkspaces",
+  "archivedWorkspace",
+  "archivedWorkspaceScan",
+  "archivedWorkspaceCancelScan",
   "runtimePackages",
   "runtimePackageRun",
   "startRuntimePackageRun",
@@ -426,6 +487,8 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "createHumanSession",
   "renameFormalAgent",
   "promoteQuickChat",
+  "worktrees",
+  "registerExternalWorktree",
   "formalNameHistory",
   "patchNewThreadDefaults",
   "services",
@@ -490,6 +553,7 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "capabilities",
   "usage",
   "usagePrices",
+  "usagePricePeriods",
   "quotaHistory",
   "quotaAttribution",
   "putUsagePrices",
@@ -527,6 +591,7 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "sessionAction",
   "reapproveSessionPaths",
   "openExternal",
+  "openServiceExternal",
   "pickFolder",
   "revealPath",
   "revertHistory",
@@ -538,11 +603,16 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "operatorAction",
   "operatorRuntimeNotice",
   "projectMutation",
+  "projectDeletePreview",
+  "projectDeleteAction",
+  "projectDelete",
   "projectLifecycle",
   "projectBatchRunControl",
   "projectBatchControl",
   "projectBatchLease",
   "projectPresentation",
+  "memberScopes",
+  "memberScopeSet",
   "projectMemory",
   "projectMemoryFile",
   "projectMemoryWrite",
@@ -566,6 +636,8 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "artifactStoreGet",
   "artifactStoreContent",
   "artifactStoreDiff",
+  "artifactStoreReaders",
+  "artifactStoreNotifyReaders",
   "artifactStoreResolve",
   "artifactStoreUsage",
   "artifactStorePublish",
@@ -609,6 +681,23 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "peerAgentAvatarPicture",
   "putAgentAvatar",
   "userAvatar",
+  "agendaSettings",
+  "setAgendaSettings",
+  "agendas",
+  "agenda",
+  "agendaEvents",
+  "agendaAction",
+  "agendaLookup",
+  "chatBubbles",
+  "chatBubbleBytes",
+  "importChatBubble",
+  "pickChatBubbleFiles",
+  "importChatBubbleFile",
+  "deleteChatBubble",
+  "userAppearance",
+  "setUserAppearance",
+  "bubbleColors",
+  "setBubbleColors",
   "userLayout",
   "putUserLayout",
   "putLayoutPointer",
@@ -638,6 +727,12 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "componentAction",
   "componentConfigure",
   "componentIndexCheck",
+  "hostMaintenance",
+  "hostMaintenanceStart",
+  "hostMaintenanceCommand",
+  "hostMaintenanceGrant",
+  "runtimeSetup",
+  "runtimeSetupAction",
   "askCommand",
   "askDispose",
   "ownerDispositionSupport",
@@ -693,6 +788,8 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "claudeCodeSources",
   "claudeRuntime",
   "repinClaudeRuntime",
+  "acpRuntime",
+  "repinAcpRuntime",
   "sessionSkills",
   "claudeModelStatus",
   "sessionSandboxExtras",
@@ -703,6 +800,8 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "importClaudeSkills",
   "patchSettings",
   "patchProxySettings",
+  "projectWorkspaceRoot",
+  "setProjectWorkspaceRoot",
   "getSettings",
   "createPairingCode",
   "pairingInvites",
@@ -738,7 +837,7 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "putProfileImage",
   "getProfile",
   "listProfiles",
-  "inputGet", "inputList", "inputHold", "inputRetry", "inputInterruptSend", "inputDismiss", "inputDispose", "inputLeaseRelease", "queueMerge",
+  "inputGet", "inputList", "inputHold", "inputSkipWait", "inputRetry", "inputInterruptSend", "inputDismiss", "inputDispose", "inputLeaseRelease", "queueMerge",
   "queueList",
   "queueUpdate",
   "queueRemove",
@@ -769,6 +868,8 @@ const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
   "ownerNotifyAction",
   "safetyCheckDecide",
   "patchOwnerNotify",
+  "ownerNotifyAgent",
+  "patchOwnerNotifyAgent",
   "notificationLevels",
   "patchNotificationLevels",
   "evaluateNotification",
@@ -853,6 +954,9 @@ ipcMain.handle(SHELL_CHANNEL, (event, request: ShellRequest) => {
     case "remoteCopies":
       if (!remoteCopies) throw new Error("starting up");
       return remoteCopies.request(request.request);
+    case "fileUploads":
+      if (!fileUploads) throw new Error("starting up");
+      return fileUploads.request(request.request);
     case "filePathInfo":
       if (Object.keys(request).some((key) => !["op", "hostId", "path"].includes(key))) throw new Error("unknown local file info field");
       return localFileOpenInfo(request.hostId, request.path);
@@ -868,6 +972,13 @@ ipcMain.handle(SHELL_CHANNEL, (event, request: ShellRequest) => {
       return;
     case "state":
       return { ...desktopShell.state(), quickstart: quickstartTarget() !== null };
+    case "keepAliveSignals":
+      return keepAliveSignals();
+    case "loginItem":
+      return readLoginItem(loginIo());
+    case "setLoginItem":
+      if (typeof request.enabled !== "boolean" || typeof request.startHidden !== "boolean" || Object.keys(request).some((key) => !["op", "enabled", "startHidden"].includes(key))) throw new Error("bad login item");
+      return writeLoginItem(loginIo(), { enabled: request.enabled, startHidden: request.startHidden });
     case "setCloseBehavior":
       if (!isCloseBehavior(request.value)) throw new Error("bad close behavior");
       return desktopShell.setCloseBehavior(request.value);
@@ -927,6 +1038,17 @@ ipcMain.handle(SHELL_CHANNEL, (event, request: ShellRequest) => {
       ownerAlerts.onNotifyOffChanged();
       return state;
     }
+    case "alertDisplays":
+      return { displays: describeDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay().id), pref: desktopShell.ownerAlertDisplay };
+    case "popoutDisplays":
+      return { displays: describeDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay().id), pref: desktopShell.messagePopoutDisplay };
+    case "setPopoutDisplay":
+      return desktopShell.setMessagePopoutDisplay(request.value);
+    case "setAlertDisplay": {
+      const state = desktopShell.setOwnerAlertDisplay(request.value);
+      ownerAlerts.replace();
+      return state;
+    }
     case "notify":
       if (!desktopShell.notifyOff.desktop) desktopNotifications.show(sanitizeShellNotification(request.notification));
       return;
@@ -952,8 +1074,17 @@ ipcMain.handle(SHELL_CHANNEL, (event, request: ShellRequest) => {
   }
 });
 
+const desktopUninstall = new DesktopUninstall(() => ["updating", "ready"].includes(updater.state().state), () => app.quit());
+ipcMain.handle(UNINSTALL_CHANNEL, (event, request: UninstallRequest) => {
+  if (!isAppSender(event)) throw new Error("untrusted sender");
+  if (request?.op === "preview") return desktopUninstall.preview(event.sender.id);
+  if (request?.op === "execute") return desktopUninstall.execute(event.sender.id, request.selection);
+  throw new Error("unknown uninstall op");
+});
+
 ipcMain.handle(UPDATE_CHANNEL, (event, request: UpdateRequest) => {
   if (!isAppSender(event)) throw new Error("untrusted sender");
+  if (request?.op !== "state" && desktopUninstall.busy()) throw new Error("uninstall already running");
   switch (request?.op) {
     case "state":
       return updater.state();
@@ -978,19 +1109,33 @@ ipcMain.handle(KNOWN_ISSUES_CHANNEL, (event, request: KnownIssuesRequest) => {
   return handleKnownIssuesRequest(knownIssues, request);
 });
 
-// Settings → 外观 → 启动页立绘: imported launcher art in userData (main/launchArt.ts); the folder comes
-// from main's own dialog, never from the renderer.
-let launchArt: LaunchArtStore | null = null;
-ipcMain.handle(LAUNCH_ART_CHANNEL, (event, request: LaunchArtRequest) => {
+// Every lost process and hung page goes to errors.jsonl with where it was (main/crashResilience.ts).
+const crashLog = new CrashLog(logError);
+const contentsSource = (contents: Electron.WebContents) => {
+  let url = "";
+  try { url = contents.getURL(); } catch { /* destroyed */ }
+  return crashSource({ url, type: contents.getType(), appWindow: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents === contents, appUrl: isAppUrl });
+};
+app.on("render-process-gone", (_event, contents, details) => crashLog.rendererGone(contentsSource(contents), details));
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("unresponsive", () => crashLog.hang(contentsSource(contents), "unresponsive"));
+  contents.on("responsive", () => crashLog.hang(contentsSource(contents), "responsive"));
+});
+// The app window's renderer crash: reload, at most twice a minute; past that a recovery page with 重新载入.
+const windowRecovery = new RendererRecovery();
+
+// 显卡加速 (shared/gpuStatus.ts): Chromium's GPU status, read once the main window has loaded (it reads software
+// before that everywhere), again on gpu-info-update, plus the GPU process's exits. Settings → 关于 and a one-time notice.
+const GPU_SETTLE_MS = 3000;
+const gpuStatus = new GpuStatusMonitor({ platform: process.platform, featureStatus: () => app.getGPUFeatureStatus() as unknown as Record<string, string>, onChange: (view) => sendEvent("gpuStatus", view) });
+app.on("gpu-info-update", () => gpuStatus.infoUpdated());
+app.on("child-process-gone", (_event, details) => {
+  gpuStatus.processGone(details);
+  crashLog.childGone(details);
+});
+ipcMain.handle(GPU_STATUS_CHANNEL, (event, request: GpuStatusRequest) => {
   if (!isAppSender(event)) throw new Error("untrusted sender");
-  launchArt ??= new LaunchArtStore(join(app.getPath("userData"), LAUNCH_ART_DIR), undefined, (bytes, maxBytes) => shrinkImage((b) => nativeImage.createFromBuffer(b), bytes, { maxEdge: 4096, maxBytes, png: true })?.bytes ?? null);
-  return handleLaunchArtRequest(launchArt, request, async () => {
-    const options = { properties: ["openDirectory"] as "openDirectory"[] };
-    // On the window the owner is using (a desk on another display included).
-    const parent = ownerWindow(mainWindow);
-    const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
-    return picked.canceled ? null : (picked.filePaths[0] ?? null);
-  });
+  return handleGpuStatusRequest(gpuStatus, request);
 });
 
 // 中文字体包: the big CJK fonts in userData (main/fontPack.ts), imported from a folder picked in main's own dialog or
@@ -1189,6 +1334,8 @@ function deskRequest(senderId: number, arg: unknown): unknown {
   switch (request.op) {
     case "ticket":
       return desks.ticket(senderId, request.deskId);
+    case "popoutTicket":
+      return desks.ticket(senderId, undefined, "popout");
     case "focus":
       if (request.deskId === null) {
         desktopShell.show();
@@ -1247,9 +1394,19 @@ function createWindow(): void {
   });
   // Before tracking: the bounds Windows gave it are not quite the ones asked for (it grew on every start).
   settleRestoredBounds(mainWindow, initial.bounds);
-  installBrowser(mainWindow, () => hosts, isAppSender, sendEvent, () => desktopShell.locale);
+  installBrowser(mainWindow, () => hosts, isAppSender, sendEvent, () => desktopShell.locale, { resolveDesk: (senderId, deskId) => desks.resolve(senderId, deskId) });
   browserIdentityServices.emit = (event) => sendEvent("browserIdentityEvent", event);
   mainWindow.once("ready-to-show", () => {
+    // Started at login with 启动后最小化到托盘: stay in the tray (only where there is one to open it from). maximize()
+    // would show the window, so a maximized one is maximized when first shown from the tray.
+    if (loginHiddenStart === null) {
+      try { loginHiddenStart = startedHiddenAtLogin(loginIo(), process.argv, () => app.getLoginItemSettings().wasOpenedAtLogin); } catch { loginHiddenStart = false; }
+      const tray = desktopShell.state();
+      if (loginHiddenStart && tray.trayAvailable && !tray.trayHostMissing) {
+        if (initial.maximized) mainWindow?.once("show", () => mainWindow?.maximize());
+        return;
+      }
+    }
     if (initial.maximized) mainWindow?.maximize();
     mainWindow?.show();
   });
@@ -1270,6 +1427,13 @@ function createWindow(): void {
   const contents = mainWindow.webContents;
   const ownerId = contents.id;
   contents.on("will-frame-navigate", event => {
+    if (event.isMainFrame && event.url === RECOVERY_RELOAD_URL && contents.getURL().startsWith("data:text/html")) {
+      // The recovery page's 重新载入 (crashResilience.ts): main reloads the app; nothing is fetched.
+      event.preventDefault();
+      windowRecovery.reset();
+      loadAppPage(win, false);
+      return;
+    }
     if (event.isMainFrame ? !isAppUrl(event.url) : !frameDocuments?.ownsUrl(event.url, ownerId)) event.preventDefault();
   });
   // Drop all outstanding document leases on reload, renderer crash, or window disposal.
@@ -1290,14 +1454,28 @@ function createWindow(): void {
   // Half a minute up with no crash or hang: local modules did not break this start (§23.14).
   const healthy = setTimeout(() => modulePacks?.localStartHealthy(), 30_000);
   mainWindow.on("unresponsive", () => clearTimeout(healthy));
-  contents.on("render-process-gone", () => {
+  contents.on("render-process-gone", (_event, details) => {
     clearTimeout(healthy);
     releaseFrames();
     deskPet?.rendererGone();
+    // A clean exit is the app closing, not a crash.
+    if (details.reason === "clean-exit") return;
+    // A dead window stays white until the owner restarts the app: reload it (the modules, the browser among them,
+    // turn on again as the new document starts), at most twice a minute; then the recovery page holds.
+    const action = windowRecovery.next();
+    crashLog.recovery(action, details.reason);
+    setTimeout(() => {
+      if (win.isDestroyed() || mainWindow !== win) return;
+      if (action === "reload") loadAppPage(win, false);
+      else void win.loadURL(recoveryPageUrl(desktopShell.locale, details.reason, 3));
+    }, 300);
   });
   contents.on("destroyed", releaseFrames);
+  // The first page has been painted by then: the GPU feature status is the real one (shared/gpuStatus.ts).
+  mainWindow.once("ready-to-show", () => setTimeout(() => gpuStatus.settle(), GPU_SETTLE_MS));
   installEditMenu(mainWindow);
   markOwnerWindow(mainWindow);
+  watchKeepAlivePresence(mainWindow);
   setWindowAppDetails(mainWindow, appIconIco);
   desktopShell.attach(mainWindow);
   // The drawn window buttons (components/WindowControls): maximised / restored, hidden in full screen.
@@ -1314,9 +1492,19 @@ function createWindow(): void {
     mainWindow = null;
   });
 
+  loadAppPage(mainWindow, openUninstall);
+  openUninstall = false;
+}
+
+function loadAppPage(window: BrowserWindow, uninstall: boolean): void {
   const devUrl = devRendererUrl(app.isPackaged);
-  if (devUrl) void mainWindow.loadURL(devUrl);
-  else void mainWindow.loadFile(join(__dirname, "../renderer/index.html"));
+  if (devUrl) {
+    const url = new URL(devUrl);
+    if (uninstall) url.searchParams.set("uninstall", "1");
+    void window.loadURL(url.href);
+  } else {
+    void window.loadFile(join(__dirname, "../renderer/index.html"), uninstall ? { query: { uninstall: "1" } } : undefined);
+  }
 }
 
 /**
@@ -1390,7 +1578,14 @@ function ownReleasePage(): string | null {
   }
 }
 
-app.on("second-instance", () => desktopShell.show());
+app.on("second-instance", (_event, _argv, _cwd, extra) => {
+  const requested = (extra as { uninstallBase?: unknown } | undefined)?.uninstallBase;
+  if (typeof requested === "string" && requested === uninstallLaunchBase()) {
+    if (mainWindow && !mainWindow.isDestroyed()) loadAppPage(mainWindow, true);
+    else openUninstall = true;
+  }
+  desktopShell.show();
+});
 
 // No UDP WebRTC in any of our webContents; plugin frames share the app window's (pluginNetwork.ts).
 app.on("web-contents-created", (_event, contents) => contents.setWebRTCIPHandlingPolicy(PLUGIN_WEBRTC_POLICY));
@@ -1448,7 +1643,7 @@ app.whenReady().then(async () => {
           return contents && !contents.isDestroyed() ? BrowserWindow.fromWebContents(contents) : null;
         });
         if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return null;
-        if (!win.isFocused()) win.flashFrame(true);
+        if (!win.isFocused()) flashFrame(win, true);
         try {
           const answer = await dialog.showMessageBox(win, { type: "question", title: text.title, message: text.message, detail: text.detail, buttons: [text.send, text.cancel], defaultId: 1, cancelId: 1, noLink: true, signal });
           return !signal.aborted && answer.response === 0;
@@ -1535,6 +1730,8 @@ app.whenReady().then(async () => {
   appIconIco = process.platform === "win32" ? styleIcoPath(desktopShell.appIconStyle) : null;
   if (process.platform === "darwin" && desktopShell.appIconStyle !== DEFAULT_APP_ICON) desktopShell.applyAppIcon();
   desktopShell.onAppIconChanged = (style) => {
+    // Linux: the app-menu entry of a portable install (main/linuxDesktopEntry.ts).
+    if (process.platform === "linux") desktopShell.appIconShortcuts = syncLinuxDesktopEntry(style);
     if (process.platform !== "win32") return;
     appIconIco = styleIcoPath(style);
     if (mainWindow && !mainWindow.isDestroyed()) setWindowAppDetails(mainWindow, appIconIco);
@@ -1542,6 +1739,10 @@ app.whenReady().then(async () => {
   };
   desks.watchDisplays();
   ownerAlerts.start();
+  // A display came, went or changed: a shown 置顶提醒窗 moves to where its display choice now points.
+  screen.on("display-added", () => ownerAlerts.replace());
+  screen.on("display-removed", () => ownerAlerts.replace());
+  screen.on("display-metrics-changed", () => ownerAlerts.replace());
   board.start();
   deskPet = new DeskPetService({
     dir: join(app.getPath("userData"), "desk-pet"),
@@ -1559,7 +1760,8 @@ app.whenReady().then(async () => {
   deskPet.register();
   updater.schedule(desktopShell.state().prefs.updateCheckMinutes);
   createWindow();
-  desktopShell.appIconShortcuts = syncWindowsShortcuts(appIconIco);
+  void registerWindowsUninstall();
+  desktopShell.appIconShortcuts = process.platform === "linux" ? syncLinuxDesktopEntry(desktopShell.appIconStyle) : syncWindowsShortcuts(appIconIco);
   updater.watchLaunch((listener) => mainWindow?.webContents.on("render-process-gone", listener));
   // Dev: an isolated local cutex home / port (see AGENTS.md "Dev cutex daemon").
   // P2 person identity: the person key and its per-host claims (main/personIdentity.ts).
@@ -1592,6 +1794,13 @@ app.whenReady().then(async () => {
   if (demoBoardRequested()) void import("./boardDemo").then((m) => board.showDemo(m.demoBoardProjects()));
   else if (board.openOnLaunch) board.open();
   await hosts.start();
+  fileUploads = createFileUploads(() => hosts, (views) => sendEvent("fileUploads", views), async () => {
+    // 附加文件: main's own dialog over the window the owner is using; only these paths are read.
+    const options = { properties: ["openFile", "multiSelections"] as ("openFile" | "multiSelections")[] };
+    const parent = ownerWindow(mainWindow);
+    const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    return picked.canceled ? [] : picked.filePaths.slice(0, 64);
+  }, removeFileConfirm(() => ownerWindow(mainWindow) ?? null, () => desktopShell.locale));
   remoteCopies = createRemoteCopies(app.getPath("userData"), () => hosts, shell, async () => {
     // Downloads page → 更改文件夹: main's own dialog, on the window the owner is using.
     const options = { properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[] };

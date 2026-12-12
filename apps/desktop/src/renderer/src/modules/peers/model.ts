@@ -52,7 +52,8 @@ export function peerErrorText(error: PeerError | null | undefined, t: (key: stri
   const line = peerErrorLine(error);
   if (!line) return null;
   const known = peerRefusalCode(error!.code);
-  return { text: known ? t(`peers.refusal.${known}`) : t("peers.lastErrorUnknown"), title: line };
+  // An error code this app has no words for: its code on the line, the full line in the hover (owner 2026-12-06).
+  return { text: known ? t(`peers.refusal.${known}`) : t("unknownCode.with", { words: t("peers.lastErrorUnknown"), code: String(error!.code ?? line) }), title: line };
 }
 
 /** Age in seconds of the oldest queued outbox entry (computed here: cutex sends no event for age alone). */

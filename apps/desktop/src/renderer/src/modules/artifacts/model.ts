@@ -21,8 +21,8 @@ const MAX_NAME = 200;
 
 // ── artifacts.view ───────────────────────────────────────────────────────────────────────────────
 
-export type ViewPane = "preview" | "source" | "compare";
-const PANES: readonly ViewPane[] = ["preview", "source", "compare"];
+export type ViewPane = "preview" | "source" | "compare" | "readers";
+const PANES: readonly ViewPane[] = ["preview", "source", "compare", "readers"];
 export interface ViewParams {
   /** `af-…@<n>` or `af-…@latest`: the tab identity (pinned and latest are two tabs). */
   ref: string;
@@ -299,17 +299,19 @@ export function hasCodeView(kind: PreviewKind): boolean {
   return kind === "markdown" || kind === "html" || kind === "csv" || kind === "tsv";
 }
 
-/** The view's tabs (one row): 预览 · 源代码 (hasCodeView kinds only) · 出处 (pane "source") · 对比. */
-export type ViewTab = "preview" | "code" | "origin" | "compare";
+/** The view's tabs (one row): 预览 · 源代码 (hasCodeView kinds only) · 出处 (pane "source") · 对比 · 读者 (with a reader log). */
+export type ViewTab = "preview" | "code" | "origin" | "compare" | "readers";
 
-export function viewTabs(kind: PreviewKind): ViewTab[] {
-  return hasCodeView(kind) ? ["preview", "code", "origin", "compare"] : ["preview", "origin", "compare"];
+export function viewTabs(kind: PreviewKind, readers = false): ViewTab[] {
+  const tabs: ViewTab[] = hasCodeView(kind) ? ["preview", "code", "origin", "compare"] : ["preview", "origin", "compare"];
+  return readers ? [...tabs, "readers"] : tabs;
 }
 
 /** The selected tab of a view state (`code` counts only where the kind has a source view). */
 export function currentTab(state: Pick<ViewState, "pane" | "code">, kind: PreviewKind): ViewTab {
   if (state.pane === "source") return "origin";
   if (state.pane === "compare") return "compare";
+  if (state.pane === "readers") return "readers";
   return state.code && hasCodeView(kind) ? "code" : "preview";
 }
 

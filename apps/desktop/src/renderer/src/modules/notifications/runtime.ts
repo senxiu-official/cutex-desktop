@@ -7,6 +7,7 @@ import { refreshNotificationLevels, patchNotificationLevels, resetNotificationLe
 import { loadDeviceOff, deviceOff } from "../../lib/notifyDevice";
 import { rememberClick, runClick, setNotifyHandler, setRetractHandler, type NotifyOccurrence, type NotifyRetraction } from "../../lib/notifyEvents";
 import { decideLocally, devicePlan, isNotificationLevel, LEGACY_NOTIFY_KEY, localText, migrationPatch, NOTIFICATION_LEVELS_FEATURE, retractMatches, type DeviceMethod, type NotificationLevel, type NotificationLevelsView, type RetractRequest } from "../../../../shared/notificationLevels";
+import { rememberNotifyTarget } from "../../lib/notifyTargets";
 import { appModules } from "../app";
 import type { ModuleContext, NotifyDelivery, NotifyMethodItem } from "../slots";
 import { loadMethodSupport, retractDelivered } from "./methods";
@@ -73,6 +74,7 @@ export function deliver(occ: NotifyOccurrence, decided: { level: NotificationLev
   if (!plan.methods.length) return;
   const key = safeKey(occ.key);
   rememberClick(key, occ.onClick);
+  rememberNotifyTarget(key, { ...(occ.hostId !== undefined ? { hostId: occ.hostId } : {}), ...(decided.event ? { event: decided.event } : {}) });
   const delivery: NotifyDelivery = {
     key,
     event: decided.event,

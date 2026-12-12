@@ -67,6 +67,7 @@ vi.mock("../src/renderer/src/components/settings/Form", async () => {
     Select: ({ value, options, onChange, label }: any) => e("select", { value, "aria-label": label, onChange: (event: any) => onChange(event.target.value) }, options.map((option: any) => e("option", { key: option.value, value: option.value }, option.label))),
     TextInput: ({ value, onChange, onKeyDown, label }: any) => e("input", { value, "aria-label": label, onKeyDown, onChange: (event: any) => onChange(event.target.value) }),
     ArmedRemove: ({ onRemove, title, disabled }: any) => e(Button, { onClick: onRemove, disabled }, title),
+    RemoveButton: ({ onRemove, title, disabled }: any) => e(Button, { onClick: onRemove, disabled }, title),
     Notice: ({ children }: any) => e("p", {}, children), ErrorNote: ({ children }: any) => e("p", { role: "alert" }, children),
     EmptyState: ({ children }: any) => e("p", {}, children), ListRow: ({ title, actions }: any) => e("div", {}, title, actions),
     ListFilter: () => null, SubPageRow: ({ title, summary, onOpen }: any) => e("button", { type: "button", "data-settings-subpage": "", onClick: onOpen }, title, summary),
@@ -309,7 +310,7 @@ describe("settings risk interactions", () => {
   it("browser origin reset has no first-click request and can be cancelled or confirmed", async () => {
     await render(BrowserSettings); await click("browser.origins.reset"); expect(fixture.browser.resetOrigins).not.toHaveBeenCalled();
     await click("Cancel"); expect(fixture.browser.resetOrigins).not.toHaveBeenCalled();
-    await click("browser.origins.reset"); await click("Confirm rebuild"); expect(fixture.browser.resetOrigins).toHaveBeenCalledTimes(1);
+    await click("browser.origins.reset"); await click("Rebuild origin records"); expect(fixture.browser.resetOrigins).toHaveBeenCalledTimes(1);
     expect(element.querySelector("#settings-site-permissions")).not.toBeNull(); expect(element.querySelector("#settings-site-origins")).not.toBeNull();
   });
   it("browser reset approval expires when its settings change", async () => {

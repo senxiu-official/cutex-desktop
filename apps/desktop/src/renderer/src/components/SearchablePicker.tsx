@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
+import { Fragment, memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { isImeComposing } from "../lib/ime";
 import { Popover } from "./Menu";
@@ -12,7 +12,11 @@ import { useStaggeredCount } from "../lib/useStagger";
  * `hiddenUntilSearch`: listed only once something is typed (quick chats in agent pickers).
  * `entity`: the agent / project / Profile the row names, drawn as its icon before the label (and in the trigger).
  * `groupEntity`: what the group names (a project), its icon before the group's header. */
-export type SearchablePickerOption = { value: string; label: string; group: string; searchText?: string; disabled?: boolean; detail?: string; hiddenUntilSearch?: boolean; entity?: EntityRef | null; groupEntity?: EntityRef | null };
+export type SearchablePickerOption = { value: string; label: string; group: string; searchText?: string; disabled?: boolean; detail?: string; hiddenUntilSearch?: boolean; entity?: EntityRef | null; groupEntity?: EntityRef | null;
+  /** An action row (「新项目…」): shown whatever is typed, so it stays at the top while filtering. */
+  pinned?: boolean;
+  /** A plain icon (＋) in the entity icon slot, for a row that names no entity. */
+  icon?: ReactNode };
 const searchable = (value: string) => value.normalize("NFKC").toLocaleLowerCase();
 const FIELD = "rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50";
 
@@ -42,7 +46,7 @@ export function SearchablePickerBody({ options, onPick, placeholder, emptyLabel,
   const listId = listboxId ?? `${id}-options`;
   const filtered = useMemo(() => {
     const term = searchable(query.trim());
-    return term ? options.filter(option => searchable(`${option.label}\n${option.group}\n${option.searchText ?? ""}`).includes(term)) : options.filter(option => !option.hiddenUntilSearch);
+    return term ? options.filter(option => option.pinned || searchable(`${option.label}\n${option.group}\n${option.searchText ?? ""}`).includes(term)) : options.filter(option => !option.hiddenUntilSearch);
   }, [options, query]);
   const hidden = query.trim() ? 0 : options.filter(option => option.hiddenUntilSearch).length;
   const enabled = filtered.filter(option => !option.disabled);
@@ -148,7 +152,7 @@ const PickerRow = memo(function PickerRow({ option, id, rows, active, chosen, ic
     onClick={() => { if (!option.disabled) onPick(option.value); }}
     className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-sm outline-none hover:bg-surface-2 focus:bg-surface-2 disabled:opacity-40 disabled:hover:bg-transparent ${active ? "bg-surface-2" : ""}`}>
     {iconSlot
-      ? <span className="flex min-w-0 items-center gap-2">{option.entity && showIcon ? <EntityIcon entity={option.entity} slot={iconSlot} /> : <span className="shrink-0" style={{ width: iconSlot, height: 16 }} aria-hidden />}<span className="min-w-0 flex-1 truncate">{option.label}</span>{option.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-subtle">{option.detail}</span>}{check}</span>
+      ? <span className="flex min-w-0 items-center gap-2">{option.entity && showIcon ? <EntityIcon entity={option.entity} slot={iconSlot} /> : option.icon ? <span className="flex shrink-0 items-center justify-center text-subtle" style={{ width: Math.max(iconSlot, 16), height: 16 }} aria-hidden>{option.icon}</span> : <span className="shrink-0" style={{ width: iconSlot, height: 16 }} aria-hidden />}<span className="min-w-0 flex-1 truncate">{option.label}</span>{option.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-subtle">{option.detail}</span>}{check}</span>
       : option.detail || check
       ? <span className="flex min-w-0 items-baseline gap-2"><span className="min-w-0 flex-1 truncate">{option.label}</span>{option.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-subtle">{option.detail}</span>}{check}</span>
       : <span className="block truncate">{option.label}</span>}

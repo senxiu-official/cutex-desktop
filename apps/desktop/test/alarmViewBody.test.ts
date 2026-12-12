@@ -7,9 +7,9 @@ import { parseExternalInput } from "../src/renderer/src/lib/timeline";
 
 const PAYLOAD = "[source: owner-message msg-7f3a91 / turn-2c4d] 每周一 9 点看一下周报";
 const MODEL_TEXT = `Message Type: ALARM\nPayload:\n${PAYLOAD}`;
-const item = (type: string, view?: unknown, text = MODEL_TEXT) => ({
+const item = (type: string, view?: unknown, text = MODEL_TEXT, source = { kind: "service", id: "Cutex Alarm" }) => ({
   type: "functionCallOutput", name: "external_event", id: "fc-1",
-  output: JSON.stringify({ source: { kind: "service", id: "Cutex Alarm" }, type, text }),
+  output: JSON.stringify({ source, type, text }),
   ...(view === undefined ? {} : { externalInputView: view }),
 }) as never;
 
@@ -38,8 +38,15 @@ describe("alarm text", () => {
     expect(parseExternalInput(item("ALARM", { schema: "cutex.alarm.v2", data: { body: "x" } }))!.text).toBe(PAYLOAD);
     // Not an envelope: exactly as it came.
     expect(parseExternalInput(item("ALARM", { schema: "cutex.alarm.v2", data: { body: "x" } }, "plain reminder"))!.text).toBe("plain reminder");
-    // A non-alarm event that happens to carry the schema is not rewritten.
-    expect(parseExternalInput(item("MESSAGE", { schema: "cutex.alarm.v1", data: { body: "x" } }, "plain"))!.text).toBe("plain");
+  });
+
+  it("the view decides, not the event type: cutex's alarm view on another type shows its body; an agent source keeps its text (timeline gallery 2026-12-05)", () => {
+    for (const type of ["reminder", "MESSAGE", "recurring_task"]) {
+      const m = parseExternalInput(item(type, { schema: "cutex.alarm.v1", data: { sourceName: "Cutex Alarm", body: "每周一 9 点看一下周报" } }))!;
+      expect(m.text).toBe("每周一 9 点看一下周报");
+      expect(m.eventType).toBe(type);
+    }
+    expect(parseExternalInput(item("MESSAGE", { schema: "cutex.alarm.v1", data: { body: "x" } }, "plain", { kind: "agent", id: "lead" }))!.text).toBe("plain");
   });
 
   it("agent messages still take their own view body", () => {

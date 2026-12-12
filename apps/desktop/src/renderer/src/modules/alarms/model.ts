@@ -24,10 +24,16 @@ export const atMs = (alarm: Pick<AlarmView, "at">): number => {
   return Number.isFinite(ms) ? ms : 0;
 };
 
+/** When an alarm last changed for the fold: its time, or a later retirement (a lost alarm retired days after it fired). */
+export const recentMs = (alarm: Pick<AlarmView, "at" | "retirement">): number => {
+  const retired = alarm.retirement ? Date.parse(alarm.retirement.at) : NaN;
+  return Number.isFinite(retired) ? Math.max(atMs(alarm), retired) : atMs(alarm);
+};
+
 export function agentAlarms(list: readonly AlarmView[], now: number): AgentAlarms {
   const pending = list.filter((a) => a.state === "scheduled").sort((a, b) => atMs(a) - atMs(b));
   const recent = list
-    .filter((a) => a.state !== "scheduled" && atMs(a) > now - RECENT_MS)
+    .filter((a) => a.state !== "scheduled" && recentMs(a) > now - RECENT_MS)
     .sort((a, b) => atMs(b) - atMs(a));
   return { pending, recent, nextAt: pending.length ? atMs(pending[0]!) : null };
 }
@@ -122,4 +128,33 @@ export type AlarmMessageTarget = { kind: "turn"; turnId: string } | { kind: "row
 export function alarmMessageTarget(record: Pick<InputRecord, "turnId"> | undefined): AlarmMessageTarget {
   if (!record) return { kind: "none" };
   return record.turnId ? { kind: "turn", turnId: record.turnId } : { kind: "row" };
+}
+
+/** The states with words of their own (alarms.state.*); scheduled shows its relative time instead. */
+const STATE_WORDS = new Set(["queued", "cancelled", "retired_lost"]);
+
+/**
+ * The label key of a non-scheduled alarm's state: its own words, or 「其他状态（<state>）」 for a state a later host added
+ * (the code stays on the row: the owner helps debug, 2026-12-06). Pass `{ state }` with the key.
+ */
+export function alarmStateKey(state: string): `alarms.state.${"queued" | "cancelled" | "retired_lost" | "other"}` {
+  return STATE_WORDS.has(state) ? (`alarms.state.${state}` as `alarms.state.${"queued" | "cancelled" | "retired_lost"}`) : "alarms.state.other";
+}
+
+/** The reasons cutex gives for a retirement that have words (alarms.retiredReason.*). */
+const RETIRED_REASONS = new Set(["queued_without_durable_bus_record"]);
+
+/** A retired alarm's who / when / why: the owner or an agent id (named by the caller), and the reason's words key. */
+export function retirementOf(alarm: Pick<AlarmView, "retirement">): { at: number | null; owner: boolean; agentId: string | null; reasonKey: `alarms.retiredReason.${string}` | null; reason: string } | null {
+  const r = alarm.retirement;
+  if (!r) return null;
+  const at = Date.parse(r.at);
+  const owner = r.actor === "owner";
+  return {
+    at: Number.isFinite(at) ? at : null,
+    owner,
+    agentId: owner || !r.actor ? null : r.actor,
+    reasonKey: RETIRED_REASONS.has(r.reason) ? `alarms.retiredReason.${r.reason}` : null,
+    reason: r.reason,
+  };
 }

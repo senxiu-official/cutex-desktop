@@ -16,6 +16,28 @@ export function rowsOf(...sidebars: (SidebarSnapshot | null | undefined)[]): Ses
   return [...byId.values()];
 }
 
+/**
+ * The one agent named `name` in these sidebars: a live agent wins over retired namesakes (a member replaced or retired
+ * under the same name, owner 2026-12-09); null when none or several live agents (or, with none live, several retired)
+ * carry it.
+ */
+export function rowByName(name: string, ...sidebars: (SidebarSnapshot | null | undefined)[]): SessionRow | null {
+  return rowNamed(name, (r) => r.displayName, sidebars)
+    // The formal name agents address it by (agent_list, agent_delegate) after the owner gave it a 显示名称 (owner 2026-12-11).
+    ?? rowNamed(name, (r) => r.formalAgentName, sidebars);
+}
+
+function rowNamed(name: string, nameOf: (r: SessionRow) => string | null | undefined, sidebars: (SidebarSnapshot | null | undefined)[]): SessionRow | null {
+  const live = new Map<string, SessionRow>(), retired = new Map<string, SessionRow>();
+  for (const sidebar of sidebars) {
+    for (const r of sidebar?.retired ?? []) if (nameOf(r) === name) retired.set(r.cutexSessionId, r);
+    for (const r of sidebar?.active ?? []) if (nameOf(r) === name) live.set(r.cutexSessionId, r);
+  }
+  for (const id of live.keys()) retired.delete(id);
+  const pick = live.size > 0 ? live : retired;
+  return pick.size === 1 ? [...pick.values()][0]! : null;
+}
+
 /** The agents of the focus host and of the open agent's host (the latter wins on equal ids; lib/conversationScope). */
 export function useViewRows(): SessionRow[] {
   const focus = useApp((s) => s.sidebar);

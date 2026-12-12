@@ -57,8 +57,13 @@ describe("the request update line", () => {
     expect(row()!.querySelector("[data-update-kind]")?.textContent).toBe("personal-assistants.notice.update.response");
   });
 
-  it("an agent's look-alike message or a malformed view stays the plain row", async () => {
+  it("the Director's own answer (cutex sends it with the Director as its source) is the line too", async () => {
     await render(view({}, { sourceKind: "agent" }));
+    expect(row()).not.toBeNull();
+  });
+
+  it("an agent's look-alike message or a malformed view stays the plain row", async () => {
+    await render(view({ directorAuthored: false }, { sourceKind: "agent" }));
     expect(row()).toBeNull();
     expect(div.querySelector("[data-fallback]")).not.toBeNull();
     await render(view({ requestId: undefined }));

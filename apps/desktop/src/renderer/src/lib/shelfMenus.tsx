@@ -4,7 +4,7 @@
 // 关闭 Shelf — undoable). Actions: lib/shelves. Shell code:
 // names no feature.
 import { shelfCloseForetell, shelfCollapseForetell, shelfGrowForetell, shelfMoveForetell } from "./menuForetells";
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, Columns2, Combine, Expand, LayoutTemplate, Maximize2, Minimize2, Minus, PanelLeft, PanelRight, Pencil, Pin, PinOff, Shapes, SquareSplitVertical, ToggleLeft, ToggleRight, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, Columns2, Combine, Expand, LayoutTemplate, Maximize2, Minimize2, Minus, PanelLeft, PanelRight, Pencil, Shapes, User, Users, SquareSplitVertical, ToggleLeft, ToggleRight, Trash2, X } from "lucide-react";
 import { translate } from "../i18n";
 import type { MenuAction, MenuEntry } from "./contextMenu";
 import { cardName, pageLabel, toggleShelfMode } from "./sideActions";
@@ -28,8 +28,8 @@ const note = (label: string): MenuAction => ({ label, note: true, disabled: true
  * Right-click on a page button / capsule. `cardId` (design 038): the pane icon right-clicked in a capsule — 拆开 takes
  * that pane; without it the focused pane of the page, else its bottom one.
  */
-/** 固定到所有工作区 / 取消固定 (SidePage.shared): the page menu and the capsule's pin. */
-export function togglePagePin(pageId: string): void {
+/** 移到公共区 / 移回私有区 (SidePage.shared, owner 2026-12-05): the page crosses the rail's divider, to the line. */
+export function togglePageZone(pageId: string): void {
   updateLayout((l) => setPageShared(l, pageId, !findPage(l, pageId)?.shared));
 }
 
@@ -38,7 +38,8 @@ export function pageMenu(pageId: string, cardId?: string | null): MenuEntry[] {
   const page = findPage(layout, pageId);
   const shelf = shelfOfPage(layout, pageId);
   if (!page || !shelf) return [];
-  const rail = pagesOfShelf(layout, shelf.id);
+  // 上移 / 下移 within the page's zone (公共区 or private: the rail shows them apart).
+  const rail = pagesOfShelf(layout, shelf.id).filter((p) => !!p.shared === !!page.shared);
   const lane = (() => {
     try {
       return shelfLanePages(layout, shelf.id, sideViewNow());
@@ -67,12 +68,12 @@ export function pageMenu(pageId: string, cardId?: string | null): MenuEntry[] {
     },
     rail.length > 1 && { label: translate("shelf.page.mergeUp"), icon: <Combine size={ICON} />, disabled: !above || !canMergePage(layout, pageId, above.id), onSelect: () => mergePageUp(pageId) },
     "separator",
-    // §24.13; owner 2026-10-23: a page's scope works like pinning an agent to the tray — unpinned (every new page) =
-    // this conversation only; pinned = in every conversation's Shelf (one instance, it moves with the focus).
+    // §24.13; owner 2026-12-05 (公共区): a new page is the conversation's own (the private area); in the 公共区 it is in
+    // every conversation's Shelf, every host's (one instance, it moves with the focus).
     {
-      label: translate(page.shared ? "shelf.page.unpin" : "shelf.page.pin"),
-      icon: page.shared ? <PinOff size={ICON} /> : <Pin size={ICON} />,
-      onSelect: () => togglePagePin(pageId),
+      label: translate(page.shared ? "shelf.zone.moveOut" : "shelf.zone.moveIn"),
+      icon: page.shared ? <User size={ICON} /> : <Users size={ICON} />,
+      onSelect: () => togglePageZone(pageId),
     },
     "separator",
     {

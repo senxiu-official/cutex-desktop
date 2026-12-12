@@ -8,10 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => {
   const state = {
-    daemon: { kind: "connected", baseUrl: "http://127.0.0.1:1" } as { kind: string; baseUrl: string; setup?: string },
+    daemon: { kind: "connected", baseUrl: "http://127.0.0.1:1" } as { kind: string; baseUrl: string; setup?: string; status?: number; message?: string },
     hosts: { active: "local", hosts: [{ id: "local", label: "This computer", kind: "local" }] } as unknown,
     features: new Set<string>(),
-    sidebar: { active: [] as { cutexSessionId: string; displayName: string }[] },
+    sidebar: { active: [] as { cutexSessionId: string; displayName: string }[], retired: [] as unknown[], projects: { projects: [] as unknown[] } },
     openSettings: vi.fn(),
     openPage: vi.fn(),
     openAgent: vi.fn(async () => {}),
@@ -23,7 +23,14 @@ const fx = vi.hoisted(() => {
     profiles: null as null | { defaultProfile: string | null; profiles: unknown[] },
     /** What the host returns on the next read (null: the cached list). */
     remote: null as null | { defaultProfile: string | null; profiles: unknown[] },
-    api: { createAgent: vi.fn(async () => ({ cutexSessionId: "new-1" })), submit: vi.fn(async () => {}), openExternal: vi.fn(), reconnectHost: vi.fn() },
+    api: {
+      createAgent: vi.fn(async (_request: unknown) => ({ cutexSessionId: "new-1" })),
+      submit: vi.fn(async () => {}),
+      openExternal: vi.fn(),
+      reconnectHost: vi.fn(),
+      profileModels: vi.fn(async () => ({ models: [{ id: "m-a" }, { id: "m-hidden", visibility: "hide" }], discoverySupported: true })),
+      discoverModels: vi.fn(async () => ({ models: [] })),
+    },
     listeners: new Set<() => void>(),
   };
 });
@@ -63,6 +70,8 @@ vi.mock("../src/renderer/src/components/OnboardingClaudeRuntime", () => ({ Onboa
 vi.mock("../src/renderer/src/components/settings/Form", () => ({
   Button: ({ children, onClick, disabled, primary: _p, ...rest }: { children?: React.ReactNode; onClick?: () => void; disabled?: boolean; primary?: boolean }) => h("button", { type: "button", onClick, disabled, ...rest }, children),
   TextInput: ({ value, onChange, label }: { value: string; onChange(v: string): void; label: string }) => h("input", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }),
+  Select: ({ value, onChange, label, options }: { value: string; onChange(v: string): void; label: string; options: { value: string; label: string }[] }) =>
+    h("select", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }, options.map((o) => h("option", { key: o.value, value: o.value }, o.label))),
   TextArea: ({ value, onChange, label }: { value: string; onChange(v: string): void; label: string }) => h("textarea", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,7 +85,9 @@ const profilesChanged = (list: { defaultProfile: string | null; profiles: unknow
   fx.listeners.forEach((l) => l());
 });
 
-const profile = (name: string, over: object = {}) => ({ id: name, name, isDefault: false, cliKind: "codex", authKind: "apiKey", authPresent: true, ...over });
+const profile = (name: string, over: object = {}) => ({ id: name, name, isDefault: false, cliKind: "codex", authKind: "apiKey", authPresent: true, model: "gpt-test", ...over });
+/** Step 3: 先和一位智能体聊 (the first-message form). */
+const chat = () => act(() => q("[data-start-begin=chat] button")!.click());
 let root: Root;
 let div: HTMLDivElement;
 const q = <T extends Element = HTMLElement>(sel: string) => div.querySelector<T>(sel);
@@ -97,6 +108,7 @@ beforeEach(() => {
   fx.state.daemon = { kind: "connected", baseUrl: "http://127.0.0.1:1" };
   fx.state.hosts = { active: "local", hosts: [{ id: "local", label: "This computer", kind: "local" }] };
   fx.state.features = new Set();
+  fx.state.sidebar = { active: [], retired: [], projects: { projects: [] } };
   fx.profiles = { defaultProfile: null, profiles: [profile("work")] };
   fx.remote = null;
   vi.clearAllMocks();
@@ -144,7 +156,7 @@ describe("开始使用: step 2 (a Profile)", () => {
     act(() => q("[data-start-profile-kind=claude]")!.click());
     act(() => button("start.profile.continue")!.click());
     // The pick opens the 添加 form on it.
-    expect(fx.state.openSettings).toHaveBeenCalledWith("profiles", { create: true, createKind: "claude" });
+    expect(fx.state.openSettings).toHaveBeenCalledWith("profiles", { create: true, createKind: "claude", simple: true });
   });
 
   it("several that run: pick one, 用 it, then the message step; one without its key says what it needs", async () => {
@@ -185,6 +197,7 @@ describe("开始使用 follows the host's Profile list (moved from the old first
 
   it("更多选项 opens the new-agent page with the Profile preselected", async () => {
     await mount(h(StartCard));
+    chat();
     act(() => button("start.message.more")!.click());
     expect(fx.state.openPage).toHaveBeenCalledWith("agent-config.newAgent", { host: "local", profile: "work" });
   });
@@ -196,6 +209,7 @@ describe("开始使用: step 3 (the first message)", () => {
     await mount(h(StartCard));
     expect(q("[data-start-card]")?.dataset.startAt).toBe("message");
     expect(div.textContent).toContain("start.card.leadReady");
+    chat();
     const text = q<HTMLTextAreaElement>("textarea")!;
     expect(text.value).toBe("start.message.example");
     await act(async () => button("start.message.send")!.click());
@@ -207,23 +221,135 @@ describe("开始使用: step 3 (the first message)", () => {
     expect(fx.state.openAgent).toHaveBeenCalledWith("new-1", "local");
   });
 
-  it("a host without a scratch workspace needs a folder first", async () => {
+  it("a host without a scratch workspace needs a folder first: 发送 says why on hover and below, and does nothing", async () => {
     await mount(h(StartCard));
+    chat();
+    expect(q("[data-start-send]")?.getAttribute("aria-disabled")).toBe("true");
+    expect(q("[data-start-send]")?.getAttribute("data-tip")).toBe("start.message.needsFolder");
+    expect(q("[data-start-send-reason]")?.textContent).toBe("start.message.needsFolder");
     await act(async () => button("start.message.send")!.click());
-    expect(q("[role=alert]")?.textContent).toBe("start.message.needsFolder");
     expect(fx.api.createAgent).not.toHaveBeenCalled();
   });
 });
 
+describe("开始使用 checklist (owner 2026-12-09)", () => {
+  it("cutex runs but refuses the token: says so with the raw code, and 重新连接 / 主机设置", async () => {
+    fx.state.daemon = { kind: "error", baseUrl: "http://127.0.0.1:1", status: 401, message: "unauthorized: valid cutex management authentication is required" };
+    await mount(h(StartCard));
+    expect(q("[data-start-card]")?.dataset.startAt).toBe("host");
+    expect(q("[data-start-unauthorized]")?.textContent).toContain("start.host.unauthorized.body");
+    act(() => q<HTMLButtonElement>("[data-start-unauthorized] button")!.click());
+    expect(fx.api.reconnectHost).toHaveBeenCalled();
+    act(() => button("firstRun.hostSettings")!.click());
+    expect(fx.state.openSettings).toHaveBeenCalledWith("hosts");
+  });
+
+  it("step 3 offers a project team first and one agent second; the team opens 新建项目", async () => {
+    await mount(h(StartCard));
+    expect([...div.querySelectorAll("[data-start-begin]")].map((x) => x.getAttribute("data-start-begin"))).toEqual(["team", "chat"]);
+    act(() => q("[data-start-begin=team] button")!.click());
+    expect(fx.state.openPage).toHaveBeenCalledWith("projects.page", { project: "__new__" });
+    expect(q("[data-start-progress]")?.textContent).toBe("start.card.progress");
+  });
+
+  it("a Profile without a model: the model is chosen here (hidden ones left out) and sent for this agent only", async () => {
+    fx.state.features = new Set(["human-agent-scratch-cwd"]);
+    fx.profiles = { defaultProfile: null, profiles: [profile("work", { model: null })] };
+    await mount(h(StartCard));
+    chat();
+    await flush();
+    const select = q<HTMLSelectElement>("[data-start-model] select")!;
+    expect([...select.options].map((o) => o.value)).toEqual(["m-a"]);
+    expect(div.textContent).not.toContain("留空");
+    await act(async () => button("start.message.send")!.click());
+    await flush();
+    expect(fx.api.createAgent).toHaveBeenCalledWith(expect.objectContaining({ profile: "work", launch: { model: "m-a" } }));
+  });
+
+  it("no model list: a typed name, and 发送 waits for it", async () => {
+    fx.state.features = new Set(["human-agent-scratch-cwd"]);
+    fx.api.profileModels.mockResolvedValueOnce({ models: [], discoverySupported: false });
+    fx.profiles = { defaultProfile: null, profiles: [profile("work", { model: null })] };
+    await mount(h(StartCard));
+    chat();
+    await flush();
+    expect(q("[data-start-send]")?.getAttribute("data-tip")).toBe("start.message.needsModel:work");
+    const input = q<HTMLInputElement>("[data-start-model] input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "typed-1");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(q("[data-start-send]")?.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it.each([
+    ["profile_model_unset", "Error invoking remote method 'cutex:createAgent': Error: profile_model_unset: profile 'work' has no model"],
+    ["unsupported_profile (older cutex)", "unsupported_profile: effective selected model missing"],
+  ])("a refusal about the model (%s): plain sentence, the raw code, and the model choice appears", async (_name, message) => {
+    fx.state.features = new Set(["human-agent-scratch-cwd"]);
+    fx.api.createAgent.mockRejectedValueOnce(new Error(message));
+    await mount(h(StartCard));
+    chat();
+    expect(q("[data-start-model]")).toBeNull();
+    await act(async () => button("start.message.send")!.click());
+    await flush();
+    expect(q("[data-start-error]")?.dataset.startError).toBe("unset");
+    expect(q("[data-start-model]")).toBeTruthy();
+    await act(async () => button("start.message.send")!.click());
+    await flush();
+    expect(fx.api.createAgent).toHaveBeenLastCalledWith(expect.objectContaining({ launch: { model: "m-a" } }));
+  });
+
+  it("another failure keeps its raw text", async () => {
+    fx.state.features = new Set(["human-agent-scratch-cwd"]);
+    fx.api.createAgent.mockRejectedValueOnce(new Error("cwd_not_found: D:/nope"));
+    await mount(h(StartCard));
+    chat();
+    await act(async () => button("start.message.send")!.click());
+    await flush();
+    expect(q("[data-start-error]")?.dataset.startError).toBe("other");
+    expect(q("[data-start-error]")?.textContent).toContain("cwd_not_found: D:/nope");
+  });
+
+  it("with an agent, step 3 is done and step 4 (a project team) is open; a project with a Director finishes it", async () => {
+    fx.state.sidebar = { active: [{ cutexSessionId: "a1", displayName: "A" }], retired: [], projects: { projects: [] } };
+    await mount(h(StartCard));
+    expect(q("[data-start-step='3']")?.dataset.state).toBe("done");
+    expect(q("[data-start-step='4']")?.dataset.state).toBe("open");
+    expect(q("[data-start-card]")?.dataset.startCount).toBe("3");
+    act(() => button("start.team.action")!.click());
+    expect(fx.state.openPage).toHaveBeenCalledWith("projects.page", { project: "__new__" });
+    act(() => root.unmount());
+    root = createRoot(div);
+    fx.state.sidebar = { active: [{ cutexSessionId: "a1", displayName: "A" }], retired: [], projects: { projects: [{ project_id: "p1", director_cutex_session_id: "a1", lifecycle: "active", presentation: { display_name: "Site" } }] } };
+    await mount(h(StartCard));
+    expect(q("[data-start-step='4']")?.dataset.state).toBe("done");
+    expect(q("[data-start-card]")?.dataset.startCount).toBe("4");
+  });
+
+  it("the empty main area marks this device as a fresh start; a refused token or existing agents do not", async () => {
+    fx.state.daemon = { kind: "error", baseUrl: "x", status: 401, message: "unauthorized" };
+    await mount(h(StartCard, { embedded: true }));
+    expect(getStartState().fresh).toBe(false);
+    fx.state.daemon = { kind: "connected", baseUrl: "x" };
+    fx.state.sidebar = { active: [{ cutexSessionId: "a1", displayName: "A" }], retired: [], projects: { projects: [] } };
+    await mount(h(StartCard, { embedded: true }));
+    expect(getStartState().fresh).toBe(false);
+    fx.state.sidebar = { active: [], retired: [], projects: { projects: [] } };
+    await mount(h(StartCard, { embedded: true }));
+    expect(getStartState().fresh).toBe(true);
+  });
+});
+
 describe("自定义桌面 in the guide (owner 2026-11-26: not a Settings page)", () => {
-  it("is the card's optional step 4, folded until asked for, at any step", async () => {
+  it("is the card's optional step 5, folded until asked for, at any step", async () => {
     fx.state.daemon = { kind: "unreachable", baseUrl: "http://127.0.0.1:1", setup: "notInstalled" };
     await mount(h(StartCard));
-    expect(q("[data-start-step='4']")?.dataset.state).toBe("todo");
+    expect(q("[data-start-step='5']")?.dataset.state).toBe("todo");
     expect(q("[data-customize-panel]")).toBeNull();
     await act(async () => q("[data-start-customize-toggle]")!.click());
     await flush();
-    expect(q("[data-start-step='4']")?.dataset.state).toBe("open");
+    expect(q("[data-start-step='5']")?.dataset.state).toBe("open");
     expect(q("[data-customize-panel]")).toBeTruthy();
   });
 

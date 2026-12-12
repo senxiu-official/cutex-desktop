@@ -11,6 +11,7 @@ vi.mock("../src/renderer/src/lib/scopedSidebarView", () => ({
   useScopedAttention: () => fx,
 }));
 vi.mock("../src/renderer/src/lib/turnUnread", () => ({ turnMarksOn: () => ({}) }));
+vi.mock("../src/renderer/src/lib/ownerNeedFilter", () => ({ useOwnerNeed: () => () => true }));
 vi.mock("../src/renderer/src/lib/hostLists", () => ({ useOutOfScopeAttention: () => 3, useHostsWithFeature: (hosts: readonly string[], f: string) => hosts.filter((h) => fx.features[h]?.includes(f)).join("\n") }));
 vi.mock("../src/renderer/src/lib/needsYouDismiss", async (orig) => ({ ...(await orig<object>()), useDismissals: () => fx.dismissals, pruneStoredDismissals: () => {} }));
 

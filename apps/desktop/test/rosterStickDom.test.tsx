@@ -13,7 +13,7 @@ const menu = vi.hoisted(() => ({ entries: [] as { label: string; onSelect(): voi
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, v?: { count?: number }) => (v?.count === undefined ? key : `${key}:${v.count}`) }) }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({ openMenuAbove: (_el: HTMLElement, entries: { label: string; onSelect(): void }[]) => void (menu.entries = entries) }));
 import { RosterStick } from "../src/renderer/src/components/RosterStick";
-import { coverKeys, edgeKeys, lineKeys, spanStickHeaders } from "../src/renderer/src/lib/rosterStick";
+import { bottomKeys, coverKeys, lineKeys, spanStickHeaders, stickReach } from "../src/renderer/src/lib/rosterStick";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -119,7 +119,7 @@ beforeEach(() => {
   observed = [];
   menu.entries = [];
   toggles.clear();
-  animate.mockReset().mockImplementation(() => ({ cancel: vi.fn() }));
+  animate.mockReset().mockImplementation(() => ({ cancel: vi.fn(), effect: { setKeyframes: vi.fn() } }));
   scrollTo.mockReset();
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     if (this.matches("nav[data-sidebar-roster]")) return rect(0, listHeight);
@@ -173,7 +173,7 @@ afterEach(async () => {
 const keysOf = (call: unknown[]) => (call[0] as { transform: string; offset: number }[]).map((k) => ({ offset: k.offset, y: Number(/translateY\((-?[\d.]+)px\)/.exec(k.transform)![1]) }));
 
 describe("RosterStick", () => {
-  it("animates every real header on the list's scroll timeline, to its top and bottom slots, with the planned keyframes", async () => {
+  it("every real header sticks (CSS) at its top slot and slides on the scroll timeline to its bottom slot, with the planned keyframes", async () => {
     await mount();
     expect(timelines.at(-1)!.source).toBe(nav());
     // Per header: its slide, then its band's edge line (the ::after; owner 2026-12-03 「无缝的黑条」: the band itself is always there).
@@ -181,17 +181,23 @@ describe("RosterStick", () => {
     const lines = animate.mock.calls.filter((c) => (c[1] as { pseudoElement?: string }).pseudoElement === "::after");
     expect(animate.mock.calls.some((c) => (c[1] as { pseudoElement?: string }).pseudoElement === "::before")).toBe(false);
     const animated = moves.map(([, el]) => (el as HTMLElement).querySelector("button")!.dataset.header);
-    expect(animated).toEqual(["folder:a", "independent", "older", "chats"]);
+    // The first group never sits below the view (its place is above its bottom slot): no slide, only its sticky top.
+    expect(animated).toEqual(["independent", "older", "chats"]);
     const maxScroll = contentHeight - listHeight;
-    expect(keysOf(moves[0]![0])).toEqual(edgeKeys({ top: 0, height: HEADER }, { top: 0, bottom: 84 }, listHeight, maxScroll));
-    expect(keysOf(moves[1]![0])).toEqual(edgeKeys({ top: 900, height: HEADER }, { top: 28, bottom: 56 }, listHeight, maxScroll));
-    expect(keysOf(moves[3]![0])).toEqual(edgeKeys({ top: 1400, height: HEADER }, { top: 84, bottom: 0 }, listHeight, maxScroll));
+    expect(keysOf(moves[0]![0])).toEqual(bottomKeys({ top: 900, height: HEADER }, { bottom: 56 }, listHeight, maxScroll));
+    expect(keysOf(moves[2]![0])).toEqual(bottomKeys({ top: 1400, height: HEADER }, { bottom: 0 }, listHeight, maxScroll));
+    // Top stack: CSS sticky at the slot; the group's box reaches as far as the list scrolls (lib/rosterStick stickReach).
+    const headerEl = (id: string) => div.querySelector<HTMLElement>(`[data-header="${id}"]`)!.parentElement!;
+    expect(["folder:a", "independent", "older", "chats"].map((id) => headerEl(id).style.getPropertyValue("--stick-slot"))).toEqual(["0px", "28px", "56px", "84px"]);
+    const folder = headerEl("folder:a").parentElement!;
+    expect(folder.hasAttribute("data-stick-reach")).toBe(true);
+    expect(folder.style.getPropertyValue("--stick-reach")).toBe(`${stickReach(0 + folder.getBoundingClientRect().height, 0, HEADER, maxScroll)}px`);
     expect(moves[0]![0][1]).toMatchObject({ fill: "both", easing: "linear" });
     const title = (top: number, slot: { top: number; bottom: number }) => ({ header: { top, height: HEADER }, slot });
     const line = lineKeys(title(900, { top: 28, bottom: 56 }), title(0, { top: 0, bottom: 84 }), title(1300, { top: 56, bottom: 28 }), listHeight, maxScroll)!;
     expect(lines[1]![0]).toEqual(line.map((k) => ({ opacity: k.opacity, transform: `translateY(${k.y}px)`, offset: k.offset })));
     expect(lines.length).toBe(4);
-    // The headers are moved by the animations only (not CSS sticky), the stacking ones over the rest.
+    // The stacking headers paint over the rest.
     expect(nav().hasAttribute("data-stick-js")).toBe(true);
     expect([...nav().querySelectorAll("[data-stacked] [data-header]")].map((e) => (e as HTMLElement).dataset.header)).toEqual(["folder:a", "independent", "older", "chats"]);
   });
@@ -205,6 +211,22 @@ describe("RosterStick", () => {
     }
     expect(animate.mock.calls.length).toBe(count);
     for (const t of toggles.values()) expect(t).not.toHaveBeenCalled();
+  });
+
+  it("a re-plan (the list grew, a group moved) changes the slides' keyframes in place: no animation is cancelled or started (owner 2026-12-10 jitter)", async () => {
+    await mount();
+    const made = animate.mock.results.map((r) => r.value as { cancel: ReturnType<typeof vi.fn>; effect: { setKeyframes: ReturnType<typeof vi.fn> } });
+    const count = animate.mock.calls.length;
+    expect(count).toBeGreaterThan(0);
+    // The list grows (a row anywhere) and 「独立智能体」 moves down by 37px: planned again.
+    contentHeight = 2300;
+    div.querySelector<HTMLElement>('[data-y="900"]')!.dataset.y = "937";
+    nav().setAttribute("data-stick-group", "x");
+    nav().removeAttribute("data-stick-group");
+    await flush();
+    expect(animate.mock.calls.length).toBe(count);
+    for (const a of made) expect(a.cancel).not.toHaveBeenCalled();
+    expect(made.some((a) => a.effect.setKeyframes.mock.calls.length > 0)).toBe(true);
   });
 
   it("a click on a folded header at the bottom opens it through its own toggle and brings it up, focused", async () => {

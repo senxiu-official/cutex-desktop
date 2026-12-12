@@ -1,4 +1,5 @@
 import { noteOwnerMessage } from "./lib/activityFeed";
+import { recordWorktree } from "./lib/worktreeRecords";
 import type { NewProfileStart } from "./lib/newProfileModel";
 import { BACKGROUND_WORK_METHOD, BackgroundWorkProjection, backgroundWorkChange } from "../../shared/backgroundWork";
 import { CLAUDE_DIAGNOSTICS_METHOD, claudeDiagnosticsChange, withoutClaudeDiagnostics } from "../../shared/claudeDiagnostics";
@@ -6,8 +7,8 @@ import { runtimeUnreachableWire } from "../../shared/runtimeUnreachable";
 import { projectPauseReasons } from "../../shared/projectPause";
 import { usesInputLedger, usesOwnerCarries, usesInputDisposal } from "./lib/deliveryMode";
 import { applyInputLedgerNotification, applyInputLedgerSnapshot, bootstrapSnapshot, emptyInputLedgerSession, inputGetSnapshot, inputListSnapshot, inputLedgerReconnected, inputLedgerStreamReset, queueListSnapshot, type InputLedgerSession, type InputLedgerStep, type InputLedgerFetch, type InputLedgerSnapshot } from "./lib/inputLedger/alignment";
-import type { InputAction, InputDisposeResult, InputRecord } from "@cutex-desktop/protocol";
-import { OWNER_IDLE_BUSY_TIMELINE_FEATURE } from "@cutex-desktop/protocol";
+import type { InputAction, InputDisposeResult, InputRecord, SessionBootstrap } from "@cutex-desktop/protocol";
+import { INPUT_SKIP_WAIT_FEATURE, OWNER_IDLE_BUSY_TIMELINE_FEATURE } from "@cutex-desktop/protocol";
 import { predictedOwnerSurface, retryRefusal, type LedgerOwnerOutbox } from "./lib/inputLedger/owner";
 import { acknowledgeLedgerOutbox, loadLedgerOutbox, persistLedgerOutbox } from "./lib/inputLedger/outbox";
 import { mentionGrantFailureOf } from "@cutex-desktop/cutex-client/mentions";
@@ -18,7 +19,8 @@ import { migrateLegacyDelivery } from "./lib/inputLedger/migration";
 import { interruptSelection, selectionParams, sendsManyAtOnce, unreadSteers, SUBMIT_SELECTION_MAX, INTERRUPT_SEND_MAX, TooManyToInterrupt } from "./lib/inputLedger/interruptSelection";
 import { captureDebugError } from "./lib/debugState";
 import type { EventCheckpoint, OwnerAdmission, OwnerJoinDelegation } from "@cutex-desktop/protocol";
-import type { DesktopEvents } from "../../shared/ipc";
+import type { DesktopEvents, ThreadSettingsUpdateResult } from "../../shared/ipc";
+import { appliesNextTurn, pairOf, settledBy, withoutFields, withPending } from "./lib/pendingSettings";
 import { mentionRichText, wireForSend } from "./lib/mentionWire";
 import { CutexApiError, LIVE_DELTAS_FEATURE } from "@cutex-desktop/cutex-client";
 import { applyLiveDelta, invalidateLiveDeltas, fullTextItemTerminalOf } from "./lib/liveDeltas";
@@ -64,12 +66,13 @@ import { hasImageInput, imageDeliveryOf, imageSteerMode, refusesImageSteer } fro
 import { parseQueueSteerError } from "../../shared/queueSteer";
 import { SteerRetryCancelled } from "@cutex-desktop/cutex-client";
 import { runSteerRetry } from "./lib/steerRetries";
-import { mergedText, planQueueMerge, queueItemText } from "../../shared/queueMerge";
+import { carrierHasImages, mergedText, planQueueMerge, queueItemText } from "../../shared/queueMerge";
+import { withCode } from "./lib/unknownCode";
 import { QUOTA_NATIVE_FEATURE, QUOTA_UPDATED_EVENT, quotaEventProfiles } from "./lib/quota";
 import { newPendingSteer, recordedSteers, resolveChecked, settlePendingSteers, steerTurnIsLive, type PendingSteer, type SettleOptions, type SteerSettlement } from "./lib/legacyDelivery/pendingSteers";
 import { runtimeOf } from "./lib/agentList";
 import { loadPendingSteers, savePendingSteers } from "./lib/legacyDelivery/pendingSteerStore";
-import { hasClientId, confirmOutbox, consumedOutboxIds, failOutbox, flushedOutboxEntry, flushOutbox, hasUnlandedTurn, markOutboxDispatched, markOutboxWaiting, newOutboxEntry, setOutboxStage, predictPlacement, pruneHidden, reconcileOutbox, removeOutbox, retryOutbox, sendErrorText, submitLandedPaused, updateOutbox, type OutboxEntry } from "./lib/legacyDelivery/outbox";
+import { hasClientId, confirmOutbox, consumedOutboxIds, failOutbox, flushedOutboxEntry, flushOutbox, hasUnlandedTurn, markOutboxDispatched, markOutboxWaiting, newOutboxEntry, setOutboxStage, predictPlacement, pruneHidden, reconcileOutbox, removeOutbox, retryOutbox, sendErrorText, sendOutcomeUnknown, submitLandedPaused, updateOutbox, type OutboxEntry } from "./lib/legacyDelivery/outbox";
 import { collaborationModeOf, seedThreadSettings } from "./lib/threadSettings";
 import { applyEvent, settleStaleTurns, contextUsageFromLatest, contextUsageOf, emptyTimeline, insertInteraction, isChildThreadEvent, isDockEvent, planFromLatest, planSnapshotOf, seedContextUsage, seedInteractions, seedPlan, timelineFromThreadRead, type ThreadSettingsView, type TimelineState } from "./lib/timeline";
 import { answeredRecord, elsewhereRecord, putRecord, recordsOf, requestTurnId, retainSessions, savedRecord, type InteractionRecord } from "./lib/interactionLog";
@@ -97,6 +100,7 @@ import { beginRuntimeStart, failedStartStatus, offlineRuntime } from "./lib/runt
 import { captureHostAction, fireHostReset, fireHostSwitch } from "./lib/hostSwitch";
 import { componentEventOf } from "../../shared/components";
 import { noteHostAccess } from "./lib/hostAccess";
+import { hostData } from "./lib/hostScope";
 import { hostFeatureSet, isOwnerFeatures, userAccessOf } from "../../shared/users";
 import { claimHostIds, claimList, dropLegacy, hostKey, keyFocus, projectList, registerHostKeyed, setKeyFocus, writeList } from "./lib/hostKeys";
 import { startDelegationSync, useDelegations } from "./lib/delegationStore";
@@ -106,6 +110,7 @@ import { startRuntimePackageSync } from "./lib/runtimePackageStore";
 import { hostBusyActionError } from "../../shared/hostBusyAction";
 import { CREATOR_PATHS_CODE, creatorPathsBlock, creatorPathsWire } from "../../shared/creatorPaths";
 import { pinnedModelBlock, pinnedModelWire, wireOf as pinnedModelWireOf } from "../../shared/pinnedModel";
+import { directoryRootBlock, directoryRootWire, wireOf as directoryRootWireOf } from "../../shared/directoryRootBlock";
 import { hostBusyActionKey, hostBusyActionShown, isHostBusyActionPending, runHostBusyAction } from "./lib/hostBusyActions";
 import { useAgentMessages } from "./lib/agentMessageStore";
 import { BOUNDED_BUS_FEATURE, BUS_PAGE_LIMIT, boundedBusPage, busHydrationTasks, busLinksOf, readLinkedBusMessages, type BusHydrationTask } from "./lib/boundedBus";
@@ -113,6 +118,8 @@ import { refreshPendingOwnerNotes, seedOwnerNotes, startOwnerNotifySync } from "
 import { startBoardLink } from "./lib/boardLink";
 import { noteCatalogNames } from "./lib/modelDisplay";
 import { MESSAGES_WAKE_METHOD } from "../../shared/ipc";
+import { GEMINI_AUTHORITY_METHOD } from "../../shared/geminiAuthority";
+import { AUTO_ONLINE_METHOD } from "../../shared/autoOnline";
 import { cloneTimeline, keepPagedTurns, historyPageSize, MAX_PAGE_TURNS, olderAfterPage, olderFromPage, prependHistory, INTERRUPT_STEER_CHECK_TURNS, STEER_CHECK_TURNS, type OlderHistory } from "./lib/historyPages";
 import { getUiPrefs, setUiPref } from "./lib/prefs";
 import { shareSidebar } from "./lib/sidebarShare";
@@ -122,11 +129,14 @@ import type { CustomizeRegion } from "./lib/customize";
 import { openPageElsewhere, pageInShelfShown } from "./lib/pageOpener";
 import { closeSettingsShelf, openSettingsShelf, resetSettingsSubPage, setSettingsShelfMaximized, useSettingsShelf } from "./lib/settingsShelf";
 import { movedSettingsRoute } from "./lib/settingsNav";
+import { boundedAdd, cacheMiss, hostIdentityChanged, idleViews, keepRecent, keptStale, OpenStats, sessionTag, viewCacheMissRecord, type CacheMissReason, type OpenSource } from "./lib/warmViews";
+import { keepAliveNow } from "./lib/keepAliveState";
 import { isViewOf, viewKey, viewKeyParts, type ViewKey } from "./lib/viewKey";
 import { FrameBatch, isStreamDelta } from "./lib/streamBatch";
 import { forgetAgentPicture } from "./lib/agentPicture";
 import { readIssue, type ReadIssue } from "./lib/transientError";
 import { withEffectiveAvatar } from "./lib/sessionAvatarShape";
+import { agentUsageChanged } from "./lib/usageSignal";
 
 /** Notices of the move refusals cutex names (shared/queueMove). */
 const QUEUE_MOVE_NOTICES: Record<QueueMoveErrorKind, MessageKey> = {
@@ -325,7 +335,7 @@ interface AppState {
   refreshHostSidebar(hostId: string): Promise<void>;
   /** Open an agent; `hostId`: its host (default: the selected agent's when it is the same id, else the focus host). */
   /**
-   * `keepUnread`: opened for the owner by the app (lib/services openOnItsHost), not read by them: its unread mark stays.
+   * `keepUnread`: opened for the owner by the app (no caller since lib/services stopped switching agents for a service, 2026-12-05), not read by them: its unread mark stays.
    * `signal`: once aborted the selection is not made (a switch given up while the host's scope was still coming).
    */
   select(sessionId: string, hostId?: string, opts?: AutoOpen): Promise<void>;
@@ -339,6 +349,14 @@ interface AppState {
    * (lib/agentHostRoute; a view opened on the wrong host moves to its own), else from the same host.
    */
   reloadSession(sessionId: string, hostId?: string): Promise<void>;
+  /** The agent the window will open (the restored one): read its bootstrap now, for its load to use. */
+  prefetchAgent(sessionId: string, hostId: string): Promise<unknown> | null;
+  /**
+   * Reads an agent's conversation into memory ahead of its open (lib/conversationPrefetch: idle time, agents the owner
+   * is likely to open next): kept among the recent views while there is room or it outranks one (Directors first), its
+   * feed closed until it is opened. False: nothing read (already in memory, offline, archived, no room).
+   */
+  warmAgent(sessionId: string, hostId: string): Promise<boolean>;
   refreshAdmission(sessionId: string, hostId: string): Promise<void>;
   /**
    * `extra`: image / skill input items. Optimistic (lib/outbox): the message shows up at once where
@@ -381,6 +399,8 @@ interface AppState {
   // Next Up registry: every guard answers (lib/inputLedger/actionResult), never a silent no-op.
   interruptSendInput(sessionId: string, inputId: string, host?: string): Promise<InputActionResult>;
   holdInput(sessionId: string, inputId: string, held: boolean, host?: string): Promise<InputActionResult>;
+  /** 立即插入 (input-skip-wait-v1): end another sender's wake wait now; the agent reads it at its next tool call. */
+  skipWaitInput(sessionId: string, inputId: string, host?: string): Promise<InputActionResult>;
   retryInput(sessionId: string, inputId: string, host?: string): Promise<InputActionResult>;
   dismissInput(sessionId: string, inputId: string, host?: string): Promise<InputActionResult>;
   releaseInputLease(sessionId: string, host?: string): Promise<void>;
@@ -437,7 +457,8 @@ interface AppState {
   notify(text: string, tone?: "info" | "error", agent?: AgentAddress): void;
   /** Where Settings should land (e.g. `/logout` → this profile's account section). */
   /** `kimiAccount`: the new-Profile form opens on that Kimi account (Kimi accounts → 用这个账户新建 Profile). */
-  settingsFocus: { profile?: string; anchor?: string; kimiAccount?: string; createKind?: NewProfileStart } | null;
+  /** `createPreset`: the new-Profile form opens on that API-key preset (开始使用 「你想用什么」 → API key → a provider). */
+  settingsFocus: { profile?: string; anchor?: string; kimiAccount?: string; createKind?: NewProfileStart; createPreset?: string } | null;
   /**
    * 在主界面调整 (components/CustomizeHost; owner 2026-10-21): the region of the real UI in edit state while
    * the Settings Shelf shows its settings page (`page`) beside it, or null. `back`: the Settings Shelf
@@ -461,6 +482,12 @@ interface AppState {
   loadModels(refresh?: boolean, sessionId?: string, hostId?: string): Promise<void>;
   /** Optimistically apply + send a `thread/settings/update` patch for the selected agent. */
   updateSettings(patch: Record<string, unknown>, sessionId?: string, hostId?: string): Promise<boolean>;
+  /**
+   * What thread/settings/update answered for `patch` (lib/pendingSettings): `appliesOn: "nextTurn"` keeps the effective
+   * model / effort shown (`effective`, default the shown settings) and records the pending pair; a switch applied now
+   * replaces the pending choice of the same fields. Older hosts (no `appliesOn`): nothing changes.
+   */
+  noteSettingsResult(patch: Record<string, unknown>, result: ThreadSettingsUpdateResult | void, sessionId: string, hostId?: string, effective?: ThreadSettingsView | null): void;
   /** Start a native context compaction for the selected agent. */
   compact(sessionId?: string, hostId?: string): Promise<void>;
   /** cutex quota gauges per profile name (refreshed on select + every minute while shown). */
@@ -526,7 +553,7 @@ interface AppState {
   queueHandoff: Record<ViewKey, boolean>;
   /** `focus.profile` (tab "profiles") opens that profile's detail page; `focus.create` the 添加 form. */
   /** `createKind`: the onboarding Profile card's pick, preselected in the 添加 form. */
-  openSettings(tab?: SettingsTab, focus?: { profile?: string; anchor?: string; create?: boolean; kimiAccount?: string; createKind?: NewProfileStart; sub?: string }): void;
+  openSettings(tab?: SettingsTab, focus?: { profile?: string; anchor?: string; create?: boolean; kimiAccount?: string; createKind?: NewProfileStart; createPreset?: string; sub?: string; /** With `create`: the short form (开始使用, owner 2026-12-09: advanced fields hidden). */ simple?: boolean }): void;
   /** Shows a `main.page` item (= services.ui.openPage, modules/app.ts). */
   openPage(page: ItemId, params?: PageParams): void;
   /** The 审批 page for an approval of `hostId`: a host outside the view scope shows 所有设备 first (as a notification click). */
@@ -565,7 +592,8 @@ interface AppState {
    * Fork (session-fork): a new agent from this one's thread up to `afterTurnId` (null = latest),
    * selected afterwards with a short notice. The caller handles optional profile/cold-cache confirmation.
    */
-  forkSession(sessionId: string, afterTurnId: string | null, hostId?: string, profile?: string): Promise<void>;
+  /** `fork`: managed-worktrees-create-v1 — a linked worktree at `worktree.baseSha`, with the operation's identity kept across retries. */
+  forkSession(sessionId: string, afterTurnId: string | null, hostId?: string, profile?: string, fork?: { worktree?: { baseSha: string }; requestId?: string }): Promise<void>;
   /**
    * Roll the thread back so the turn before `beforeTurnId` is the last (history, live). `rewindFiles`
    * (Claude agents with file rewind): also restore the files from Claude Code's checkpoint.
@@ -634,12 +662,36 @@ interface AppState {
   loadOlder(sessionId: string, opts?: { limit?: number; read?(cursor: string): Promise<SessionHistory | null>; hostId?: string }): Promise<void>;
   /** The agent's whole thread (older pages fetched into a copy; the view is untouched), e.g. for export. */
   completeTimeline(sessionId: string, hostId?: string): Promise<TimelineState | null>;
+  /** 后台页面保留: lets go the cached timelines of conversations idle past the policy's limit (24 h; every 10 min). */
+  trimIdleViews(): void;
 }
 
-/** Timelines kept in memory for agents viewed recently (most recent first). */
-const CACHED_SESSIONS = 12;
-/** View keys (lib/viewKey) of the agents viewed recently in the main area, most recent first. */
+/** View keys (lib/viewKey) of the agents viewed recently in the main area, most recent first: 后台页面保留 keeps the
+ *  policy's most recent ones (12) for its minutes after each left the main area (24 h; lib/keepAlivePolicy). */
 let recentViews: ViewKey[] = [];
+/** When each recent view left the main area (ms; absent: on screen, or not yet left). */
+const recentLeft = new Map<ViewKey, number>();
+let idleTrim: ReturnType<typeof setInterval> | undefined;
+/** Reads in flight per view (load): a switch back during the first read reuses it instead of a second one. */
+const loadsInFlight = new Map<ViewKey, Promise<void>>();
+/** The restored agent's bootstrap, read before its open (prefetchAgent; load speed #4): its load takes it once. */
+const prefetchedBoots = new Map<ViewKey, { boot: Promise<SessionBootstrap>; args: string; at: number; current: () => boolean }>();
+/** A prefetched bootstrap older than this is read again (its feed would replay more than the open is worth). */
+const PREFETCH_FRESH_MS = 5000;
+/** Where each open came from and how long it took (lib/warmViews OpenStats; window.__cutexOpenStats for measurements). */
+export const openStats = new OpenStats();
+if (typeof window !== "undefined") (window as unknown as { __cutexOpenStats?: OpenStats }).__cutexOpenStats = openStats;
+/** An unused prefetch (its agent was not opened) goes with the next prefetch or open. */
+const dropStalePrefetches = () => {
+  for (const [key, held] of prefetchedBoots) if (Date.now() - held.at >= PREFETCH_FRESH_MS) prefetchedBoots.delete(key);
+};
+const bootArgs = (pageSize: number | undefined, opts: { boundedBus?: boolean } | undefined) => JSON.stringify([pageSize ?? null, !!opts?.boundedBus]);
+/** Views that left the cache, by why (the miss log, lib/warmViews cacheMiss): pushed out of the recent ones, or gone with
+ *  their host's connection (still loading then, or the host removed / now another identity). Bounded. */
+const evictedViews = new Set<ViewKey>();
+const hostResetViews = new Set<ViewKey>();
+/** Hosts whose cached views go on this host notification instead of being kept stale (lib/warmViews hostIdentityChanged). */
+let identityDrops = new Set<string>();
 /** Views opened with a bounded bus bootstrap whose host holds more finished bus messages (per direction): older turns page theirs in. */
 const boundedBusViews = new Map<ViewKey, { received: boolean; sent: boolean }>();
 /** Bus-message reads of those views not finished (failed, stalled cursor, page budget): 继续读取 resumes them. */
@@ -834,7 +886,7 @@ let pendingActivity: Record<string, ActivityPreview> | null = null;
  * window's column, which took the focus), so this window's selection stays.
  */
 let openRouter: ((hostId: string, sessionId: string, opts?: AutoOpen) => boolean) | null = null;
-/** An open made by the app for the owner (lib/services openOnItsHost), not by the owner's own click. */
+/** An open made by the app for the owner, not by the owner's own click. */
 export interface AutoOpen {
   keepUnread?: boolean;
   signal?: AbortSignal;
@@ -1082,6 +1134,63 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
   const isSelected = (sessionId: string, hostId: string) => get().selectedId === sessionId && (get().selectedHost ?? focusHost()) === hostId;
   /** Views the store keeps: the recently viewed agents and the retained ones. */
   const viewKeys = () => [...new Set([...recentViews, ...Object.keys(get().views)])];
+  /** A recent view's keep rank (lib/warmViews keepRecent): 2 the Director of the owner's current project (the selected
+   *  agent's), 1 another Director, 0 any other agent. */
+  const recentRank = (key: ViewKey): number => {
+    const { hostId, sessionId } = viewKeyParts(key);
+    const sidebar = sidebarOn(hostId);
+    const led = sidebar?.projects?.projects.find((p) => p.director_cutex_session_id === sessionId);
+    if (!led) return 0;
+    const selected = get().selectedId;
+    const current = selected && (get().selectedHost ?? focusHost()) === hostId ? sidebar?.hostRows[selected]?.projectId : undefined;
+    return current && led.project_id === current ? 2 : 1;
+  };
+  /**
+   * `key` joins the recent views (the main area's agent, one a pane let go, or one read ahead at the back) within the
+   * policy's limits; views no longer kept leave the cache (their feeds are closed already).
+   */
+  const rememberRecent = (key: ViewKey, how: "left" | "ahead"): boolean => {
+    const keepConv = keepAliveNow().policy.conversations, at = Date.now();
+    recentLeft.set(key, at);
+    const idle = new Set(idleViews(recentViews, recentLeft, at, keepConv.idleMin));
+    const selected = get().selectedId ? viewKey(get().selectedHost ?? focusHost(), get().selectedId!) : null;
+    if (selected) idle.delete(selected);
+    // The main area's agent is never the one to go.
+    const rank = (k: ViewKey) => (k === selected ? Infinity : recentRank(k));
+    recentViews = keepRecent(recentViews, key, keepConv.count, rank, idle, how === "left" ? "front" : "back");
+    for (const k of [...recentLeft.keys()]) if (!recentViews.includes(k)) recentLeft.delete(k);
+    const keep = viewKeys();
+    const gone = Object.keys(get().sessions).filter((k) => !keep.includes(k));
+    if (gone.length) {
+      for (const k of gone) {
+        const { hostId: h, sessionId: id } = viewKeyParts(k);
+        if (sessionHosts.get(id) === h) sessionHosts.delete(id);
+        clearTimeout(queueTimers.get(k));
+      }
+      boundedAdd(evictedViews, gone);
+      set((state) => {
+        const sessions: Record<ViewKey, SessionView> = {};
+        for (const k of keep) if (state.sessions[k]) sessions[k] = state.sessions[k]!;
+        return { sessions };
+      });
+      retainSessions(keep);
+    }
+    return recentViews.includes(key);
+  };
+  /**
+   * Starts timing an open (lib/warmViews OpenStats): a loaded copy in memory counts at once; else call the result when
+   * its read landed — a read started ahead (a bootstrap prefetched, or a read into memory still running) is a prefetch.
+   */
+  const noteOpen = (sessionId: string, key: ViewKey, cached: { loading: boolean } | undefined, reusable: boolean): (() => void) => {
+    const t0 = performance.now();
+    const held = prefetchedBoots.get(key);
+    const fromMemory = reusable && !!cached && !cached.loading;
+    const ahead = (reusable && !!cached?.loading) || (!!held && held.current() && Date.now() - held.at < PREFETCH_FRESH_MS);
+    const source: OpenSource = fromMemory ? "memory" : ahead ? "prefetch" : "fresh";
+    const record = () => openStats.add({ source, session: sessionTag(sessionId), ms: Math.round(performance.now() - t0), at: Date.now() });
+    if (fromMemory) { record(); return () => {}; }
+    return record;
+  };
   /**
    * The agent a per-agent action addresses (panes step 2): `sessionId` on `hostId`; without `sessionId`
    * the selected agent on its host; a bare id without `hostId` on the host of its latest view (`hostOf`).
@@ -1099,12 +1208,25 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     // hosts keeps two feeds, two outboxes, two queues.
     const key = viewKey(hostId, sessionId);
     set((state) => ({ views: { ...state.views, [key]: { hostId, sessionId, visible: false } } }));
+    // On screen: not idle while a pane shows it.
+    recentLeft.delete(key);
     // The selected agent is live already.
     if (isSelected(sessionId, hostId)) return;
     sessionHosts.set(sessionId, hostId);
-    if (!get().sessions[key]) set((state) => ({ sessions: { ...state.sessions, [key]: newView() } }));
+    const cached = get().sessions[key];
+    const inFlight = loadsInFlight.get(key);
+    const miss = cacheMiss(cached, { loadInFlight: !!inFlight, evicted: evictedViews.has(key), hostReset: hostResetViews.has(key) });
+    evictedViews.delete(key);
+    hostResetViews.delete(key);
+    const done = noteOpen(sessionId, key, cached, miss === null);
+    if (miss !== null) {
+      reportCacheMiss(sessionId, miss);
+      set((state) => ({ sessions: { ...state.sessions, [key]: newView() } }));
+    }
     retainSessions(viewKeys());
-    void load(sessionId, hostId);
+    // The first read still in flight (a warm read): the same read, no second one.
+    if (inFlight && cached?.loading) { void inFlight.finally(done).catch(() => {}); return; }
+    void load(sessionId, hostId).finally(done).catch(() => {});
   };
   const closeView = (sessionId: string, hostId: string) => {
     if (!viewLive(sessionId, hostId)) return;
@@ -1114,6 +1236,9 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     // Still the main area's agent: its feed stays.
     if (isSelected(sessionId, hostId)) return;
     void apiOn(hostId).unsubscribe(sessionId).catch(() => {});
+    // Kept in memory like an agent the main area left (owner 2026-12-10 「切回来立即显示」): a pane showing it again
+    // shows this copy at once and refreshes it; it goes with the recent views' limits (Directors kept first).
+    if (!get().sessions[key]?.error) rememberRecent(key, "left");
     if (recentViews.includes(key)) return;
     if (sessionHosts.get(sessionId) === hostId) {
       // The bare id now means another live view of it, if any (COMPATIBILITY routing).
@@ -1590,7 +1715,8 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       // Fork takes neither (it only reads the source session).
       const runtime = method.startsWith("cutex/runtime/");
       const fenced = runtime || method === "cutex/session/retire";
-      const unfenced = runtime || method === "cutex/session/fork" || method === MESSAGES_WAKE_METHOD;
+      // The Gemini approval update carries only its own four keys (main refuses anything else, shared/geminiAuthority).
+      const unfenced = runtime || method === "cutex/session/fork" || method === MESSAGES_WAKE_METHOD || method === GEMINI_AUTHORITY_METHOD || method === AUTO_ONLINE_METHOD;
       // 启动运行时: cutex answers once the native is up (or the start failed) and keeps reporting
       // `offline` meanwhile, so the start is marked here (menus, title bar, conversation note read it)
       // and a failure stays visible in the conversation instead of only in a dialog (lib/runtimeStart).
@@ -1618,7 +1744,8 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
           const paths = creatorPathsBlock(error);
           // A saved model / effort no longer offered keeps its typed refusal (components/PinnedModelNote).
           const pinned = paths ? null : pinnedModelBlock(error);
-          const message = paths ? creatorPathsWire({ code: CREATOR_PATHS_CODE, details: paths })! : pinned ? pinnedModelWireOf(pinned) : error instanceof Error ? error.message : String(error);
+          const directory = paths || pinned ? null : directoryRootBlock(error);
+          const message = paths ? creatorPathsWire({ code: CREATOR_PATHS_CODE, details: paths })! : pinned ? pinnedModelWireOf(pinned) : directory ? directoryRootWireOf(directory) : error instanceof Error ? error.message : String(error);
           // A failed send-start (queued inputs) keeps its own, more specific line.
           patchSession(sessionId, (v) => (v.startErrorQueueIds?.length ? {} : { startError: message, startErrorQueueIds: undefined }), scope.host);
         }
@@ -1666,6 +1793,11 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     });
     const after = get().outbox[key] ?? [];
     if (after !== before) watchOutbox(sessionId, host, before, after);
+  };
+
+  /** Why a switch showed 正在加载 instead of the cached timeline (lib/warmViews): reason, session tag, time only. */
+  const reportCacheMiss = (sessionId: string, reason: CacheMissReason) => {
+    try { void Promise.resolve(bridge.shell?.logError({ kind: "reported", message: JSON.stringify(viewCacheMissRecord(sessionId, reason)) })).catch(() => {}); } catch { /* best effort */ }
   };
 
   /** One outbox-linger record per send visible > 3 s (lib/outboxDiagnostics): when it leaves, or at 30 s. */
@@ -1794,7 +1926,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
           // The text must not vanish: keep it as a failed row of its own host (same id, see
           // orphanedSends); already back on that host (A → B → A) → show it now.
           if (keepFailed && !answered) {
-            stashOrphanedSend(host, sessionId, { ...entry, state: "failed", error: message, errorRaw: message === (e instanceof Error ? e.message : String(e)) || undefined, queueItem: undefined, confirmedTick: undefined });
+            stashOrphanedSend(host, sessionId, { ...entry, state: "failed", error: message, errorRaw: message === (e instanceof Error ? e.message : String(e)) || undefined, outcomeUnknown: sendOutcomeUnknown(e) || undefined, queueItem: undefined, confirmedTick: undefined });
             if ((get().hosts?.active ?? "local") === host) {
               const restored = takeOrphanedSends(host);
               set((state) => ({ outbox: mergeOrphans(state.outbox, restored) }));
@@ -1807,7 +1939,9 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         if (entry.mentionGrants && mentionGrantFailureOf(e)) { setOutbox(sessionId, host, (list) => removeOutbox(list, entry.id)); throw e; }
         const busyPending = entry.startIfOffline && isHostBusyActionPending(e);
         const raw = !busyPending && message === (e instanceof Error ? e.message : String(e));
-        setOutbox(sessionId, host, (list) => (keepFailed || busyPending ? failOutbox(list, entry.id, raw ? rawErrorText(message) : message, raw) : removeOutbox(list, entry.id)));
+        // No answer after it left (a reset, a timeout): 送达未确认, not 发送失败 (bugs §3). An answer is a refusal.
+        const unknown = !answered && !busyPending && sendOutcomeUnknown(e);
+        setOutbox(sessionId, host, (list) => (keepFailed || busyPending ? failOutbox(list, entry.id, raw ? rawErrorText(message) : message, raw, false, unknown) : removeOutbox(list, entry.id)));
         throw e;
       }
     };
@@ -2307,7 +2441,21 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     }
   };
 
-  const load = async (sessionId: string, host = hostOf(sessionId)) => {
+  /** The prefetched bootstrap of a view if it was read with these arguments on this connection, recently. */
+  const takePrefetchedBoot = (key: ViewKey, args: string): Promise<SessionBootstrap> | null => {
+    const held = prefetchedBoots.get(key);
+    prefetchedBoots.delete(key);
+    dropStalePrefetches();
+    return held && held.args === args && held.current() && Date.now() - held.at < PREFETCH_FRESH_MS ? held.boot : null;
+  };
+  const load = (sessionId: string, host = hostOf(sessionId)): Promise<void> => {
+    const key = viewKey(host, sessionId);
+    const read = loadOnce(sessionId, host);
+    loadsInFlight.set(key, read);
+    void read.finally(() => { if (loadsInFlight.get(key) === read) loadsInFlight.delete(key); });
+    return read;
+  };
+  const loadOnce = async (sessionId: string, host: string) => {
     const scope = captureHost(host);
     const daemon = apiOn(scope.host);
     // What was shown before (resync / re-open): tells a reverted plan turn from one not loaded yet.
@@ -2327,7 +2475,9 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       const ledgerGeneration = ledgerSession(sessionId, scope.host).generation;
       // bootstrap-bounded-bus: the open needs the unresolved messages and those of the shown turns only; older
       // turns read theirs when paged in (loadOlder). Settlement recovery and steer checks keep full reads.
-      const boot = await daemon.bootstrap(sessionId, pageSize, featuresOn(scope.host).has(BOUNDED_BUS_FEATURE) ? { boundedBus: true } : undefined);
+      const bootOpts = featuresOn(scope.host).has(BOUNDED_BUS_FEATURE) ? { boundedBus: true } : undefined;
+      const prefetched = takePrefetchedBoot(viewKey(scope.host, sessionId), bootArgs(pageSize, bootOpts));
+      const boot = prefetched ? await prefetched.catch(() => daemon.bootstrap(sessionId, pageSize, bootOpts)) : await daemon.bootstrap(sessionId, pageSize, bootOpts);
       if (!scope.current()) return;
       const bounded = boundedBusPage(boot.cutexState.busMessagesPage);
       if (bounded && (bounded.received || bounded.sent)) boundedBusViews.set(viewKey(scope.host, sessionId), bounded);
@@ -2486,12 +2636,18 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     viewRefs.clear();
     const view = get().view;
     resetClaudeTaskApprovals();
+    // The recent conversations stay cached, marked stale (重新同步, cards read-only) until a fresh read replaces each
+    // (owner 2026-12-05): a host whose connection was replaced or the focus moving no longer empties them. A host removed
+    // or now another identity / address (identityDrops) loses its own; views still loading go (their read was the old one).
+    const { kept, dropped } = keptStale(get().sessions, [...recentViews, ...Object.keys(get().views)], (key) => !identityDrops.has(viewKeyParts(key).hostId));
+    boundedAdd(hostResetViews, dropped);
+    recentViews = recentViews.filter((key) => key in kept);
     set(() => ({
       pinned: loadPinned(),
       sidebar: null,
       selectedId: null,
       selectedHost: null,
-      sessions: {},
+      sessions: kept,
       views: {},
       activity: {},
       // Any open page closes; the Settings Shelf stays open on the same tab (lib/settingsShelf, below).
@@ -2521,7 +2677,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     }));
     pruneLedgers();
     resetSettingsSubPage();
-    retainSessions([]);
+    retainSessions(Object.keys(kept));
   };
 
   /** A host's connection was replaced or closed, or the host removed: what the app followed of it goes. */
@@ -2558,11 +2714,14 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     // Live agents of that host go too (their panes retain them again when it is back).
     for (const key of live) viewRefs.delete(key);
     for (const [id, h] of [...sessionHosts]) if (h === hostId) sessionHosts.delete(id);
-    recentViews = recentViews.filter((key) => !isViewOf(key, hostId));
+    // Its loaded views stay cached, stale until re-read (owner 2026-12-05), unless the host is gone or another identity.
+    const { kept, dropped } = keptStale(get().sessions, keys, () => !identityDrops.has(hostId));
+    boundedAdd(hostResetViews, dropped);
+    recentViews = recentViews.filter((key) => !isViewOf(key, hostId) || key in kept);
     const side = live.map((key) => viewKeyParts(key).sessionId);
     if (unsubscribe) for (const id of new Set([...(selected ? [selected] : []), ...side])) afterHostsDelivered(() => void apiFor(hostId).unsubscribe(id).catch(() => {}));
     set((state) => ({
-      sessions: withoutKeys(state.sessions, keys),
+      sessions: { ...withoutKeys(state.sessions, keys), ...kept },
       views: withoutKeys(state.views, live),
       ...(selected ? { selectedId: null, selectedHost: null } : {}),
     }));
@@ -2811,6 +2970,8 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     const changed = new Set<string>();
     if (previous) for (const id of new Set([...previous.hosts.map((h) => h.id), ...hosts.hosts.map((h) => h.id)])) if (connEpochOf(previous, id) !== connEpochOf(hosts, id)) changed.add(id);
     const focusMoved = before !== hosts.active || changed.has(hosts.active);
+    // Hosts removed or now another identity / address lose their cached views; a new epoch alone keeps them stale.
+    identityDrops = new Set([...changed].filter((id) => hostIdentityChanged(previous?.hosts.find((h) => h.id === id), hosts.hosts.find((h) => h.id === id))));
     // The open agent (multi-host P1: of any host in the scope). A scope change keeps it open while its
     // host stays connected and in the scope (Q13: a scope change only filters); one that left the scope
     // is closed (its feed too: main closes only the old focus host's views).
@@ -2930,11 +3091,13 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       });
     },
 
-    async forkSession(sessionId, afterTurnId, hostId, profile) {
+    async forkSession(sessionId, afterTurnId, hostId, profile, fork) {
       const host = hostId ?? hostOf(sessionId);
       const scope = captureHost(host);
-      const result = await apiOn(host).forkSession(sessionId, { afterTurnId, ...(profile ? { profile } : {}) });
+      const result = await apiOn(host).forkSession(sessionId, { afterTurnId, ...(profile ? { profile } : {}), ...(fork?.worktree ? { worktree: fork.worktree } : {}), ...(fork?.requestId ? { requestId: fork.requestId } : {}) });
       const { cutexSessionId } = result;
+      // The base is not on the session resource (cutex phase 1): remember the one this window asked for.
+      if (fork?.worktree) recordWorktree(host, cutexSessionId, { baseSha: fork.worktree.baseSha, branch: null });
       if (!scope.current()) return;
       await refreshHostSidebar(host);
       if (!scope.current()) return;
@@ -3149,7 +3312,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
     openSettings(tabAsked = "general", focusAsked) {
       // A page that became a card of another page (功能 Profile → a card of Profile): its old links still land.
       const { tab, focus } = movedSettingsRoute(tabAsked, focusAsked);
-      const sub = focus?.sub ? { sub: focus.sub } : tab !== "profiles" ? {} : focus?.create ? { create: "1" } : focus?.profile ? { profile: focus.profile } : {};
+      const sub = focus?.sub ? { sub: focus.sub } : tab !== "profiles" ? {} : focus?.create ? { create: "1", ...(focus.simple ? { simple: "1" } : {}) } : focus?.profile ? { profile: focus.profile } : {};
       // The Settings Shelf (lib/settingsShelf) beside the conversation; the view stays. Another page than
       // the one a live edit (在主界面调整) belongs to: the owner moved on, the edit ends where it is.
       const editing = get().customize;
@@ -3311,6 +3474,24 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       } finally { try { if (current()) await getLedgerInput(sessionId, host, inputId); } finally { release(); } }
       return { ok: true };
     },
+    async skipWaitInput(sessionId, inputId, hostId) {
+      const host = hostId ?? hostOf(sessionId);
+      const session = ledgerSession(sessionId, host);
+      const current = captureHostAction(host);
+      const record = session.records.get(inputId);
+      if (!ledgerOn(host) || !featuresOn(host).has(INPUT_SKIP_WAIT_FEATURE)) return { ok: false, reason: "featureOff" };
+      if (!record || record.surface === "none") return { ok: false, reason: "gone" };
+      if (record.kind === "owner" || record.state !== "waiting") return { ok: false, reason: "notOffered" };
+      const release = pinLedger(sessionId, host);
+      try {
+        const result = await apiOn(host).inputSkipWait(sessionId, { inputId, expectedRev: record.rev });
+        if (current() && ledgerSession(sessionId, host).generation === session.generation) mergeLedgerSnapshot(sessionId, host, {
+          ledgerEpoch: result.ledgerEpoch, stateRevision: result.stateRevision, records: [result.record],
+          coverage: { kind: "partial" }, generation: session.generation,
+        });
+      } finally { try { if (current()) await getLedgerInput(sessionId, host, inputId); } finally { release(); } }
+      return { ok: true };
+    },
     async retryInput(sessionId, inputId, hostId) {
       const host = hostId ?? hostOf(sessionId);
       const record = ledgerSession(sessionId, host).records.get(inputId);
@@ -3322,7 +3503,11 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       finally { try { await getLedgerInput(sessionId, host, inputId); } finally { release(); } }
       // The call succeeds while the resend itself was refused: the owner must hear it.
       const refused = retryRefusal(result);
-      if (refused) get().notify(refused.onlyDismiss ? translate("inputLedger.retryNothingSentOnlyDismiss") : refused.offline ? translate("inputLedger.retryNothingSentOffline") : refused.nothingSent ? translate("inputLedger.retryNothingSent") : translate("inputLedger.retryFailed"), "error", { hostId: host, sessionId });
+      if (refused) get().notify(refused.onlyDismiss ? translate("inputLedger.retryNothingSentOnlyDismiss") : refused.offline ? translate("inputLedger.retryNothingSentOffline") : refused.nothingSent ? translate("inputLedger.retryNothingSent")
+        // Not retryable (owner 2026-12-10): the real reason and 放弃后重新发送, with the host's code.
+        : refused.code === "attachment_message_conflict" ? translate("inputLedger.retryAttachmentConflict", { code: refused.code })
+        : refused.notRetryable ? translate("inputLedger.retryNotRetryable", { code: refused.code })
+        : withCode(translate, translate("inputLedger.retryFailed"), refused.code), "error", { hostId: host, sessionId });
       if (refused && !refused.onlyDismiss && !refused.offline && !refused.nothingSent) bridge.shell?.logError({ kind: "reported", message: `input retry refused (${inputId}): ${refused.code}` });
       return refused ? { ok: false, reason: "refused" } : { ok: true };
     },
@@ -3949,6 +4134,8 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         // …and say whose turn runs, and what rides along with it (turn groups).
         const nm = envelope.native?.message.method;
         if ((nm === "turn/started" || nm === "turn/completed") && featuresOn(hostId).has(ADMISSION_ORDER_FEATURE)) refreshQueue(sessionId, hostId);
+        // 花费 (lib/spend): a finished turn is new usage; the host's reports on screen are read again, coalesced.
+        if (nm === "turn/completed") agentUsageChanged(hostId);
         const userItem = (nm === "item/started" || nm === "item/completed") && (envelope.native?.message.params as { item?: { type?: string } } | undefined)?.item?.type === "userMessage";
         if (!ledgerOn(hostId) && unknownInserts.size && (nm === "turn/completed" || userItem || cm?.startsWith("cutex/userInput/"))) recheckUnknownInserts(sessionId, hostId);
         if (cm === "cutex/userInput/startFailed") {
@@ -3985,7 +4172,7 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
                 await performSessionAction(sessionId, "cutex/runtime/online", { openVisibleTerminal: false, expectedRuntimeGeneration: intent.generation }, hostId, busy);
               })().catch(() => {});
             } else {
-              patchSession(sessionId, { startError: creatorPathsWire(error) ?? pinnedModelWire(error) ?? runtimeUnreachableWire(error) ?? error?.message ?? "start failed", startErrorQueueIds: failed?.queueIds }, hostId);
+              patchSession(sessionId, { startError: creatorPathsWire(error) ?? pinnedModelWire(error) ?? directoryRootWire(error) ?? runtimeUnreachableWire(error) ?? error?.message ?? "start failed", startErrorQueueIds: failed?.queueIds }, hostId);
             }
           }
           // The offline-start worker can lose a race to another successful launch. Its failure
@@ -4162,6 +4349,23 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       }
     },
 
+    trimIdleViews() {
+      const idle = new Set(idleViews(recentViews, recentLeft, Date.now(), keepAliveNow().policy.conversations.idleMin));
+      const selected = get().selectedId;
+      if (selected) idle.delete(viewKey(get().selectedHost ?? focusHost(), selected));
+      if (!idle.size) return;
+      recentViews = recentViews.filter((k) => !idle.has(k));
+      for (const k of idle) recentLeft.delete(k);
+      const keep = viewKeys();
+      set((state) => {
+        const sessions: Record<ViewKey, SessionView> = {};
+        for (const k of keep) if (state.sessions[k]) sessions[k] = state.sessions[k]!;
+        boundedAdd(evictedViews, Object.keys(state.sessions).filter((k) => !keep.includes(k)));
+        return { sessions };
+      });
+      retainSessions(viewKeys());
+    },
+
     async reloadSession(sessionId, hostId) {
       const host = hostId ?? hostOf(sessionId);
       const selected = isSelected(sessionId, host);
@@ -4173,6 +4377,50 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       void apiOn(host).unsubscribe(sessionId).catch(() => {});
       patchSession(sessionId, { loading: true, error: null }, host);
       await load(sessionId, host);
+    },
+
+    prefetchAgent(sessionId, hostId) {
+      const key = viewKey(hostId, sessionId);
+      dropStalePrefetches();
+      const held = prefetchedBoots.get(key);
+      if (held) return held.boot;
+      if (loadsInFlight.has(key)) return loadsInFlight.get(key)!;
+      if (get().sessions[key]) return null;
+      const data = hostData(get(), hostId);
+      // Its features decide the read (bounded bus); an archived agent opens from its history instead.
+      if (!data || data.daemon.kind !== "connected" || !data.featuresKnown || isArchived(data.sidebar?.retired.find((r) => r.cutexSessionId === sessionId))) return null;
+      const pageSize = historyPageSize(getUiPrefs().timelineTurns);
+      const opts = data.features.has(BOUNDED_BUS_FEATURE) ? { boundedBus: true } : undefined;
+      const scope = captureHost(hostId);
+      const boot = apiOn(hostId).bootstrap(sessionId, pageSize, opts);
+      // Unused or failed: its load reads again.
+      boot.catch(() => {});
+      prefetchedBoots.set(key, { boot, args: bootArgs(pageSize, opts), at: Date.now(), current: scope.current });
+      return boot;
+    },
+
+    async warmAgent(sessionId, hostId) {
+      const key = viewKey(hostId, sessionId);
+      if (get().sessions[key] || loadsInFlight.has(key) || isSelected(sessionId, hostId) || viewLive(sessionId, hostId)) return false;
+      const data = hostData(get(), hostId);
+      if (!data || data.daemon.kind !== "connected" || !data.featuresKnown || isArchived(data.sidebar?.retired.find((r) => r.cutexSessionId === sessionId))) return false;
+      if (!rememberRecent(key, "ahead")) return false;
+      if (!sessionHosts.has(sessionId)) sessionHosts.set(sessionId, hostId);
+      evictedViews.delete(key);
+      set((state) => ({ sessions: { ...state.sessions, [key]: newView() } }));
+      retainSessions(viewKeys());
+      await load(sessionId, hostId).catch(() => {});
+      // Not opened meanwhile: its feed closes like a view the owner left (the open refreshes it).
+      if (!isSelected(sessionId, hostId) && !viewLive(sessionId, hostId)) void apiOn(hostId).unsubscribe(sessionId).catch(() => {});
+      // A failed read is not kept (the open reads again).
+      if (get().sessions[key]?.error && !isSelected(sessionId, hostId) && !viewLive(sessionId, hostId)) {
+        recentViews = recentViews.filter((k) => k !== key);
+        recentLeft.delete(key);
+        set((state) => ({ sessions: withoutKey(state.sessions, key) }));
+        retainSessions(viewKeys());
+        return false;
+      }
+      return true;
     },
 
     async select(sessionId, hostId, opts) {
@@ -4191,9 +4439,23 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       const key = viewKey(host, sessionId);
       // Coming back to a recently viewed agent: show its cached timeline at once and refresh it in
       // the background (load replaces it from a fresh bootstrap) instead of "loading history".
+      // Also a loaded view without a thread id, and one whose first read is still in flight (the same view, the same read);
+      // a view kept stale across a host reset shows with 重新同步 until its read lands (lib/warmViews).
       const cached = get().sessions[key];
-      const reusable = !!cached && !cached.loading && !cached.error && !!cached.timeline.threadId;
-      recentViews = [key, ...recentViews.filter((k) => k !== key)].slice(0, CACHED_SESSIONS);
+      const inFlight = loadsInFlight.get(key);
+      const miss = cacheMiss(cached, { loadInFlight: !!inFlight, evicted: evictedViews.has(key), hostReset: hostResetViews.has(key) });
+      const reusable = miss === null;
+      evictedViews.delete(key);
+      hostResetViews.delete(key);
+      if (miss) reportCacheMiss(sessionId, miss);
+      const opened = noteOpen(sessionId, key, cached, reusable);
+      const keepConv = keepAliveNow().policy.conversations, at = Date.now();
+      if (previous) recentLeft.set(viewKey(previousHost, previous), at);
+      recentLeft.delete(key);
+      const idle = new Set(idleViews(recentViews, recentLeft, at, keepConv.idleMin));
+      recentViews = keepRecent(recentViews, key, keepConv.count, recentRank, idle);
+      for (const k of [...recentLeft.keys()]) if (!recentViews.includes(k)) recentLeft.delete(k);
+      idleTrim ??= setInterval(() => get().trimIdleViews(), 10 * 60_000);
       for (const [id, h] of [...sessionHosts]) if (!recentViews.includes(viewKey(h, id)) && !get().views[viewKey(h, id)]) sessionHosts.delete(id);
       sessionHosts.set(sessionId, host);
       // Live in another pane already: its view is current (no re-bootstrap).
@@ -4202,10 +4464,12 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       const restored = host !== focusHost() ? takeOrphanedSends(host) : {};
       set((state) => {
         const sessions: Record<ViewKey, SessionView> = {};
-        for (const k of viewKeys()) {
+        const keep = viewKeys();
+        for (const k of keep) {
           const view = k === key ? (reusable ? cached : newView()) : state.sessions[k];
           if (view) sessions[k] = view;
         }
+        boundedAdd(evictedViews, Object.keys(state.sessions).filter((k) => !keep.includes(k)));
         // Quota gauges are per profile name of one host.
         return { selectedId: sessionId, selectedHost: host, sessions, ...(host !== previousHost ? { quotas: {} } : {}), ...(Object.keys(restored).length ? { outbox: mergeOrphans(state.outbox, restored) } : {}) };
       });
@@ -4215,7 +4479,13 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       retainSessions(viewKeys());
       // The previous agent's feed closes unless another pane still shows it.
       if (previous && (previous !== sessionId || previousHost !== host) && !viewLive(previous, previousHost)) void apiOn(previousHost).unsubscribe(previous).catch(() => {});
-      if (!live) await load(sessionId, host);
+      if (live) return;
+      // The first read still in flight: wait for it, no second one.
+      // Timed off to the side: the open awaits its read exactly as before (no extra tick before callers go on).
+      if (inFlight && cached?.loading) { void inFlight.finally(opened).catch(() => {}); return await inFlight; }
+      const read = load(sessionId, host);
+      void read.finally(opened).catch(() => {});
+      await read;
     },
 
     async submit(text, strategy, extra = [], opts = {}) {
@@ -4269,6 +4539,9 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       const agent = agentRef(sessionId, hostId);
       const view = agent ? viewOn(agent.id, agent.host) : undefined;
       if (!agent || !view) return;
+      // A stale view (kept across a host reset, or resyncing): its cards are read-only until the fresh read lands —
+      // the request may be gone or belong to another runtime generation by now.
+      if (view.resyncing) return;
       const { id, host } = agent;
       // Optimistic: the dock advances at once (serverRequest/resolved confirms it); the request waits
       // in `answering` and comes back only if the reply fails for a reason a retry can fix.
@@ -4359,7 +4632,9 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       patchSession(id, (v) => ({ version: v.version + 1 }), host);
       try {
         if (!scope.current()) return false;
-        await apiOn(scope.host).updateThreadSettings(id, threadId, patch);
+        const result = await apiOn(scope.host).updateThreadSettings(id, threadId, patch);
+        // A deferred switch (r324 Claude runtime): the running turn keeps its pair, shown until the next turn starts.
+        if (scope.current() && viewOn(id, host)?.timeline === view.timeline) get().noteSettingsResult(patch, result, id, host, previous);
         // A model change on the live chat: what the list says of the models (image input above all) may follow the
         // chat's model (DSH / Kimi read it from the running runtime), so read it again — the image switch, effort
         // menu and window follow the new model at once. The runtime generation is unchanged, so nothing else would.
@@ -4386,6 +4661,29 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
         }
         return false;
       }
+    },
+
+    noteSettingsResult(patch, result, sessionId, hostId, effective) {
+      const agent = agentRef(sessionId, hostId);
+      const view = agent ? viewOn(agent.id, agent.host) : undefined;
+      const pair = pairOf(patch);
+      if (!agent || !view || !pair) return;
+      const timeline = view.timeline;
+      if (appliesNextTurn(result)) {
+        // The effective pair stays (the optimistic values go); the asked one waits for the next turn.
+        const base = effective !== undefined ? effective : timeline.settings;
+        const shown: ThreadSettingsView = { ...(timeline.settings ?? {}) };
+        for (const key of ["model", "effort"] as const) {
+          if (!(key in pair)) continue;
+          if (base && key in base) shown[key] = base[key];
+          else delete shown[key];
+        }
+        timeline.settings = shown;
+        timeline.pendingSettings = settledBy(withPending(timeline.pendingSettings, pair, timeline.activeTurnId), shown);
+      } else if (timeline.pendingSettings) {
+        timeline.pendingSettings = withoutFields(timeline.pendingSettings, pair);
+      } else return;
+      patchSession(agent.id, (v) => ({ version: v.version + 1 }), agent.host);
     },
 
     quotas: {},
@@ -4586,6 +4884,8 @@ export const useApp = selectionAware(create<AppState>((set, get) => {
       if (!agent || !plan) return;
       const { id, host } = agent;
       if (ledgerOn(host)) {
+        // Never merge behind an image-carrying first message: cutex could not send the result (shared/queueMerge).
+        if (carrierHasImages(plan.items)) return;
         const current = captureHostAction(host);
         const initial = ledgerSession(id, host);
         const release = pinLedger(id, host);

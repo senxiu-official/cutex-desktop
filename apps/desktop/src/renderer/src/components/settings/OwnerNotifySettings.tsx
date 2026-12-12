@@ -5,6 +5,8 @@
 // notification-levels, or an older cutex (no notification-presets-no-legacy) whose methods preset is
 // still `legacy` (its legacy matrix is derived from them). Everywhere else the 等级 → 通知方式 table
 // decides and this card shows one line pointing there (cutex removed the legacy preset 2026-10-15).
+// The card is about the tool (owner 2026-12-09): who may use it, its limits; how each kind of message alerts the owner
+// is one row 「这些消息怎么提醒你」 opening 通知 › 高级规则 at the 主人通知 rows (lib/ownerNotifyLevels).
 import { useSettingsCard } from "../../lib/settingsDrafts";
 import { useState } from "react";
 import { useArchivedAgents } from "../../lib/useArchivedAgents";
@@ -13,14 +15,21 @@ import { OWNER_NOTIFY_CHANNELS, OWNER_NOTIFY_LEVELS, type OwnerNotifyAgentOverri
 import type { GlobalSettings } from "../../../../shared/ipc";
 import { ownerNotifyPatch, toggleChannel, type OwnerNotifyDraft } from "../../../../shared/ownerNotify";
 import { useI18n, type MessageKey } from "../../i18n";
-import { Button, Checkbox, ErrorNote, IconButton, Loading, NumberField, ResetButton, RowGroup, Section, Select, SettingRow, Toggle, SettingsGroup } from "./Form";
-import { useOwnerNotifyLevels } from "../../lib/ownerNotifyLevels";
-import { useTargetApi, useTargetFeatures, useTargetSidebar } from "../../lib/targetHost";
+import { Button, Checkbox, EmptyState, ErrorNote, ListRow, Notice, IconButton, Loading, NumberField, ResetButton, Section, Select, SettingRow, Toggle, SettingsGroup, SubPageRow } from "./Form";
+import { useOwnerNotifyLevelsLink } from "../../lib/ownerNotifyLevels";
+import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetSidebar } from "../../lib/targetHost";
 import { LEGACY_PRESET, NOTIFICATION_LEVELS_FEATURE, NOTIFICATION_PRESETS_NO_LEGACY_FEATURE } from "../../../../shared/notificationLevels";
 import { useNotificationLevels } from "../../lib/notificationLevelsStore";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { compareNames } from "../../lib/rosterOrder";
 import { EntityIcon } from "../EntityIcon";
+import { individuallySetAgents, isAgentBusy, OWNER_NOTIFY_AGENT_FEATURE, retryWhileAgentBusy } from "../../../../shared/ownerNotifyAgent";
+import { OWNER_NOTIFY_AGENTS_SUB } from "../../lib/notifyTargets";
+import { deliveryLabel, OWNER_NOTIFY_DELIVERY, useOwnerNotifyAgent } from "../../lib/ownerNotifyAgentState";
+import { useGlobalSettings } from "../../lib/globalSettings";
+import { captureHostAction } from "../../lib/hostSwitch";
+import { useApp } from "../../store";
+import { SettingsHostPart } from "../SettingsHostFrame";
 
 const AUDIENCES: OwnerNotifyToolAudience[] = ["ownerFacing", "everyone", "directors", "none"];
 /** cutex's default audience for owner_notify (docs/research/notification-levels.md §4.3). */
@@ -33,14 +42,17 @@ export function OwnerNotifySection({ settings, onSettings }: { settings: GlobalS
   const on = settings?.ownerNotify;
   const features = useTargetFeatures();
   const levelsSupported = features.has(NOTIFICATION_LEVELS_FEATURE);
+  const perAgent = features.has(OWNER_NOTIFY_AGENT_FEATURE);
   const noLegacy = features.has(NOTIFICATION_PRESETS_NO_LEGACY_FEATURE);
   const { view } = useNotificationLevels();
   const legacy = !levelsSupported || (!noLegacy && view?.settings.methodPreset === LEGACY_PRESET);
-  // The four owner_notify levels (were a band of 事件分级; owner 2026-11-11: one 主人通知).
-  const levelRows = useOwnerNotifyLevels(!!on);
+  // How these messages alert the owner: a link to their rows on 高级规则 (hosts with notification levels).
+  const levelsLink = useOwnerNotifyLevelsLink(!!on);
   const save = async (draft: OwnerNotifyDraft) => {
     if (!on) return;
-    const patch = ownerNotifyPatch(on, draft);
+    // A host with per-agent settings merges agentOverrides by key: send only the changed ones (another window's
+    // change to a different agent survives). An older host replaces the map, so it gets the whole map.
+    const patch = ownerNotifyPatch(on, draft, { mergeOverrides: perAgent });
     if (!patch) return;
     setError(null);
     try {
@@ -53,7 +65,7 @@ export function OwnerNotifySection({ settings, onSettings }: { settings: GlobalS
     // cutex reads these settings on every owner_notify call (rate limits apply at once); the audience is
     // asymmetric: a removed agent is refused at its next call, an added one lists the tool at its next start.
     // Delivery / sound only change how the owner is told.
-    <Section title={t("owner-notify.settings.ownerNotify.title")} hint={t("owner-notify.hint")}   tools={[{ name: "owner_notify", desc: t("owner-notify.toolDesc") }]}>
+    <Section id={settingsAnchorId("owner-notify")} title={t("owner-notify.settings.ownerNotify.title")} hint={t("owner-notify.hint")}   tools={[{ name: "owner_notify", desc: t("owner-notify.toolDesc") }]}>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!settings && !error && <Loading rows={3} />}
       {on && (
@@ -80,14 +92,19 @@ export function OwnerNotifySection({ settings, onSettings }: { settings: GlobalS
               onChange={(v) => void save({ toolAudience: v })}
             />
           </SettingRow>
-          <SettingRow agents="now" source="host" label={t("owner-notify.perHour")} hint={t("owner-notify.perHourHint")}>
+          <SettingRow agents="now" source="host" label={t("owner-notify.perHour")} hint={t(legacy ? "owner-notify.perHourHint" : "owner-notify.perHourHint.levels")}>
             <NumberField value={on.rateLimit.perHour} range={[1, 1000]} unit={t("owner-notify.perHourUnit")} onCommit={(v) => v !== null && void save({ rateLimit: { perHour: v } })} />
           </SettingRow>
           <SettingRow agents="now" source="host" label={t("owner-notify.urgentPerHour")} hint={t("owner-notify.urgentPerHourHint")}>
             <NumberField value={on.rateLimit.urgentPerHour} range={[0, 100]} unit={t("owner-notify.perHourUnit")} onCommit={(v) => v !== null && void save({ rateLimit: { urgentPerHour: v } })} />
           </SettingRow>
-          {levelRows && <RowGroup title={t("owner-notify.levels")} hint={t("notifications.eventGroup.ownerNotify.hint")}>{levelRows}</RowGroup>}
-          {/* 单个智能体 (mute / force) waits for a sub-page with a searchable agent list (owner 2026-10-19); stored overrides still apply. */}
+          {levelsLink}
+          {/* 单独设置的智能体 (owner 2026-12-11): a sub-page for each agent's permission, 强制送达 and 静音. An older host
+              shows nothing here (its stored overrides still apply). */}
+          {perAgent && (() => {
+            const n = individuallySetAgents(on).length;
+            return <SubPageRow title={t("owner-notify.agents.title")} summary={n ? t("owner-notify.agents.summary", { count: String(n) }) : t("owner-notify.agents.summaryNone")} onOpen={() => useApp.getState().openSettings("notifications", { sub: OWNER_NOTIFY_AGENTS_SUB })} />;
+          })()}
         </>
       )}
     </Section>
@@ -197,5 +214,127 @@ export function Overrides({ overrides, onChange }: { overrides: Record<string, O
         </Button></SettingsGroup>
       </div>
     </div>
+  );
+}
+
+// ---------- 单独设置的智能体 (sub-page) ----------
+
+/**
+ * Settings › 通知 › 单独设置的智能体 (cutex owner-notify-agent-allowlist): each agent the owner set on its own, i.e.
+ * allowed to use owner_notify beyond the audience, or with 强制送达 / 静音. Rows read and write the per-agent API
+ * (with its revision); 移除 clears both. 添加 allows an active agent (its delivery can be set on its row after).
+ */
+export function OwnerNotifyAgentsPage() {
+  return (
+    <SettingsHostPart requires={[OWNER_NOTIFY_AGENT_FEATURE]}>
+      <OwnerNotifyAgentsSection />
+    </SettingsHostPart>
+  );
+}
+
+function OwnerNotifyAgentsSection() {
+  const { t } = useI18n();
+  const api = useTargetApi();
+  const hostId = useTargetHostId();
+  const { settings, error, replace } = useGlobalSettings();
+  const sidebar = useTargetSidebar();
+  useArchivedAgents();
+  const on = settings?.ownerNotify;
+  const agents = [...(sidebar?.active ?? []), ...(sidebar?.retired ?? [])];
+  const nameOf = (id: string) => agents.find((a) => a.cutexSessionId === id)?.displayName ?? id;
+  const listed = on ? individuallySetAgents(on) : [];
+  const ids = [...listed].sort((a, b) => compareNames(nameOf(a), nameOf(b)) || a.localeCompare(b));
+  const free = (sidebar?.active ?? []).filter((a) => !listed.includes(a.cutexSessionId)).sort((a, b) => compareNames(a.displayName, b.displayName) || a.cutexSessionId.localeCompare(b.cutexSessionId));
+  const [pick, setPick] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const refresh = async () => {
+    const current = captureHostAction(hostId);
+    try {
+      const next = await api.getSettings();
+      if (current()) replace(next);
+    } catch { /* the rows keep their own state */ }
+  };
+  const audienceNone = on?.toolAudience === "none";
+  const add = async () => {
+    if (!pick || adding) return;
+    const current = captureHostAction(hostId);
+    setAdding(true); setAddError(null);
+    try {
+      const view = await api.ownerNotifyAgent(pick);
+      await retryWhileAgentBusy(() => api.patchOwnerNotifyAgent(pick, { expectedRevision: view.revision, allowed: true }));
+      if (!current()) return;
+      setPick("");
+      await refresh();
+    } catch (e) {
+      if (current()) setAddError(isAgentBusy(e) ? t("owner-notify.allow.busy") : (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ""));
+    } finally { setAdding(false); }
+  };
+  return (
+    // The sub-page header carries the title and hint.
+    <Section id={settingsAnchorId("owner-notify-agents")}>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!settings && !error && <Loading rows={3} />}
+      {on && (
+        <>
+          {audienceNone && <Notice tone="info">{t("owner-notify.allow.lock.none")}</Notice>}
+          {ids.length === 0 && <EmptyState>{t("owner-notify.agents.empty")}</EmptyState>}
+          {ids.map((id) => <OwnerNotifyAgentItem key={id} hostId={hostId} id={id} name={nameOf(id)} onRemoved={() => void refresh()} />)}
+          <SettingsGroup agents="offNowOnNext" source="host"><div className="flex items-center gap-2 py-2" data-owner-notify-add="">
+            <Select
+              value={pick}
+              width="min-w-0 flex-1"
+              label={t("owner-notify.overrideAgent")}
+              disabled={audienceNone}
+              options={[{ value: "", label: t("owner-notify.overrideAgent") }, ...free.map((a) => ({ value: a.cutexSessionId, label: a.displayName, entity: { kind: "agent" as const, id: a.cutexSessionId, name: a.displayName } }))]}
+              onChange={setPick}
+            />
+            <span data-tip={audienceNone ? t("owner-notify.allow.lock.none") : !pick ? t("owner-notify.agents.addPick") : undefined}>
+              <Button disabled={!pick || adding || audienceNone} onClick={() => void add()}>{t("owner-notify.agents.add")}</Button>
+            </span>
+          </div></SettingsGroup>
+          {addError && <ErrorNote>{addError}</ErrorNote>}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function OwnerNotifyAgentItem({ hostId, id, name, onRemoved }: { hostId: string; id: string; name: string; onRemoved(): void }) {
+  const { t } = useI18n();
+  const api = useTargetApi();
+  const a = useOwnerNotifyAgent(hostId, api, id);
+  const removable = !!a.view && (a.view.allowed || a.view.deliveryOverride !== null);
+  const deliveryOptions = OWNER_NOTIFY_DELIVERY.map((v) => ({ value: v, label: deliveryLabel(t, v) }));
+  // 强制送达 / 静音 need an active agent (cutex agent_inactive); 默认 always works.
+  const deliveryOff = !a.view || a.busy || (!a.view.active && a.delivery === "default");
+  return (
+    // One effect marker per row: allowing changes the tool list at the agent's next start; delivery applies at once.
+    <SettingsGroup agents="offNowOnNext" source="host">
+      <ListRow
+        leading={<span className="contents" data-owner-notify-agent={id} data-owner-notify-allow={a.state?.kind ?? "loading"}><EntityIcon entity={{ kind: "agent", id, name }} /></span>}
+        title={name}
+        detail={a.sub}
+        actions={
+          <>
+            <span data-tip={!a.view?.active && a.view ? t("owner-notify.allow.state.inactive") : t("owner-notify.allow.deliveryHint")}>
+              <Select value={a.delivery} width="w-40" disabled={deliveryOff} options={deliveryOptions} label={`${name} · ${t("owner-notify.allow.delivery")}`} onChange={(v) => void a.write({ deliveryOverride: v === "default" ? null : v })} />
+            </span>
+            <span data-tip={a.lockTip ?? (a.on ? t("owner-notify.allow.turnOff") : t("owner-notify.allow.turnOn"))}>
+              <Toggle checked={a.on} disabled={a.busy || a.locked} label={`${name} · ${t("owner-notify.allow.label")}`} onChange={(v) => void a.write({ allowed: v })} />
+            </span>
+            <span data-tip={removable ? undefined : t("owner-notify.agents.removeNone")}>
+              <IconButton label={t("owner-notify.overrideRemove")} disabled={!removable || a.busy} onClick={() => void a.write({ allowed: false, deliveryOverride: null }).then((v) => v && onRemoved())}>
+                <X size={14} />
+              </IconButton>
+            </span>
+          </>
+        }
+        below={<>
+          {a.changed && a.view?.toolListRequiresRestart && <p role="status" className="text-caption text-muted" data-owner-notify-restart="">{t("owner-notify.allow.restart")}</p>}
+          {a.error && <ErrorNote>{a.error}</ErrorNote>}
+        </>}
+      />
+    </SettingsGroup>
   );
 }

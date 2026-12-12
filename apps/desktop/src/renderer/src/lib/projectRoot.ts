@@ -27,6 +27,9 @@ const ROOT_ERRORS: Record<string, MessageKey> = {
   workspace_root_not_found: "projects.rootError.notFound",
   workspace_root_not_directory: "projects.rootError.notDirectory",
   workspace_root_create_failed: "projects.rootError.createFailed",
+  // A project must have a folder (owner 2026-12-09): cutex refuses create_project without one.
+  workspace_root_required: "projects.rootError.required",
+  project_workspace_root_required: "projects.rootError.required",
 };
 
 /**
@@ -36,12 +39,17 @@ const ROOT_ERRORS: Record<string, MessageKey> = {
  * client prefixes its code again, so the token is looked for as any word of the message.
  */
 export function workspaceRootErrorKey(error: unknown): MessageKey | null {
+  const code = workspaceRootErrorCode(error);
+  return code ? ROOT_ERRORS[code]! : null;
+}
+
+/** The refusal's code (kept visible next to the words, feedback-show-unknown-codes), or null for any other error. */
+export function workspaceRootErrorCode(error: unknown): string | null {
   const code = (error as { code?: unknown } | null)?.code;
-  if (typeof code === "string" && ROOT_ERRORS[code]) return ROOT_ERRORS[code];
+  if (typeof code === "string" && ROOT_ERRORS[code]) return code;
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   for (const m of message.matchAll(/[a-z][a-z0-9_]*/g)) {
-    const key = ROOT_ERRORS[m[0]];
-    if (key) return key;
+    if (ROOT_ERRORS[m[0]]) return m[0];
   }
   return null;
 }

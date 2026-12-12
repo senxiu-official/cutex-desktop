@@ -32,6 +32,8 @@ import {
   moveToNewShelf,
   moveToPage,
   pagesOfShelf,
+  pageToZone,
+  paneToZone,
   pagesOnScreen,
   reorderCard,
   shelfOfPage,
@@ -81,6 +83,8 @@ export type SideHit =
   | { at: "page"; pageId: string; half?: "top" | "bottom"; zone?: "top" | "middle" | "bottom" }
   /** A Shelf Rail's ＋ (a new page). */
   | { at: "newPage"; shelfId: string }
+  /** A Shelf Rail's 公共区 divider (owner 2026-12-05): into that Shelf's 公共区. */
+  | { at: "zone"; shelfId: string }
   /** The drag's own origin (external drags), anywhere else. */
   | { at: "origin" | "outside" | "none" };
 
@@ -112,6 +116,8 @@ export type SideDropTarget =
   | { kind: "page"; pageId: string }
   /** A new page of a Shelf (its ＋, or the work-area edge on its side). */
   | { kind: "newPage"; shelfId: string }
+  /** Into Shelf `shelfId`'s 公共区 (its divider): a dragged page goes there (`pageId`), a pane / tab as a page of its own. */
+  | { kind: "zone"; shelfId: string; pageId?: string }
   /** A conversation column left / right of another conversation pane. */
   | { kind: "conversation"; near: string; side: "left" | "right" }
   /** A new column at the work area's far edge (a conversation: the first / last conversation column; a tool: a new Shelf on that side). */
@@ -124,8 +130,12 @@ export type SideDropTarget =
   | { kind: "refuse"; why: RefuseWhy }
   /** Accepted, does nothing: the drag's own origin. */
   | { kind: "noop"; why: "origin" }
-  /** A dragged page: into Shelf `shelfId`'s rail before page `before` (null: at its end) — lib/sideLayout movePageTo. */
-  | { kind: "movePage"; pageId: string; shelfId: string; before: string | null }
+  /**
+   * A dragged page: into Shelf `shelfId`'s rail before page `before` (null: at its end) — lib/sideLayout movePageTo.
+   * `private`: a 公共区 page dropped on ＋ — back into the private zone, at its end.
+   */
+  /** `shared`: the zone it lands in, from the page / ＋ the drop hit (never from its insert neighbour; review D2). */
+  | { kind: "movePage"; pageId: string; shelfId: string; before: string | null; shared: boolean }
   /** A dragged page onto the middle of another page's button / capsule (design 038): its panes join that page — lib/sideLayout mergePageInto. */
   | { kind: "mergePage"; pageId: string; into: string };
 
@@ -162,6 +172,7 @@ export function pageDropTarget(layout: SideLayout, pageId: string, hit: SideHit)
   if (!page?.shelf) return null;
   let shelfId: string;
   let before: string | null;
+  let shared: boolean;
   if (hit.at === "page") {
     if (hit.pageId === pageId) return { kind: "noop", why: "origin" };
     const on = findPage(layout, hit.pageId);
@@ -171,13 +182,32 @@ export function pageDropTarget(layout: SideLayout, pageId: string, hit: SideHit)
     shelfId = on.shelf;
     const rail = layout.pages.filter((p) => p.shelf === shelfId && p.id !== pageId);
     before = hit.half === "bottom" ? (rail[rail.indexOf(on) + 1]?.id ?? null) : on.id;
+    // The zone of the page it hit: its lower edge on the private zone's last page stays private (review D2).
+    shared = !!on.shared;
   } else if (hit.at === "newPage") {
     shelfId = hit.shelfId;
     before = null;
+    shared = false;
+    // 公共区 (owner 2026-12-05): ＋ ends the private zone — a 公共区 page dropped there comes back to it.
+    if (page.shared) {
+      const firstPublic = layout.pages.find((p) => p.shelf === shelfId && p.shared && p.id !== pageId);
+      before = firstPublic?.id ?? null;
+      if (shelfId !== page.shelf && layout.pages.filter((p) => p.shelf === shelfId).length >= MAX_SHELF_PAGES) return { kind: "refuse", why: "limit" };
+      return { kind: "movePage", pageId, shelfId, before, shared: false };
+    }
+  } else if (hit.at === "zone") {
+    if (!findShelf(layout, hit.shelfId)) return null;
+    if (hit.shelfId !== page.shelf && layout.pages.filter((p) => p.shelf === hit.shelfId).length >= MAX_SHELF_PAGES) return { kind: "refuse", why: "limit" };
+    return pageToZone(layout, pageId, hit.shelfId) === layout ? { kind: "noop", why: "origin" } : { kind: "zone", shelfId: hit.shelfId, pageId };
   } else return null;
   if (shelfId !== page.shelf && layout.pages.filter((p) => p.shelf === shelfId).length >= MAX_SHELF_PAGES) return { kind: "refuse", why: "limit" };
-  if (movePageTo(layout, pageId, shelfId, before) === layout) return { kind: "noop", why: "origin" };
-  return { kind: "movePage", pageId, shelfId, before };
+  if (movePageTo(layout, pageId, shelfId, before, shared) === layout) return { kind: "noop", why: "origin" };
+  return { kind: "movePage", pageId, shelfId, before, shared };
+}
+
+/** Carries out pageDropTarget's movePage on the same layout (the rail's drop; sideDnd). */
+export function applyPageMove(layout: SideLayout, target: SideDropTarget): SideLayout {
+  return target.kind === "movePage" ? movePageTo(layout, target.pageId, target.shelfId, target.before, target.shared) : layout;
 }
 
 /**
@@ -209,7 +239,8 @@ export function crossPageTarget(from: SideLayout, to: SideLayout, pageId: string
     before = null;
   } else return null;
   if (to.pages.filter((p) => p.shelf === shelfId).length >= MAX_SHELF_PAGES) return { kind: "refuse", why: "limit" };
-  return { kind: "movePage", pageId, shelfId, before };
+  // Only private pages cross Shelves, onto private pages or ＋: private there too (review D2).
+  return { kind: "movePage", pageId, shelfId, before, shared: false };
 }
 
 /**
@@ -233,7 +264,7 @@ export function applyCrossPageDrop(from: SideLayout, to: SideLayout, target: Sid
   let next: SideLayout = withShelves({ ...base, pages: [...base.pages, carried], instances, seq: n });
   if (target.kind === "mergePage") next = mergePageInto(next, carried.id, target.into);
   else {
-    if (target.before !== null) next = movePageTo(next, carried.id, shelfId, target.before);
+    if (target.before !== null) next = movePageTo(next, carried.id, shelfId, target.before, target.shared);
     next = switchPage(next, carried.id);
   }
   if (target.kind === "mergePage" && findPage(next, carried.id)) return null;
@@ -308,14 +339,14 @@ export function resolveDrop(world: DropWorld, drag: SideDrag, hit: SideHit): Sid
       return at ? { kind: "pin", pageId: at.page.id } : null;
     }
     if (hit.at === "page") return findPage(layout, hit.pageId) ? { kind: "pin", pageId: hit.pageId } : null;
-    if (hit.at === "edge" || hit.at === "newPage" || (hit.at === "pane" && hit.area === "work")) return { kind: "new" };
+    if (hit.at === "edge" || hit.at === "newPage" || hit.at === "zone" || (hit.at === "pane" && hit.area === "work")) return { kind: "new" };
     return null;
   }
   if (drag.type === "conversation") {
     if (hit.at === "edge") {
       return moveConversation(world.work, drag.paneId, { edge: hit.side }) === world.work ? null : { kind: "edge", side: hit.side };
     }
-    if (hit.at === "page" || hit.at === "newPage") return { kind: "refuse", why: "conversation" };
+    if (hit.at === "page" || hit.at === "newPage" || hit.at === "zone") return { kind: "refuse", why: "conversation" };
     if (hit.at !== "pane") return null;
     if (hit.area === "tools") return { kind: "refuse", why: "conversation" };
     if (hit.id === drag.paneId) return null;
@@ -341,6 +372,11 @@ export function resolveDrop(world: DropWorld, drag: SideDrag, hit: SideHit): Sid
     if (src.pageId === page.id && takesPane(drag, src.card)) return null; // its own page: hovering shows it, nothing moves
     if (!fits(layout, drag, src, page.id)) return { kind: "refuse", why: filledOf(page.cards) >= MAX_CARDS ? "pageFull" : "limit" };
     return { kind: "page", pageId: page.id };
+  }
+  if (hit.at === "zone") {
+    if (!findShelf(layout, hit.shelfId)) return null;
+    const t = newPageOf(layout, hit.shelfId);
+    return t.kind === "newPage" ? { kind: "zone", shelfId: hit.shelfId } : t;
   }
   if (hit.at === "newPage") {
     if (!findShelf(layout, hit.shelfId)) return null;
@@ -390,6 +426,8 @@ export function applyToolDrop(input: SideLayout, drag: SideDrag, target: SideDro
       return moveToPage(layout, pane, target.pageId, now, orderOf);
     case "newPage":
       return moveToNewPage(layout, pane, target.shelfId, now);
+    case "zone":
+      return paneToZone(layout, pane, target.shelfId, now);
     case "edge":
       return moveToNewShelf(layout, pane, target.side, now);
     default:

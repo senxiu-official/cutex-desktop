@@ -13,6 +13,8 @@ export interface PaletteRow {
   tag?: string;
   group?: string;
   icon?: ReactNode;
+  /** Right after the label (an agent row's profile chip, components/AgentProfileChip). */
+  meta?: ReactNode;
   ariaLabel?: string;
 }
 
@@ -63,6 +65,7 @@ export function SlashPalette({
           >
             {row.icon && <span aria-hidden="true" className="shrink-0 self-center">{row.icon}</span>}
             <span className="min-w-0 max-w-[60%] truncate text-sm text-foreground">{row.label}</span>
+            {row.meta && <span className="inline-flex min-w-0 max-w-[30%] shrink">{row.meta}</span>}
             {row.description && <span className="min-w-0 flex-1 truncate text-sm text-subtle">{row.description}</span>}
             {row.tag && <span className="ml-auto shrink-0 rounded bg-surface-2 px-1.5 py-px text-caption/[inherit] text-muted">{row.tag}</span>}
           </button>

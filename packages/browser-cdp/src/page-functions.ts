@@ -3,6 +3,19 @@
 export const FRAME_IDENTITY = `function(mainWindow) {
   return this.ownerDocument && this.ownerDocument.defaultView === mainWindow;
 }`;
+const fillKind = `function(node) {
+  if (node.tagName === 'TEXTAREA') return 'textarea';
+  if (node.tagName === 'INPUT' && ['text','search','tel','url','password','email','number','date','time','datetime-local','month','week'].includes(node.type)) return node.type;
+  if (node.isContentEditable && !node.parentElement?.isContentEditable) return 'contenteditable';
+  return null;
+}`;
+export const SENSITIVE_CONTROL_METADATA = /(?:one-time-code|cc-|password|passcode|\botp\b|\bcvv\b|\bcvc\b|social.security|\bssn\b|passport|national.?id|identity|card.?number|证件|身份证|卡号|密码|验证码)/i;
+const sensitive = `function(node) {
+  if (typeof node.getAttribute !== 'function') return true;
+  const metadata = [node.getAttribute('autocomplete'), node.id, node.getAttribute('name'), node.getAttribute('aria-label'), node.getAttribute('placeholder'),
+    ...Array.from(node.labels || [], label => label.textContent)].join(' ').toLowerCase();
+  return node.type === 'password' || ${SENSITIVE_CONTROL_METADATA}.test(metadata);
+}`;
 
 export const INSPECT = `function(action) {
   if (!this.isConnected) return { error: 'stale_ref' };
@@ -11,8 +24,13 @@ export const INSPECT = `function(action) {
   if (this.tagName === 'IFRAME' || this.tagName === 'FRAME') return { error: 'unsupported_frame' };
   const style = getComputedStyle(this);
   const rect = this.getBoundingClientRect();
+  // A transparent focusable control laid over its own visible rendering (a number picker's
+  // opacity-0 <input type=number> over the shown value) still takes keys once focused. Keyboard
+  // actions may reach it; a click may not, and aria-hidden / inert / disabled / zero-size stay refused.
+  const keyboardReachable = (action === 'press' || action === 'fill') && this.tabIndex >= 0 &&
+    !this.closest('[aria-hidden="true"]');
   if (this.matches(':disabled') || this.closest('[inert]') || this.getAttribute('aria-disabled') === 'true' ||
-      style.visibility !== 'visible' || style.display === 'none' || Number(style.opacity) === 0 ||
+      style.visibility !== 'visible' || style.display === 'none' || (Number(style.opacity) === 0 && !keyboardReachable) ||
       this.getClientRects().length === 0 || rect.width <= 0 || rect.height <= 0)
     return { error: 'not_actionable', reason: 'disabled_or_hidden' };
   const left = Math.max(0, rect.left), top = Math.max(0, rect.top);
@@ -24,14 +42,13 @@ export const INSPECT = `function(action) {
   const root = this.getRootNode();
   const hit = (typeof root.elementFromPoint === 'function' ? root : this.ownerDocument).elementFromPoint(x, y);
   if (!hit || !(hit === this || this.contains(hit))) return { error: 'not_actionable', reason: 'covered' };
-  if (action === 'fill') {
-    const editable = this.tagName === 'TEXTAREA' || (this.tagName === 'INPUT' &&
-      ['text','search','tel','url','password','email'].includes(this.type));
-    if (!editable || this.readOnly) return { error: 'not_actionable', reason: 'not_editable' };
-  }
+  const kind = action === 'fill' ? (${fillKind})(this) : undefined;
+  if (action === 'fill' && (!kind || this.readOnly)) return { error: 'not_actionable', reason: 'not_editable' };
   if (action === 'select' && this.tagName !== 'SELECT') return { error: 'not_actionable', reason: 'not_select' };
   if ((action === 'check' || action === 'uncheck') && !(this.tagName === 'INPUT' && this.type === 'checkbox')) return { error: 'not_actionable', reason: 'not_checkbox' };
-  return { x, y, checked: this.checked, rect: { x:left,y:top,width:right-left,height:bottom-top } };
+  return { x, y, checked: this.checked, fillKind: kind,
+    multiline: this.tagName === 'TEXTAREA' || this.isContentEditable,
+    rect: { x:left,y:top,width:right-left,height:bottom-top } };
 }`;
 
 // The receipt closure, listener and DOM wrappers stay in the isolated world. Main-world
@@ -50,7 +67,8 @@ export const ARM_RECEIPT = `function(action, key) {
   // is retargeted to the host, so a document listener would never see the element itself.
   const root = node.getRootNode();
   root.addEventListener(type, listener, true);
-  receipt.read = () => ({ seen: receipt.seen, value: node.value, connected: node.isConnected });
+  receipt.read = () => ({ seen: receipt.seen, value: node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' ? node.value : node.innerText,
+    sensitive: action === 'fill' && (${sensitive})(node), connected: node.isConnected });
   receipt.cleanup = () => root.removeEventListener(type, listener, true);
   return receipt;
 }`;
@@ -60,9 +78,38 @@ export const SELECT_VALUE = `function() {
   if (this.getRootNode().activeElement !== this) return { error: 'not_actionable', reason: 'not_focused' };
   // Email controls do not implement the text selection API. Choose the native
   // keyboard path BEFORE any attempt; never retry after a setter throws.
-  if (this.tagName === 'INPUT' && this.type === 'email') return { keyboardSelect: true };
+  if (this.tagName === 'INPUT' && (this.type === 'email' || this.type === 'number')) return { keyboardSelect: true };
+  if (this.isContentEditable) {
+    const selection = this.getRootNode().getSelection?.() ?? this.ownerDocument.getSelection();
+    const range = this.ownerDocument.createRange();
+    range.selectNodeContents(this);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return { ok: true };
+  }
   this.setSelectionRange(0, this.value.length);
   return { ok: true };
+}`;
+
+export const SET_TEMPORAL_VALUE = `function(kind, next, apply) {
+  if (!this.isConnected || this.tagName !== 'INPUT' || this.type !== kind || this.readOnly || this.matches(':disabled'))
+    return {error:'not_actionable',reason:'not_editable'};
+  const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const sample = this.ownerDocument.createElement('input');
+  sample.type = kind;
+  value.set.call(sample, next);
+  if (value.get.call(sample) !== next) return {error:'not_actionable',reason:'invalid_temporal_value'};
+  if (!apply) return {ok:true};
+  const previous = value.get.call(this);
+  value.set.call(this, next);
+  this.dispatchEvent(new Event('input', {bubbles:true, composed:true}));
+  this.dispatchEvent(new Event('change', {bubbles:true}));
+  const actual = value.get.call(this);
+  if (actual !== next || !this.isConnected) {
+    value.set.call(this, previous);
+    return {error:'outcome_unknown',reason:'temporal_value_rolled_back'};
+  }
+  return {value:actual,sensitive:(${sensitive})(this)};
 }`;
 
 export const CHECK_FOCUS = `function() {
@@ -93,7 +140,7 @@ export const SELECT_OPTIONS = `function(by, values, apply) {
   for (const option of options) selected.set.call(option,wanted.has(option));
   // These standard select events are intentionally NOT claimed to be trusted.
   this.dispatchEvent(new Event('input',{bubbles:true})); this.dispatchEvent(new Event('change',{bubbles:true}));
-  return {values:options.filter(o=>selected.get.call(o)).map(o=>value.call(o)), expected};
+  return {values:options.filter(o=>selected.get.call(o)).map(o=>value.call(o)), expected, sensitive:(${sensitive})(this)};
 }`;
 export const CHECKED_STATE = `function() {
   return {checked:this.tagName==='INPUT'&&Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'checked').get.call(this)};

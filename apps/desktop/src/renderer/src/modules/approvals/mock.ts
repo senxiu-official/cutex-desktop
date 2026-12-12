@@ -34,9 +34,10 @@ const creationCard = (approvalId: string, projectId: string, name: string, works
     proposal: { presentation: { display_name: name, badge_label: name.slice(0, 2), color: "#2f9e44", icon: null }, workspace, director, firstTask } },
 });
 const creationCards: MockApproval[] = PACREATE ? [
-  creationCard("apr-pac-ledger", "family-ledger", "家庭账本", "D:\\Applications\\cutex-home\\project-workspaces\\family-ledger",
-    { kind: "managedRootNew", hostHome: { path: "D:\\Applications\\cutex-home", identity: "h-1" }, existingRoot: { path: "D:\\Applications\\cutex-home\\project-workspaces", identity: "r-1" }, directoryName: "family-ledger" }, true,
-    { name: "ledger-lead", profile: "claude", model: "claude-sonnet-5-5", reasoning: "medium", cwd: "D:\\Applications\\cutex-home\\project-workspaces\\family-ledger", runtime_backend: "claude_subscription" },
+  // project-workspace-root hosts: a new folder under the host's project workspace root (older hosts: managedRootNew).
+  creationCard("apr-pac-ledger", "family-ledger", "家庭账本", "C:\\Users\\sam\\.cutex-project-workspaces\\family-ledger",
+    { kind: "hostRootNew", root: "C:\\Users\\sam\\.cutex-project-workspaces", directoryName: "family-ledger" }, true,
+    { name: "ledger-lead", profile: "claude", model: "claude-sonnet-5-5", reasoning: "medium", cwd: "C:\\Users\\sam\\.cutex-project-workspaces\\family-ledger", runtime_backend: "claude_subscription" },
     "把去年（2025 年）的银行和信用卡账单按月整理成一张表：日期、金额、类别、备注。\n类别先用：住房、饮食、交通、医疗、教育、其他。\n拿不准的条目单独列出来，不要猜。\n整理好后告诉我总支出和每类的占比。", 120),
   creationCard("apr-pac-photos", "photo-archive", "照片整理", "D:\\Research\\photos-2025", { kind: "existing", directory: { path: "D:\\Research\\photos-2025", identity: "d-9" } }, false,
     { name: "photos-lead", profile: "gamma", model: "gpt-5.5", reasoning: "high", cwd: "D:\\Research\\photos-2025", runtime_backend: "host" }, null, 900),
@@ -71,7 +72,9 @@ const mockApprovals: MockApproval[] = [
     details: { runId: "wr-5f10c9d2-bb02", seq: 8, name: "audit-i18n-catalogs", description: "Check every locale catalog for missing or stale keys and propose fixes",
       phases: [{ title: "Scan", detail: "one reader per locale" }, { title: "Fix", detail: "one patch per locale with gaps" }], stepProfiles: ["gamma", "Iota"], claudeProfiles: ["Iota"], models: [],
       defaultProfile: "gamma", maxAgents: 24, maxConcurrency: 4, maxTokens: 1_500_000, hardStop: false, cwd: "/home/sam/Projects/cutex-desktop", scriptSha256: "4e2a".repeat(16),
-      args: { locales: 11 }, draftPath: "/home/sam/Projects/cutex-desktop/.cutex/workflow-drafts/audit-i18n-catalogs-1.js", resumedFrom: null },
+      args: { locales: 11 }, draftPath: "/home/sam/Projects/cutex-desktop/.cutex/workflow-drafts/audit-i18n-catalogs-1.js", resumedFrom: null,
+      // cutex workflow-agent-proposal: Mika proposed it unprompted (a long reason: the card clamps it to 3 lines).
+      initiated: "agent_proposal", reason: "i18n 目录已经漂移三周：11 个语言里至少 4 个缺键，英文改过的 37 条中文和繁体还是旧说法。逐个语言开一个读者并行扫描，再按缺口各出一个补丁，比我一个个手查快得多，也不会漏；预算按每个语言 12 万 token 估，总上限 150 万，超了就停。" },
     requestSha256: "e81c…", state: "pending", createdAt: iso(50),
   },
   // r295 Z3: Lead retries a run whose steps' outcome is unconfirmed (workflows mock run #6): the owner checks them first.
@@ -80,7 +83,9 @@ const mockApprovals: MockApproval[] = [
     summary: "Review unconfirmed steps before retrying workflow migrate-home-layout",
     details: { runId: "wr-1d4f7e20-ff07", seq: 7, name: "migrate-home-layout", description: "Move every agent home to the v3 layout, one host at a time",
       phases: [{ title: "Migrate" }], stepProfiles: ["gamma"], claudeProfiles: [], models: [], defaultProfile: "gamma", maxAgents: 8, maxConcurrency: 2, maxTokens: 400_000, hardStop: false,
-      cwd: "/home/sam/Projects/cutex", scriptSha256: "9b1c".repeat(16), args: { hosts: ["host-a", "host-b", "host-c"] }, draftPath: null, resumedFrom: "wr-c3e8a611-ff06", unconfirmedSteps: true },
+      cwd: "/home/sam/Projects/cutex", scriptSha256: "9b1c".repeat(16), args: { hosts: ["host-a", "host-b", "host-c"] }, draftPath: null, resumedFrom: "wr-c3e8a611-ff06", unconfirmedSteps: true,
+      // The owner asked for this retry (owner_request: the 「你要求的」 tag, and its short reason).
+      initiated: "owner_request", reason: "接着迁移剩下的主机" },
     requestSha256: "c40d…", state: "pending", createdAt: iso(40),
   },
   browserClaim("apr-c1a1m001", "eva", "Eva", "核对收件箱里 CI 的失败通知，汇总到 PROGRESS.md", "https://mail.example.com/inbox", 20),

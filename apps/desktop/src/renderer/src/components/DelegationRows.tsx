@@ -6,8 +6,9 @@
 //   row says why this turn started, the card is the delegation's one status page.
 // - the 已回复 badge under the final reply of a turn an ASK started.
 // A #tag opens the delegation's detail on the right side; 跳到委托卡片 is in the right-click menu.
+import { rowPreview } from "../lib/rowPreview";
 import { useState } from "react";
-import { ChevronDown, ChevronRight, CornerDownLeft, CornerDownRight } from "lucide-react";
+import { ChevronDown, ChevronRight, CornerDownRight } from "lucide-react";
 import { EVENT_ICONS } from "../lib/eventIcons";
 import { useI18n, type MessageKey } from "../i18n";
 import { contextMenu } from "../lib/contextMenu";
@@ -34,7 +35,8 @@ import { bubbleTime } from "../lib/bubbleTime";
 import { useMessageFold } from "../lib/foldView";
 import { askBrief, askSentAt, type DelegationRevision } from "../lib/delegationRevisions";
 import { useAskRevisions } from "../lib/askRevisionsView";
-import { isHandlerFailure, noticeWordKey } from "../lib/delegationTerminal";
+import { isHandlerFailure, noticeWords } from "../lib/delegationTerminal";
+import { delegationDisplayId } from "../lib/shortIds";
 
 /** A verb template with the party spliced in at `{who}` (like task rows). */
 function Sentence({ k, who }: { k: MessageKey; who: React.ReactNode }) {
@@ -73,7 +75,7 @@ export function DelegationAskRow({ row, body, sessionId }: { row: AskRowModel; b
   const jump = row.requesterId ? () => focusDelegation(row.requesterId!, row.askId, host) : undefined;
   const menu = contextMenu(() => [
     jump && { label: t("delegation.jumpCard"), onSelect: jump },
-    { label: t("delegation.copyId"), onSelect: () => copyText(row.askId) },
+    { label: t("delegation.copyId"), onSelect: () => copyText(delegationDisplayId(row.askId)) },
     { label: t("delegation.bubble.copyText"), onSelect: () => copyText(body) },
   ]);
   return (
@@ -130,14 +132,14 @@ function ResultLine({ item, sessionId, onToggle, open }: { item: DelegationResul
   const ownerSteered = useOwnerSteered(item.askId, item.kind === "answer");
   const ctxOf = useDelegationContext();
   const { t } = useI18n();
-  const menu = contextMenu(() => [{ label: t("delegation.jumpCard"), onSelect: () => focusDelegation(sessionId, item.askId, host) }, { label: t("delegation.copyId"), onSelect: () => copyText(item.askId) }]);
+  const menu = contextMenu(() => [{ label: t("delegation.jumpCard"), onSelect: () => focusDelegation(sessionId, item.askId, host) }, { label: t("delegation.copyId"), onSelect: () => copyText(delegationDisplayId(item.askId)) }]);
   return (
     <button onClick={onToggle} onContextMenu={menu} className="flex w-full max-w-full items-center gap-1.5 rounded-md text-left text-xs text-muted hover:text-foreground">
       <Icon size={13} className={`shrink-0 ${item.kind === "question" ? "text-warn" : "text-accent"}`} />
       <Sentence k={RESULT_VERB[item.kind]} who={<span className="inline-flex min-w-0 max-w-[16em] shrink-0"><Who id={item.targetId} name={item.targetName} size={16} strong /></span>} />
       <span className="shrink-0 text-subtle">·</span>
       <DelegationTag askId={item.askId} onJump={() => openDelegationDetail(host, item.askId, { title: item.title })} />
-      <span className="max-w-[40%] shrink-0 truncate text-foreground">{item.title}</span>
+      <span className="max-w-[40%] shrink-0 truncate text-foreground">{rowPreview(item.title)}</span>
       {ownerSteered && <OwnerSteeredBadge />}
       {/* r295: a State item with its own notice says what that notice recorded (a failed attempt, then the closure),
           not the record's current status. */}
@@ -145,7 +147,7 @@ function ResultLine({ item, sessionId, onToggle, open }: { item: DelegationResul
       {continuationResultState(item) ? (
         <ContinuationResultWord item={item} />
       ) : item.kind === "state" && item.notice ? (
-        <span className={`shrink-0 ${isHandlerFailure(item.notice) ? "text-danger" : "text-muted"}`} data-result-notice={item.notice.ref}>{t(noticeWordKey(item.notice) as MessageKey, { n: item.notice.attempt ?? "", name })}</span>
+        <span className={`shrink-0 ${isHandlerFailure(item.notice) ? "text-danger" : "text-muted"}`} data-result-notice={item.notice.ref}>{noticeWords(item.notice, t, { n: item.notice.attempt ?? "", name })}</span>
       ) : item.kind === "state" && record ? (
         <DelegationStatusMark status={delegationStatus(record, ctxOf(record))} name={name} className="shrink-0" />
       ) : (
@@ -200,10 +202,11 @@ export function RepliedBadge({ row, inline = false }: { row: AskRowModel; inline
   const ctxOf = useDelegationContext();
   const { t } = useI18n();
   const jump = row.requesterId ? () => focusDelegation(row.requesterId!, row.askId, host) : undefined;
-  const menu = contextMenu(() => [jump && { label: t("delegation.jumpCard"), onSelect: jump }, { label: t("delegation.copyId"), onSelect: () => copyText(row.askId) }]);
+  const menu = contextMenu(() => [jump && { label: t("delegation.jumpCard"), onSelect: jump }, { label: t("delegation.copyId"), onSelect: () => copyText(delegationDisplayId(row.askId)) }]);
   return (
     <div className={`flex min-w-0 items-center gap-1.5 text-meta text-subtle ${inline ? "" : "-mt-1 mb-2"}`} data-replied-badge={inline ? "inline" : ""} onContextMenu={menu}>
-      <CornerDownLeft size={13} className="shrink-0" />
+      {/* The delegation's icon, not a ↵ arrow (owner 2026-12-05). */}
+      <EVENT_ICONS.delegation size={13} className="shrink-0" data-event-icon="delegation" />
       <Sentence k="delegation.repliedTask" who={<YouOrWho owner={row.owner} id={row.requesterId} name={row.requesterName} peerLabel={row.peerLabel} realAvatar />} />
       <DelegationTag askId={row.askId} onJump={() => openDelegationDetail(host, row.askId, { title: row.title })} />
       {record && (

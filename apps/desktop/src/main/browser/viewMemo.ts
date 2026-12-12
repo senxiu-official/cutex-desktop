@@ -22,7 +22,16 @@ export function readScroll(answer: unknown): { x: number; y: number } | null {
   return { x: clampScroll(a.x), y: clampScroll(a.y) };
 }
 
-export const VIEW_READ_SCRIPT = "({ x: scrollX, y: scrollY })";
+// A hidden card's page sits in a 1×1 box, where its text wraps again and the scroll position means another place
+// (2026-12-06, isolated app: a tab left at 2400 read 5060 while hidden and came back there after a reload). So each
+// document keeps its last position from while it was laid out at its real size, and a read in the small box answers that.
+const VIEW_LAID_OUT = "innerWidth >= 80 && innerHeight >= 80";
+/** Installed once per document (dom-ready): the last laid-out position, on every scroll. */
+export const VIEW_TRACK_SCRIPT = `(() => { if (self.__cutexViewTrack) return; self.__cutexViewTrack = true;
+  const keep = () => { if (${VIEW_LAID_OUT}) self.__cutexView = { x: scrollX, y: scrollY }; };
+  addEventListener("scroll", keep, { passive: true }); keep(); })()`;
+/** The position now when laid out, else the last laid-out one (null: none known; an earlier memo stays). */
+export const VIEW_READ_SCRIPT = `(() => (${VIEW_LAID_OUT}) ? { x: scrollX, y: scrollY } : (self.__cutexView ?? null))()`;
 
 /** Scrolls to (x, y) once the document is tall enough (or after ~3 s); answers the position reached. */
 export function viewRestoreScript(x: number, y: number): string {
@@ -56,4 +65,34 @@ export class ViewMemos {
 /** The machine is short of memory: free memory under 1 GiB or under 8% of all. */
 export function memoryPressure(free = freemem(), total = totalmem()): boolean {
   return free < 1024 ** 3 || free < total * 0.08;
+}
+
+// ── One memory sampler for 后台页面保留 (owner 2026-12-06, renderer lib/keepAlivePolicy) ───────────────────────────
+// Main reads the machine's free memory and every process's private memory once a minute (and when asked after a
+// change), never per page. Pressure has hysteresis: two low readings in a row turn it on (free under 1 GiB or under 8 %),
+// a severe one (free under 512 MiB) at once; three good readings in a row turn it off. A process whose memory cannot be
+// read is unknown (null), never zero.
+
+export interface MemoryReading { freeMB: number; totalMB: number; privateMB: ReadonlyMap<number, number | null> }
+
+export class MemoryPressureGauge {
+  private low = 0;
+  private good = 0;
+  pressure = false;
+  /** One reading; returns whether pressure changed. */
+  read(freeMB: number, totalMB: number): boolean {
+    const was = this.pressure;
+    const severe = freeMB < 512;
+    if (memoryPressure(freeMB * 1024 ** 2, totalMB * 1024 ** 2)) { this.low++; this.good = 0; }
+    else { this.good++; this.low = 0; }
+    if (severe || this.low >= 2) this.pressure = true;
+    else if (this.good >= 3) this.pressure = false;
+    return was !== this.pressure;
+  }
+}
+
+/** The last reading's private memory of a process (MiB; null: unknown). */
+export function processPrivateMB(reading: MemoryReading | null, pid: number | null): number | null {
+  if (!reading || pid === null) return null;
+  return reading.privateMB.get(pid) ?? null;
 }

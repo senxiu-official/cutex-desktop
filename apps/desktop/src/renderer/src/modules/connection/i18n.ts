@@ -14,7 +14,7 @@ export const zhCN = {
   "connection.thisDevice": "本机",
   "connection.member": "你是成员",
   "connection.add": "添加主机",
-  "connection.addHint": "通过 SSH 连上一台 cutex 主机。令牌只保存在本机（系统加密存储）。",
+  "connection.addHint": "通过 SSH 连接 cutex 主机。令牌仅保存在本机的系统加密存储中。",
 } as const;
 
 // Adds these keys to MessageKey (modules/i18nCatalog.ts collects the dictionary itself).

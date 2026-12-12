@@ -6,8 +6,17 @@ import type { EventEnvelope } from "@cutex-desktop/protocol";
 import type { ApprovalDecision, ApprovalDecisionOrigin, ApprovalRecord } from "../../../shared/ipc";
 import type { PeerCaps } from "../../../shared/peers";
 import { deviceScopeOf, type HostUserAccess } from "../../../shared/users";
+import { delegationDisplayId } from "./shortIds";
 
 export const APPROVALS_FEATURE = "owner-approvals";
+
+/**
+ * Grant sentences cutex writes in English (`details.grants`, cutex src/asks/gate.rs), shown in the owner's language;
+ * this one still says "ask" for a delegation. Any other text shows as sent.
+ */
+export const KNOWN_GRANTS: Readonly<Record<string, "approvals.grant.askDelivery">> = {
+  "delivery of this one ask, once, under the target's existing permissions; each action in its turn still follows the target's approval policy": "approvals.grant.askDelivery",
+};
 export const APPROVALS_CHANGED_EVENT = "cutex/approvals/changed";
 /**
  * cutex watches its approval store, so approvals the Agent Bus requested (services, agent profiles)
@@ -304,7 +313,9 @@ export function approvalFacts(details: ApprovalRecord["details"], kind?: Approva
     const raw = shown[key];
     if (raw === null || raw === undefined || raw === "" || (Array.isArray(raw) && raw.length === 0)) continue;
     const value = Array.isArray(raw) ? raw.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(key === "command" ? " " : ", ") : typeof raw === "object" ? JSON.stringify(raw) : String(raw);
-    out.push({ key, value, mono: key === "command" || key === "cwd" || key === "slug" || key === "envKeys" || key === "port" });
+    // A delegation id reads as `delegation-…` (the stored `ask-…` id stays in the record).
+    const delegation = key === "askId" || key === "delegationId";
+    out.push({ key, value: delegation && typeof raw === "string" ? delegationDisplayId(raw) : value, mono: delegation || key === "command" || key === "cwd" || key === "slug" || key === "envKeys" || key === "port" });
   }
   return out;
 }

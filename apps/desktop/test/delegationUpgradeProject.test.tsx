@@ -228,7 +228,7 @@ describe("useUpgradeProject mutations", () => {
     const service = api(), pending = deferred<UpgradeResult>();
     service.delegationUpgradeAction.mockReturnValueOnce(pending.promise);
     const view = mount(); await flush();
-    let first!: Promise<void>, duplicate!: Promise<void>;
+    let first!: Promise<unknown>, duplicate!: Promise<unknown>;
     act(() => { first = view.result.current.onAction(intent); duplicate = view.result.current.onAction(intent); });
     expect(view.result.current.busy).toBe(true);
     await act(async () => {
@@ -276,7 +276,7 @@ describe("useUpgradeProject mutations", () => {
     const second = scope === "host" ? api("host-b") : first;
     second.delegationUpgradeAction.mockReturnValueOnce(current.promise);
     const view = mount(); await flush();
-    let oldAction!: Promise<void>, newAction!: Promise<void>;
+    let oldAction!: Promise<unknown>, newAction!: Promise<unknown>;
     act(() => { oldAction = view.result.current.onAction(intent); });
     const projectId = scope === "project" ? "project-b" : "project-a";
     view.rerender({ hostId: scope === "host" ? "host-b" : "host-a", projectId, enabled: true });
@@ -344,7 +344,7 @@ describe("useUpgradeProject v2 read-only fallback", () => {
     Reflect.deleteProperty(incomplete.grants, "allowedActions");
     service.delegationUpgradeAction.mockResolvedValueOnce({ snapshot: incomplete, effectState: "committed", receipt: receipt() });
     const view = mount(); await flush();
-    await act(async () => { await expect(view.result.current.onAction(intent)).resolves.toBeUndefined(); });
+    await act(async () => { await expect(view.result.current.onAction(intent)).resolves.toMatchObject({ effectState: "committed" }); });
     expect(view.result.current).toMatchObject({ snapshot: null, readOnly: true, busy: false, notice: "done" });
     await act(async () => { await expect(view.result.current.onAction(intent)).rejects.toThrow("action_unavailable"); });
     expect(service.delegationUpgradeAction).toHaveBeenCalledTimes(1);
@@ -392,7 +392,7 @@ describe("useUpgradeProject v2 permanent retirement", () => {
     const service = api();
     service.delegationUpgradeAction.mockResolvedValueOnce({ snapshot: snapshot({ revision: "2" }), effectState: "committed", retirementStage: "committed", retirementReceipt: { stage: "committed", request: { action_id: TEST_ID } } });
     const view = mount(); await flush();
-    await act(async () => { await expect(view.result.current.onAction(retire)).resolves.toBeUndefined(); });
+    await act(async () => { await expect(view.result.current.onAction(retire)).resolves.toMatchObject({ effectState: "committed", retirementStage: "committed" }); });
     expect(service.delegationUpgradeAction).toHaveBeenCalledWith("project-a", { ...retire, actionId: expect.any(String) });
     expect(view.result.current).toMatchObject({ busy: false, notice: "done" });
   });
@@ -635,9 +635,9 @@ describe("v3 approval, durable intent and read load regressions", () => {
     const service = api(); service.delegationUpgradeAction.mockRejectedValueOnce(new Error("connection_lost"));
     service.delegationUpgradeOperation.mockResolvedValue({ schema: "cutex.delegation-operation.v1", actionId: TEST_ID, status, outcomeUnknown: true, result: null });
     const first = mount(); await flush();
-    await act(async () => { await expect(first.result.current.onAction(intent)).rejects.toThrow("connection_lost"); });
+    await act(async () => { await expect(first.result.current.onAction(intent)).rejects.toMatchObject({ message: "connection_lost", upgradeOutcome: "unknown" }); });
     first.unmount(); const second = mount(); await flush();
-    await act(async () => { await second.result.current.refresh(); await expect(second.result.current.onAction(intent)).rejects.toThrow("outcome_unknown"); });
+    await act(async () => { await second.result.current.refresh(); await expect(second.result.current.onAction(intent)).rejects.toMatchObject({ message: "outcome_unknown", upgradeOutcome: "unknown" }); });
     expect(service.delegationUpgradeOperation).toHaveBeenCalledExactlyOnceWith(TEST_ID);
     expect(service.delegationUpgradeAction).toHaveBeenCalledTimes(1); expect(crypto.randomUUID).toHaveBeenCalledTimes(1);
     expect(second.result.current.readOnly).toBe(false); // A1: only the run-control target stays fenced
@@ -666,7 +666,7 @@ describe("v3 approval, durable intent and read load regressions", () => {
   it("releases a durable refusal only for completed/none authority and never automatically retries", async () => {
     const service = api(); service.delegationUpgradeAction.mockResolvedValueOnce({ effectState: "none", receipt: { ...receipt(), effectState: "none" } });
     const view = mount(); await flush();
-    await act(async () => { await expect(view.result.current.onAction(intent)).rejects.toThrow("action_not_applied"); });
+    await act(async () => { await expect(view.result.current.onAction(intent)).rejects.toMatchObject({ message: "action_not_applied", upgradeOutcome: "refused" }); });
     expect(view.result.current.readOnly).toBe(false); expect(unresolvedUpgradeActions.size).toBe(0);
     expect(view.result.current.notice).toBe("failed"); expect(service.delegationUpgradeAction).toHaveBeenCalledTimes(1);
   });
@@ -689,7 +689,7 @@ describe("R2 exact pre-write adapter refusal recovery", () => {
     service.delegationUpgradeSnapshot.mockResolvedValue(fresh).mockResolvedValueOnce(snapshot());
     service.delegationUpgradeAction.mockResolvedValue({ snapshot: fresh, effectState: "committed", receipt: receipt() }).mockRejectedValueOnce(new Error(code));
     const view = mount(); await flush();
-    await act(async () => { await expect(view.result.current.onAction(intent)).rejects.toThrow(code); });
+    await act(async () => { await expect(view.result.current.onAction(intent)).rejects.toMatchObject({ message: code, upgradeOutcome: "refused" }); });
     await flush();
     expect(unresolvedUpgradeActions.size).toBe(0);
     expect(JSON.parse(localStorage.getItem("cutex.delegation-pending-actions.v1")!)).toEqual([]);
@@ -707,7 +707,7 @@ describe("R2 exact pre-write adapter refusal recovery", () => {
     service.delegationUpgradeAction.mockRejectedValueOnce(new Error(code));
     service.delegationUpgradeOperation.mockResolvedValue({ schema: "cutex.delegation-operation.v1", actionId: TEST_ID, status: "notFound", outcomeUnknown: true, result: null });
     const view = mount(); await flush();
-    await act(async () => { await expect(view.result.current.onAction(intent)).rejects.toThrow(code); });
+    await act(async () => { await expect(view.result.current.onAction(intent)).rejects.toMatchObject({ message: code, upgradeOutcome: "unknown" }); });
     await act(async () => view.result.current.refresh());
     await act(async () => { await expect(view.result.current.onAction(intent)).rejects.toThrow("outcome_unknown"); });
     expect(unresolvedUpgradeActions.size).toBe(1);

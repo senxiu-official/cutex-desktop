@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { withCode } from "../../lib/unknownCode";
 import { createPortal } from "react-dom";
-import { Button } from "../../components/Button";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { Button, PANE_ICON_GHOST } from "../../components/Button";
 import { Tag } from "../../components/Tag";
 import { useI18n } from "../../i18n";
 import type { PermanentRetirementReview, UpgradeIntent, UpgradeMember, UpgradeSectionProps, UpgradeSnapshot } from "./upgradeTypes";
@@ -16,6 +18,10 @@ const groupKeys = {
   permanent: "delegations.upgrade.members.permanent",
   unknown: "delegations.upgrade.members.unknown",
 } as const;
+/** The group of a member: an archive kind this app does not know (a newer cutex) goes to 未知 with its code, never hidden. */
+const groupOf = (member: UpgradeMember): (typeof groups)[number] => (groups as readonly string[]).includes(member.archiveKind ?? "unknown") ? (member.archiveKind ?? "unknown") as (typeof groups)[number] : "unknown";
+/** An archive kind sent but not known here, else null. */
+const unknownKind = (member: UpgradeMember): string | null => member.archiveKind !== undefined && !(groups as readonly string[]).includes(member.archiveKind) ? String(member.archiveKind) : null;
 const identity = (member: UpgradeMember) => JSON.stringify([member.hostId, member.id]);
 const clearlyIdle = (member: UpgradeMember) => member.activityStatus === "idle"
   && typeof member.lastActivityAt === "string" && typeof member.observedAt === "string"
@@ -88,6 +94,19 @@ function ArchiveDialog({ targets, snapshot, busy, onAction, reviewRetirement, ar
   const valid = remaining.length > 0 && remaining.every(member => (mode === "archive"
     || (reviewValid(reviews[identity(member)], member.id) && names[identity(member)] === reviews[identity(member)]?.formal_name)) && permitted(member, mode));
   const disabled = busy || sending || reviewing;
+  // The way out never waits (owner 2026-12-06: the dialog stayed up, greyed, while the host answered and Esc did
+  // nothing). 取消 / ✕ / Esc close at any time; a request already sent finishes on the host and its outcome shows
+  // on the page; a batch stops after it (`closed`).
+  const closed = useRef(false);
+  const close = () => { closed.current = true; reviewSequence.current += 1; onClose(); };
+  // Every target has since reached the state this dialog would put it in (a refresh after an unconfirmed result,
+  // another window): nothing left to do. Compared with the kind at opening, so retiring a soft archive still asks.
+  const openedKinds = useRef(new Map(targets.map(member => [identity(member), member.archiveKind])));
+  const settled = remaining.length > 0 && remaining.every(member => {
+    const kind = snapshot.members.find(value => identity(value) === identity(member))?.archiveKind;
+    return kind !== openedKinds.current.get(identity(member)) && (mode === "archive" ? kind === "soft" || kind === "permanent" : kind === "permanent");
+  });
+  useEffect(() => { if (settled && !sending) close(); });
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -152,6 +171,7 @@ function ArchiveDialog({ targets, snapshot, busy, onAction, reviewRetirement, ar
     setError(null);
     try {
       for (const member of remaining) {
+        if (closed.current) return;
         const live = latest.current.snapshot.members.find(value => identity(value) === identity(member) && value.name === member.name);
         if (!live || !(mode === "archive" ? canArchive(live, latest.current.snapshot.caller, latest.current.archiveSupported)
           : !!latest.current.reviewRetirement && canRetire(live, latest.current.snapshot.caller, latest.current.archiveSupported))) {
@@ -175,7 +195,7 @@ function ArchiveDialog({ targets, snapshot, busy, onAction, reviewRetirement, ar
         setCompleted(previous => new Set([...previous, identity(member)]));
         onCompleted(identity(member));
       }
-      onClose();
+      if (!closed.current) close();
     } catch (cause) {
       if (mode === "retire") { setReviews({}); setNames({}); }
       setError(t(mode === "retire" && needsReview(cause) ? "delegations.upgrade.members.reviewAgain"
@@ -186,9 +206,12 @@ function ArchiveDialog({ targets, snapshot, busy, onAction, reviewRetirement, ar
     }
   };
   return createPortal(<dialog ref={dialog} aria-labelledby={titleId} aria-describedby={hintId}
-    onCancel={event => { event.preventDefault(); if (!disabled) onClose(); }}
-    className={DIALOG}>
-    <h2 id={titleId} className="text-title">{t("delegations.upgrade.members.confirmTitle")}</h2>
+    onCancel={event => { event.preventDefault(); close(); }}
+    className={DIALOG} data-archive-dialog="">
+    <div className="flex items-start gap-2">
+      <h2 id={titleId} className="min-w-0 flex-1 text-title">{t("delegations.upgrade.members.confirmTitle")}</h2>
+      <button type="button" className={`-mr-1.5 -mt-1 ${PANE_ICON_GHOST}`} aria-label={t("delegations.upgrade.members.close")} data-tip={t("delegations.upgrade.members.close")} data-dialog-close="" onClick={close}><Icon name="close" size="sm" /></button>
+    </div>
     <fieldset disabled={disabled} className="mt-4 space-y-2">
       <legend className="mb-2 text-meta text-muted">{t("delegations.upgrade.members.mode")}</legend>
       <label className={CHOICE}><input type="radio" className={CHECK} name={titleId} checked={mode === "archive"} disabled={!softAllowed} onChange={() => void changeMode("archive")} />{t("delegations.upgrade.members.softChoice")}</label>
@@ -202,9 +225,10 @@ function ArchiveDialog({ targets, snapshot, busy, onAction, reviewRetirement, ar
         className={`${FIELD} mt-1 block w-full`} />
     </label>)}
     {!softAllowed && !retireAllowed && <p role="status" className="mt-3 text-meta text-muted">{t("delegations.upgrade.members.changed")}</p>}
+    {sending && <p role="status" className="mt-3 text-meta text-muted" data-archive-sending="">{t("delegations.upgrade.members.sending")}</p>}
     {error && <p role="alert" className="mt-3 text-meta text-danger">{error}</p>}
     <div className="mt-5 flex justify-end gap-2">
-      <Button disabled={disabled} onClick={onClose}>{t("delegations.upgrade.members.cancel")}</Button>
+      <Button onClick={close}>{t(sending ? "delegations.upgrade.members.close" : "delegations.upgrade.members.cancel")}</Button>
       {mode === "archive"
         ? <Button variant="primary" disabled={disabled || !valid} onClick={() => void submit()}>{t("delegations.upgrade.members.submitSoft")}</Button>
         : <button type="button" className={DANGER_SOLID} disabled={disabled || !valid} onClick={() => void submit()}>{t("delegations.upgrade.members.submitPermanent")}</button>}
@@ -242,7 +266,7 @@ export function UpgradeMembers(props: UpgradeSectionProps & { title?: string }) 
     </div>
     {error && <p role="alert" className="text-meta text-danger">{error}</p>}
     {groups.map(group => {
-      const members = snapshot.members.filter(member => (member.archiveKind ?? "unknown") === group);
+      const members = snapshot.members.filter(member => groupOf(member) === group);
       return <section key={group} aria-label={t(groupKeys[group])}>
         <h3 className={GROUP_TITLE}>{t(groupKeys[group])}<span className="font-normal text-subtle tabular-nums">{members.length}</span></h3>
         {members.length === 0 ? <p className="px-2 text-meta text-subtle">{t("delegations.upgrade.members.empty")}</p> : <ul className="space-y-px">{members.map(member => {
@@ -257,19 +281,22 @@ export function UpgradeMembers(props: UpgradeSectionProps & { title?: string }) 
                 const checked = event.target.checked;
                 setSelected(previous => { const next = new Set(previous); if (checked) next.add(identity(member)); else next.delete(identity(member)); return next; });
               }} /> : <span className="size-3.5 shrink-0" aria-hidden />}
-            <span className={group === "active" ? "" : "opacity-60 grayscale"}><AgentAvatar id={member.id} name={member.name} size={20} /></span>
+            <span className={group === "active" ? "" : "opacity-60"}><AgentAvatar id={member.id} name={member.name} size={20} /></span>
             <span className="min-w-0 truncate text-ui font-medium">{member.name}</span>
             <span className="min-w-0 truncate text-meta text-subtle">{member.hostId}</span>
             {member.director && <Tag>{t("delegations.upgrade.members.director")}</Tag>}
+            {unknownKind(member) !== null && <Tag data-unknown-archive-kind={unknownKind(member)!}>{withCode(t, t("delegations.upgrade.members.unknownKind"), unknownKind(member))}</Tag>}
             {props.activitySupported && (group === "active" || !props.archiveSupported) && (tone
               ? <Tag data-idle={idle} tone={tone}>{t(statusKey)}</Tag>
               : <span data-idle={idle} className="min-w-0 truncate text-meta text-subtle">{t(statusKey)}</span>)}
             <div className="ml-auto flex shrink-0 gap-1.5">
               {(member.archiveKind === undefined || member.archiveKind === "active") && idle && snapshot.caller.canOfflineMembers && <Button size="sm" disabled={disabled} onClick={() => void act({ kind: "offline", memberId: member.id })}>{t("delegations.upgrade.members.offline")}</Button>}
               {archivable && <Button size="sm" disabled={disabled} onClick={() => setTargets([member])}>{t("delegations.upgrade.members.archive")}</Button>}
+              {/* An archive kind this app does not know: what archiving / restoring would mean there is not known here. */}
+              {unknownKind(member) !== null && <span data-tip={t("delegations.upgrade.members.unknownKindHint")}><Button size="sm" disabled>{t("delegations.upgrade.members.archive")}</Button></span>}
               {props.archiveSupported === true && group === "soft" && member.restorable && member.allowedActions?.includes("restore") && (member.restoreBlockers?.length ?? 0) === 0 && snapshot.caller.canManageMembers && <Button size="sm" disabled={disabled} onClick={() => void act({ kind: "restore", memberId: member.id })}>{t("delegations.upgrade.members.restore")}</Button>}
             </div>
-            {group === "soft" && (member.restoreBlockers?.length ?? 0) > 0 && <p className="w-full pl-[3.125rem] text-meta text-warn-text">{t("delegations.upgrade.members.blockers", { reasons: [...new Set((member.restoreBlockers ?? []).map(code => t(blockerKey(code))))].join(" · ") })}</p>}
+            {group === "soft" && (member.restoreBlockers?.length ?? 0) > 0 && <p className="w-full pl-[3.125rem] text-meta text-warn-text">{t("delegations.upgrade.members.blockers", { reasons: [...new Set((member.restoreBlockers ?? []).map(code => blockerKey(code) === "delegations.upgrade.members.blocker.unknown" ? withCode(t, t("delegations.upgrade.members.blocker.unknown"), code) : t(blockerKey(code))))].join(" · ") })}</p>}
           </li>;
         })}</ul>}
       </section>;

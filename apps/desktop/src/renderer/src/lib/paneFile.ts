@@ -32,7 +32,7 @@
 //    side store says once how many (`takeClosedToolChips`) (`migrateToolChips`).
 // Shell code: names no feature.
 import { addConversationColumn, closeChip, defaultLayout, focusedConversation, joinLayout, migrateLayoutV1, paneBinding, splitLayout, toolPartOf, toolRawOf, validateLayout, type PaneAgent, type PaneLayout, type ToolPart } from "./paneLayout";
-import { convKey, MAX_CONV_SHELVES, type ShelfMeta } from "./convShelves";
+import { convKey, MAX_CONV_SHELVES, mergeShared, type ShelfMeta } from "./convShelves";
 import { closeInstances, emptyLayout, resolveChips, restoreLegacyPages, sanitizeLayout, withShelves, type SideLayout } from "./sideLayout";
 import { SIDE_AGENT_COMPONENT } from "./sideKinds";
 import { paneDb, parsePanesFile, PANES_STORAGE_KEY, type ConvShelfEntry, type ConvShelfScope, type PanesFile } from "./paneDb";
@@ -91,6 +91,30 @@ export const scopeHost = (scope: string): string => (scope.startsWith("host:") ?
  * its shared pages stay the desk's own.
  */
 export const convScopeOf = (scope: string): string => scope.replace(/\/desk:[^/]*$/, "");
+
+/**
+ * Where a window's 公共区 is stored (owner 2026-12-05: one per window, not per host — its panes keep their own hosts):
+ * the main window's `public:main`, a desk's `public:desk:<id>`. Until a window's entry exists its 公共区 is the shared
+ * pages its host scopes stored (`legacyPublic`, read once; written here from the next save on).
+ */
+export const publicScopeOf = (scope: string): string => {
+  const desk = /\/desk:([^/]*)$/.exec(scope);
+  return desk ? `public:desk:${desk[1]}` : "public:main";
+};
+
+/** The shared pages every host scope of this window stored before the 公共区 (the current host's first, then the others'). */
+function legacyPublic(scope: string, all: Record<string, ConvShelfScope>): SideLayout | null {
+  const desk = /\/desk:[^/]*$/.exec(scope)?.[0] ?? "";
+  const scopes = Object.keys(all).filter((k) => k.startsWith("host:") && (desk ? k.endsWith(desk) : !k.includes("/desk:")) && all[k]?.shared);
+  scopes.sort((a, b) => (a === scope ? -1 : b === scope ? 1 : a.localeCompare(b)));
+  let out: SideLayout | null = null;
+  for (const k of scopes) {
+    const part = partLayout(all[k]!.shared, scopeHost(k));
+    if (!part || !part.pages.length) continue;
+    out = out ? mergeShared(out, part) : part;
+  }
+  return out;
+}
 
 /** A fresh work area: one conversation pane bound to no agent (lib/paneStore binds it to the selection). */
 export const freshWork = (hostId: string): PaneLayout => defaultLayout({ sidebarOpen: true, sidebarWidth: 256, hostId, sessionId: null });
@@ -342,9 +366,12 @@ export function readConvShelf(scope: string, key: string | null): { template: Si
   const base = convScopeOf(scope) === scope ? entry : readPanesFile().convShelves?.[convScopeOf(scope)];
   const conv = base && isRecord(base.conv) ? base.conv : {};
   const own = key && isRecord(conv[key]) ? (conv[key] as ConvShelfEntry) : null;
+  const all = readPanesFile().convShelves ?? {};
+  const pub = all[publicScopeOf(scope)];
   return {
     template: base ? partLayout(base.template, host) : null,
-    shared: entry ? partLayout(entry.shared, host) : null,
+    // The window's 公共区 (the same for every host).
+    shared: pub ? partLayout(pub.shared, host) : legacyPublic(scope, all),
     own: own ? partLayout(own.part, host) : null,
     meta: own && isRecord(own.meta) ? own.meta : {},
     known: Object.keys(conv),
@@ -366,10 +393,11 @@ export function writeConvShelf(scope: string, key: string, own: SideLayout, meta
     for (const k of keys.sort((a, b) => (entry.conv[a]!.at ?? 0) - (entry.conv[b]!.at ?? 0)).slice(0, keys.length - MAX_CONV_SHELVES)) delete entry.conv[k];
   }
   all[convScope] = entry;
-  // The shared pages are the window's own (a desk's in its desk scope).
+  // The 公共区 is the window's own (a desk's its desk's), for every host.
   if (shared) {
-    const own = all[scope] ?? { template: null, shared: null, conv: {} };
-    all[scope] = { ...own, shared: shared.pages.length ? toolPartOf(shared) : null };
+    const at = publicScopeOf(scope);
+    const own = all[at] ?? { template: null, shared: null, conv: {} };
+    all[at] = { ...own, shared: shared.pages.length ? toolPartOf(shared) : null };
   }
   file.convShelves = all;
   writePanesFile(file);

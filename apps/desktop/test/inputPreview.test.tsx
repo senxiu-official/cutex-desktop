@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { inputPreviewText, inputSegments } from "../src/shared/inputPreview";
 
 vi.mock("../src/renderer/src/components/ImageThumbs", () => ({ ImageThumb: ({ image }: { image: { kind: string; path?: string } }) => createElement("i", { "data-thumb": image.path ?? image.kind }) }));
-vi.mock("../src/renderer/src/lib/mentionWire", () => ({ mentionPlainText: (t: string) => t }));
+vi.mock("../src/renderer/src/lib/rowPreview", async () => { const { rowText } = await import("../src/renderer/src/lib/queueRow"); return { rowPreview: rowText, previewRefText: (t: string) => t }; });
 import { QueuedMessageInline } from "../src/renderer/src/components/QueuedMessageInline";
 
 const owner = [{ type: "text", text: "但是放弃委托这里没显示是什么委托也" }, { type: "localImage", path: "C:\\shots\\a.png" }];

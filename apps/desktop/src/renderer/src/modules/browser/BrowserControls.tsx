@@ -211,7 +211,7 @@ function HeldTabs({ hostId, tabKey, sessionId, name, compact }: { hostId: string
   const { t } = useI18n();
   const held = useAgentHeldTabs(hostId, sessionId);
   const [failed, setFailed] = useState<ReturnType<typeof browserErrorKey> | null>(null);
-  const asking = held.some(view => view.tabKey !== tabKey && view.ownerNotices?.some(notice => notice.kind === "show"));
+  const asking = held.some(view => (view.tabKey !== tabKey || view.nativeReturning) && view.ownerNotices?.some(notice => notice.kind === "show"));
   if (held.length < 2 && !asking) return null;
   // A narrow card keeps the agent's name whole: the icon and the count only.
   const label = compact ? String(held.length) : t("browser.maid.held", { count: held.length });
@@ -223,7 +223,7 @@ function HeldTabs({ hostId, tabKey, sessionId, name, compact }: { hostId: string
         const asks = view.ownerNotices?.some(notice => notice.kind === "show");
         return <li key={view.tabKey} data-browser-held-tab={view.tabKey} className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-0 flex-1 truncate text-foreground" title={view.url}>{view.title || view.url}</span>
-          {view.tabKey === tabKey ? <span className="shrink-0 text-subtle">{t("browser.maid.thisTab")}</span>
+          {view.tabKey === tabKey && !view.nativeReturning ? <span className="shrink-0 text-subtle">{t("browser.maid.thisTab")}</span>
             : <button type="button" data-browser-held-show="" className={`${ACTION} ${asks ? "text-accent" : ""}`} onClick={() => showBrowserTab(hostId, view.tabKey)}>
               <Eye size={12} aria-hidden />{t(asks ? "browser.maid.asksShow" : "browser.maid.show")}</button>}
           <button type="button" data-browser-held-revoke="" className={ACTION} title={t("browser.maid.revokeTab", { name })}

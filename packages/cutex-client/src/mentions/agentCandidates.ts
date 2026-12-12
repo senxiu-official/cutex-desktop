@@ -1,7 +1,7 @@
 // The @ list's agents: candidates from the owner's host snapshots, ranked as the desktop composer ranks them.
 import type { HostSessionRow, ProjectSummary, SessionResource } from "@cutex-desktop/protocol";
 import { agentMentionMarkdown, parseAgentMentionHref } from "./agentMentions";
-import { isQuickChat, plainNameCompare, realAgentName } from "./names";
+import { exactMatchFirst, isQuickChat, plainNameCompare, realAgentName } from "./names";
 
 /**
  * What the @ list reads of a host's agent list: the desktop's sidebar snapshot (shared/ipc SidebarSnapshot) and the
@@ -67,7 +67,8 @@ export function agentMentionCandidates(hosts: readonly MentionHost[], currentHos
       session,
     });
   }
-  return candidates.sort((a, b) => Number(b.sameProject) - Number(a.sameProject) || rankOf(a) - rankOf(b) || compare(a.label, b.label) || a.id.localeCompare(b.id)).slice(0, Math.max(0, Math.min(100, limit)));
+  const sorted = candidates.sort((a, b) => Number(b.sameProject) - Number(a.sameProject) || rankOf(a) - rankOf(b) || compare(a.label, b.label) || a.id.localeCompare(b.id));
+  return exactMatchFirst(sorted, query, c => [c.name, c.wireName, c.session.formalAgentName]).slice(0, Math.max(0, Math.min(100, limit)));
 }
 
 /**

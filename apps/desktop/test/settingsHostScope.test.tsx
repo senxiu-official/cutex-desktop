@@ -200,7 +200,8 @@ describe("UI-02: host parts edit the Settings target, not the focus host", () =>
     setState("online", ["something-else"]);
     setSettingsHost(A);
     const html = part(h(Probe), ["browser-relay-v1"]);
-    expect(html).toContain("modules.needsUpgrade(browser-relay-v1)");
+    expect(html).toContain("modules.needsUpgrade"); // the sentence, then the capability beside it
+    expect(html).toContain(`data-needs-capability="browser-relay-v1"`);
     expect(html).not.toContain("data-probe");
   });
 
@@ -220,7 +221,8 @@ describe("UI-02: host parts edit the Settings target, not the focus host", () =>
     setState("online", ["browser-relay-v1"]);
     setSettingsHost(A);
     const html = renderToStaticMarkup(h(NotificationsPage));
-    expect(html).toContain("modules.needsUpgrade(notification-levels)");
+    expect(html).toContain("modules.needsUpgrade");
+    expect(html).toContain(`data-needs-capability="notification-levels"`);
     expect(html).not.toContain("project alpha-project");
   });
 

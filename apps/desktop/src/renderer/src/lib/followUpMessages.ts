@@ -26,16 +26,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "followUp.endedJob": "Follow-up ended · the process may still be running",
   "followUp.endedMessage": "Follow-up ended · delivery unconfirmed",
 };
-
-// zh-Hant-CN: OpenCC s2t of zhCN (mainland terms kept).
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "followUp.end": "結束跟進",
-  "followUp.ending": "結束跟進中…",
-  "followUp.confirm": "不再等待這件事的結果。不會停止或撤回已經發送的操作；結果記爲「未確認」，以後遲到的結果也不會讓它重新出現。",
-  "followUp.confirmButton": "再左鍵點擊一次，結束跟進",
-  "followUp.oldHost": "這臺主機的 cutex 版本較舊，不能結束跟進。",
-  "followUp.actionConflict": "這次操作已經用不同的內容提交過。刷新後再看。",
-  "followUp.endedDelegation": "已結束跟進 · 結果未確認",
-  "followUp.endedJob": "已結束跟進 · 進程可能仍在運行",
-  "followUp.endedMessage": "已結束跟進 · 送達未確認",
-};

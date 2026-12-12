@@ -43,6 +43,16 @@ describe("agent list", () => {
     expect(filterSortAgents(rows, { query: "", sort: "name", runtime: "all" }, last).map((r) => r.id)).toEqual(["aria", "atlas", "AUTO_lint"].map((n) => rows.find((r) => r.name === n)!.id));
     expect(filterSortAgents(rows, { query: "", sort: "created", runtime: "all" }, last).map((r) => r.id)).toEqual(["r2", "r1", "r3"]);
   });
+  it("searches the member's 职责 too (cutex project-member-scope-v1), case-insensitive; none = not matched by it", () => {
+    const scopes: Record<string, string> = { r3: "Protocol types 与发布" };
+    const scopeOf = (r: AgentRow) => scopes[r.id] ?? null;
+    expect(filterSortAgents(rows, { query: "protocol", sort: "recent", runtime: "all", scopeOf }, last).map((r) => r.id)).toEqual(["r3"]);
+    expect(filterSortAgents(rows, { query: "发布", sort: "recent", runtime: "all", scopeOf }, last).map((r) => r.id)).toEqual(["r3"]);
+    // Name and note still match beside it; without scopeOf (a host without 职责) only they do.
+    expect(filterSortAgents(rows, { query: "nightly", sort: "recent", runtime: "all", scopeOf }, last).map((r) => r.id)).toEqual(["r1"]);
+    expect(filterSortAgents(rows, { query: "protocol", sort: "recent", runtime: "all" }, last)).toEqual([]);
+    expect(filterSortAgents(rows, { query: "", sort: "recent", runtime: "all", scopeOf }, last)).toHaveLength(3);
+  });
   it("tells Claude from Codex agents", () => {
     expect(runtimeOf(rows[1]!.session)).toBe("claude");
     expect(runtimeOf(rows[0]!.session)).toBe("codex");

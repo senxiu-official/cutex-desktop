@@ -80,7 +80,7 @@ function UnconfirmedTerminalRow({ term, where, onEndFollowUp }: { term: Backgrou
             <Square size={12} />
           </button>
         </span>
-        <LocalEndFollowUp onEnd={onEndFollowUp} />
+        <LocalEndFollowUp onEnd={onEndFollowUp} words={{ label: "background-terminals.stopTracking", tip: "background-terminals.stopTrackingTip", done: "background-terminals.stoppedTracking" }} />
       </span>
     </div>
   );

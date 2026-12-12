@@ -2,10 +2,16 @@
 // the brief's first sentence. Opened: the whole brief preview, the decision (components/RoutingReview RoutingDecision,
 // when this host offers routing reviews) and links to the delegation and the approvals page. Names come from this
 // host's sidebar; an id on another host stays an id.
+// Owner 2026-12-05: the row read 「复审路由待批 · Director 指派且主人已批准实施」 as one sentence after the Director had
+// approved it. The row now says the review's state from its record (decided: by whom — the Director by name, or you;
+// pending in a project with a Director seated: grey 「等 Director 处理」, lib/approvalTier), and the requester's brief
+// is quoted as theirs (「…」 on the row; 「X 写道：」 and a quote block opened).
 import { useState } from "react";
 import { ChevronDown, ChevronRight, ShieldQuestion } from "lucide-react";
-import { useI18n } from "../i18n";
-import { featuresOf, useApp } from "../store";
+import { useI18n, type MessageKey } from "../i18n";
+import { featuresOf, sidebarOf, useApp } from "../store";
+import type { UpgradeApprovalRead } from "../../../shared/delegationUpgradePreview";
+import { routingForDirector, directorProjects } from "../lib/approvalTier";
 import { useConvHost } from "../lib/conversationScope";
 import { viewRow } from "../lib/viewHost";
 import { firstSentence, askIdOf, type RoutingApprovalAlarm as Alarm } from "../lib/alarmText";
@@ -21,6 +27,26 @@ function useParty(party: Alarm["requester"], host: string): string {
   return useApp((s) => viewRow(s, host, party.id)?.displayName) ?? party.id;
 }
 
+type Look = { key: MessageKey; vars?: Record<string, string>; tone: "owner" | "director" | "approved" | "denied" | "closed" };
+
+/** What the row says: the decision and who made it once decided; who it waits for while pending. */
+export function routingAlarmLook(record: Pick<UpgradeApprovalRead, "state" | "decidedBy" | "decisionAuthority"> | null, forDirector: boolean, deciderName: string | null): Look {
+  const state = record?.state ?? "pending";
+  if (state === "approved" || state === "denied") {
+    const by = record!.decidedBy;
+    const approved = state === "approved";
+    if (record!.decisionAuthority === "director" && by?.kind === "agent" && !by.redacted) {
+      const name = deciderName ?? by.name ?? by.sessionId;
+      return { key: approved ? "alarm.routing.approvedBy" : "alarm.routing.deniedBy", vars: { name }, tone: approved ? "approved" : "denied" };
+    }
+    if (record!.decisionAuthority === "owner") return { key: approved ? "alarm.routing.approvedByYou" : "alarm.routing.deniedByYou", tone: approved ? "approved" : "denied" };
+    return { key: approved ? "delegation.routing.approved" : "delegation.routing.denied", tone: approved ? "approved" : "denied" };
+  }
+  if (state === "stale") return { key: "alarm.routing.stale", tone: "closed" };
+  if (state === "cancelled") return { key: "alarm.routing.cancelled", tone: "closed" };
+  return forDirector ? { key: "alarm.routing.forDirector", tone: "director" } : { key: "alarm.routing.title", tone: "owner" };
+}
+
 export function RoutingApprovalAlarm({ alarm, onContextMenu }: { alarm: Alarm; onContextMenu?: React.MouseEventHandler }) {
   const { t } = useI18n();
   const host = useConvHost();
@@ -29,26 +55,36 @@ export function RoutingApprovalAlarm({ alarm, onContextMenu }: { alarm: Alarm; o
   const requester = useParty(alarm.requester, host);
   const target = useParty(alarm.target, host);
   const supported = useApp((s) => featuresOf(s, host).has(ROUTING_REVIEW_FEATURE));
-  const review = useRoutingReview(host, { kind: "routing", approvalId: alarm.approvalId, projectId: alarm.projectId }, open && supported);
+  // Read while shown (cached per host, refreshed on cutex/delegation/routingApprovalChanged): the row says the state.
+  const review = useRoutingReview(host, { kind: "routing", approvalId: alarm.approvalId, projectId: alarm.projectId }, supported);
+  const forDirector = useApp((s) => routingForDirector(alarm.projectId, directorProjects(sidebarOf(s, host))));
+  const decider = review.record?.decidedBy?.sessionId ?? null;
+  const deciderName = useApp((s) => (decider ? viewRow(s, host, decider)?.displayName ?? null : null));
+  const look = routingAlarmLook(review.record, forDirector, deciderName);
+  const quiet = look.tone !== "owner";
   const summary = firstSentence(alarm.briefPreview);
   const openPage = useApp((s) => s.openPage);
   const link = "text-accent hover:underline";
   return (
     <div className="group/msg my-2 min-w-0 max-w-full" onContextMenu={onContextMenu} data-testid="routing-approval-alarm" data-approval-id={alarm.approvalId}>
       <button type="button" onClick={() => userToggle(() => setOpen(!open))} className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-md py-0.5 text-left text-xs text-muted hover:text-foreground">
-        <ShieldQuestion size={13} className="shrink-0 text-warn" aria-hidden />
-        <span className="shrink-0 font-medium text-foreground">{t("alarm.routing.title")}</span>
+        {look.tone === "approved" ? <Icon name="ok" size="xs" className="shrink-0 text-ok" /> : look.tone === "denied" || look.tone === "closed" ? <Icon name="rejected" size="xs" className="shrink-0 text-subtle" /> : <ShieldQuestion size={13} className={`shrink-0 ${quiet ? "text-subtle" : "text-warn"}`} aria-hidden />}
+        <span className={`shrink-0 ${quiet ? "" : "font-medium text-foreground"}`} data-routing-alarm-state={review.record?.state ?? "pending"} data-routing-alarm-tone={look.tone}>{t(look.key, look.vars)}</span>
         <span className="shrink-0 text-subtle">·</span>
         <span className="min-w-0 max-w-[14em] shrink-0 truncate" title={[alarm.requester.id, alarm.requester.hostId].filter(Boolean).join(" @ ")}>{requester}</span>
         <Icon name="to" size="xs" className="text-subtle" />
         <span className="min-w-0 max-w-[14em] shrink-0 truncate" title={[alarm.target.id, alarm.target.hostId].filter(Boolean).join(" @ ")}>{target}</span>
-        {summary && <><span className="shrink-0 text-subtle">·</span><span className="min-w-0 flex-1 truncate text-subtle" data-testid="routing-alarm-summary">{summary}</span></>}
+        {summary && <><span className="shrink-0 text-subtle">·</span><span className="min-w-0 flex-1 truncate text-subtle" data-testid="routing-alarm-summary" title={t("alarm.routing.wrote", { name: requester })}>{t("alarm.routing.quote", { text: summary })}</span></>}
         {open ? <ChevronDown size={13} className="ml-auto shrink-0" /> : <ChevronRight size={13} className="ml-auto shrink-0" />}
       </button>
       {open && (
         <div className={`selectable mt-1 ml-6 ${MESSAGE_BUBBLE_WIDTH} flex flex-col gap-1.5 rounded-2xl bg-peer px-4 py-2 text-sm`} data-testid="routing-alarm-detail">
-          <div className="text-xs text-subtle">{t("alarm.routing.explain", { requester, target })}</div>
-          {alarm.briefPreview && <div className="whitespace-pre-wrap">{alarm.briefPreview}</div>}
+          {/* Who it waits for — only while it waits (decided, the row says by whom). */}
+          {(look.tone === "owner" || look.tone === "director") && <div className="text-xs text-subtle">{t(look.tone === "director" ? "alarm.routing.explainDirector" : "alarm.routing.explain", { requester, target })}</div>}
+          {alarm.briefPreview && <figure className="m-0" data-testid="routing-alarm-brief">
+            <figcaption className="text-xs text-subtle">{t("alarm.routing.wrote", { name: requester })}</figcaption>
+            <blockquote className="mt-0.5 whitespace-pre-wrap border-l-2 border-border pl-3 text-muted">{alarm.briefPreview}</blockquote>
+          </figure>}
           {supported && review.record && <RoutingDecision record={review.record} host={host} />}
           {supported && !review.record && !review.error && <span className="text-xs text-subtle">{t("delegation.routing.loading")}</span>}
           <div className="flex flex-wrap items-center gap-3 text-xs">

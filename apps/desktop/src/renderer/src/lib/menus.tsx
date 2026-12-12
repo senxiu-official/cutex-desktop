@@ -1,4 +1,6 @@
+import { sessionCwd } from "./sessionCwd";
 import { requestFork } from "./requestFork";
+import { openInZoneEntry } from "./publicZone";
 import { isHostBusyActionPending } from "./hostBusyActions";
 import { mentionPlainText } from "./mentionWire";
 import { agentToolGateNow, agentPauseNow, agentPauseSupported, pauseAgent, resumeAgent } from "./agentPause";
@@ -62,6 +64,7 @@ import { MAIN_WINDOW } from "./windowScope";
 import type { SessionBadge, SessionAvatar, SessionResource } from "@cutex-desktop/protocol";
 import { translate, type MessageKey } from "../i18n";
 import { creatorPathsBlock } from "../../../shared/creatorPaths";
+import { directoryRootBlock } from "../../../shared/directoryRootBlock";
 import { pinnedModelBlock } from "../../../shared/pinnedModel";
 import { isRuntimeUnreachable } from "../../../shared/runtimeUnreachable";
 import { agentHost, featuresOf, hostApi, pinnedOn, sidebarOf, useApp, viewHostOf, viewOf } from "../store";
@@ -69,6 +72,7 @@ import type { FileRef } from "./workspace";
 import { apiFor } from "../bridge";
 import { LOCAL_HOST_ID } from "../../../shared/hosts";
 import { MEMORY_INJECTION_FEATURE, memoryInjectionOf } from "../../../shared/memoryInjection";
+import { AUTO_ONLINE_FEATURE, AUTO_ONLINE_METHOD, autoOnlineOf } from "../../../shared/autoOnline";
 import { promoteOffered } from "./quickChatPromote";
 import { agentInfoDialog, agentMcpDialog, promoteChatDialog, confirmDialog, confirmPermanentDelete, noticeDialog, promptDialog, type MenuAction, type MenuEntry } from "./contextMenu";
 import { showsAgentMcp } from "./agentMcp";
@@ -79,6 +83,7 @@ import { BADGE_TINT_HEX_FEATURE } from "./sessionBadge";
 import { paAgentOf } from "./paNames";
 import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { canRenameFormal, restoreError, RestoreNameError, sessionOf } from "./agentRename";
+import { offerUndo } from "./undoToast";
 import { writeMetadataRetrying } from "./metadataRetry";
 import { holdMetadata, releaseMetadata, serverView } from "./pendingMetadata";
 import { refusalText } from "./profileCreate";
@@ -94,7 +99,8 @@ import { unsupportedNotice } from "../store";
 import { captureHostAction } from "./hostSwitch";
 import { archivedProjectOf } from "./archivedAgent";
 // Cycle by design (projectArchive reuses retireAgent / restoreArchived); both only call each other at run time.
-import { restoreWithDirector } from "./projectArchive";
+import { hostArchivesMembers, projectLifecycleWrite, reportMemberChanges, restoreWithDirector } from "./projectArchive";
+import { newProjectActionId } from "../../../shared/projectMutationAction";
 import { openGitDiff, openPath, openSide, otherSource, revealInTree, type OpenSource } from "./sideOpen";
 import { FILES_COMPONENT } from "./sideKinds";
 import { OWNER_ROTATION_FEATURE } from "../../../shared/directorRotation";
@@ -102,6 +108,7 @@ import { FORK_PROFILE_FEATURE } from "../../../shared/sessionFork";
 import type { MutationResult } from "../../../shared/ipc";
 import { asksPauseKind } from "./stopHold";
 import { operatorMenuItem } from "./operatorMenu";
+import { memberScopeMenuItem } from "./memberScopeMenu";
 import { loadQuotaContinue, quotaContinueNow, setQuotaContinue } from "./quotaContinue";
 import { isOwnerFeatures } from "../../../shared/users";
 import { abandonRuntimeStart, runtimeStartView, START_DEADLINE_MS } from "./runtimeStart";
@@ -134,6 +141,11 @@ function reportError(error: unknown): void {
   if (creatorPathsBlock(error)) return useApp.getState().notify(translate("creatorPaths.notice"), "error");
   // An old agent whose saved model / effort is no longer offered: its conversation offers 更换模型 (PinnedModelNote).
   if (pinnedModelBlock(error)) return useApp.getState().notify(translate("pinnedModel.notice"), "error");
+  // A default directory the agent uses is unavailable: its conversation links to the recovery in Settings → 存储.
+  const directory = directoryRootBlock(error);
+  if (directory) return useApp.getState().notify(translate("conversation.directoryBlocked", { code: directory.code }), "error");
+  // Archive / delete / fork of an agent whose workspace is being moved (cutex storage-workspace-migrations).
+  if (/workspace_migration_in_progress/.test(message)) return useApp.getState().notify(translate("menu.migrationInProgress"), "error");
   // r295: cutex could not reach the runtime (classified): plain words, never the wire text.
   if (isRuntimeUnreachable(error)) return useApp.getState().notify(translate("runtime.unreachable"), "error");
   // So is a busy Claude agent's refusal of fork / revert (it got busy after the menu opened).
@@ -159,17 +171,21 @@ const fenceOf = (host: string) => captureHostAction(host === focusHost() ? undef
 /** The default host of a session helper: the host of its open view, else the focus host. */
 const hostOfSession = (session: Pick<SessionResource, "cutexSessionId">) => viewHostOf(session.cutexSessionId);
 
-/** Retire without asking (the caller confirmed: the agent menu, `/archive`, 归档项目 + 主管); with `archiveDeleteEmpty` cutex may delete an empty session instead (`{deleted:true}`). */
-export async function retireAgent(session: SessionResource, t: T, host: string): Promise<void> {
+/**
+ * Retire without asking (the caller confirmed: the agent menu, `/archive`, 归档项目 + 主管); with `archiveDeleteEmpty` cutex may
+ * delete an empty session instead (`{deleted:true}`). True when it was deleted (nothing to restore).
+ */
+export async function retireAgent(session: SessionResource, t: T, host: string): Promise<boolean> {
   const current = fenceOf(host);
   const app = useApp.getState();
   const r = (await app.sessionAction(session.cutexSessionId, "cutex/session/retire", { reason: "desktop", expectedRevision: session.revision, expectedRuntimeGeneration: session.runtime.runtimeGeneration }, host)) as { deleted?: boolean } | null;
-  if (!current()) return;
+  if (!current()) return !!r?.deleted;
   if (r?.deleted) {
     const s = useApp.getState();
     if (s.selectedId === session.cutexSessionId && agentHost(s) === host) useApp.setState({ selectedId: null });
     app.notify(t("menu.archivedDeletedEmpty", { name: session.displayName }));
   }
+  return !!r?.deleted;
 }
 
 /** Permanent delete after a confirmation; cutex's refusal reasons are shown in readable form. */
@@ -260,11 +276,19 @@ export async function restoreArchived(session: SessionResource, withProject = tr
     const key = `${host}|${project.id}@${project.expected.authorityEpoch}.${project.expected.projectRevision}`;
     let pending = projectRestores.get(key);
     if (!pending) {
-      pending = hostApi(host).projectMutation(project.id, project.expected, { kind: "restore" });
+      // One action id for this restore and its retries (lib/projectArchive projectLifecycleWrite); on a host with
+      // project-archive-members the answer lists the members it restored with the project.
+      pending = projectLifecycleWrite({ hostId: host, projectId: project.id, expected: project.expected, operation: { kind: "restore" }, actionId: newProjectActionId(), t: translate })
+        .then((answer) => reportMemberChanges(host, answer, "restore", project.name, translate));
       projectRestores.set(key, pending);
       pending.catch(() => projectRestores.delete(key));
     }
     await pending;
+    // project-archive-members: the project's restore may have brought this agent back already.
+    if (current() && hostArchivesMembers(host)) {
+      await app.refreshHostSidebar(host);
+      if (!sidebarOf(useApp.getState(), host)?.retired.some((s) => s.cutexSessionId === session.cutexSessionId)) return;
+    }
   }
   if (!current()) return;
   try {
@@ -399,10 +423,12 @@ export async function editAgentInfo(session: SessionResource, host: string): Pro
   const editName = features.has("session-metadata");
   // agent-memory-injection: the switch rides along; it is a runtime default, saved apart from the metadata.
   const memory = features.has(MEMORY_INJECTION_FEATURE) && session.lifecycle !== "retired" ? memoryInjectionOf(session) : undefined;
+  // runtime-auto-online-on-boot (r331): owner-only, applies at the host's next boot.
+  const autoOnline = features.has(AUTO_ONLINE_FEATURE) && session.lifecycle !== "retired" ? autoOnlineOf(session) : undefined;
   const before = { avatar: session.avatar ?? null, ...(features.has("session-avatar-mode") ? { avatarMode: session.avatarMode ?? null } : {}), note: session.note ?? null, ...(features.has("session-badge") ? { badge: session.badge ?? null } : {}), ...(editName ? { displayName: session.displayNameOverride ?? null } : {}) };
   const options = { editAvatarMode: features.has("session-avatar-mode"), realName: realAgentName(session), ownName: session.formalAgentName?.trim() || null, combineColor: features.has(AVATAR_COLOR_FEATURE), editName, editBadge: features.has("session-badge"), badgeTintHex: features.has(BADGE_TINT_HEX_FEATURE),
     rename: canRenameFormal(features, session) ? { host, sessionId: session.cutexSessionId, revision: session.revision, archived: session.lifecycle === "retired" } : null };
-  const after = await agentInfoDialog(session.displayName, typeof style?.color === "string" ? style.color : null, session.cutexSessionId, memory === undefined ? before : { ...before, memoryInjection: memory }, options);
+  const after = await agentInfoDialog(session.displayName, typeof style?.color === "string" ? style.color : null, session.cutexSessionId, { ...before, ...(memory === undefined ? {} : { memoryInjection: memory }), ...(autoOnline === undefined ? {} : { autoOnlineOnBoot: autoOnline }) }, options);
   if (!after || !current()) return;
   const patch: Record<string, unknown> = agentInfoPatch(before, after);
   // r301: a 个人助理's agent takes its name from the assistant (renamed there, below).
@@ -442,6 +468,9 @@ export async function editAgentInfo(session: SessionResource, host: string): Pro
   // Applies at the agent's next launch; no confirm (owner 2026-11-06).
   if (memory !== undefined && after.memoryInjection !== undefined && after.memoryInjection !== memory && current()) {
     await app.sessionAction(session.cutexSessionId, "cutex/session/defaults/update", { patch: { memoryInjection: after.memoryInjection } }, host);
+  }
+  if (autoOnline !== undefined && after.autoOnlineOnBoot !== undefined && after.autoOnlineOnBoot !== autoOnline && current()) {
+    await app.sessionAction(session.cutexSessionId, AUTO_ONLINE_METHOD, { enabled: after.autoOnlineOnBoot }, host);
   }
 }
 
@@ -515,9 +544,10 @@ export async function setAgentNote(session: SessionResource, host: string, note:
 }
 
 /**
- * 归档 by risk (owner rule: confirm by risk): archive is restorable (设置 → 归档), so an idle agent that owns no
- * services confirms in place (the armed menu row; `/archive` is picked, then sent); a running turn (interrupted) or
- * owned services (they lose their owner) keep the dialog that names them.
+ * 归档 by risk (owner 2026-12-05, 「二次确认太过分」): archive is restorable, so an idle agent that owns no services is
+ * archived at once and offered 撤销 (archiveAgent); a running turn (interrupted) or owned services keep the dialog that
+ * names them: cutex reclaims an archived owner's ephemeral services (reclaim_on_owner_archive), so restoring the agent
+ * would not bring them back.
  */
 export function archiveNeedsDialog(session: SessionResource, host: string): boolean {
   return !!session.runtime.activeTurnId || ownedServices(session.cutexSessionId, host).length > 0;
@@ -529,16 +559,25 @@ function archiveDialogText(session: SessionResource, t: T, host: string): string
 }
 
 /**
- * Archive after the confirmation its state needs now (`/archive`, and the armed menu row's second click). The agent is
- * read again first, so one that started a turn or took a service since the menu opened still gets the dialog.
- * False when cancelled.
+ * Archive after the confirmation its state needs now (`/archive`, the agent menu's 归档). The agent is read again first,
+ * so one that started a turn or took a service since the menu opened still gets the dialog. False when cancelled.
  */
 export async function archiveAgent(session: SessionResource, t: T, host = hostOfSession(session)): Promise<boolean> {
   const current = fenceOf(host);
   const now = sessionOf(host, session.cutexSessionId) ?? session;
-  if (archiveNeedsDialog(now, host) && !(await confirmDialog(archiveDialogText(now, t, host), true))) return false;
+  const ask = archiveNeedsDialog(now, host);
+  if (ask && !(await confirmDialog(archiveDialogText(now, t, host), true))) return false;
   if (!current()) return false;
-  await retireAgent(now, t, host);
+  const deleted = await retireAgent(now, t, host);
+  // owner 2026-12-05: idle, no services → no confirmation, 撤销 instead: restore it (only the agent: its project was not
+  // archived with it) and start it again when it was online (retire stops the runtime). Not for a deleted empty session.
+  if (!ask && !deleted) {
+    const wasOnline = now.runtime.status === "online";
+    offerUndo(t("undoToast.archivedN", { n: 1 }), async () => {
+      await restoreArchived(now, false, host);
+      if (wasOnline) await useApp.getState().sessionAction(now.cutexSessionId, "cutex/runtime/online", { openVisibleTerminal: false }, host);
+    });
+  }
   return current();
 }
 
@@ -696,12 +735,19 @@ export function runtimeItem(session: SessionResource, t: T, host = hostOfSession
     return { label: t("menu.start"), icon: <Power size={ICON} />, onSelect: guarded(() => app.sessionAction(id, "cutex/runtime/online", { openVisibleTerminal: false }, host)) };
   }
   const busy = !!session.runtime.activeTurnId;
+  const stop = () => app.sessionAction(id, "cutex/runtime/offline", { expectedRuntimeGeneration: session.runtime.runtimeGeneration }, host);
+  // owner 2026-12-05: a working agent keeps the click-twice (its turn is interrupted); an idle one stops at once and
+  // offers 撤销 (start it again). Shared by the agent menu and the title bar's runtime button (ConversationHeader).
+  if (busy) return { label: t("menu.stop"), icon: <Power size={ICON} />, armed: t("menu.stopArmedBusy"), danger: true, onSelect: guarded(stop) };
   return {
     label: t("menu.stop"),
     icon: <Power size={ICON} />,
-    armed: t(busy ? "menu.stopArmedBusy" : "menu.stopArmed"),
-    danger: busy,
-    onSelect: guarded(() => app.sessionAction(id, "cutex/runtime/offline", { expectedRuntimeGeneration: session.runtime.runtimeGeneration }, host)),
+    onSelect: guarded(async () => {
+      // A turn started since the row / button rendered: the dialog says it is interrupted.
+      if (sessionOf(host, id)?.runtime.activeTurnId && !(await confirmDialog([t("agents.stopConfirm", { count: 1 }), t("confirmTrim.busyN", { n: 1 })].join("\n\n"), true))) return;
+      await stop();
+      offerUndo(t("undoToast.stoppedN", { n: 1 }), () => useApp.getState().sessionAction(id, "cutex/runtime/online", { openVisibleTerminal: false }, host));
+    }),
   };
 }
 
@@ -836,12 +882,12 @@ export function agentMenu(session: SessionResource, t: T, hostId?: string): Menu
     icon: <ArrowRightLeft size={ICON} />,
     onSelect: () => app.openPage("projects.page", { project: directs.project_id, tab: "members", rotate: "1" }),
   };
-  // Idle and owning no services: armed in place; otherwise the dialog. archiveAgent asks again at the click.
+  // owner 2026-12-05: no armed row; archiveAgent archives an idle agent owning no services at once (撤销 in the toast)
+  // and asks a busy one / a service owner in its dialog, decided at the click.
   const archiveItem: MenuAction = {
     label: t("menu.archive"),
     icon: <Archive size={ICON} />,
     danger: true,
-    ...(archiveNeedsDialog(session, host) ? {} : { armed: t("menu.archiveArmed", { name: session.displayName }) }),
     onSelect: guarded(() => archiveAgent(session, t, host)),
   };
   // Confirms itself (deleteAgent), so the refusal can follow in the same flow.
@@ -906,7 +952,7 @@ export function agentMenu(session: SessionResource, t: T, hostId?: string): Menu
       onSelect: () => {},
       submenu: [
         { label: t("menu.copyName"), icon: <Type size={ICON} />, onSelect: () => copyText(realAgentName(session)) },
-        session.cwd && { label: t("menu.copyCwd"), icon: <ClipboardCopy size={ICON} />, onSelect: () => copyText(session.cwd!) },
+        sessionCwd(session) && { label: t("menu.copyCwd"), icon: <ClipboardCopy size={ICON} />, onSelect: () => copyText(sessionCwd(session)!) },
         { label: t("menu.copyId"), icon: <Hash size={ICON} />, onSelect: () => copyText(id) },
       ],
     },
@@ -915,6 +961,8 @@ export function agentMenu(session: SessionResource, t: T, hostId?: string): Menu
     { label: t("menu.editInfo"), icon: <Pencil size={ICON} />, onSelect: guarded(() => editAgentInfo(session, host)) },
     // 设为副主管 / 取消副主管 beside 编辑信息 (the project page's member-row action, lib/operatorMenu).
     !retired && operatorMenuItem(host, id, t),
+    // 设置职责… / 编辑职责… (cutex project-member-scope-v1): what the member is responsible for, shown to the Director.
+    !retired && memberScopeMenuItem(host, id, session.displayName, t),
     !retired && avatarItem(session, t, host, features, pinned),
     // 转为智能体… (quick-chat-promote-v1): the same conversation, now an agent with an own name, standalone or in a project.
     promoteOffered(features, session, sidebarOf(app, host)?.hostRows?.[id]) && {
@@ -1019,7 +1067,7 @@ function paAgentMenu(session: SessionResource, t: T, host: string, pa: NonNullab
       onSelect: () => {},
       submenu: [
         { label: t("menu.copyName"), icon: <Type size={ICON} />, onSelect: () => copyText(realAgentName(session)) },
-        session.cwd && { label: t("menu.copyCwd"), icon: <ClipboardCopy size={ICON} />, onSelect: () => copyText(session.cwd!) },
+        sessionCwd(session) && { label: t("menu.copyCwd"), icon: <ClipboardCopy size={ICON} />, onSelect: () => copyText(sessionCwd(session)!) },
         { label: t("menu.copyId"), icon: <Hash size={ICON} />, onSelect: () => copyText(id) },
       ],
     },
@@ -1147,6 +1195,8 @@ export function fileMenu(path: string, root: string | null, t: T, opts: { change
   // Another agent's file (a side chat, a note): the 文件 tree and the diff view show the selected workspace only.
   const other = !!otherSource(opts.source);
   return [
+    // 公共区 (owner 2026-12-05): the preview, in the 公共区.
+    !opts.isDir && openInZoneEntry(() => openPath(path, null, "link", undefined, opts.source)),
     !opts.isDir && { label: t("menu.preview"), icon: <FileText size={ICON} />, onSelect: () => void openPath(path, null, "link", undefined, opts.source) },
     // 在文件树中显示 (docs/design/019 §3); the 文件 explorer's own rows leave it out (`inTree`).
     !opts.inTree && !other && { label: t("workspace.revealInTree"), icon: <LocateFixed size={ICON} />, hint: "Ctrl+Alt+R", onSelect: () => void revealInTree(path, opts.source) },
@@ -1180,6 +1230,8 @@ export function outsideFileMenu(ref: FileRef, full: string, remote: boolean, t: 
   return [
     { label: full, hint: t(preview ? "menu.fileOutsideWorkspaceHost" : "menu.fileOutsideWorkspace"), note: true, disabled: true, onSelect: () => {} },
     "separator",
+    // 公共区 (owner 2026-12-05): the first action, under the path.
+    preview && openInZoneEntry(preview),
     preview && { label: t("menu.preview"), icon: <FileText size={ICON} />, onSelect: preview },
     ...fileActions({ hostId: sourceHostId, path, viewText: preview ?? undefined }, t),
     ref.line != null && { label: `${t("menu.copyPathLine")}${hostHint}`, icon: <ClipboardCopy size={ICON} />, onSelect: () => copyText(full) },

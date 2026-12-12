@@ -6,12 +6,18 @@ declare global {
   interface Window {
     cutex: PreloadBridge;
     __cutexDebugFlush?: () => Promise<void>;
+    /** Set when the canned-data preview runs (modules/notifications/methods: it never alerts the OS). */
+    __cutexMockBridge?: true;
   }
 }
 
 // Inside Electron the preload provides window.cutex. In a plain browser (vite dev server preview)
 // fall back to canned data so the UI can be developed and screenshotted without a daemon.
-if (!window.cutex && import.meta.env.DEV) installMockBridge();
+if (!window.cutex && import.meta.env.DEV) {
+  // The canned-data preview (also when a QA harness loads it in a bare Electron window): it never alerts the OS.
+  window.__cutexMockBridge = true;
+  installMockBridge();
+}
 
 export const bridge = window.cutex;
 /** Electron wraps errors thrown in main as "Error invoking remote method '…': Error: <message>";

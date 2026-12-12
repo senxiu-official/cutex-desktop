@@ -1,6 +1,8 @@
+import { openInZoneEntry } from "../lib/publicZone";
 import { usesInputLedger } from "../lib/deliveryMode";
 import { agentState, featuresOf } from "../store";
 import { TurnErrorBanner } from "./TurnErrorSurface";
+import { HeaderMemberScope } from "./MemberScope";
 import { SessionDeliveryStatus } from "./PendingSends";
 import { setAppearance, useAppearance } from "../lib/appearance";
 import { usePortraitOn } from "../lib/portrait";
@@ -16,6 +18,10 @@ import { agentPauseSupported } from "../lib/agentPause";
 import { agentPauseItem } from "../lib/menus";
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CalendarCheck, AppWindow, ArrowLeftToLine, ArrowRightToLine, Bell, BellOff, BellRing, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Expand, GitBranch, LoaderCircle, Maximize2, Minimize2, Minus, MoreHorizontal, PanelRight, PanelRightClose, PanelRightOpen, Plus, Shrink, Star, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { isManagedWorktreeBranch, worktreeRecord } from "../lib/managedWorktrees";
+import { MANAGED_WORKTREES_OWNERSHIP_FEATURE, availabilityWords, ownershipWords, useWorktreeRows } from "../lib/worktreeOwnership";
+import { shortObjectId } from "@cutex-desktop/cutex-client/worktrees";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { GitStatus, NotificationLevel, WorkspaceScope } from "../../../shared/ipc";
 import { INDEPENDENT_PROJECT } from "../../../shared/notificationLevels";
@@ -43,7 +49,8 @@ import { toggleProjectMuted, useProjectMuted, useProjectMuteSupported } from "..
 import { notifyHidden, notifyLook, notifyMenu, notifyTooltip, type NotifyState } from "../lib/notifyControl";
 import { openChanges } from "../lib/sideOpen";
 import { scopeFor, scopeKey, shortenHome } from "../lib/workspace";
-import { diffTotals, WorkspaceContext } from "../lib/workspaceView";
+import { diffTotals, gitChipTip, WorkspaceContext } from "../lib/workspaceView";
+import { GitChipCounts } from "./GitChipCounts";
 import { convHeaderInfo, useHeaderLayout, type ConvHeaderFold, type ConvHeaderInfo } from "../lib/convHeader";
 import { toggleExclusive, toggleFullscreenPanel, toggleMaximize } from "../lib/paneActions";
 import { useGrow } from "../lib/panelGrow";
@@ -79,7 +86,7 @@ import { panelSettingsItem } from "../lib/panelSettings";
 import { panelGuideItem, panelGuideTail } from "../lib/panelGuideMenu";
 import { useAgentServiceList } from "../lib/serviceLinkView";
 import { Tag } from "./Tag";
-import { RuntimeTag } from "./RuntimeTag";
+import { RuntimeMark } from "./RuntimeMark";
 import { bindingLabel, keyVar } from "../lib/keybindings";
 import { InfoMark } from "./InfoMark";
 import { isElement } from "../lib/ownerWindow";
@@ -161,7 +168,10 @@ function useNotify(session: SessionResource | null, hostId: string, info: ConvHe
   return { state, menu, hidden: notifyHidden(state) };
 }
 
-/** Online / offline; the click starts / stops the runtime (停止 is click-twice, lib/armedConfirm). */
+/**
+ * Online / offline; the click starts / stops the runtime. owner 2026-12-05: 停止 of a working agent is click-twice
+ * (lib/armedConfirm, the item's `armed`); an idle one stops at once and offers 撤销 (lib/menus runtimeItem).
+ */
 function OnlineState({ session, hostId, info, compact = false }: { session: SessionResource; hostId: string; info: ConvHeaderInfo; compact?: boolean }) {
   const { t } = useI18n();
   const { runtimeButton } = useUiPrefs();
@@ -178,6 +188,7 @@ function OnlineState({ session, hostId, info, compact = false }: { session: Sess
   if (!item) return null;
   const tip = starting && !online ? t("menu.starting") : t(online ? "titlebar.runtimeOnline" : "titlebar.runtimeOffline");
   const click = () => {
+    // Armed only while busy (runtimeItem gives `armed` to a working agent's 停止 alone).
     if (item.armed && !armed) return setArmed(true);
     setArmed(false);
     void runAction(item);
@@ -225,7 +236,7 @@ function ProjectChip({ project, hostId }: { project: NonNullable<ConvHeaderInfo[
           data-tip={t("titlebar.openProject", { name })}
           className="press -mx-0.5 flex min-w-0 items-center gap-1 rounded-chip px-0.5 hover:bg-hover hover:text-foreground"
         >
-          {presentation && <ProjectBadge icon={projectIcon(projectIcons, hostId, projectId)} badge={presentation.badge_label || name.slice(0, 1)} color={presentation.color} />}
+          {presentation && <ProjectBadge icon={projectIcon(projectIcons, hostId, projectId)} badge={presentation.badge_label || name.slice(0, 1)} color={presentation.color} fit />}
           <span className="truncate">
             <ScriptText text={name} />
           </span>
@@ -274,6 +285,7 @@ function AssistantChip({ pa, hostId, cwd }: { pa: PaAgentEntry; hostId: string; 
   const tip = [`${role} · ${pa.name}`, t("personal-assistants.open"), cwd].filter(Boolean).join("\n");
   const openToday = () => void appServices.panes.open("personal-assistants.today", {}, { focus: true });
   const menu = (el: HTMLElement) => openMenuFrom(el, [
+    openInZoneEntry(openToday),
     { label: t("personal-assistants.todayView.title"), onSelect: openToday },
     { label: t("personal-assistants.shelf.openPage"), onSelect: () => openPaSurface("main", { host: hostId, id: pa.assistantId }) },
   ]);
@@ -299,12 +311,24 @@ function AssistantChip({ pa, hostId, cwd }: { pa: PaAgentEntry; hostId: string; 
  * Line 2 (design 040 step 7): one line of secondary text joined by 「·」 — project (+ star) · host · cwd (keeps its
  * tail) · branch (+/− on hover).
  */
-function LocationLine({ hostId, sessionId, name, cwd, note, project, services }: { hostId: string; sessionId: string; name: string; cwd: string; note: string | null; project: ReactNode; services?: ReactNode }) {
-  const { t } = useI18n();
+function LocationLine({ hostId, sessionId, runtime, name, cwd, note, project, services }: { hostId: string; sessionId: string; runtime: ReactNode; name: string; cwd: string; note: string | null; project: ReactNode; services?: ReactNode }) {
+  const { t, locale } = useI18n();
   const hosts = useHostScope();
   const host = hosts.host(hostId);
   const git = usePaneGit(hostId, sessionId);
   const d = git?.isRepo ? diffTotals(git) : null;
+  const branchTip = gitChipTip(d, t, locale);
+  // A cutex-managed worktree (managed-worktrees-create-v1): cutex's `cutex/…` branch in the agent's Git status; before
+  // that status is read, this window's record of the worktree it asked for. The session resource does not carry the
+  // base yet (cutex phase 1): the record gives it, else 「未记录」.
+  const worktree = useMemo(() => worktreeRecord(hostId, sessionId), [hostId, sessionId]);
+  // managed-worktrees-ownership-v1: cutex's own record of the checkout this agent is bound to (real base, any branch);
+  // older hosts keep the phase-1 guess above.
+  const ownershipOn = useApp((s) => featuresOf(s, hostId).has(MANAGED_WORKTREES_OWNERSHIP_FEATURE));
+  const ownedFilter = useMemo(() => (ownershipOn ? { cutexSessionId: sessionId } : null), [ownershipOn, sessionId]);
+  const owned = useWorktreeRows(hostId, ownedFilter);
+  const ownedRow = owned.state === "ready" || owned.state === "offline" ? (owned.rows[0] ?? null) : null;
+  const inWorktree = ownershipOn ? !!ownedRow : git?.isRepo ? isManagedWorktreeBranch(git.branch) : !!worktree;
   const parts: ReactNode[] = [];
   if (project) parts.push(project);
   if (host)
@@ -314,6 +338,8 @@ function LocationLine({ hostId, sessionId, name, cwd, note, project, services }:
         <span className="truncate">{host.label}</span>
       </span>,
     );
+  // The agent's runtime (owner 2026-12-05): its logo after the host, before the path.
+  parts.push(<Fragment key="runtime">{runtime}</Fragment>);
   if (cwd)
     parts.push(
       // Long paths keep their tail (rtl ellipsis), like the sidebar's project directory.
@@ -321,18 +347,27 @@ function LocationLine({ hostId, sessionId, name, cwd, note, project, services }:
         <bdi>{shortenHome(cwd)}</bdi>
       </span>,
     );
+  if (inWorktree) {
+    const tip = ownedRow
+      ? t("worktree.session.tipOwned", { ownership: ownershipWords(t, ownedRow.ownership), availability: availabilityWords(t, ownedRow.availability), path: ownedRow.path, branch: ownedRow.branch ?? "—", base: ownedRow.baseSha ?? t("worktree.row.noBase"), head: ownedRow.headSha ? shortObjectId(ownedRow.headSha) : "—", uncommitted: ownedRow.uncommittedCount ?? "—" })
+      : t("worktree.session.tip", { path: cwd || "—", branch: (git?.isRepo ? git.branch : worktree?.branch) ?? "—", base: worktree?.baseSha ?? t("worktree.session.baseUnknown") });
+    parts.push(
+      <span key="worktree" data-conv-item="worktree" className="flex shrink-0 items-center gap-1" data-tip={tip} aria-label={tip} role="img">
+        <Icon name="worktree" size="xs" className="shrink-0" />
+        <span className="truncate">{t(ownedRow?.ownership === "external" ? "worktree.session.labelExternal" : "worktree.session.label")}</span>
+      </span>,
+    );
+  }
   if (git?.isRepo)
     parts.push(
-      <button key="branch" data-side-nodrag data-conv-item="branch" onClick={() => void openChanges()} data-tip={t("pane.changes")} className="press -mx-0.5 flex min-w-0 shrink-[8] items-center gap-1.5 rounded-chip px-0.5 hover:bg-hover hover:text-foreground">
-        <span className="flex min-w-0 items-center gap-0.5">
+      <button key="branch" data-side-nodrag data-conv-item="branch" onClick={() => void openChanges()} data-tip={branchTip} className="press -mx-0.5 flex min-w-0 shrink-[8] items-center gap-1.5 rounded-chip px-0.5 hover:bg-hover hover:text-foreground">
+        {/* The branch keeps up to 6rem before the counts give way (the untracked words cut first). */}
+        <span className="flex min-w-0 max-w-24 shrink-0 items-center gap-0.5">
           <GitBranch size={11} className="shrink-0" />
           <span className="truncate">{git.branch ?? "HEAD"}</span>
         </span>
         {d?.files ? (
-          <span className="hidden items-center gap-1.5 group-hover/phead:flex group-focus-within/phead:flex">
-            <span className="text-ok-text">+{d.added}</span>
-            <span className="text-danger">−{d.deleted}</span>
-          </span>
+          <GitChipCounts totals={d} className="hidden group-hover/phead:flex group-focus-within/phead:flex" />
         ) : null}
       </button>,
     );
@@ -732,9 +767,12 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
           {info?.director && (
             <Tag data-conv-item="role">{t("sidebar.director")}</Tag>
           )}
+          {/* 职责 (cutex project-member-scope-v1, owner 2026-12-05): quiet, shrinks first, full text on hover. */}
+          {session && <HeaderMemberScope hostId={hostId} projectId={info?.project?.id} sessionId={session.cutexSessionId} name={session.displayName} />}
           {session && <AgentPauseTag hostId={hostId} sessionId={session.cutexSessionId} />}
           {session && <ProjectPauseTag hostId={hostId} sessionId={session.cutexSessionId} />}
-          {session && <RuntimeTag session={session} />}
+          {/* The runtime mark (owner 2026-12-05) sits on line 2 after the host; with one line, here. */}
+          {session && !twoLines && <RuntimeMark session={session} />}
           {session && <HeaderSpeed hostId={hostId} session={session} />}
           {status}
           {retry && <span className="shrink-0 text-meta text-muted" role="status" data-testid="header-auto-retry-wait">{formatAutoRetryWait(t, retry)}</span>}
@@ -746,7 +784,7 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
             {controls(rows)}
           </span>
         </div>
-        {session && twoLines && <LocationLine hostId={hostId} sessionId={session.cutexSessionId} name={name} cwd={pa ? "" : info!.cwd} note={session.note ?? null} project={project} services={services} />}
+        {session && twoLines && <LocationLine hostId={hostId} sessionId={session.cutexSessionId} runtime={<RuntimeMark session={session} />} name={name} cwd={pa ? "" : info!.cwd} note={session.note ?? null} project={project} services={services} />}
       </div>
     </div>
   );

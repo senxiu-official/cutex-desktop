@@ -175,14 +175,21 @@ export function choiceFor(card: ProviderCard, option: AuthOption, groupKey?: str
 }
 
 /** What the onboarding's Profile card (引导 → 添加第一个 Profile) had picked when 添加 Profile opened the form. */
-export type NewProfileStart = "apiKey" | "chatgpt" | "claude";
+export type NewProfileStart = "apiKey" | "chatgpt" | "claude" | "antigravity" | "kimiAccount" | "custom";
 
 /**
  * The form's first choice for that pick (owner 2026-11-26: don't ask for the provider again): ChatGPT → Codex with
- * ChatGPT login, Claude → Claude with the subscription. An API key names no provider yet: null (the cards stay).
+ * ChatGPT login, Claude → Claude with the subscription, Google → Antigravity sign-in, Kimi 会员 → the Kimi account,
+ * 其他 OpenAI 兼容服务 → the custom address (开始使用 「你想用什么」, owner 2026-12-09). An API key names no provider
+ * yet: null (the cards stay).
  */
 export function choiceForStart(cards: readonly ProviderCard[], start: NewProfileStart): NewProfileChoice | null {
-  const auth = start === "chatgpt" ? "chatgpt" : start === "claude" ? "claudeSubscription" : null;
+  if (start === "custom") {
+    const card = cards.find((c) => c.id === "custom");
+    const option = card?.options.find((o) => o.id === "customOpenai");
+    return card && option ? choiceFor(card, option) : null;
+  }
+  const auth = start === "chatgpt" ? "chatgpt" : start === "claude" ? "claudeSubscription" : start === "antigravity" ? "antigravitySubscription" : start === "kimiAccount" ? "kimiAccount" : null;
   if (!auth) return null;
   for (const card of cards) {
     const option = card.options.find((o) => o.auth === auth);

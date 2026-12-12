@@ -8,6 +8,8 @@ import type { ShellTermForms, ShellTerms, ShellTermsPref } from "./ipc";
 import { DEVICE_OFF_NONE, parseDeviceOff } from "./notificationLevels";
 import { isAppLocale, isTraditionalLocale, localeFallbacks, matchAppLocale, type AppLocale } from "./locales";
 import { parseUpdateRemote, parseUpdateRemotes } from "./update";
+import { parseAlertDisplay } from "./alertDisplay";
+import { parsePopoutDisplay } from "./popoutDisplay";
 
 export const DEFAULT_PREFS: DesktopPrefs = { closeBehavior: "tray", locale: null, terms: null, updateCheckMinutes: 10, notifyOff: DEVICE_OFF_NONE };
 
@@ -46,10 +48,13 @@ export function parsePrefs(raw: unknown): DesktopPrefs {
     notifyOff: parseDeviceOff(value.notifyOff),
     ...(value.closeBehaviorChosen === true ? { closeBehaviorChosen: true } : {}),
     ...(value.trayNoticeShown === true ? { trayNoticeShown: true } : {}),
+    ...(value.loginStartHiddenMac === true ? { loginStartHiddenMac: true } : {}),
     ...(value.allowRemoteClose === false ? { allowRemoteClose: false } : {}),
     ...(value.debugMode === true ? { debugMode: true } : {}),
     ...(value.multiWindow === true ? { multiWindow: true } : {}),
     ...(value.multiWindowMigrated === true ? { multiWindowMigrated: true } : {}),
+    ...(parseAlertDisplay(value.ownerAlertDisplay) && parseAlertDisplay(value.ownerAlertDisplay)!.mode !== "follow" ? { ownerAlertDisplay: parseAlertDisplay(value.ownerAlertDisplay)! } : {}),
+    ...(parsePopoutDisplay(value.messagePopoutDisplay) && parsePopoutDisplay(value.messagePopoutDisplay)!.mode !== "follow" ? { messagePopoutDisplay: parsePopoutDisplay(value.messagePopoutDisplay)! } : {}),
     ...(parseUpdateRemote(value.updateRemote) ? { updateRemote: parseUpdateRemote(value.updateRemote)! } : {}),
     ...(parseUpdateRemotes(value.updateRemotes) ? { updateRemotes: parseUpdateRemotes(value.updateRemotes)! } : {}),
     ...(parseUpdateProxyPref(value.updateProxy) ? { updateProxy: parseUpdateProxyPref(value.updateProxy)! } : {}),

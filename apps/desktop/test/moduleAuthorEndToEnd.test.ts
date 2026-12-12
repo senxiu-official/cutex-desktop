@@ -65,7 +65,7 @@ async function install(archive: string): Promise<{ service: ModulePackService; p
     appModuleApi: MODULE_API_VERSION,
     local: {
       defaultAllowed: true,
-      reservedIds: ["claude-science"],
+      reservedIds: ["nci"],
       prompts: { pickFile: async () => archive, confirmInstall: async () => true, confirmAllow: async () => true },
     },
   });

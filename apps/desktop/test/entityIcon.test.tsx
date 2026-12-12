@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EntityIcon } from "../src/renderer/src/components/EntityIcon";
 import { SearchablePickerBody, SearchableSelect, type SearchablePickerOption } from "../src/renderer/src/components/SearchablePicker";
 import { entityIconSlot, type EntityRef } from "../src/renderer/src/lib/entityIcon";
-import { projectBadgeWidth } from "../src/renderer/src/lib/projectBadgeSize";
+import { projectBadgeSlotWidth, projectBadgeWidth } from "../src/renderer/src/lib/projectBadgeSize";
 import { agentPickerOptions } from "../src/renderer/src/lib/agentPickerOptions";
 import { domainEntity } from "../src/renderer/src/lib/securityPicker";
 import { hostKey } from "../src/renderer/src/lib/hostKeys";
@@ -21,17 +21,22 @@ const project = (id: string, badge: string): EntityRef => ({ kind: "project", id
 const NO_ICONS = {};
 
 describe("entityIconSlot", () => {
-  it("is the icon box when every badge fits, and the widest text badge otherwise", () => {
-    expect(entityIconSlot([project("a", "CD"), { kind: "agent", id: "s1", name: "Alice" }, null], NO_ICONS)).toBe(16);
+  it("is the icon box without projects, and the one badge slot of the size with any project (owner 2026-12-09)", () => {
+    expect(entityIconSlot([{ kind: "agent", id: "s1", name: "Alice" }, null], NO_ICONS)).toBe(16);
+    expect(entityIconSlot([project("a", "CD"), { kind: "agent", id: "s1", name: "Alice" }, null], NO_ICONS)).toBe(projectBadgeSlotWidth("md"));
     const wide = entityIconSlot([project("a", "CD"), project("b", "MAST"), project("c", "音声")], NO_ICONS, 22);
-    expect(wide).toBe(Math.max(projectBadgeWidth(null, "MAST", "lg"), projectBadgeWidth(null, "音声", "lg")));
+    expect(wide).toBe(projectBadgeSlotWidth("lg"));
     expect(wide).toBeGreaterThan(22);
+    // The same slot whatever the labels: a list of short badges lines up with a list of long ones.
+    expect(entityIconSlot([project("a", "A")], NO_ICONS, 22)).toBe(wide);
   });
 
-  it("counts the chosen icon over the daemon badge: a symbol icon keeps the plain box", () => {
+  it("a symbol icon sits in the same slot as a text badge; fit keeps the content-sized boxes", () => {
     const icons = { [hostKey("local", "b")]: { kind: "icon" as const, value: "book" } };
-    expect(entityIconSlot([project("b", "MAST")], icons)).toBe(16);
-    expect(entityIconSlot([project("b", "MAST")], NO_ICONS)).toBeGreaterThan(16);
+    expect(entityIconSlot([project("b", "MAST")], icons)).toBe(entityIconSlot([project("b", "MAST")], NO_ICONS));
+    expect(projectBadgeWidth({ kind: "icon", value: "book" }, "MAST", "md", true)).toBe(16);
+    expect(projectBadgeWidth(null, "CD", "md", true)).toBe(16);
+    expect(projectBadgeWidth(null, "MAST", "md", true)).toBe(projectBadgeSlotWidth("md"));
   });
 });
 

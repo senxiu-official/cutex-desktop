@@ -78,7 +78,7 @@ export function newerRecord(current: OwnerNotification | undefined, incoming: Ow
   if (!current) return incoming;
   const a = STATE_RANK[incoming.state], b = STATE_RANK[current.state];
   // Same record state: a safety block's later state wins (a stale list copy cannot reopen it).
-  if (a === b && current.safetyBlock && incoming.safetyBlock) return BLOCK_RANK[incoming.safetyBlock.state] >= BLOCK_RANK[current.safetyBlock.state] ? incoming : current;
+  if (a === b && current.safetyBlock && incoming.safetyBlock) return (BLOCK_RANK[incoming.safetyBlock.state] ?? 1) >= (BLOCK_RANK[current.safetyBlock.state] ?? 1) ? incoming : current;
   return a >= b ? incoming : current;
 }
 
@@ -100,27 +100,55 @@ export function mergeRecords(byId: Readonly<Record<string, OwnerNotification>>, 
 const LEVELS = new Set(["info", "attention", "urgent"]);
 const STATES = new Set(["open", "acknowledged", "answered", "dismissed"]);
 
-/** A record from the wire, or null when it is not one (defensive: events are untyped JSON). */
+/**
+ * Codes of a record this app does not know (a newer cutex's level or state): the record is still shown, at the neutral
+ * level / a quiet state, with the code on the card (owner 2026-12-06: never drop it, the owner helps debug).
+ */
+export interface UnknownNotifyCodes {
+  level?: string;
+  state?: string;
+}
+
+/** The unknown codes asRecord kept on a record (UNKNOWN_CODES), or null. */
+export function unknownNotifyCodes(n: object): UnknownNotifyCodes | null {
+  return (n as { [UNKNOWN_CODES]?: UnknownNotifyCodes })[UNKNOWN_CODES] ?? null;
+}
+export const UNKNOWN_CODES = "unknownCodes";
+
+const codeOf = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v) ?? String(v));
+
+/**
+ * A record from the wire, or null when it is not one (defensive: events are untyped JSON). An unknown level shows as
+ * info; an unknown state as acknowledged (listed, no alert) with no reply; both keep their code (unknownNotifyCodes).
+ */
 export function asRecord(raw: unknown): OwnerNotification | null {
   const r = raw as Partial<OwnerNotification> | null;
   if (!r || typeof r !== "object" || typeof r.notificationId !== "string" || typeof r.agentId !== "string" || typeof r.text !== "string") return null;
-  if (!LEVELS.has(r.level as string) || !STATES.has(r.state as string)) return null;
+  // Read again (a record already read keeps the codes it was read with: main → renderer, the store's merges).
+  const unknown: UnknownNotifyCodes = {
+    ...unknownNotifyCodes(r),
+    ...(LEVELS.has(r.level as string) ? {} : { level: codeOf(r.level) }),
+    ...(STATES.has(r.state as string) ? {} : { state: codeOf(r.state) }),
+  };
+  const level = (unknown.level === undefined ? r.level : "info") as OwnerNotifyLevel;
   return {
+    ...(unknown.level !== undefined || unknown.state !== undefined ? { [UNKNOWN_CODES]: unknown } : {}),
     notificationId: r.notificationId,
     agentId: r.agentId,
     agentName: typeof r.agentName === "string" ? r.agentName : null,
     origin: r.origin === "system" ? "system" : "agent",
     text: r.text,
-    level: r.level as OwnerNotifyLevel,
-    requestedLevel: LEVELS.has(r.requestedLevel as string) ? (r.requestedLevel as OwnerNotifyLevel) : (r.level as OwnerNotifyLevel),
+    level,
+    requestedLevel: LEVELS.has(r.requestedLevel as string) ? (r.requestedLevel as OwnerNotifyLevel) : level,
     downgraded: r.downgraded && typeof r.downgraded === "object" ? r.downgraded : null,
     muted: r.muted === true,
     channels: Array.isArray(r.channels) ? r.channels.filter((c): c is OwnerNotifyChannel => c === "desktop" || c === "phone" || c === "bigAlert") : [],
-    needsReply: r.needsReply === true,
+    // A state this app does not know: no reply from here (what a reply would mean there is not known).
+    needsReply: r.needsReply === true && unknown.state === undefined,
     delegation: typeof r.delegation === "string" ? r.delegation : null,
     job: typeof r.job === "string" ? r.job : null,
     turnId: typeof r.turnId === "string" ? r.turnId : null,
-    state: r.state as OwnerNotifyState,
+    state: (unknown.state === undefined ? r.state : "acknowledged") as OwnerNotifyState,
     createdAt: typeof r.createdAt === "string" ? r.createdAt : new Date(0).toISOString(),
     acknowledgedAt: typeof r.acknowledgedAt === "string" ? r.acknowledgedAt : null,
     reply: r.reply && typeof r.reply === "object" && typeof r.reply.text === "string" ? r.reply : null,
@@ -148,11 +176,16 @@ export function asTemplateReview(raw: unknown): TemplateReview | null {
 const BLOCK_STATES = new Set<string>(["blocked", "granted", "used", "dismissed", "expired"]);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
+/** Whether a block state is one this app knows (others are shown with their code and offer no decision). */
+export const knownBlockState = (state: string): boolean => BLOCK_STATES.has(state);
+
 /** A safety block from the wire, or null. */
 export function asSafetyBlock(raw: unknown): SafetyBlock | null {
   const b = raw as Partial<SafetyBlock> | null | undefined;
   if (!b || typeof b !== "object" || typeof b.blockId !== "string" || typeof b.threadId !== "string" || typeof b.command !== "string" || typeof b.toolName !== "string") return null;
-  if (!BLOCK_STATES.has(b.state as string)) return null;
+  // A block state this app does not know is kept as it came (shown with its code, SafetyBlockCard): only `blocked`
+  // offers 批准一次 / 不批准, so an unknown state never opens a grant (fail safe).
+  if (typeof b.state !== "string" || !b.state) return null;
   return {
     blockId: b.blockId,
     runtime: str(b.runtime) ?? "claude",
@@ -221,10 +254,12 @@ function clampInt(v: unknown, lo: number, hi: number): number | null {
 }
 
 /**
- * The `PATCH /v2/settings {ownerNotify}` body for a change: only what differs from `current`;
- * `agentOverrides` is sent whole (cutex replaces the map) with removed keys as `null`. Null = nothing to send.
+ * The `PATCH /v2/settings {ownerNotify}` body for a change: only what differs from `current`; null = nothing to send.
+ * `agentOverrides`: a host that merges it (owner-notify-agent-allowlist, `mergeOverrides`) gets only the changed keys
+ * (removed ones as `null`), so a key another window changed since this read is not written back with its old value;
+ * an older host replaces the map, so it gets the whole map (removed keys as `null`).
  */
-export function ownerNotifyPatch(current: OwnerNotifySettings, draft: OwnerNotifyDraft): OwnerNotifySettingsPatch | null {
+export function ownerNotifyPatch(current: OwnerNotifySettings, draft: OwnerNotifyDraft, options: { mergeOverrides?: boolean } = {}): OwnerNotifySettingsPatch | null {
   const patch: OwnerNotifySettingsPatch = {};
   if (draft.delivery) {
     const delivery: Partial<Record<OwnerNotifyLevel, OwnerNotifyChannel[]>> = {};
@@ -255,7 +290,9 @@ export function ownerNotifyPatch(current: OwnerNotifySettings, draft: OwnerNotif
     const overrides: Record<string, "mute" | "force" | null> = {};
     for (const k of keys) {
       const v = next[k] === "mute" || next[k] === "force" ? next[k] : null;
-      if (v !== (was[k] ?? null)) changed = true;
+      const differs = v !== (was[k] ?? null);
+      if (differs) changed = true;
+      if (options.mergeOverrides && !differs) continue;
       if (v) overrides[k] = v;
       else if (was[k]) overrides[k] = null;
     }
@@ -315,6 +352,7 @@ export function alertItemOf(n: OwnerNotification): OwnerAlertItem {
     job: n.job,
     // notification-levels: the record's decided methods say whether it rings; older records follow bigAlertSound.
     ...(n.actions ? { sound: n.actions.includes("sound") } : {}),
+    ...(n.notificationLevel ? { notificationLevel: n.notificationLevel } : {}),
   };
 }
 

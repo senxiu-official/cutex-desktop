@@ -320,6 +320,22 @@ describe("main browser display URL redaction", () => {
 });
 
 describe("installed browser owner IPC / Electron boundary", () => {
+  it("an in-page navigation of the app document (#anchor, hash change) keeps the module on; a reload still ends it (owner 2026-12-12)", async () => {
+    const f = fixture(); await f.ipc({ op: "setEnabled", enabled: true });
+    const { guest } = await f.mount("service", "cutex:service/docs/");
+    f.owner.emit("did-start-navigation", {}, "app://index#probe", true, true);
+    expect(guest.dead).toBe(false);
+    await expect(f.ipc({ op: "resetOrigins" })).resolves.toBeUndefined();
+    await expect(f.ipc({ op: "navigate", tabKey: "service", url: "cutex:service/docs/next" })).resolves.toBeUndefined();
+    await expect(f.reserve("side-two", "http://localhost:26180/")).resolves.toMatchObject({ tabKey: "side-two" });
+    // A sub-frame's navigation never touched it either.
+    f.owner.emit("did-start-navigation", {}, "about:blank", false, false);
+    await expect(f.ipc({ op: "resetOrigins" })).resolves.toBeUndefined();
+    // A real reload: the module's run ends until the renderer enables it again.
+    f.owner.emit("did-start-navigation", {}, "app://index", false, true);
+    await expect(f.ipc({ op: "resetOrigins" })).rejects.toThrow("module_disabled");
+    expect(guest.dead).toBe(true);
+  });
   it("N2 loads only for explicit development sessions and supplies credentials only to exact admitted guests", async () => {
     vi.stubEnv("CUTEX_DESKTOP_BROWSER_EGRESS", "n2");
     const f = fixture(); await f.ipc({ op: "setEnabled", enabled: true });
@@ -709,14 +725,15 @@ describe("installed browser owner IPC / Electron boundary", () => {
     expect(guest.dead).toBe(true); // Not a 15-second orphan waiting for the unbound sweeper.
     expect(f.session.denied(guest.id)).toBe(true);
   });
-  it.each(["reload", "in-place-main-frame", "crash"])("%s disables and clears old admission/guests until explicitly enabled again", async reason => {
+  // An in-place (same-document) main-frame navigation no longer disables: the same document keeps running and nothing
+  // would enable the module again (owner 2026-12-12, see the in-page navigation test above).
+  it.each(["reload", "crash"])("%s disables and clears old admission/guests until explicitly enabled again", async reason => {
     const f = fixture(); await f.ipc({ op: "setEnabled", enabled: true });
     const { guest } = await f.mount();
     const pending = await f.reserve("pending"); expect(f.willAttach(pending).denied).toBe(false);
     const unbound = f.didAttach();
     if (reason === "crash") f.owner.emit("render-process-gone", {}, { reason: "crashed" });
-    else f.owner.emit("did-start-navigation", { url: "file:///app/index.html", isMainFrame: true, isSameDocument: reason === "in-place-main-frame" },
-      "file:///app/index.html", reason === "in-place-main-frame", true);
+    else f.owner.emit("did-start-navigation", { url: "file:///app/index.html", isMainFrame: true, isSameDocument: false }, "file:///app/index.html", false, true);
     expect(guest.dead).toBe(true); expect(unbound.dead).toBe(true);
     expect(f.session.denied(guest.id)).toBe(true);
     await expect(f.ipc({ op: "list" })).rejects.toThrow("module_disabled");

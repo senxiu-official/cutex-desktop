@@ -340,6 +340,8 @@ export interface ProjectOverviewCardItem extends SlotItemBase {
   /** A link at the right of the title that opens a page of this project (often your own `project.page`). Default text: "Open". */
   link?: { page: string; titleKey?: MessageKey };
   Body: ComponentType<ProjectSlotProps>;
+  /** v1.37: whether the card shows for this project (default: shown); false hides it, title included. A hook called on every render of the Overview: keep it cheap and never throw. */
+  useShown?(props: ProjectSlotProps): boolean;
 }
 
 /** Every stable slot and the item it takes. */

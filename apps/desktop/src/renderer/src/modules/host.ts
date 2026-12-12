@@ -11,7 +11,7 @@ import {
 import {
   MODULE_ID_RE, MODULES_PREFS_KEY, modulePrefsKey, placeKey,
   type HostInput, type HostsInput, type Json, type KeyValueStorage, type ModuleDefinition,
-  type ModuleHost, type ModuleId, type ModulePrefs, type ModulesPrefs,
+  type ModuleHost, type ModuleId, type ModulePrefs,
   type ModuleState, type ModuleStatus, type SlotEntry, type SlotItemBase,
   type SlotMapOf, type SlotSpec,
 } from "./types";
@@ -29,6 +29,10 @@ export interface ModuleHostOptions<M extends SlotMapOf<M>, Svc, K extends string
   scopedServices?(scope: ModuleScope): Svc;
   t?(key: K, vars?: Record<string, string | number>): string;
   activateTimeoutMs?: number;
+  /** The first activation waits for this (rejection also releases it); entries show meanwhile. Not part of the module contract. */
+  activationGate?: Promise<unknown>;
+  /** Observe preferences written by another renderer window. */
+  watchPreferences?(changed: () => void): () => void;
   log?(message: string, error?: unknown): void;
   /**
    * App-level registration checks (v1.2: status surfaces / supportedSurfaces). Returns the rejected
@@ -128,22 +132,30 @@ export function createModuleHost<M extends SlotMapOf<M>, Svc = unknown, K extend
     registryFailures.set(id, { state: { kind: "failed", at: Date.now(), error } });
   }
   let placementOverrides = preferenceStore.load().place;
-  const persist = (next: ModulesPrefs) => {
-    const enabled = { ...next.enabled };
-    for (const definition of modules) {
-      if (definition.required || enabled[definition.id] === (definition.defaultEnabled ?? true)) delete enabled[definition.id];
-    }
+  function persistChoice(section: "enabled" | "place", key: string, value: boolean | string | undefined): void {
     try {
-      // Placement may be written by a separate mainline settings control.
-      preferenceStore.save({ v: 1, enabled, place: placementOverrides });
+      // A renderer's startup snapshot may predate another window's switch or placement change.
+      const raw = storage.getItem(MODULES_PREFS_KEY);
+      const saved = raw === null ? { v: 1, enabled: {}, place: {} } : JSON.parse(raw);
+      if (!saved || saved.v !== 1) return; // Leave a future preferences document intact.
+      const values = { ...saved[section] };
+      if (value === undefined) delete values[key];
+      else values[key] = value;
+      storage.setItem(MODULES_PREFS_KEY, JSON.stringify({ ...saved, [section]: values }));
     } catch (error) { log("could not save module prefs", error); }
-  };
+  }
   const host = createStandaloneHost<M, Svc, K>({
     modules: [...accepted.values()], slots: options.slots, host: options.host, ...(options.hosts ? { hosts: options.hosts } : {}),
-    prefs: preferenceStore.load(), onPrefsChange: persist,
+    prefs: preferenceStore.load(),
     createServices: scope => options.scopedServices ? options.scopedServices(scope) : options.services(scope.id),
     createPrefs: scope => modulePrefs(scope.id),
     t: options.t, activationTimeoutMs: options.activateTimeoutMs,
+  }, options.activationGate ? { activationGate: options.activationGate } : undefined);
+  const unwatch = options.watchPreferences?.(() => {
+    const prefs = preferenceStore.load();
+    placementOverrides = prefs.place;
+    void host.syncPrefs(prefs);
+    changed();
   });
   let registrySource = host.modules;
   const off = host.subscribe(() => {
@@ -227,10 +239,7 @@ export function createModuleHost<M extends SlotMapOf<M>, Svc = unknown, K extend
     setEnabled(id, on) {
       const definition = accepted.get(id);
       if (!definition || definition.required) return Promise.resolve();
-      if (isEnabled(id) === on) {
-        persist({ ...host.getPrefs(), enabled: { ...host.getPrefs().enabled, [id]: on } });
-        return host.whenSettled();
-      }
+      persistChoice("enabled", id, on === (definition.defaultEnabled ?? true) ? undefined : on);
       return host.setEnabled(id, on);
     },
     setHost: target => host.setHost(target),
@@ -264,13 +273,13 @@ export function createModuleHost<M extends SlotMapOf<M>, Svc = unknown, K extend
       else next[key] = value;
       placementOverrides = next;
       host.setPlacement(slot, item.id, value);
-      // A no-op neutral placement still has mainline's explicit persistence semantics.
-      persist(host.getPrefs());
+      persistChoice("place", key, value === spec.default(item) ? undefined : value);
       changed();
     },
     placements: () => placementOverrides,
     idle: () => host.whenSettled(),
     dispose() {
+      unwatch?.();
       const stopped = host.dispose();
       return stopped.finally(() => { disposed = true; off(); listeners.clear(); });
     },

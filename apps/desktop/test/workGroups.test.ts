@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EventEnvelope } from "@cutex-desktop/protocol";
 import { applyEvent, emptyTimeline, orderedEntries, type TimelineEntry } from "../src/renderer/src/lib/timeline";
-import { segmentEntries } from "../src/renderer/src/lib/workGroups";
+import { segmentEntries, toolDetail } from "../src/renderer/src/lib/workGroups";
 
 const tool = (id: string, item: Record<string, unknown>, turnId = "t1"): TimelineEntry => ({ kind: "tool", id, turnId, item: { id, ...item } as never });
 const agent = (id: string, turnId = "t1"): TimelineEntry => ({ kind: "agent", id, text: "…", turnId, streaming: false });
@@ -149,5 +149,15 @@ describe("workGroupOutcome", () => {
     const { workGroupOutcome } = await import("../src/renderer/src/lib/workGroups");
     expect(workGroupOutcome([cmd("good", "completed", 0)]).status).toBe("completed");
     expect(workGroupOutcome([cmd("bad", "failed", 1)]).status).toBe("failed");
+  });
+});
+
+// Gemini (cutex r328 antigravity-r3): the host's own MCP calls project as `cutex.<tool>`, other Gemini dynamic tools in
+// the `antigravity` namespace; both show as `namespace.tool` rows.
+describe("Gemini tool rows", () => {
+  it("names cutex.<tool> and antigravity.<tool>", () => {
+    expect(toolDetail({ type: "mcpToolCall", server: "cutex", tool: "agent_list" } as never)).toBe("cutex.agent_list");
+    expect(toolDetail({ type: "dynamicToolCall", namespace: "cutex", tool: "artifact_read" } as never)).toBe("cutex.artifact_read");
+    expect(toolDetail({ type: "dynamicToolCall", namespace: "antigravity", tool: "web_fetch" } as never)).toBe("antigravity.web_fetch");
   });
 });

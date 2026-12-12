@@ -14,15 +14,21 @@ import type { RawItem } from "../lib/timeline";
 import { formatSpan } from "../lib/delegations";
 import { TaskTag, Who } from "./Parties";
 import { useApp } from "../store";
-import { convSessionOf, convSidebarOf, useConvHost, useConvScope } from "../lib/conversationScope";
+import { convSessionOf, convSidebarOf, useConvHost, useConvScope, useConvSession } from "../lib/conversationScope";
 import { approvalSubject, liveOutcome, useLiveApproval, type ShownOutcome, type ShownOutcomeKind } from "../lib/liveApproval";
 import { sessionProfileName } from "../lib/agentLook";
 import type { AgentHint } from "../lib/agentHint";
 import { ToolErrorText } from "./ToolErrorText";
 import { DelegationRowRef } from "./DelegationRowRef";
+import { actionNounKey, shortToolError, toolErrorWords } from "../lib/toolErrorWords";
+import { splitHostName } from "../lib/hostName";
+import { KindTag } from "./AgentMessageParts";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { useHoverCard } from "../lib/hoverCard";
 import { HoverPreview } from "./HoverCard";
+import { ToolPhrase } from "./ToolPhrase";
+import { callSummaryKey, callWordsKey } from "../lib/cutexToolRows";
+import { toolArgs } from "../lib/taskRows";
 
 /**
  * What is known of an agent an agent_create row creates (lib/taskRows counterpartHint): the call's project / Profile /
@@ -52,8 +58,15 @@ function useCreateHint(task: TaskRowModel): AgentHint | null {
 function Sentence({ task, fit = false }: { task: TaskRowModel; fit?: boolean }) {
   const { t } = useI18n();
   const hint = useCreateHint(task);
-  const [before, after = ""] = t(`taskrow.${task.verb}` as MessageKey).split("{who}");
-  const who = task.counterpartId || task.counterpartName ? <Who id={task.counterpartId} name={task.counterpartName} hint={hint} strong /> : null;
+  const self = useConvSession();
+  // An alarm for the agent itself (no `to`, or its own id): 「设闹钟」, not 「给 设闹钟」 (owner 2026-12-05).
+  const own = task.verb === "alarmSet" && (!(task.counterpartId || task.counterpartName) || (!!self && task.counterpartId === self));
+  // Every other cutex tool (lib/cutexToolRows): its words with the agent, project or name in place.
+  if (task.verb === "cutex" && task.cutex) return <ToolPhrase template={t(callWordsKey(task.cutex) as MessageKey)} targets={task.cutex} fit={fit} />;
+  const [before, after = ""] = t(own ? "taskrow.alarmSetSelf" : (`taskrow.${task.verb}` as MessageKey)).split("{who}");
+  const who = !own && (task.counterpartId || task.counterpartName) ? <Who id={task.counterpartId} name={task.counterpartName} hint={hint} strong /> : null;
+  // A revision to a handler the call did not name: the 补充委托 link alone says it.
+  if (task.verb === "tellRevision" && !who) return null;
   return (
     <>
       {before && <span className="shrink-0">{before.trim()}</span>}
@@ -81,8 +94,10 @@ function RowIcon({ running, outcome, task }: { running: boolean; outcome: ShownO
   if (outcome?.kind === "declined") return <ShieldX size={13} className="shrink-0 text-subtle" />;
   if (outcome?.kind === "approved") return <ShieldCheck size={13} className="shrink-0 text-ok-text" />;
   // The kind of action (委托, 留言, 闹钟, 通知, 任务 …): the conversation's shared vocabulary (lib/eventIcons).
-  const Icon = eventIcon(taskVerbEvent(task.verb));
-  return <Icon size={13} className="shrink-0 text-subtle" data-event-icon={taskVerbEvent(task.verb)} />;
+  // A sent 留言 reads like a received one (owner 2026-12-05): the empty bubble when it does not wake the reader.
+  const kind = taskVerbEvent(task.verb) === "message" && !task.wake ? "messageNote" : taskVerbEvent(task.verb, task.cutex?.event);
+  const Icon = eventIcon(kind);
+  return <Icon size={13} className="shrink-0 text-subtle" data-event-icon={kind} />;
 }
 
 export function TaskToolRow({ item, task }: { item: RawItem; task: TaskRowModel }) {
@@ -97,7 +112,12 @@ export function TaskToolRow({ item, task }: { item: RawItem; task: TaskRowModel 
   // The refusal reason ("code: detail") replaces the text on the collapsed line; expanding shows both.
   // A refused image forward reads as what it means (owner-attachment-forward-v1), not cutex's code.
   const denied = outcome?.code === ATTACHMENT_FORWARD_DENIED;
-  const reason = outcome ? (denied ? t("forwarded.denied") : [outcome.code, outcome.detail].filter(Boolean).join(": ") || null) : null;
+  // A known cutex code reads as one sentence (owner 2026-12-05: 「你拒绝了这次跨主机留言」, not 「approval_denied: The owner
+  // declined…」); its code and text are the original, in the details. An unknown code: its short original on the line.
+  const words = outcome && !denied ? toolErrorWords(outcome.code, outcome.detail) : null;
+  const original = outcome && !denied ? [outcome.code, outcome.detail].filter(Boolean).join(": ") || null : null;
+  const sentence = words ? t(words.key, { ...words.vars, action: t(actionNounKey(task.verb, !!splitHostName(task.counterpartName))) }) : null;
+  const reason = outcome ? (denied ? t("forwarded.denied") : sentence ?? shortToolError(outcome.code, outcome.detail)) : null;
   const images = forwardedRefsOf(item);
   const convHost = useConvHost();
   const convScope = useConvScope();
@@ -106,9 +126,14 @@ export function TaskToolRow({ item, task }: { item: RawItem; task: TaskRowModel 
   // What the call returned, in full, when it says more than the reason (e.g. a Management envelope).
   const returned = outcome?.kind === "failed" ? toolErrorText(item) : null;
   const raw = returned && returned.trim() !== outcome?.detail?.trim() ? returned : null;
-  const body = [task.text, task.detail].filter(Boolean).join("\n\n") || null;
-  const full = [body, reason, raw].filter(Boolean).join("\n\n") || null;
-  const long = (!!full && (full.length > 80 || (!!reason && !!task.text) || !!task.detail || !!raw)) || imagesOn;
+  // A cutex tool row (verb "cutex"): its short result after the words; expanding shows the raw arguments and result.
+  const cutexSummary = task.cutex?.summary ? t(callSummaryKey(task.cutex.summary) as MessageKey, task.cutex.summary.vars) : null;
+  const rawCall = task.verb === "cutex" ? rawCallText(item) : null;
+  const body = [task.text ?? cutexSummary, task.detail].filter(Boolean).join("\n\n") || null;
+  // The original under the sentence when it says more than the line (the sentence, or a cut original).
+  const detailOriginal = original && original !== reason ? original : null;
+  const full = [body, reason, detailOriginal, raw ?? rawCall].filter(Boolean).join("\n\n") || null;
+  const long = !!rawCall || (!!full && (full.length > 80 || (!!reason && !!task.text) || !!task.detail || !!raw || !!detailOriginal)) || imagesOn;
   const took = !running && typeof item.durationMs === "number" ? formatSpan(item.durationMs / 1000) : null;
   const toggle = () => long && userToggle(() => setOpen(!open));
   // Hover (owner 2026-12-02): the counterpart and the text's first lines in the app's float, not an OS tooltip with it all;
@@ -121,6 +146,10 @@ export function TaskToolRow({ item, task }: { item: RawItem; task: TaskRowModel 
     <>
       <RowIcon running={running} outcome={outcome} task={task} />
       <Sentence task={task} fit={linked} />
+      {/* 唤醒: the same chip a received 留言 that wakes carries (components/AgentMessageParts KindTag). */}
+      {/* What cutex delivered (lib/taskRows tellDelivery): 唤醒 only for a wake; a wake sent as a note says 「已降级」 and why. */}
+      {task.wake && <KindTag kind="wake" />}
+      {!task.wake && task.wakeDowngraded && <KindTag kind="note" downgraded downgradedHint={task.wakeDowngraded === "rateLimited" ? t("agentMsg.kind.downgradedRateHint") : undefined} />}
       <Tag task={task} />
       {imagesOn && <ForwardedCount item={item} />}
     </>
@@ -129,7 +158,7 @@ export function TaskToolRow({ item, task }: { item: RawItem; task: TaskRowModel 
     <>
       {outcome && <span className={`shrink-0 ${OUTCOME_TONE[outcome.kind]}`}>· {t(`taskrow.outcome.${outcome.kind}`)}</span>}
       {took && !outcome && !task.text && <span className="shrink-0 text-subtle tabular-nums">· {took}</span>}
-      {!open && (reason ? <span className="min-w-0 truncate text-subtle">{reason.replace(/\s+/g, " ")}</span> : task.text && <span className="min-w-0 truncate text-subtle">{task.text.replace(/\s+/g, " ")}</span>)}
+      {!open && (reason ? <span className="min-w-0 truncate text-subtle">{reason.replace(/\s+/g, " ")}</span> : (task.text ?? cutexSummary) && <span className="min-w-0 truncate text-subtle">{(task.text ?? cutexSummary)!.replace(/\s+/g, " ")}</span>)}
       {long && (open ? <ChevronDown size={13} className="ml-auto shrink-0" /> : <ChevronRight size={13} className="ml-auto shrink-0" />)}
     </>
   );
@@ -143,7 +172,7 @@ export function TaskToolRow({ item, task }: { item: RawItem; task: TaskRowModel 
         <div className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden">
           {/* The head keeps its content width and gives way only after the link has (the link shrinks first, down to a
               few characters); the link follows the · directly. */}
-          <button type="button" {...hover} onClick={toggle} aria-expanded={long ? open : undefined} className={`${rowClass} min-w-0 shrink`} data-task-head="">{head}<span className="shrink-0 text-subtle">·</span></button>
+          <button type="button" {...hover} onClick={toggle} aria-expanded={long ? open : undefined} className={`${rowClass} min-w-0 shrink`} data-task-head="">{head}{!task.delegation.revision && <span className="shrink-0 text-subtle">·</span>}</button>
           <DelegationRowRef delegation={task.delegation} className="min-w-[4em] shrink-[1000]" />
           <button type="button" tabIndex={-1} onClick={toggle} onPointerEnter={hover.onPointerEnter} onPointerLeave={hover.onPointerLeave} className={`${rowClass} flex-1`}>{tail}</button>
         </div>
@@ -161,12 +190,21 @@ export function TaskToolRow({ item, task }: { item: RawItem; task: TaskRowModel 
         <div className="selectable message-body mt-1 ml-5 max-w-[75%] rounded-xl border border-dashed border-border px-3 py-1.5 whitespace-pre-wrap text-muted">
           {body}
           {reason && <div className={body ? "mt-1.5" : ""}>{reason}</div>}
+          {detailOriginal && <div className="mt-1 font-mono text-caption/[inherit] break-words text-subtle" data-tool-error-original="">{detailOriginal}</div>}
           {raw && <ToolErrorText text={raw} className={body || reason ? "mt-1.5" : ""} />}
+          {rawCall && !raw && <ToolErrorText text={rawCall} className={body || reason ? "mt-1.5" : ""} />}
         </div>
       )}
       {open && imagesOn && convSession && <div className="ml-5"><ForwardedRefs refs={images} hostId={convHost} sessionId={convSession} /></div>}
     </div>
   );
+}
+
+/** A cutex tool call's raw arguments and result, for the expanded row (verb "cutex"). */
+function rawCallText(item: RawItem): string {
+  const args = toolArgs(item);
+  const result = toolErrorText(item);
+  return [Object.keys(args).length ? `arguments ${JSON.stringify(args, null, 2)}` : null, result ? `result ${result}` : null].filter(Boolean).join("\n\n");
 }
 
 /** An assignment or change request delivered to this agent; never folded. */
@@ -180,7 +218,7 @@ export function TaskDeliveryRow({ task, body }: { task: TaskRowModel; body: stri
   return (
     <div className="my-0.5 min-w-0 max-w-full text-xs">
       <button {...hover} onClick={() => userToggle(() => setOpen(!open))} className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden text-left text-muted hover:text-foreground">
-        <EVENT_ICONS.task size={13} className={`shrink-0 ${tone}`} data-event-icon="task" />
+        <EVENT_ICONS.delegation size={13} className={`shrink-0 ${tone}`} data-event-icon="delegation" />
         <Sentence task={task} />
         <Tag task={task} />
         {task.text && <span className="min-w-0 truncate text-foreground">{task.text.replace(/\s+/g, " ")}</span>}

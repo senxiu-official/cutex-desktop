@@ -5,7 +5,7 @@ import type { ApprovalRecord } from "../src/shared/ipc";
 import { approvalHeading, localizedApprovalTitle } from "../src/renderer/src/lib/approvalTitle";
 import { zhCN } from "../src/renderer/src/modules/approvals/i18n";
 import { en } from "../src/renderer/src/modules/approvals/i18n.en";
-import { locales } from "../src/renderer/src/modules/approvals/i18n.locales";
+import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
 import { APPROVAL_RULE_KINDS } from "../src/renderer/src/lib/approvalRuleKinds";
 
 type Key = keyof typeof zhCN;
@@ -75,7 +75,7 @@ describe("approval titles", () => {
     expect(keys.length).toBeGreaterThan(10);
     for (const key of keys) {
       expect((en as Record<string, string>)[key], key).toBeTruthy();
-      expect(locales["zh-Hant-CN"]![key], key).toBeTruthy();
+      expect(zhHantCN[key as keyof typeof zhHantCN], key).toBeTruthy();
     }
   });
 

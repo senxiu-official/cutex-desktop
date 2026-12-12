@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { useI18n } from "../../../i18n";
 import { inkOn, PROFILE_COLORS } from "../../../lib/profileLook";
 import { Button, SettingRow, TextInput } from "../Form";
-import { ColorChoices } from "../../ColorChoices";
+import { ColorChoices, SWATCH, SWATCH_RING } from "../../ColorChoices";
 
 function Swatch({ color, selected, title, onClick, children }: { color: string; selected: boolean; title: string; onClick(): void; children?: ReactNode }) {
   return (
@@ -15,7 +15,7 @@ function Swatch({ color, selected, title, onClick, children }: { color: string; 
       aria-label={title}
       aria-pressed={selected}
       onClick={onClick}
-      className={`flex size-6 shrink-0 items-center justify-center rounded-full outline-none ring-offset-2 ring-offset-surface transition-shadow focus-visible:ring-2 focus-visible:ring-accent ${selected ? "ring-2 ring-foreground/70" : "hover:ring-2 hover:ring-border"}`}
+      className={`${SWATCH} flex items-center justify-center border border-foreground/20 outline-none focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-accent ${selected ? SWATCH_RING : "hover:brightness-110"}`}
       style={{ background: color, color: inkOn(color) }}
     >
       {children ?? (selected && <Check size={13} strokeWidth={2.5} />)}
@@ -23,22 +23,23 @@ function Swatch({ color, selected, title, onClick, children }: { color: string; 
   );
 }
 
-export function NameStep({ name, onName, color, onColor, placeholder }: { name: string; onName(v: string): void; color: string | null; onColor(v: string | null): void; placeholder: string }) {
+/** `showColor` false: the short form (开始使用) leaves the colour at 自动 (changed later in Profile → 外观). */
+export function NameStep({ name, onName, color, onColor, placeholder, showColor = true }: { name: string; onName(v: string): void; color: string | null; onColor(v: string | null): void; placeholder: string; showColor?: boolean }) {
   const { t } = useI18n();
   return (
     <>
       <SettingRow agents="none" source="host" label={t("newProfile.name.label")}>
         <TextInput label={t("newProfile.name.label")} value={name} onChange={onName} placeholder={placeholder} />
       </SettingRow>
-      <SettingRow agents="none" source="host" label={t("newProfile.color.label")}>
+      {showColor && <SettingRow agents="none" source="host" label={t("newProfile.color.label")}>
         {/* The same range as Profile → 外观 (components/ColorChoices): 自动, the shared swatches, a custom colour. */}
         <div data-new-profile-colors="">
           <ColorChoices value={color} fallback={PROFILE_COLORS[0]} onChange={(c) => onColor(c)}
-            leading={<Swatch color="var(--surface-2)" selected={color === null} title={t("newProfile.color.auto")} onClick={() => onColor(null)}>
+            presets={<Swatch color="var(--surface-2)" selected={color === null} title={t("newProfile.color.auto")} onClick={() => onColor(null)}>
               <span className="text-caption font-semibold text-muted">A</span>
             </Swatch>} />
         </div>
-      </SettingRow>
+      </SettingRow>}
     </>
   );
 }

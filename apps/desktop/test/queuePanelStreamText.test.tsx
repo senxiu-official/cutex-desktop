@@ -150,6 +150,7 @@ describe("QueuePanel while a reply streams", () => {
     const ro = observers[0]!;
     act(() => ro.callback([], ro as unknown as ResizeObserver));
     expect(reads).toBe(afterRows + 1);
+    // Emptied: the tray goes at once (lib/steadyTray); a new row then mounts it again.
     render(0, []);
     expect(queueBody()).toBeNull();
     render(1, []);

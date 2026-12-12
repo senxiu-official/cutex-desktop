@@ -80,7 +80,7 @@ describe("浏览器身份 per host", () => {
     expect(leftover.querySelector("[title]")?.getAttribute("title")).toBe("主机 ssh-b79c33a8，已经不在主机列表里");
     expect(buttonIn("[data-identity-storage=ssh-b79c33a8]", "退出登录…")).toBeNull();
     expect(buttonIn("[data-identity-storage=ssh-b79c33a8]", "清除…")).not.toBeNull();
-    expect($("[data-identity-sync-note]")?.textContent).toBe("跨主机同步只带身份的名字和颜色；这个身份的登录、网站数据、密码和历史都留在这台电脑上，按主机分开");
+    expect($("[data-identity-sync-note]")?.textContent).toBe("跨主机同步包括身份名称、颜色、图标以及身份的创建和删除。自选图片、登录信息、网站数据、密码和浏览历史保存在此设备上。");
   });
 
   it("退出登录 on one host names the host and signs out there only", async () => {
@@ -110,7 +110,7 @@ describe("浏览器身份 per host", () => {
 
     await click(buttonIn("[data-identity-page]", "清除浏览数据…"));
     await click($("[data-identity-clear-host=ssh-remote]"));
-    expect($("[data-identity-clear-scope-host]")?.textContent).toBe("只清 remote 上的数据，其他主机不受影响");
+    expect($("[data-identity-clear-scope-host]")?.textContent).toBe("仅清除此设备上 remote 的数据。其他主机的数据将保留。");
     // 只清这些网站… lists that host's sites only; one picked → its origin goes with the chosen host.
     await click($("[data-identity-clear-dialog] [role=checkbox][aria-label='只清这些网站…']"));
     expect($("[data-identity-clear-dialog]")?.textContent).toContain("github.com");

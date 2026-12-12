@@ -1,6 +1,7 @@
 // The hover / details line of a batch member's `details.interruptBatch` (lib/inputLedger/interruptSelection): why the
 // batch was not sent, or that it may already have been taken. Words only; the buttons follow the record's actions.
 import type { InputRecord } from "@cutex-desktop/protocol";
+import { withCode } from "../unknownCode";
 import type { MessageKey } from "../../i18n";
 import { batchBlocked, batchDeferred, batchRetryBlocked } from "./interruptSelection";
 
@@ -24,6 +25,8 @@ export function interruptBatchLines(t: T, record: Row): string[] {
   if (blocked) return [BLOCKED[blocked.reason!] ? t(BLOCKED[blocked.reason!]!) : t("interruptBatch.notSentOther", { reason: blocked.reason! })];
   const deferred = batchDeferred(record);
   if (deferred && HELD[deferred.reason!]) return [t(HELD[deferred.reason!]!)];
+  // A hold reason this app has no words for (a newer cutex): said with its code, not left out.
+  if (deferred?.reason) return [withCode(t, t("interruptBatch.heldOther"), deferred.reason)];
   return [];
 }
 

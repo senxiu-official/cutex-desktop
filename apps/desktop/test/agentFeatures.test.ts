@@ -121,7 +121,7 @@ describe("slash commands on a Claude agent", () => {
 
 describe("tool rows", () => {
   it("names dynamic tool calls namespace.tool", () => {
-    expect(toolDetail({ type: "dynamicToolCall", id: "d", namespace: "claude", tool: "WebFetch" })).toBe("claude.WebFetch");
+    expect(toolDetail({ type: "dynamicToolCall", id: "d", namespace: "claude", tool: "WebFetch" })).toBe("WebFetch") // the claude namespace is not shown (owner 2026-12-05);
     expect(toolDetail({ type: "dynamicToolCall", id: "d", namespace: null, tool: "lookup" })).toBe("lookup");
     expect(toolDetail({ type: "mcpToolCall", id: "m", server: "cutex", tool: "send" })).toBe("cutex.send");
   });

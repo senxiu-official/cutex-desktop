@@ -195,6 +195,9 @@ export interface DelegationStatus {
   cont?: ContinuationWait;
   /** The hover explanation (a `delegation.statusHint.*` key and its values): why it waits, what it needs, its deadline. */
   hint?: StatusHint;
+  /** A value a newer cutex sent that this app has no words for (an execution, a hold reason, a blocker): shown on the
+   *  line next to the status words (「状态未知（code）」, owner 2026-12-06), not only in the hover. */
+  code?: string;
 }
 
 /** A hover explanation of a status; `at` values are ISO times the view formats. */
@@ -295,7 +298,8 @@ function holdStatus(hold: AskHold | null | undefined, queuePosition: number | nu
     case "blocked":
       if (hold.by === "quota") return s("quota");
       if (hold.by === "runtimeDown") return s("offline", { dangerText: true });
-      return needsAction(hold.by === "login" || hold.by === "budget" ? `blocked.${hold.by}` : "blocked.other", { by: String(hold.by ?? "") });
+      if (hold.by === "login" || hold.by === "budget") return needsAction(`blocked.${hold.by}`, { by: hold.by });
+      return { ...needsAction("blocked.other", { by: String(hold.by ?? "") }), ...(hold.by ? { code: String(hold.by) } : {}) };
     case "heldByRuntime":
       if (hold.native === "gate_closed") return s("waitingResume");
       // The runtime cannot take it at all: that will not clear by itself.
@@ -319,7 +323,7 @@ function holdStatus(hold: AskHold | null | undefined, queuePosition: number | nu
       return s("peerUnknown");
     default:
       // A hold this desktop does not know (newer cutex): it may not clear by itself.
-      return needsAction("other", { reason: String((hold as { reason?: unknown }).reason ?? "") });
+      return { ...needsAction("other", { reason: String((hold as { reason?: unknown }).reason ?? "") }), code: String((hold as { reason?: unknown }).reason ?? "") };
   }
 }
 
@@ -457,7 +461,7 @@ export function delegationStatus(d: StatusInput, ctx: DelegationContext = {}): D
     }
     default:
       // A newer cutex's execution value: say so, keep the raw value for the hover.
-      return { key: "unknown", tone: "warn", glyph: "hollow", hint: { key: "delegation.statusHint.unknown", vars: { raw: String(d.execution ?? "") } } };
+      return { key: "unknown", tone: "warn", glyph: "hollow", hint: { key: "delegation.statusHint.unknown", vars: { raw: String(d.execution ?? "") } }, code: String(d.execution ?? "") };
   }
 }
 

@@ -3,6 +3,7 @@
 // ~/.cutex/claude-skills, which every Claude agent there loads. Everything goes through cutex, so a
 // remote host works the same; the desktop never reads either directory itself. Pure, unit-tested.
 import type { ClaudeSkillImportItem, ClaudeSkillsImportResult } from "../../../shared/ipc";
+import { withCode } from "./unknownCode";
 import type { MessageKey } from "../i18n";
 
 export const CLAUDE_SKILLS_IMPORT_FEATURE = "claude-skills-import";
@@ -27,6 +28,12 @@ const REASONS = new Set(["symlinkOutsideSource", "tooLarge", "tooManyFiles", "to
 /** Message key for a refusal / skip reason cutex reports (unknown reasons: the generic one). */
 export function reasonKey(reason: string | undefined): MessageKey {
   return (reason && REASONS.has(reason) ? `claudeSkillsImport.reason.${reason}` : "claudeSkillsImport.reason.other") as MessageKey;
+}
+
+/** A reason in words; one without words of its own keeps its code: 「无法导入（code）」. */
+export function reasonWords(t: (key: MessageKey, vars?: Record<string, string | number>) => string, reason: string | undefined): string {
+  const key = reasonKey(reason);
+  return key === "claudeSkillsImport.reason.other" && reason ? withCode(t, t(key), reason) : t(key);
 }
 
 /** 12 KB / 1.2 MB (bytes reported by cutex; null = unknown). */

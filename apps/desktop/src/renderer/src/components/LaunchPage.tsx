@@ -1,15 +1,14 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ArrowUp, LoaderCircle, X } from "lucide-react";
+import { ReasonButton } from "./ReasonButton";
 import type { DraftImage } from "../../../shared/input";
 import { useI18n } from "../i18n";
 import { resolveTerms, useTermOverrides } from "../lib/terms";
 import { resolveLaunchGreeting, type LaunchGreeting } from "../lib/launchGreeting";
 import { providerGreetings } from "../lib/providerGreetings";
-import { profileProvider as profileProviderOf, type Provider } from "../lib/provider";
+import type { Provider } from "../lib/provider";
 import type { ProfileItem } from "../../../shared/ipc";
-import { portraitProvider } from "../lib/launchPortraits";
-import { LaunchProviderColumns, type ProviderColumnsProps } from "./LaunchProviderColumns";
-import { useLaunchArtView } from "../lib/launchArt";
+import { LaunchProfileGroups, type ProfileGroupsProps } from "./LaunchProfileGroups";
 import { useUiPrefs } from "../lib/prefs";
 import { useModuleEnabled } from "../modules/react";
 import { CARD_FLAGS } from "../lib/narrowCard";
@@ -52,8 +51,8 @@ export function LaunchFieldsBox({ children }: { children: ReactNode }) {
 
 /**
  * The dock's border-box height as `--launch-dock-h` on the page (its parent): the absolutely
- * placed intro / portraits keep at least that much room below them, so notices and errors that
- * grow the dock (a create error, Claude warnings) push the art up instead of being drawn over.
+ * placed intro / Profile groups keep at least that much room below them, so notices and errors that
+ * grow the dock (a create error, Claude warnings) push them up instead of being drawn over.
  */
 export function measureLaunchDock(el: HTMLElement | null): (() => void) | undefined {
   const page = el?.parentElement;
@@ -95,13 +94,16 @@ export function LaunchAttachments({ images, hostId, disabled = false, onRemove }
 const LAUNCH_DROP_TINT = dropTint("var(--accent)", 13, "var(--surface)");
 
 /** Identical textarea, action row and image geometry, regardless of which launcher owns the draft. */
-export function LaunchComposer({ textarea, attachments, status, hint, label, disabled, busy = false, onSubmit, dragOver, dragEvents }: {
+export function LaunchComposer({ textarea, attachments, status, hint, label, disabled, reason, onBlocked, busy = false, onSubmit, dragOver, dragEvents }: {
   textarea: ComponentProps<"textarea">;
   attachments?: ReactNode;
   status?: ReactNode;
   hint?: string;
   label: string;
   disabled: boolean;
+  /** Why it cannot send yet, with the fix (components/ReasonButton): hover / focus tip; a press runs `onBlocked`. */
+  reason?: string | null;
+  onBlocked?(): void;
   busy?: boolean;
   onSubmit(): void;
   dragOver: boolean;
@@ -116,23 +118,25 @@ export function LaunchComposer({ textarea, attachments, status, hint, label, dis
       className="block max-h-40 w-full resize-none bg-transparent text-sm leading-5 outline-none placeholder:text-subtle" />
     <div className="mt-1 flex h-8 items-center justify-between gap-3">
       <span className="text-caption/[inherit] text-subtle">{hint}</span>
-      <button type="button" disabled={disabled} onClick={onSubmit} title={label} aria-label={label}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-80 disabled:opacity-20 motion-reduce:transition-none">
+      <ReasonButton disabled={disabled && !reason} reason={reason} onBlocked={onBlocked} onClick={onSubmit} title={label} aria-label={label} data-launch-send=""
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-80 disabled:opacity-20 aria-disabled:opacity-20 aria-disabled:hover:opacity-20 motion-reduce:transition-none">
         {busy ? <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" /> : <ArrowUp size={16} />}
-      </button>
+      </ReasonButton>
     </div>
   </div>;
 }
 
-export function LaunchIntro({ icon, title, hint, greeting, provider, columns, showArtGreeting = false }: {
-  icon: ReactNode; title: string; hint: string; greeting?: LaunchGreeting; provider?: Provider | null; showArtGreeting?: boolean;
-  /** New Agent and Quick chat (owner 2026-11-27): provider columns with Profile chips; `profiles` null = still loading. */
-  columns?: Omit<ProviderColumnsProps, "art" | "profiles"> & { profiles: ProfileItem[] | null } }) {
+export function LaunchIntro({ icon, title, hint, greeting, provider, columns, showGreeting = false }: {
+  icon: ReactNode; title: string; hint: string; greeting?: LaunchGreeting; provider?: Provider | null;
+  /** Quick chat: the greeting (text only, owner 2026-12-04) above the Profile groups. */
+  showGreeting?: boolean;
+  /** New Agent and Quick chat (owner 2026-12-04): Profiles grouped by provider, with their quota; `profiles` null = still loading. */
+  columns?: Omit<ProfileGroupsProps, "profiles"> & { profiles: ProfileItem[] | null } }) {
   const { locale } = useI18n();
   const terms = useTermOverrides();
   const [sample] = useState(() => Math.random());
   const [minute] = useState(() => { const now = new Date(); return now.getHours() * 60 + now.getMinutes(); });
-  // The columns and greeting are the same entrance as the conversation opening: turning off the
+  // The Profile groups and greeting are the same entrance as the conversation opening: turning off the
   // 开场 module or 显示会话开场 also gives the launcher its plain icon intro, titled by the page itself
   // (no provider or module greeting).
   const introModule = useModuleEnabled("intro");
@@ -141,18 +145,15 @@ export function LaunchIntro({ icon, title, hint, greeting, provider, columns, sh
   const copy = !introOn ? undefined : greeting ?? (provider !== undefined ? { messages: providerGreetings(provider, locale, minute) } : undefined);
   const welcome = resolveLaunchGreeting(copy, title, resolveTerms(terms, locale).owner.one, sample);
   const longGreeting = copy && welcome.length > (locale === "en" ? 56 : 26);
-  // Provider artwork, bundled or imported (lib/launchArt), tops the columns that have it.
-  const { art, ready: artReady } = useLaunchArtView();
   if (introOn && columns) {
-    // Hold the frame until the list and the art are known (no icon intro flashing before the columns).
-    if (!artReady || !columns.profiles) return null;
+    // Hold the frame until the list is known (no icon intro flashing before the groups).
+    if (!columns.profiles) return null;
     if (columns.profiles.length > 0) {
-      const withArt = columns.profiles.some((p) => { const k = portraitProvider(profileProviderOf(p)); return !!k && !!art[k]; });
-      // Quick chat keeps its greeting under the artwork (showArtGreeting).
-      const greet = withArt && showArtGreeting;
-      return <div className={`launch-intro launch-intro-columns${withArt ? " launch-intro-with-art" : ""}${greet ? " launch-intro-with-greeting" : ""}`}>
-        <LaunchProviderColumns {...columns} profiles={columns.profiles} art={art} />
-        {greet && <div className="launch-art-greeting">{welcome}</div>}
+      return <div className="launch-intro launch-intro-groups">
+        <div className="launch-groups-box">
+          {showGreeting && <p className="launch-groups-greeting">{welcome}</p>}
+          <LaunchProfileGroups {...columns} profiles={columns.profiles} />
+        </div>
       </div>;
     }
   }

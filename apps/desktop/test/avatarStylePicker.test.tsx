@@ -184,23 +184,19 @@ describe("Settings → 外观 → 头像风格", () => {
     expect(getUiPrefs().portraitPacks).toEqual([]);
   });
 
-  it("都换成当前风格 / 重新分配: hosts and count in place, written only after the confirm; each 重新分配 a new nonce", async () => {
+  it("都换成当前风格 / 重新分配: hosts and count in the scope line, written on the first click (no confirm); each 重新分配 a new nonce", async () => {
     fx.plan = [{ seed: "a", hostId: "local", before: null, after: { kind: "emoji", value: "🦊" } }, { seed: "b", hostId: "local", before: { kind: "emoji", value: "🐼" }, after: null }];
     act(() => root.render(h(PortraitPackSection)));
     expect(q("[data-portrait-bulk-scope]")!.textContent).toContain('"n":2');
-    act(() => button("avatarStyle.bulk.replaceAll").click());
-    expect(fx.applied).toEqual([]);
-    expect(q("[data-style-bulk-confirm='replace']")!.textContent).toContain("avatarStyle.bulk.confirmReplace");
-    act(() => [...host.querySelectorAll<HTMLButtonElement>("[data-settings-risk-confirm] button")].at(-1)!.click());
+    await act(async () => button("avatarStyle.bulk.replaceAll").click());
     expect(q("[data-style-bulk-confirm]")).toBeNull();
-    expect(fx.applied).toEqual([]);
+    expect(q("[data-settings-risk-confirm]")).toBeNull();
+    expect(fx.applied).toEqual([{ kind: "replace", n: 2 }]);
 
-    act(() => button("avatarStyle.bulk.reassign").click());
+    await act(async () => button("avatarStyle.bulk.reassign").click());
     const first = fx.planCalls.filter((c) => c.kind === "reassign").at(-1)!.nonce;
-    expect(q("[data-style-bulk-confirm='reassign']")).not.toBeNull();
-    await act(async () => q("[data-settings-risk-confirm] button")!.click());
-    expect(fx.applied).toEqual([{ kind: "reassign", n: 2 }]);
-    act(() => button("avatarStyle.bulk.reassign").click());
+    expect(fx.applied).toEqual([{ kind: "replace", n: 2 }, { kind: "reassign", n: 2 }]);
+    await act(async () => button("avatarStyle.bulk.reassign").click());
     expect(fx.planCalls.filter((c) => c.kind === "reassign").at(-1)!.nonce).not.toBe(first);
   });
 
@@ -230,13 +226,12 @@ describe("Settings → 外观 → 头像风格", () => {
     expect(fx.applied).toEqual([{ kind: "reassign", n: 1 }]);
   });
 
-  it("same-count target changes cannot reuse a bulk confirmation", async () => {
+  it("applies the plan of the moment it was clicked (no stale confirmation to reuse)", async () => {
     fx.plan = [{ seed: "a", hostId: "local", before: null, after: { kind: "emoji", value: "🦊" } }];
     act(() => root.render(h(PortraitPackSection)));
-    act(() => button("avatarStyle.bulk.replaceAll").click());
-    fx.plan = [{ seed: "another", hostId: "local", before: null, after: { kind: "emoji", value: "🦊" } }];
-    await act(async () => q("[data-settings-risk-confirm] button")!.click());
-    expect(fx.applied).toEqual([]);
+    fx.plan = [{ seed: "another", hostId: "local", before: null, after: { kind: "emoji", value: "🦊" } }, { seed: "b", hostId: "local", before: null, after: { kind: "emoji", value: "🐼" } }];
+    await act(async () => button("avatarStyle.bulk.replaceAll").click());
+    expect(fx.applied).toEqual([{ kind: "replace", n: 2 }]);
   });
 });
 

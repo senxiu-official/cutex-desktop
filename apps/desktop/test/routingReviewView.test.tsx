@@ -16,6 +16,8 @@ vi.mock("../src/renderer/src/lib/delegationStore", () => ({ refreshDelegation: v
 vi.mock("../src/renderer/src/lib/routingReviews", () => ({ ROUTING_REVIEW_FEATURE: "delegation-review-refs", useRoutingOperation: () => fx.operation, useRoutingReview: () => ({ record: fx.record, error: false }), refreshRoutingReviews: vi.fn(), checkRoutingOutcome: vi.fn() }));
 // The stateful grant interaction has its own real-component flow suite.
 vi.mock("../src/renderer/src/components/DelegationReviewerGrant", () => ({ DelegationReviewerGrant: () => null }));
+// Modules' routing fields (the agenda selector): a marker carrying the delegation it is for.
+vi.mock("../src/renderer/src/components/RoutingFields", async () => { const { createElement: h } = await import("react"); return { RoutingFields: (p: { askId: string }) => h("i", { "data-fields-for": p.askId }), useRoutingSelections: () => ({ map: new Map(), first: () => undefined }), agendaSelectionOf: () => null }; });
 import { RoutingDecision, RoutingDelegationReview } from "../src/renderer/src/components/RoutingReview";
 import { DelegationReviewActions } from "../src/renderer/src/components/DelegationReview";
 
@@ -34,6 +36,13 @@ it("only full owner authority exposes decisions, respecting per-record actions a
   fx.access = OWNER_ACCESS;
   expect(render(createElement(RoutingDecision, { host: "local", record: { ...record, allowedActions: { approve: false, deny: true } } }))).not.toContain('data-routing-decision="approve"');
   expect(render(createElement(RoutingDecision, { host: "local", record: { ...record, state: "approved" } }))).not.toContain("data-routing-decision");
+});
+it("modules' routing fields sit on a pending full card the owner can decide (审批页, alarm), not on a dense row or a decided one", () => {
+  expect(render(createElement(RoutingDecision, { host: "local", record }))).toContain('data-fields-for="ask-a"');
+  expect(render(createElement(RoutingDecision, { host: "local", record, dense: true }))).not.toContain("data-fields-for");
+  expect(render(createElement(RoutingDecision, { host: "local", record: { ...record, state: "approved" } }))).not.toContain("data-fields-for");
+  fx.access = { ...OWNER_ACCESS, isOwner: false };
+  expect(render(createElement(RoutingDecision, { host: "local", record }))).not.toContain("data-fields-for");
 });
 it("an unresolved project operation disables both mutation buttons", () => {
   fx.operation = { actionId: "original" };

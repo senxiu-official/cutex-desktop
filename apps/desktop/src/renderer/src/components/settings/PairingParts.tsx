@@ -91,9 +91,12 @@ export function PairingCard({ code, onClose, onRenew, busy, compact }: { code: P
   return (
     <div className={compact ? "py-2" : "-mx-4 border-b border-border px-4 py-3"} data-testid="pairing-code-v1">
       <div className="flex flex-wrap items-start gap-5">
-        <div className={expired ? "opacity-30" : ""}>
-          <QrCode text={code.qr} label={t("remote.pair.qr")} />
-        </div>
+        {/* No address in the code: a QR the phone cannot use is not shown (r327 leaves Tailscale addresses out). */}
+        {code.urls.length > 0 && (
+          <div className={expired ? "opacity-30" : ""}>
+            <QrCode text={code.qr} label={t("remote.pair.qr")} />
+          </div>
+        )}
         <div className="min-w-0 flex-1 space-y-2">
           <p className="text-xs text-subtle">{t("remote.pair.scanHint")}</p>
           <div className={`font-mono text-3xl font-semibold tracking-[0.2em] select-all ${expired ? "text-subtle line-through" : ""}`}>{code.code}</div>

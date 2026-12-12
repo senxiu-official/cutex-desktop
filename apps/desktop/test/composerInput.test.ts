@@ -33,6 +33,21 @@ describe("image input items", () => {
       ]),
     ).toEqual([{ type: "image", url: png }, { type: "localImage", path: "/tmp/x.png" }, { type: "skill", name: "pdf", path: "/s/pdf" }]);
   });
+  it("keeps well-formed plain-file upload items only (main swaps them for fileAttachments)", () => {
+    expect(
+      sanitizeExtraInput([
+        { type: "cutexFileUpload", id: "up-1", name: "a.pdf", size: 12, mime: "application/pdf", path: "C:/x" },
+        { type: "cutexFileUpload", id: "", name: "b", size: 1, mime: "x" },
+        { type: "cutexFileUpload", id: "up-2", name: "c", size: -1, mime: "x" },
+        { type: "cutexFileUpload", id: "up-3", name: "d", size: 1.5, mime: "x" },
+      ]),
+    ).toEqual([{ type: "cutexFileUpload", id: "up-1", name: "a.pdf", size: 12, mime: "application/pdf" }]);
+  });
+  it("a user message's file lines become file cards; structured attachments carry their state", () => {
+    const line = `cutex_file_attachment_v1 ${JSON.stringify({ name: "r.pdf", bytes: 5, mime: "application/pdf", path: "/h/r.pdf", ref: "cutex:file/f-1" })}`;
+    const e = entryFromItem({ type: "userMessage", id: "u", content: [{ type: "text", text: `see this\n${line}` }], fileAttachments: [{ fileId: "f-1", name: "r.pdf", bytes: 5, mime: "application/pdf", state: "removed" }] } as never, "t");
+    expect(e).toMatchObject({ kind: "user", text: "see this", files: [{ fileId: "f-1", name: "r.pdf", state: "removed" }] });
+  });
   it("renders user-message images separately from the text", () => {
     const e = entryFromItem({ type: "userMessage", id: "u", content: [{ type: "text", text: "look" }, { type: "image", url: png }, { type: "localImage", path: "/p.png" }] }, "t");
     expect(e).toMatchObject({ kind: "user", text: "look", images: [{ kind: "url", url: png }, { kind: "path", path: "/p.png" }] });

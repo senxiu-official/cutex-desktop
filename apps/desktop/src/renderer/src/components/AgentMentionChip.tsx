@@ -10,6 +10,7 @@ import { Avatar } from "./Avatar";
 import { stripSelectionChrome } from "../lib/contentSelection";
 import { isElement } from "../lib/ownerWindow";
 import { replaceMathSources } from "../lib/mathCopy";
+import { usePrefetchIntent } from "../lib/conversationPrefetch";
 
 const documents = new WeakMap<Document, { elements: Set<HTMLElement>; copy(event: ClipboardEvent): void }>();
 const blocks = new Set(["P", "DIV", "LI", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "H5", "H6", "TR"]);
@@ -96,6 +97,9 @@ export function AgentMentionChip({ id, name, host = null, interactive = true, on
   const wire = valid ? agentMentionMarkdown((entry && realAgentName(entry.session)) || name || id, id, host) : undefined;
   const unread = useApp(state => valid && !entry && archivedUnread(state));
   const open = interactive && (!!entry || unread);
+  // Hover / focus reads the agent's conversation ahead of the click (lib/conversationPrefetch); not for a chip whose
+  // click goes elsewhere (onOpen).
+  const prefetch = usePrefetchIntent(interactive && !onOpen && entry ? { hostId: entry.hostId, sessionId: id } : null, "link");
   const activate = async () => {
     // Re-read at the gesture: rename/removal/host changes since render cannot route to a stale host.
     let current = valid ? agentIndex(useApp.getState()).get(id) : null;
@@ -107,10 +111,10 @@ export function AgentMentionChip({ id, name, host = null, interactive = true, on
   };
   const presence = entry?.session.runtime.status === "online" ? "online" : entry?.session.runtime.status === "offline" ? "offline" : "unknown";
   return (
-    <span ref={ref} data-agent-mention={id} data-agent-mention-wire={wire} data-mention-host={entry?.hostId} data-mention-presence={presence}
-      role={open ? "link" : undefined} tabIndex={open ? 0 : undefined}
+    <span ref={ref} data-mention-chip="inline" data-agent-mention={id} data-agent-mention-wire={wire} data-mention-host={entry?.hostId} data-mention-presence={presence}
+      role={open ? "link" : undefined} tabIndex={open ? 0 : undefined} {...prefetch}
       aria-label={open ? t("mention.agentOpen", { name: currentName }) + (entry ? ` · ${entry.hostId} · ${t(`mention.${presence}`)}` : "") : undefined}
-      title={entry ? `${currentName} · ${entry.hostId}` : currentName}
+      title={[entry ? `${currentName} · ${entry.hostId}` : currentName, valid ? t("mention.agentIdLine", { id }) : null].filter(Boolean).join("\n")}
       className={`inline-flex h-[1em] max-w-full items-baseline gap-[0.2em] rounded align-baseline leading-none text-accent ${open ? "cursor-pointer hover:bg-surface-2" : ""}`}
       onClick={open ? event => { event.preventDefault(); event.stopPropagation(); void activate(); } : undefined}
       onKeyDown={open ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); void activate(); } } : undefined}

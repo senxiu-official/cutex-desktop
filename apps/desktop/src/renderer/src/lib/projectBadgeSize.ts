@@ -16,14 +16,38 @@ export const PROJECT_BADGE_SIZES = {
 
 export type ProjectBadgeSize = keyof typeof PROJECT_BADGE_SIZES;
 
-/** The box width of a letter / text badge (a glyph or emoji badge is always the square box). */
-export function projectBadgeBoxWidth(text: string, glyph: boolean, size: ProjectBadgeSize): number {
+/** A label's width at `size` by its own display columns (1–2 columns: the square box). */
+function fittedTextWidth(text: string, size: ProjectBadgeSize): number {
   const s = PROJECT_BADGE_SIZES[size];
-  return !glyph && displayWidth(text) > 2 ? Math.ceil(displayWidth(text) * s.text * 0.65 + 6) : s.box;
+  return displayWidth(text) > 2 ? Math.ceil(displayWidth(text) * s.text * 0.65 + 6) : s.box;
 }
 
-/** The width ProjectBadge draws for this icon choice / badge at `size`. */
-export function projectBadgeWidth(icon: ProjectIconChoice | null | undefined, badge: string, size: ProjectBadgeSize): number {
+/**
+ * The one width of every text badge at `size` (owner 2026-12-09): four display columns (two CJK characters), the
+ * widest label a badge shows; shorter labels are centred in it. So 「AE」「MAST」「音声」 are the same tile.
+ */
+export function projectBadgeTextWidth(size: ProjectBadgeSize): number {
+  return fittedTextWidth("MMMM", size);
+}
+
+/**
+ * The slot a badge takes at `size`, whatever its kind: the text width. An icon or emoji badge stays a square tile
+ * centred in it, so the names after text, icon and emoji badges start at the same x in every list.
+ */
+export const projectBadgeSlotWidth = projectBadgeTextWidth;
+
+/**
+ * The tile width of a text badge (a glyph or emoji badge is always the square box). `fit`: the earlier width by the
+ * label's own columns, for an inline mark in a line of text (sidebar group headers, mentions, title chips).
+ */
+export function projectBadgeBoxWidth(text: string, glyph: boolean, size: ProjectBadgeSize, fit = false): number {
+  if (glyph) return PROJECT_BADGE_SIZES[size].box;
+  return fit ? fittedTextWidth(text, size) : projectBadgeTextWidth(size);
+}
+
+/** The width ProjectBadge takes for this icon choice / badge at `size`: the slot, or with `fit` the tile itself. */
+export function projectBadgeWidth(icon: ProjectIconChoice | null | undefined, badge: string, size: ProjectBadgeSize, fit = false): number {
+  if (!fit) return projectBadgeSlotWidth(size);
   const glyph = icon?.kind === "emoji" || (icon?.kind === "icon" && !!projectLucideIcon(icon.value));
-  return projectBadgeBoxWidth(clipToWidth(icon?.kind === "text" ? icon.value : badge, 4), glyph, size);
+  return projectBadgeBoxWidth(clipToWidth(icon?.kind === "text" ? icon.value : badge, 4), glyph, size, true);
 }

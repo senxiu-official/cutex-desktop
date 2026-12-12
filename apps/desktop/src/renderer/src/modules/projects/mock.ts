@@ -297,7 +297,7 @@ export const mock: ModuleMock = {
   // project-memory: the 记忆 tab's 新建 / 编辑 / 删除 (memoryApi below; `?legacy` keeps the list read-only).
   // project-memory-index-v2: groups, areas, 需要处理 and a generated (read-only) MEMORY.md (`?legacy`: the old list).
   // project-member-settings-v1: Eva (Director of cutex-desktop) changed Lead's settings (timeline rows, 撤销); `?memberSettingsOld` = a host without it.
-  features: { new: ["project-optional-director", "owner-rotation", "project-create-workspace-root", "project-icon", "project-memory", "project-memory-index-v2", ...(MEMBER_SETTINGS_OLD ? [] : [MEMBER_SETTINGS_FEATURE])] },
+  features: { new: ["project-archive-members", "project-optional-director", "owner-rotation", "project-create-workspace-root", "project-icon", "project-memory", "project-memory-index-v2", ...(MEMBER_SETTINGS_OLD ? [] : [MEMBER_SETTINGS_FEATURE])] },
   api(core) {
     seedOperator(core);
     return {

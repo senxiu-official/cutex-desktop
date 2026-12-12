@@ -1,6 +1,6 @@
 export const zhCN = {
   "status-capsule.moduleTitle": "状态胶囊",
-  "status-capsule.description": "对话区上方的悬浮状态胶囊，可选。关闭时，放在胶囊里的状态改在状态行显示；胶囊的位置、大小和各项的选择都会保留",
+  "status-capsule.description": "在会话上方显示悬浮状态胶囊。关闭后，相关状态改在状态行显示，位置、大小和内容设置会保留。",
   "status-capsule.title": "状态胶囊",
   "status-capsule.collapse": "收起为胶囊",
   "status-capsule.expand": "展开状态面板",
@@ -17,7 +17,7 @@ export const zhCN = {
   "status-capsule.always": "始终显示胶囊",
   "status-capsule.always.hint": "没有内容时也显示",
   "status-capsule.corner": "位置",
-  "status-capsule.corner.hint": "折叠和展开都在这个角，展开时向另一侧长；面板「…」里也能改",
+  "status-capsule.corner.hint": "折叠和展开时均保持在所选角落，展开方向与该角落相反。也可在面板的「…」菜单中更改",
   "status-capsule.corner.topLeft": "左上",
   "status-capsule.corner.topRight": "右上",
   "status-capsule.corner.bottomLeft": "左下",

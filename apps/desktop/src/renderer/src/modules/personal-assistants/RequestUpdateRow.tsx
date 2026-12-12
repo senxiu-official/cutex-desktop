@@ -2,7 +2,8 @@
 // `cutex.personal-assistant-request-update.v1`; owner 2026-11-30 preview v3): a compact status line like the 留言 rows
 // — #request vN · what happened · state · note — the full note opening under it at the owner bubble's width.
 import { useState } from "react";
-import { ChevronDown, ChevronRight, CornerDownLeft } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import type { ExternalMessage } from "../../lib/timeline";
 import { paRequestUpdate, type PaRequestUpdate } from "../../lib/paRequestNotice";
@@ -13,6 +14,7 @@ import { taskTag } from "../../lib/tasks";
 import { Tag } from "../../components/Tag";
 import { TimelineRowFallback } from "../TimelineRowFallback";
 import { REQUEST_STATE_TAG, updateKindKey } from "./requestNoticeModel";
+import { AgentLink } from "../../components/AgentLink";
 
 export function RequestUpdateView({ update }: { update: PaRequestUpdate }) {
   const { t } = useI18n();
@@ -28,8 +30,9 @@ export function RequestUpdateView({ update }: { update: PaRequestUpdate }) {
         onClick={() => setOpen(!open)}
         className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-md py-0.5 text-left text-xs text-muted enabled:hover:text-foreground"
       >
-        <CornerDownLeft size={13} className="shrink-0 text-subtle" />
-        {update.senderName && <span className="min-w-0 max-w-[12em] shrink-0 truncate font-medium text-foreground" title={update.senderId ?? undefined}>{update.senderName}</span>}
+        {/* The request's own icon, not a direction arrow (Director 2026-12-05). */}
+        <ICONS.request size={13} className="shrink-0 text-subtle" data-event-icon="request" />
+        {update.senderName && <span className="min-w-0 max-w-[12em] shrink-0 truncate font-medium text-foreground" >{update.senderId ? <AgentLink id={update.senderId} name={update.senderName}>{update.senderName}</AgentLink> : update.senderName}</span>}
         <span className="shrink-0" title={update.title ? `${update.title}\n${update.requestId}` : update.requestId}>
           {t("personal-assistants.notice.request")} <span className="font-medium text-accent tabular-nums">{taskTag(update.requestId).label}</span> v{update.revision}
         </span>

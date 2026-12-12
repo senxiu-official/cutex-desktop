@@ -12,14 +12,14 @@
 | 快速启动 | 不变：工作区可写 + 需要时询问，不联网 | 同左 |
 | 通知预设 | 「推荐」（Recommended）；另有「安静」（Quiet）、「全部」（Everything）和「自定义」（Custom） | 升级后原来的「旧版」（Old behaviour）预设被换成「推荐」，用户自己改过的格子保留 |
 | 浏览器模块 | 开 | 以前保存过模块选择的安装保持关闭，需要时到「模块」打开 |
-| NCI 远程作业、Claude Science、工作流、桌面插件 | 关 | 不变 |
+| NCI 远程作业、百度网盘、工作流、桌面插件 | 关 | 不变 |
 
 说明：
 
 - **已有 agent 不受影响**：每个 agent 保存自己创建时的权限。默认值只影响之后新建的 agent。
 - 想让已有安装也用「自动」：「设置」（Settings）→「新建默认」（New {{agent}} defaults）里选「自动」。改单个 agent：输入框下方的权限模式菜单（「完全访问」/「自动」/「只读」（Read only））。各选项含义见 [agents.md](agents.md#codex-的沙箱审批与网络)。
 - 「新版 cutex 已不再提供旧版」：通知预设里不再有「旧版」。只有连到较旧 cutex 的主机时，才会只读显示「旧版」并提示「选一个预设即可切换」。通知设置在「设置」→「通知」（Notifications）。
-- 两个默认关闭的可选模块见桌面仓库 `docs/install/ANU.md`：Claude Science（有 Claude Science 账号的人都可以用）和 NCI 远程作业（NCI / Gadi 用户）；用不到就保持关闭。「作业」页需要 Job Service 可选组件（仅 Linux），见 [安装升级](install-upgrade.md#可选组件claude-运行时job-service)。
+- 默认关闭的可选模块见桌面仓库 `docs/install/OPTIONAL-MODULES.md`：NCI 远程作业（NCI / Gadi 用户）和百度网盘；用不到就保持关闭。「作业」页需要 Job Service 可选组件（仅 Linux），见 [安装升级](install-upgrade.md#可选组件claude-运行时job-service)。
 
 ## 模块的开关
 
@@ -44,7 +44,7 @@
 ## 依据
 
 - cutex `docs/FRESH-AGENT-PERMISSIONS.md`、`docs/NOTIFICATION-LEVELS.md`（Migration from legacy）；capabilities `fresh-agent-auto-permissions`、`notification-presets-no-legacy`、`usage-external-sources`、`usage-model-map`。
-- desktop `apps/desktop/src/renderer/src/modules/*/index.ts` 的 `defaultEnabled`（`nci`、`claude-science`、`workflows`、`plugins` 为 false）、`modules/browser/index.ts` 与 `modules/defaultFlips.ts`（浏览器默认开，已保存选择的安装保持关）。
+- desktop `apps/desktop/src/renderer/src/modules/*/index.ts` 的 `defaultEnabled`（`nci`、`baidu-pan`、`workflows`、`plugins` 为 false）、`modules/browser/index.ts` 与 `modules/defaultFlips.ts`（浏览器默认开，已保存选择的安装保持关）。
 - `lib/permissionModes.ts`；基础 i18n 的 `composer.mode.*`；`modules/agent-config/i18n.ts` 的 `agent-config.defaults`。
 - `modules/notifications/i18n.ts` 的 `notifications.preset.*`、`legacyNote`。
 - `modules/usage/i18n.ts` 的 `usage.sources.*`、`usage.map.*`、`usage.unsupported`；`modules/usage/Sources.tsx`、`modules/usage/modelMap.ts`。

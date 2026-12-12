@@ -7,7 +7,7 @@ import { bridge } from "../bridge";
 import { useI18n } from "../i18n";
 import { ComponentGate } from "../components/ComponentCard";
 import { PageBody } from "../components/Page";
-import { Button, EmptyState, Notice, Section } from "../components/settings/Form";
+import { Button, EmptyState, NeedsHostCapability, Notice, Section } from "../components/settings/Form";
 import { capabilitiesOf } from "../lib/hostGatingView";
 import { setPageContent } from "../lib/pageContent";
 import { settingsSectionGate } from "../lib/settingsGate";
@@ -71,7 +71,7 @@ function NeedsUpgrade({ id, titleKey, missing }: { id: string; titleKey: NonNull
   return (
     <div id={settingsAnchorId(id)}>
       <Section title={t(titleKey)} >
-        <Notice tone="info">{t("modules.needsUpgrade", { feature: missing.join(", ") })}</Notice>
+        <Notice tone="info"><NeedsHostCapability text={t("modules.needsUpgrade")} capability={missing.join(", ")} /></Notice>
       </Section>
     </div>
   );

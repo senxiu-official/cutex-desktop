@@ -8,7 +8,9 @@ import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enabledElsewhere, resetScheduleBody, resetScheduleViewOf, RESET_SCHEDULE_STATES, samePolicy, validAt } from "../src/shared/resetCreditSchedule";
-import { en, zhCN, zhHant } from "../src/renderer/src/lib/resetScheduleMessages";
+import { en, zhCN } from "../src/renderer/src/lib/resetScheduleMessages";
+import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
+const zhHant = Object.fromEntries(Object.keys(zhCN).map((k) => [k, zhHantCN[k as keyof typeof zhHantCN]])) as Record<keyof typeof zhCN, string>;
 
 const env = vi.hoisted(() => ({ features: new Set<string>(), read: vi.fn(), save: vi.fn() }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "en", t: (key: string, vars?: Record<string, string | number>) => (vars ? `${key}${JSON.stringify(vars)}` : key) }) }));

@@ -16,5 +16,5 @@ export const en: Record<keyof typeof zhCN, string> = {
   "thread-search.unsupported": "This {{agent}}'s runtime can't search its conversation yet (Codex needs native 0.160 or newer)",
   "thread-search.offline": "The {{agent}} is offline: start its runtime to search",
   "thread-search.failed": "Search failed: {error}",
-  "thread-search.noThread": "This {{agent}} has no conversation yet",
+  "thread-search.noThread": "This {{agent}} has no conversation history yet",
 };

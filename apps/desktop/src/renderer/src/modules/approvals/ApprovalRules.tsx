@@ -1,6 +1,7 @@
 // Host-owned auto-approval rules (design 047). The composer control lives in
 // components/CutexRulesChip; this module owns the complete Settings view.
 import { useEffect, useMemo, useState } from "react";
+import { knownOr } from "../../lib/unknownCode";
 import { CircleHelp, LoaderCircle } from "lucide-react";
 import { usePending } from "../../lib/usePending";
 import type { ApprovalKind, ApprovalRule, ApprovalRuleAudit, ApprovalRuleAuditPage, ApprovalRuleDraft, ApprovalRulesView, DaemonApi } from "../../../../shared/ipc";
@@ -16,7 +17,7 @@ import { useApp } from "../../store";
 import { EntityMention } from "../../components/EntityIcon";
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
-const kindLabel = (t: (key: MessageKey, params?: Record<string, string | number>) => string, kind: ApprovalKind) => t(`approvals.kind.${kind}` as MessageKey);
+const kindLabel = (t: (key: MessageKey, params?: Record<string, string | number>) => string, kind: ApprovalKind) => knownOr(t, "approvals.kind", kind, "approvals.kind.other");
 const kindHint = (t: (key: MessageKey, params?: Record<string, string | number>) => string, kind: ApprovalKind) => t(`approvals.rules.kindHint.${kind}` as MessageKey);
 
 function expiryText(rule: Pick<ApprovalRuleDraft, "expiry">, t: (key: MessageKey, params?: Record<string, string | number>) => string, locale: string): string {
@@ -65,7 +66,7 @@ const AUDIT_ON_PAGE = 5;
 
 function AuditRow({ row }: { row: ApprovalRuleAudit }) {
   const { t, locale } = useI18n();
-  return <li className="flex gap-3 border-t border-border py-2 text-meta first:border-0"><span className="w-36 shrink-0 text-subtle">{new Date(row.at).toLocaleString(locale)}</span><span className="min-w-0 flex-1"><span className="font-medium">{t(`approvals.rules.audit.${row.action}` as MessageKey)}</span>{row.kind && <span> · {kindLabel(t, row.kind)}</span>}<span className="block text-subtle">{row.result}{row.ruleId ? ` · ${row.ruleId}` : ""}</span></span></li>;
+  return <li className="flex gap-3 border-t border-border py-2 text-meta first:border-0"><span className="w-36 shrink-0 text-subtle">{new Date(row.at).toLocaleString(locale)}</span><span className="min-w-0 flex-1"><span className="font-medium">{knownOr(t, "approvals.rules.audit", row.action, "approvals.rules.audit.other")}</span>{row.kind && <span> · {kindLabel(t, row.kind)}</span>}<span className="block text-subtle">{row.result}{row.ruleId ? ` · ${row.ruleId}` : ""}</span></span></li>;
 }
 
 /** 协作 → 规则审计: what one read returns (the newest 100), with a filter. */
@@ -82,7 +83,7 @@ export function ApprovalRuleAuditAll() {
     return () => { live = false; };
   }, [api]);
   const rows = log?.audit ?? [];
-  const shown = rows.filter((row) => matchesFilter(filter, t(`approvals.rules.audit.${row.action}` as MessageKey), row.kind && kindLabel(t, row.kind), row.result, row.ruleId));
+  const shown = rows.filter((row) => matchesFilter(filter, knownOr(t, "approvals.rules.audit", row.action, "approvals.rules.audit.other"), row.kind && kindLabel(t, row.kind), row.result, row.ruleId));
   return <Section title={log ? t(log.nextCursor !== null ? "approvals.rules.audit.latest" : "approvals.rules.audit.all", { n: rows.length }) : undefined}>
     {error && <ErrorNote>{error}</ErrorNote>}
     {!log && !error && <Loading rows={2} />}

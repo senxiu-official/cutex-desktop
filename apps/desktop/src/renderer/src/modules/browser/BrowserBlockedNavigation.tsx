@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ShieldAlert, X } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { browserErrorKey } from "./browserState";
+import { browserErrorText } from "../../lib/browserErrorText";
 import type { BrowserBlockedNavigation as Blocked } from "./blockedNavigation";
 import { blockedNavigationHost } from "./blockedNavigation";
 
@@ -47,6 +47,6 @@ export function BrowserBlockedNavigation({ blocked, open, disabled }: Props) {
     </button>
     {/* Its own line under the notice: a narrow card keeps the notice and its buttons readable. */}
     {failure !== null && <p role="alert" className="order-last w-full pb-0.5 pl-5 text-danger" data-browser-blocked-navigation-error="">
-      {t("browser.actionFailed", { reason: t(browserErrorKey(failure)) })}</p>}
+      {t("browser.actionFailed", { reason: browserErrorText(t, failure) })}</p>}
   </div>;
 }

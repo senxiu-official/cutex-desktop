@@ -12,17 +12,31 @@ export interface PageHeadProps {
   where: "shelf" | "column" | "window";
 }
 
-const heads = new Map<string, ComponentType<PageHeadProps>>();
+export interface PageHeadOptions {
+  /** The bar behind the head takes a faint accent band, so the page reads apart from a conversation at a glance
+   *  (the project page, owner 2026-12-09 look C). The window bar stays plain. */
+  band?: boolean;
+}
+
+const heads = new Map<string, { Head: ComponentType<PageHeadProps>; band: boolean }>();
 
 /** Registers the head of the `main.page` item `page` (returns the unregister). */
-export function registerPageHead(page: string, Head: ComponentType<PageHeadProps>): () => void {
-  heads.set(page, Head);
+export function registerPageHead(page: string, Head: ComponentType<PageHeadProps>, options: PageHeadOptions = {}): () => void {
+  heads.set(page, { Head, band: !!options.band });
   return () => {
-    if (heads.get(page) === Head) heads.delete(page);
+    if (heads.get(page)?.Head === Head) heads.delete(page);
   };
+}
+
+/** The accent band's class on a bar (column page header, Shelf pane head). */
+export const PAGE_HEAD_BAND = "bg-accent/10";
+
+/** Whether the head registered for `page` asked for the accent band. */
+export function pageHeadBand(page: string): boolean {
+  return heads.get(page)?.band ?? false;
 }
 
 /** The head registered for `page`, or null (the bar shows the breadcrumb). */
 export function pageHeadOf(page: string): ComponentType<PageHeadProps> | null {
-  return heads.get(page) ?? null;
+  return heads.get(page)?.Head ?? null;
 }

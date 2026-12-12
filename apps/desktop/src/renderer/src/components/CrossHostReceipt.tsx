@@ -105,7 +105,6 @@ export function CrossHostReceipt({ ch, hostId, askId, detail = false }: { ch: Cr
           <span title={at !== null ? formatAbsolute(at) : undefined}>
             {at !== null ? t("crossHost.confirmedAt", { at: formatAt(at, Date.now()) }) : t("crossHost.noProof")}
           </span>
-          {key === "unknown" && <span>{t("crossHost.unknownCode", { code: ch.receipt.state })}</span>}
           <span className="selectable font-mono break-all" data-cross-host-instance="">{t("crossHost.instance", { id: ch.peer.instanceId })}</span>
           {ch.peer.label && ch.peer.label !== peer.name && <span>{t("crossHost.snapshot", { label: ch.peer.label })}</span>}
           <div className="mt-0.5 flex flex-wrap items-center gap-2">

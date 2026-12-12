@@ -45,4 +45,31 @@ export function showBrowserTab(hostId: string, tabKey: string, now = Date.now())
   return true;
 }
 
-export function resetBrowserTabShowForTests(): void { revealer = null; listeners.clear(); pending.clear(); }
+export function resetBrowserTabShowForTests(): void { revealer = null; listeners.clear(); pending.clear(); navListeners.clear(); navPending.clear(); }
+
+// A service opened again with a path (owner 2026-12-09, lib/serviceTabReuse): its existing tab goes there. The tab's body
+// navigates like the owner's own address entry; a body not mounted yet takes the address when it mounts.
+type NavListener = (hostId: string, tabKey: string, url: string) => boolean;
+const navListeners = new Set<NavListener>();
+const navPending = new Map<string, { url: string; at: number }>();
+
+/** BrowserBody: handles a navigation request for its own tab (returns true when it is that tab's body). */
+export function onBrowserTabNavigate(fn: NavListener): () => void {
+  navListeners.add(fn);
+  return () => { navListeners.delete(fn); };
+}
+
+/** BrowserBody on mount: an address asked for this tab just before (its card mounted on reveal). */
+export function takePendingBrowserTabNavigate(hostId: string, tabKey: string, now = Date.now()): string | null {
+  const entry = navPending.get(key(hostId, tabKey));
+  navPending.delete(key(hostId, tabKey));
+  return entry && now - entry.at <= PENDING_MS ? entry.url : null;
+}
+
+/** Sends tab `tabKey` of `hostId` to `url` (lib/services' reuse of a service tab for a deep link). */
+export function navigateBrowserTab(hostId: string, tabKey: string, url: string, now = Date.now()): boolean {
+  let handled = false;
+  for (const listener of [...navListeners]) { try { handled = listener(hostId, tabKey, url) || handled; } catch { /* next */ } }
+  if (!handled) navPending.set(key(hostId, tabKey), { url, at: now });
+  return true;
+}

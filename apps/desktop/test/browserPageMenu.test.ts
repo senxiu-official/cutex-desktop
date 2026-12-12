@@ -6,7 +6,7 @@ import type { MenuAction, MenuEntry } from "../src/renderer/src/lib/contextMenu"
 
 const t = (key: string) => key;
 const base: BrowserPageMenuInput = { url: "https://example.org/a", narrow: false, canGoForward: true, ready: true, working: false, toBackground: null, zoom: undefined };
-const actions = () => ({ forward: vi.fn(), copy: vi.fn(), copyText: vi.fn(), openExternal: vi.fn(), toBackground: vi.fn(), resetZoom: vi.fn() });
+const actions = () => ({ forward: vi.fn(), copy: vi.fn(), copyText: vi.fn(), openExternal: vi.fn(), openService: vi.fn(), toBackground: vi.fn(), resetZoom: vi.fn() });
 const rows = (entries: MenuEntry[]) => entries.filter((e): e is MenuAction => !!e && e !== "separator");
 
 describe("browser page menu", () => {
@@ -48,5 +48,25 @@ describe("browser page menu", () => {
     expect(act.copyText.mock.calls).toEqual([["http://127.0.0.1:24421/album?x=1"], ["24421"]]);
     void items[2]!.onSelect();
     expect(act.copy).toHaveBeenCalledOnce();
+  });
+  it("a service on this machine with a port opens outside through main (never the cutex: or proxy URL)", () => {
+    const act = actions();
+    const open = rows(browserPageMenu({ ...base, url: "cutex:service/wardrobe-review/edit%3Fid%3D40", service: { address: "http://127.0.0.1:24401/edit?id=40", port: 24401, remoteHost: null } }, act, t)).find(i => i.label === "browser.external")!;
+    expect(open.disabled).toBe(false);
+    expect(open.info).toBeUndefined();
+    void open.onSelect();
+    expect(act.openService).toHaveBeenCalledOnce();
+    expect(act.openExternal).not.toHaveBeenCalled();
+  });
+  it("a service on another host, or without a port, stays disabled and says why and what to copy", () => {
+    const act = actions();
+    const remote = rows(browserPageMenu({ ...base, url: "cutex:service/docs/", service: { address: "http://127.0.0.1:24421/", port: 24421, remoteHost: "Remote" } }, act, t)).find(i => i.label === "browser.external")!;
+    expect(remote.disabled).toBe(true);
+    expect(remote.info).toBe("browser.external.serviceRemote");
+    const staticSite = rows(browserPageMenu({ ...base, url: "cutex:service/docs/", service: { address: null, port: null, remoteHost: null } }, act, t)).find(i => i.label === "browser.external")!;
+    expect(staticSite.disabled).toBe(true);
+    expect(staticSite.info).toBe("browser.external.serviceNoPort");
+    void remote.onSelect(); void staticSite.onSelect();
+    expect(act.openService).not.toHaveBeenCalled();
   });
 });

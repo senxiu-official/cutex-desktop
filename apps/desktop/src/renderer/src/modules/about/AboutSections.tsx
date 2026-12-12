@@ -5,7 +5,7 @@
 // the two documents are secondary 「在 GitHub 上查看」 links in their card headers. Texts are plain text:
 // known issues only fill in display terms (`{{agent}}`); changelog entries show `code` / **bold** and a
 // link's label, nothing is rendered as HTML or linked.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { applicableIssues, cutexRangeVersion, localizedText } from "../../../../shared/knownIssues";
 import { changelogText, type ChangelogBlock, type ChangelogRelease } from "../../../../shared/changelog";
@@ -14,9 +14,10 @@ import { useI18n } from "../../i18n";
 import { Button, EmptyState, Section, SettingRow } from "../../components/settings/Form";
 import { applyTerms, resolveTerms, useTermOverrides } from "../../lib/terms";
 import { formatAbsolute, formatWhen } from "../../lib/time";
-import { PROJECT_REPO_URL, RELATED_REPO_URLS, useUpdateStatus } from "../../lib/update";
+import { RELATED_REPO_URLS, useUpdateStatus } from "../../lib/update";
 import { INSTALL_GUIDE_URL } from "../../lib/firstRun";
 import { useApp } from "../../store";
+import { featureReleases } from "../../lib/releaseNotes";
 import { ABOUT_LINKS, KNOWN_ISSUES_URL, useKnownIssues } from "./knownIssues";
 import { BUNDLED_CHANGELOG, initialOpen, inlineTokens, installedRelease, newSince, readSeenVersion, writeSeenVersion } from "./changelog";
 import { Tag } from "../../components/Tag";
@@ -43,33 +44,34 @@ function OnGithub({ url }: { url: string }) {
 
 // ---------- 项目 ----------
 
-/** 项目: the one place for the repositories (+ star), the install guide, the license and third-party notices. */
+/** What each repository is (one line under its name). */
+const REPO_HINT = { "cutex-desktop": "about.repo.desktop", cutex: "about.repo.cutex", "cute-codex": "about.repo.cuteCodex" } as const;
+
+/**
+ * 项目 (owner 2026-12-09): one row per repository (name, what it is, its own Star: opens its GitHub page), then the
+ * install guide, the license, third-party notices and the portrait note, each a row like the rest of Settings.
+ */
 export function AboutLinksSection() {
   const { t } = useI18n();
   return (
-    <Section title={t("about.links.section")}>
-      <SettingRow navigation agents="none" source="local" label={t("about.source")} hint={t("about.sourceHint")}>
-        <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 group-data-[narrow]/card:justify-start">
-          {RELATED_REPO_URLS.map((r) => (
-            <ExternalLinkButton key={r.name} url={r.url}>
-              {r.name}
-            </ExternalLinkButton>
-          ))}
-          <Button onClick={() => void api.openExternal(PROJECT_REPO_URL)} title={PROJECT_REPO_URL}>
-            {t("about.star")}
-          </Button>
-        </span>
-      </SettingRow>
+    <Section title={t("about.links.section")} info={t("about.reposInfo")}>
+      {RELATED_REPO_URLS.map((r) => (
+        <SettingRow key={r.name} navigation agents="none" source="local" label={r.name} hint={t(REPO_HINT[r.name])}>
+          <span data-repo={r.name}>
+            <Button onClick={() => void api.openExternal(r.url)} title={r.url}>{t("about.repo.star")}</Button>
+          </span>
+        </SettingRow>
+      ))}
       <SettingRow navigation agents="none" source="local" label={t("about.link.install")} info={t("about.installHint")}>
         <ExternalLinkButton url={INSTALL_GUIDE_URL}>{t("about.open")}</ExternalLinkButton>
       </SettingRow>
       <SettingRow readOnly agents="none" source="local" label={t("about.license")} hint={t("about.licenseHint")}>
         <span className="text-xs text-muted">Apache-2.0</span>
       </SettingRow>
-      <SettingRow readOnly agents="none" source="local" label={t("about.thirdParty")} hint={t("about.thirdPartyHint")}>
+      <SettingRow readOnly agents="none" source="local" label={t("about.thirdParty")} hint={t("about.thirdPartyShort")} info={t("about.thirdPartyHint")}>
         <span className="text-xs text-subtle">NOTICE</span>
       </SettingRow>
-      <p className="py-3 text-xs leading-relaxed text-subtle">{t("avatarStyle.aiDisclosure")}</p>
+      <SettingRow readOnly agents="none" source="local" label={t("about.portraits")} hint={t("about.portraitsHint")} info={t("avatarStyle.aiDisclosure")} />
     </Section>
   );
 }
@@ -202,20 +204,29 @@ function ReleaseRow({ release, open, onToggle, installed, fresh }: { release: Ch
  * 更新记录: this desktop's released versions, newest first; the running build's release (binary installs know
  * it) opens first and is marked, versions newer than the one last seen here are marked 新.
  */
+/** The changelog's versions before 新功能's (0.1.x): what 更早版本 lists. */
+export function olderReleases(releases: readonly ChangelogRelease[]): ChangelogRelease[] {
+  const listed = new Set(featureReleases(releases).map((r) => r.version));
+  return releases.filter((r) => !listed.has(r.version));
+}
+
+/** Settings → 新功能 → 更早版本: the bundled changelog before 0.2 (0.2 and later are 新功能's own entries). */
 export function ChangelogSection() {
   const { t } = useI18n();
-  const releases = BUNDLED_CHANGELOG.releases;
-  const installed = installedRelease(releases, useUpdateStatus()?.current?.version ?? null);
+  const all = BUNDLED_CHANGELOG.releases;
+  const releases = useMemo(() => olderReleases(all), [all]);
+  const installed = installedRelease(all, useUpdateStatus()?.current?.version ?? null);
   // Read once per visit: what is new is decided against the version seen before this visit.
   const [fresh] = useState(() => newSince(releases, readSeenVersion()));
   // null = untouched: the installed version's entry (else the newest) is open. The update status arrives
   // after the first render, so this follows it until the owner opens or closes an entry.
   const [picked, setPicked] = useState<Set<string> | null>(null);
-  const first = initialOpen(releases, installed);
+  // Folded unless the installed version is one of these (新功能 above is what is current).
+  const first = installed && releases.some((r) => r.version === installed) ? initialOpen(releases, installed) : null;
   const open = picked ?? new Set(first ? [first] : []);
   useEffect(() => {
-    if (releases[0]) writeSeenVersion(releases[0].version);
-  }, [releases]);
+    if (all[0]) writeSeenVersion(all[0].version);
+  }, [all]);
   const toggle = (version: string) => {
     const next = new Set(open);
     if (next.has(version)) next.delete(version);
@@ -223,7 +234,7 @@ export function ChangelogSection() {
     setPicked(next);
   };
   return (
-    <Section title={t("about.changelog")} hint={t("about.changelogHint")} actions={<OnGithub url={CHANGELOG_URL} />}>
+    <Section title={t("about.changelog.older")} hint={t("about.changelog.olderHint")} actions={<OnGithub url={CHANGELOG_URL} />}>
       {releases.length === 0 ? (
         <EmptyState>{t("about.changelog.empty")}</EmptyState>
       ) : (

@@ -1,8 +1,6 @@
-// 开场 (timeline.intro, docs/desktop-modules.md §19.3): the session's opening above its first turn —
-// the profile's portrait and greeting, like a game character's entrance. Custom portrait / greeting
-// are device-local per profile (lib/introAppearance, edited in 设置 → Profile → 外观); without them
-// the provider's launcher artwork (lib/launchArt) and greeting pool (lib/providerGreetings) show,
-// and with neither portrait there is just the greeting — never an empty frame.
+// 开场 (timeline.intro, docs/desktop-modules.md §19.3): the session's opening above its first turn — the profile's
+// greeting, text only (owner 2026-12-04). A custom greeting is per profile (lib/introAppearance, edited in 设置 →
+// Profile → 外观); without one the provider's greeting pool (lib/providerGreetings) speaks.
 import { createElement } from "react";
 import { defineModule, type TimelineIntroProps } from "../slots";
 import { Opening } from "./Opening";

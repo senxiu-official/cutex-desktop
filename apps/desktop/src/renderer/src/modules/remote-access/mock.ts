@@ -165,7 +165,7 @@ export const mock: ModuleMock = {
     });
     return {
       ...onlineClientsApi(core),
-      async createPairingCode(label, userId, scope) {
+      async createPairingCode(label, userId, scope, includeTailnet) {
         if (connectionScope() !== "full") throw scopeDenied("full");
         if (pairedHere()) throw new Error("owner_local_only: creating a pairing code is only allowed on the host itself or over SSH");
         if (scope !== undefined && !["full", "chat", "read"].includes(scope)) throw new Error("invalid_scope: scope must be full, chat or read");
@@ -173,7 +173,10 @@ export const mock: ModuleMock = {
         const ttlSeconds = NO_OWNER_LOCAL || !ownerDevice ? 600 : 300;
         const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
         const raw = Array.from({ length: 8 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
-        const urls = ["http://100.101.102.103:24270", "http://host-a.tail1234.ts.net:24270"];
+        // r327 (`pairing-include-tailnet-v1`): Tailscale addresses only on request; `?tailnetonly` hosts have no other,
+        // so the code comes back with no address at all (cutex still issues it).
+        const tailnetOpt = new URLSearchParams(location.search);
+        const urls = tailnetOpt.has("tailnetonly") && !includeTailnet ? [] : ["http://100.101.102.103:24270", "http://host-a.tail1234.ts.net:24270"];
         const qr = `cutex-pair:v1?h=HOST-A&` + urls.map((u) => `u=${encodeURIComponent(u)}`).join("&") + `&c=${raw}`;
         // ?pairdemo: a phone pairs 8 s after the code is shown.
         if (new URLSearchParams(location.search).has("pairdemo")) {

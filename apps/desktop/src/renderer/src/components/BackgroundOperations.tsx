@@ -4,7 +4,7 @@
 // title, host, progress; per agent its state and why it failed, with 重试 (one, or all failed of an operation). Closing
 // the dialog that started an operation does not lose it. Only operations started here are listed: cutex has no list of
 // its own operations yet, so those started elsewhere (another desktop, the CLI, an agent) need a cutex API first.
-// State surfaces WP-D4 (S8 / L6): a waiting item has 结束跟进 (confirmed in place; it stops waiting, nothing is
+// State surfaces WP-D4 (S8 / L6): a waiting item has 结束跟进 (one click with 撤销; it stops waiting, nothing is
 // withdrawn) and a hover with its deadline; past the deadline, or after a restart, it reads 结果未确认; every finished
 // item has its own 清除.
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -28,8 +28,8 @@ import {
   type OperationItem,
 } from "../lib/backgroundOperations";
 import { useApp } from "../store";
+import { deferWithUndo } from "../lib/undoToast";
 import { AnchoredPanel } from "./AnchoredPanel";
-import { ArmedButton } from "./ArmedButton";
 
 const failed = itemNeedsLook;
 
@@ -198,6 +198,14 @@ const ROW_BUTTON = "h-6 shrink-0 rounded-ctl px-1.5";
 function Result({ item, op, busy }: { item: OperationItem; op: BackgroundOperation; busy: boolean }) {
   const { t } = useI18n();
   const target = { operationId: op.id, key: item.key };
+  // 结束跟进 waiting for its toast to go: the button is gone meanwhile (撤销 brings it back).
+  const [ending, setEnding] = useState(false);
+  // owner 2026-12-05 (「二次确认太过分」): one click, 撤销 in the toast. Ending follow-up is final, so it is only written
+  // when the toast goes; stopWaitingItem does nothing to an item that settled meanwhile (its real result stays).
+  const endFollowUp = () => {
+    setEnding(true);
+    deferWithUndo(t("undoToast.endedFollowUp"), () => stopWaitingItem(target), () => setEnding(false));
+  };
   return (
     <li data-operation-item={item.state} className="flex min-h-7 min-w-0 items-center gap-2 py-0.5 text-meta">
       <span className="min-w-0 flex-1">
@@ -219,11 +227,11 @@ function Result({ item, op, busy }: { item: OperationItem; op: BackgroundOperati
           {t("operations.retry")}
         </button>
       )}
-      {canStopWaiting(item) && (
+      {canStopWaiting(item) && !ending && (
         <span className="shrink-0" data-tip={t("followUp.confirm")}>
-          <ArmedButton shape={ROW_BUTTON} idle="text-muted hover:bg-hover hover:text-foreground" hint={t("followUp.confirmButton")} testId="operation-stop-waiting" onConfirm={() => stopWaitingItem(target)}>
+          <button type="button" className={`${ROW_BUTTON} text-muted hover:bg-hover hover:text-foreground`} data-testid="operation-stop-waiting" onClick={endFollowUp}>
             {t("followUp.end")}
-          </ArmedButton>
+          </button>
         </span>
       )}
       {!itemRunning(item) && (

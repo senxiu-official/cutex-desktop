@@ -20,11 +20,19 @@ export function EarlierTurnsRow({ hidden, onShow }: { hidden: number; onShow(): 
   }, [win]);
   const show = useRef(onShow);
   show.current = onShow;
+  // Not before the conversation's first frame is painted: a conversation opening on the screen it was left on (lib/
+  // lastScreen) has this row in view until it settles at the bottom, and the widening held that frame back.
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = win.requestAnimationFrame(() => { timer = setTimeout(() => setPainted(true), 0); });
+    return () => { win.cancelAnimationFrame(frame); if (timer !== undefined) clearTimeout(timer); };
+  }, [win]);
   useEffect(() => {
     // Once per widening (`hidden` changes with each): the observer can lag a frame behind the anchored scroll, so the
     // row's real position decides.
-    if (visible && hidden > 0 && row.current && inScrollView(row.current)) show.current();
-  }, [visible, hidden]);
+    if (painted && visible && hidden > 0 && row.current && inScrollView(row.current)) show.current();
+  }, [painted, visible, hidden]);
   return (
     <div ref={row} data-earlier-turns={hidden} className="my-2 flex h-7 items-center justify-center text-xs text-subtle">
       <button onClick={onShow} className="rounded-full border border-border px-3 py-1 text-muted hover:bg-surface-2 hover:text-foreground">

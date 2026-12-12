@@ -39,6 +39,16 @@ it("held is a host-busy receipt, never delivery or a queue confirmation", () => 
   expect(reconcileOutbox(held, timeline, [], 100)).toBe(held);
   expect(hasUnlandedTurn(held)).toBe(true);
 });
+
+it("a maintenance hold says it goes out after the maintenance (no give-up time); an unknown hold keeps its code", () => {
+  const timeline = emptyTimeline();
+  const entry = newOutboxEntry(timeline, { id: "m", text: "owner text", strategy: "auto", placement: "turn" });
+  const held = confirmOutbox([entry], "m", { disposition: "held", heldBy: "maintenance", heldSince: "2026-12-10T01:00:00Z", operationId: "op-1", clientUserMessageId: "m" }, 1);
+  expect(held[0]).toMatchObject({ state: "held", heldBy: "maintenance", operationId: "op-1", heldUntil: undefined });
+  expect(outboxStatusCopy(held[0]!)).toEqual({ label: "outbox.heldMaintenance", hint: "outbox.heldMaintenanceHint" });
+  const odd = confirmOutbox([entry], "m", { disposition: "held", heldBy: "quietHours" }, 1);
+  expect(outboxStatusCopy(odd[0]!)).toEqual({ label: "outbox.heldOther", hint: "outbox.heldHint", vars: { code: "quietHours" } });
+});
 const userItem = (id: string, text: string, turnId: string, clientId?: string) =>
   native("item/completed", { turnId, item: { type: "userMessage", id, ...(clientId ? { clientId } : {}), content: [{ type: "text", text, text_elements: [] }] } });
 const started = (turnId: string) => native("turn/started", { turn: { id: turnId, status: "inProgress" } });

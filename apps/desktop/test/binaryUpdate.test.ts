@@ -217,6 +217,15 @@ describe("renderer wording of a binary update", () => {
     expect(updateSummary(t, { commit: "", committedAt: "", subject: "Cutex 0.1.1", count: 0, version: "0.1.1" }, "release")).toBe('update.availableVersion:{"version":"0.1.1"}');
     expect(unsupportedHintKey("noRelease")).toBe("updater.unsupported.noRelease");
   });
+  it("names each unsupported reason; one without words keeps its code on the line (bugs §19)", async () => {
+    vi.doMock("../src/renderer/src/bridge", () => ({ bridge: {} }));
+    const { unsupportedHint } = await import("../src/renderer/src/lib/update");
+    const t = (key: string, vars?: Record<string, string | number>) => `${key}:${JSON.stringify(vars ?? {})}`;
+    expect(unsupportedHint(t, "notPortable")).toBe("updater.unsupported.notPortable:{}");
+    expect(unsupportedHint(t, "noReleaseInfo")).toBe("updater.unsupported.noReleaseInfo:{}");
+    expect(unsupportedHint(t, "frozenByPolicy")).toBe('updater.unsupported.otherCode:{"code":"frozenByPolicy"}');
+    expect(unsupportedHint(t, undefined)).toBe("updater.unsupported.other:{}");
+  });
 });
 
 describe("check interval (Settings → 更新与诊断 检查更新)", () => {

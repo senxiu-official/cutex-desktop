@@ -31,7 +31,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "desk-pet.count.tools": "Tool calls",
   "desk-pet.count.total": "Total",
   "desk-pet.reset": "Reset",
-  "desk-pet.resetConfirm": "Yes, reset",
+  "desk-pet.resetConfirm": "Reset usage counters",
   "desk-pet.cancel": "Cancel",
   "desk-pet.artHint": "Put characters in this folder, one subfolder each; the format is in the module's readme. You provide these files and are responsible for them.",
   "desk-pet.artFolder": "Folder",

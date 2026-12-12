@@ -11,6 +11,15 @@ import type { TimelineState } from "./timeline";
  * agents, adapters without `modelObservation`, offline runtimes and selections not yet observed.
  */
 export function useObservedModel(sessionId: string, agent: AgentFeatures, online: boolean, timeline: TimelineState | null | undefined, currentModel: string | null): string | null {
+  return observedModelOf(useClaudeModelStatus(sessionId, agent, online, timeline), currentModel);
+}
+
+/**
+ * The Claude adapter's model status (`claude/model/status`): the live one in the timeline (claude/model/observed,
+ * claude/runtime/statusChanged) when one arrived, else read once per thread while online. Null where the adapter has
+ * no modelObservation or the runtime is offline. Also says whether a model / effort switch is pending (lib/pendingSettings).
+ */
+export function useClaudeModelStatus(sessionId: string, agent: AgentFeatures, online: boolean, timeline: TimelineState | null | undefined): ClaudeModelStatus | null {
   const enabled = observesModel(agent) && online;
   const threadId = timeline?.threadId ?? null;
   const key = `${sessionId}\u0000${threadId ?? ""}`;
@@ -30,6 +39,5 @@ export function useObservedModel(sessionId: string, agent: AgentFeatures, online
     };
   }, [enabled, sessionId, threadId, key]);
   if (!enabled) return null;
-  const status = timeline?.modelObservation ?? (fetched?.key === key ? fetched.status : null);
-  return observedModelOf(status, currentModel);
+  return timeline?.modelObservation ?? (fetched?.key === key ? fetched.status : null);
 }
