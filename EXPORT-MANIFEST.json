@@ -5,7 +5,7 @@
   "sourceCommit": null,
   "sourceCommitNote": "withheld: kept in the private export record next to the export directory",
   "license": "Apache-2.0",
-  "fileCount": 8283,
+  "fileCount": 8286,
   "files": [
     {
       "path": ".gitattributes",
@@ -21,6 +21,21 @@
       "path": ".github/ci/cutex-release.pub",
       "sha256": "5bd650f330c62ec62f71b32048bf4eaf6b29e9286b11ae4b926e5245f694c1ae",
       "size": 113
+    },
+    {
+      "path": ".github/ci/draft-feed.mjs",
+      "sha256": "2cbd0d5a5de2a855f5a1dc35bdbc5be71cb5daad4f037f74ac68730524c40ddc",
+      "size": 7886
+    },
+    {
+      "path": ".github/ci/draft-feed.test.mjs",
+      "sha256": "7092bf22944617f8465f461c4445f9a3032547f947b3dff64daa250b4d3d4739",
+      "size": 2643
+    },
+    {
+      "path": ".github/ci/draft-update-e2e.mjs",
+      "sha256": "b44271ae5bf7fe370b848ed3ad1c37805290a9bd82e685d71bdb57e732dd07b8",
+      "size": 7693
     },
     {
       "path": ".github/ci/modules-release.sh",
@@ -59,8 +74,8 @@
     },
     {
       "path": ".github/workflows/public-update-e2e.yml",
-      "sha256": "c56d522d5707288fce0a508541ced82273b0008ff5ccbf2cc4fb0e2f86fbcf18",
-      "size": 2686
+      "sha256": "ed5a407c52ebaa1d6f115692d1e16935a498314cf60231c7309043ff3a7f007a",
+      "size": 6168
     },
     {
       "path": ".github/workflows/release.yml",
